@@ -330,7 +330,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     // the validation gate agrees with the asMoneyString submit path — before,
     // "10,50"/"10.999"/".50" passed parseFloat then threw a generic failure at
     // submit time (R3-BP-6).
-    const normalizedAmount = normalizeMoneyInput(amount, currency);
+    const normalizedAmount = normalizeMoneyInput(amount, currency, remaining);
     if (normalizedAmount === null) {
       toast.error(tString("recordPayment.errors.amountInvalid"));
       return;
@@ -772,10 +772,10 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   value={amount}
                   onValueChange={setAmount}
                   isInvalid={
-                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                   }
                   errorMessage={
-                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                       ? tString("recordPayment.errors.amountInvalid")
                       : undefined
                   }

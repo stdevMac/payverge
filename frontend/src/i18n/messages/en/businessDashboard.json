@@ -157,7 +157,7 @@
       "movementUnknown": "No answer from the server, so the movement may already be saved. Press the same button again without changing anything: it will not be counted twice.",
       "closeFailed": "Couldn't close the register.",
       "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
-      "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
+      "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "loadFailed": "Couldn't load this session"
     },
     "viewSessionDetail": "View session {id} detail",
@@ -2049,7 +2049,7 @@
           "fetchError": "Failed to load offers. Please refresh.",
           "generateImageError": "Failed to generate the offer image. Please try again.",
           "discountPercentMax": "Percentage discounts cannot exceed 100%.",
-          "discountValueRequired": "Enter a discount greater than 0. Write it without a thousands separator, for example 1500 or 1500.50."
+          "discountValueRequired": "Enter a discount greater than 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "inventoryBlockedChip": "Paused by inventory",
         "inventoryBlockedTooltip": "The dish this offer targets can't be made right now, so guests don't see the offer."
@@ -2090,7 +2090,7 @@
           "imageDefaultName": "Bundle deal",
           "imageDefaultDescription": "A promotional food bundle visual for a restaurant.",
           "generateImage": "Generate image with AI",
-          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500 or 1500.50."
+          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "buttons": {
           "cancel": "Cancel",
@@ -2318,7 +2318,7 @@
         "categoryNameRequired": "Category name is required",
         "itemNameRequired": "Item name is required",
         "itemPriceRequired": "Item price is required",
-        "invalidPrice": "Enter a valid price. Write it without a thousands separator, for example 1500 or 1500.50.",
+        "invalidPrice": "Enter a valid price. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
         "priceAboveZero": "Enter a price above 0."
       },
       "status": {
@@ -3152,7 +3152,7 @@
           "saved": "Compensation saved",
           "saveError": "Could not save compensation",
           "loadError": "Couldn't load compensation.",
-          "invalidAmount": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50."
+          "invalidAmount": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "rbacCategories": {
           "business": "Business",
@@ -4451,7 +4451,7 @@
       "invalidCurrentQuantity": "Current quantity cannot be negative.",
       "invalidReorderThreshold": "Reorder threshold cannot be negative.",
       "ambiguousCostPerUnit": "This cost can be read two ways. Write {decimal} if it is a decimal or {thousands} if it is thousands.",
-      "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500 or 1500.50.",
+      "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "saveItem": "Failed to save inventory item.",
       "deleteItem": "Failed to delete inventory item.",
       "selectMenuItem": "Select a menu item before saving a recipe.",
@@ -5043,7 +5043,7 @@
       "cancel": "Cancel",
       "errors": {
         "amountRequired": "Enter an amount.",
-        "amountPositive": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
+        "amountPositive": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
         "descriptionRequired": "Enter a description.",
         "categoryRequired": "Select a category."
       },
@@ -5145,7 +5145,7 @@
         "periodInvalid": "End date must be on or after the start date.",
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
-        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
+        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
         "periodOverlap": "A payroll run already covers some of these dates. Choose other dates or open the existing run.",
         "grossRequired": "Enter a gross amount greater than zero."
       },
@@ -5505,7 +5505,7 @@
       "create": "New template",
       "cancelCreate": "Cancel",
       "save": "Save template",
-      "createInvalid": "Enter a description and an amount greater than zero, without a thousands separator (for example 1500 or 1500.50).",
+      "createInvalid": "Enter a description and an amount greater than zero, without a thousands separator (for example 1500, or 1500.50 if your currency has cents).",
       "createError": "Could not create template.",
       "updateError": "Could not update template.",
       "pause": "Pause",

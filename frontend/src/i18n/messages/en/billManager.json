@@ -70,7 +70,8 @@
       "kitchenTicketsLive": "The kitchen is still working this check — bump or cancel the open tickets before voiding.",
       "refundFailed": "Failed to refund payment",
       "refundInProgress": "A refund of this payment is already running. Try again in a few minutes.",
-      "refundStateUnknown": "An earlier refund of this payment was interrupted and the provider could not confirm it. Nothing was refunded now. Check the payment in the provider's dashboard."
+      "refundStateUnknown": "An earlier refund of this payment was interrupted and the provider could not confirm it. Nothing was refunded now. Check the payment in the provider's dashboard.",
+      "outcomeUnknown": "No answer from the server, so this may already be done. Press the same button again without changing anything: it will not be done twice."
     },
     "audit": {
       "title": "Voids & refunds",
@@ -161,9 +162,9 @@
       "drawerOpened": "Cash drawer opened"
     },
     "errors": {
-      "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
+      "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "amountTooHigh": "Amount exceeds the remaining balance.",
-      "tipInvalid": "Enter a valid tip amount. Write it without a thousands separator, for example 1500 or 1500.50.",
+      "tipInvalid": "Enter a valid tip amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "failed": "Could not record payment. Try again or ask a manager.",
       "rejectFailed": "Could not reject the payment request. Try again or ask a manager.",
       "cashSessionRequired": "Open a cash register session before recording cash.",

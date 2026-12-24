@@ -135,7 +135,7 @@
     "errors": {
       "generateImage": "No se pudo generar la imagen",
       "importMenu": "No se pudo importar el menú",
-      "invalidPrice": "Revisa el precio de {name}. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
+      "invalidPrice": "Revisa el precio de {name}. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     },
     "deleteTypes": {
       "category": "categoría",

@@ -464,3 +464,48 @@ func TestMenuItemWrite_RejectsNameTooLongToOrder(t *testing.T) {
 	w = add(strings.Repeat("é", services.MaxMenuItemNameLength))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
+
+// A price a bill cannot charge as written would show 12.255 and charge 12.26.
+func TestMenuItemWrite_RejectsPricesThatCannotBeCharged(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	for _, tc := range []struct {
+		currency string
+		price    float64
+		option   float64
+		status   int
+	}{
+		{"KWD", 12.255, 0, http.StatusBadRequest},
+		{"KWD", 12.25, 0.125, http.StatusBadRequest},
+		{"KWD", 12.25, 0.12, http.StatusCreated},
+		{"JPY", 555.5, 0, http.StatusBadRequest},
+		{"JPY", 555, 0.5, http.StatusBadRequest},
+		{"JPY", 555, -50, http.StatusCreated},
+		{"USD", 19.99, 0.1, http.StatusCreated},
+	} {
+		t.Run(fmt.Sprintf("%s_%v_%v", tc.currency, tc.price, tc.option), func(t *testing.T) {
+			biz := createMenuInvalidationBusiness(t, fmt.Sprintf("menu-price-%s-%v-%v", tc.currency, tc.price, tc.option))
+			require.NoError(t, database.GetDB().Model(biz).Update("default_currency", tc.currency).Error)
+			seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 555.5)
+			params := gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+			version := uint(1)
+			item := database.MenuItem{Name: "Dish", Price: tc.price, Options: []database.MenuItemOption{{ID: "o1", Name: "Big", PriceChange: tc.option}}}
+			w := doJSON(t, http.MethodPost, "/", params, AddMenuItemRequest{CategoryID: "cat-001", Item: item, Version: &version}, AddMenuItem)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+		})
+	}
+
+	// Staff can still mark a dish as sold out that was saved with such a price.
+	biz := createMenuInvalidationBusiness(t, "menu-price-legacy")
+	require.NoError(t, database.GetDB().Model(biz).Update("default_currency", "JPY").Error)
+	seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 555.5)
+	update := func(price float64) int {
+		version := uint(1)
+		return doJSON(t, http.MethodPut, "/", gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}, UpdateMenuItemRequest{
+			CategoryID: "cat-001", ItemID: "item-001", Item: database.MenuItem{Name: "Dish", Price: price}, Version: &version,
+		}, UpdateMenuItem).Code
+	}
+	require.Equal(t, http.StatusBadRequest, update(600.5))
+	require.Equal(t, http.StatusOK, update(555.5))
+}

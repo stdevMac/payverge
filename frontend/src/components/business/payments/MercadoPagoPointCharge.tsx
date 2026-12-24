@@ -234,7 +234,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
     if (needsPdv) {
       return;
     }
-    const normalized = normalizeMoneyInput(amount, currency);
+    const normalized = normalizeMoneyInput(amount, currency, remaining);
     if (normalized === null) {
       toast.error(t("errors.amountInvalid"));
       return;
@@ -453,10 +453,10 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                     remaining: formatCurrency(remaining),
                   })}
                   isInvalid={
-                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                   }
                   errorMessage={
-                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                       ? t("errors.amountInvalid")
                       : undefined
                   }

@@ -23,7 +23,7 @@ func TestSanitizeMenuCategories_DropsBadPricesAndAllergens(t *testing.T) {
 			{Name: "huge", Price: MaxMenuItemPriceExclusive},
 		},
 	}}
-	out, rep := SanitizeMenuCategories(cats)
+	out, rep := SanitizeMenuCategories(cats, "USD")
 	require.Len(t, out[0].Items, 1)
 	assert.Equal(t, "ok", out[0].Items[0].Name)
 	assert.Equal(t, []string{"gluten"}, out[0].Items[0].Allergens)
@@ -42,7 +42,7 @@ func TestSanitizeMenuCategories_KeepsHighDenominationPrices(t *testing.T) {
 			{Name: "Bife de chorizo", Price: 34000},
 			{Name: "Nasi goreng", Price: 185000},
 		},
-	}})
+	}}, "USD")
 	require.Len(t, out[0].Items, 2)
 	assert.Equal(t, 34000.0, out[0].Items[0].Price)
 	assert.Zero(t, rep.DroppedItems)
@@ -70,7 +70,7 @@ func TestSanitizeMenuCategories_NormalizesNearCanonicalAllergens(t *testing.T) {
 			DietaryTags: []string{"gluten_free", "VEGAN", "keto"},
 		}},
 	}}
-	out, rep := SanitizeMenuCategories(cats)
+	out, rep := SanitizeMenuCategories(cats, "USD")
 	require.Len(t, out[0].Items, 1)
 	item := out[0].Items[0]
 	assert.Equal(t, []string{"peanut", "gluten", "treenuts", "so2", "dairy", "soya"}, item.Allergens)
@@ -159,7 +159,7 @@ func TestSanitizeMenuCategories_ShortensNamesBillItemsCannotHold(t *testing.T) {
 	out, r := SanitizeMenuCategories([]database.MenuCategory{{
 		Name:  "Mains",
 		Items: []database.MenuItem{{Name: fits, Price: 5}, {Name: fits + "é", Price: 5}},
-	}})
+	}}, "USD")
 
 	if got := out[0].Items[0].Name; got != fits {
 		t.Fatalf("a %d-character name must be untouched, got %d", MaxMenuItemNameLength, len([]rune(got)))
@@ -170,4 +170,18 @@ func TestSanitizeMenuCategories_ShortensNamesBillItemsCannotHold(t *testing.T) {
 	if r.HasDrops() || len(r.Retained) != 1 || r.Retained[0].Reason != "name_shortened" {
 		t.Fatalf("want one name_shortened decision and no drops, got %+v", r)
 	}
+}
+
+func TestSanitizeMenuCategories_RoundsPricesToWhatIsCharged(t *testing.T) {
+	menu := func() []database.MenuCategory {
+		return []database.MenuCategory{{Items: []database.MenuItem{{
+			Name: "Dish", Price: 12.255, Options: []database.MenuItemOption{{PriceChange: 0.5}},
+		}}}}
+	}
+	kwd, _ := SanitizeMenuCategories(menu(), "KWD")
+	require.Equal(t, 12.26, kwd[0].Items[0].Price)
+	require.Equal(t, 0.5, kwd[0].Items[0].Options[0].PriceChange)
+	jpy, _ := SanitizeMenuCategories(menu(), "JPY")
+	require.Equal(t, 12.0, jpy[0].Items[0].Price)
+	require.Equal(t, 1.0, jpy[0].Items[0].Options[0].PriceChange)
 }

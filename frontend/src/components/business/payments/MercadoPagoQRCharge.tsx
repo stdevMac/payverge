@@ -218,7 +218,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
   };
 
   const startCharge = async (opts?: { regenerate?: boolean }) => {
-    const normalized = normalizeMoneyInput(amount, currency);
+    const normalized = normalizeMoneyInput(amount, currency, remaining);
     if (normalized === null) {
       toast.error(t("errors.amountInvalid"));
       return;
@@ -382,10 +382,10 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
                   remaining: formatCurrency(remaining),
                 })}
                 isInvalid={
-                  amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                  amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                 }
                 errorMessage={
-                  amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
+                  amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                     ? t("errors.amountInvalid")
                     : undefined
                 }

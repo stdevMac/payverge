@@ -355,6 +355,8 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 			}
 		} else if payment.Amount > remaining-ordinaryPending-heldSplit {
 			return refusedPendingRequestReasonTx(tx, payment, remaining-heldSplit, ordinaryPending, now)
+		} else if err := requireChargeableAmountsTx(tx, &bill, payment.Amount, payment.TipAmountCents); err != nil {
+			return err
 		}
 
 		payment.IdempotencyKey = ""

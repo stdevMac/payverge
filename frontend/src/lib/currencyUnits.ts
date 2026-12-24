@@ -23,3 +23,13 @@ export function chargesWholeUnits(currencyCode?: string): boolean {
 export function usesThreeDecimals(currencyCode?: string): boolean {
   return THREE_DECIMAL_CURRENCIES.has(normalizeCode(currencyCode));
 }
+
+/**
+ * The guest hint "for example 1500 or 1500.50" without its second example, in
+ * any language, when the currency takes no decimals.
+ */
+export function amountExampleFor(hint: string, currencyCode?: string): string {
+  return chargesWholeUnits(currencyCode)
+    ? hint.replace(/(1500)[^\d]{1,16}1500[.,]50/u, "$1")
+    : hint;
+}

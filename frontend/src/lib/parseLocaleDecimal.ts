@@ -43,6 +43,11 @@ export type ParseLocaleDecimalOptions = {
    * "1,250" is 1.25 for a comma-decimal reader and 1250 for the others.
    */
   locale?: string;
+  /**
+   * In a currency without decimals, round "12.5" to whole units instead of
+   * refusing it. For guest fields, where the rounded amount is shown at once.
+   */
+  roundWholeUnits?: boolean;
   /** Fractional digits kept after rounding. Default 2 (money cents). */
   maxFractionDigits?: number;
   /**
@@ -97,8 +102,8 @@ function isGrouped(text: string, separator: string): boolean {
  * Money parse. Returns null for anything that has no single safe reading:
  * - "1.500" / "1,500": thousands in a currency without decimals, a decimal in
  *   a three-decimal currency, and refused in every other currency.
- * - More decimals than can be stored ("12.345"), or groups that are not groups
- *   ("1.2.3"), are refused rather than rounded or glued together.
+ * - More decimals than can be stored ("12.345", or "0.5" yen), or groups that
+ *   are not groups ("1.2.3"), are refused rather than rounded or glued together.
  */
 function parseMoneyCore(
   raw: string,
@@ -146,13 +151,17 @@ function parseMoneyCore(
     return null;
   }
 
-  const maxFrac = opts.maxFractionDigits ?? DEFAULT_MAX_FRAC;
+  let maxFrac = opts.maxFractionDigits ?? DEFAULT_MAX_FRAC;
+  // Finer fields (the cost of a gram) keep their decimals in any currency.
+  const wholeUnits = maxFrac <= DEFAULT_MAX_FRAC && chargesWholeUnits(currency);
+  if (wholeUnits && !opts.roundWholeUnits) maxFrac = 0;
   fraction = fraction.replace(/0+$/, "");
   if (fraction.length > maxFrac) return null;
 
   const value = Number(`${whole.replace(/\D/g, "") || "0"}.${fraction || "0"}`);
   if (value > (opts.maxAbs ?? DEFAULT_MAX_ABS)) return null;
-  return negative && value !== 0 ? -value : value;
+  const charged = wholeUnits ? Math.round(value) : value;
+  return negative && charged !== 0 ? -charged : charged;
 }
 
 /**

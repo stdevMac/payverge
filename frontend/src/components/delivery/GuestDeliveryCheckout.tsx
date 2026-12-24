@@ -26,6 +26,7 @@ import {
   formatGuestCurrency,
   percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
+import { amountExampleFor } from "@/lib/currencyUnits";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
@@ -190,6 +191,7 @@ export default function GuestDeliveryCheckout({
   const typedTip = tryParseLocaleDecimal(driverTip, {
     currency,
     locale: currentLanguage,
+    roundWholeUnits: true,
   });
   const tipUnclear = driverTip.trim() !== "" && typedTip === null;
   const parsedTip = Math.max(0, typedTip ?? 0);
@@ -240,7 +242,7 @@ export default function GuestDeliveryCheckout({
     }
     setFieldErrors({});
     if (tipUnclear) {
-      setError(t("bill.amountUnclear"));
+      setError(amountExampleFor(t("bill.amountUnclear"), currency));
       return;
     }
     if (!meetsMinimum) {
@@ -610,7 +612,7 @@ export default function GuestDeliveryCheckout({
               // field can never display an understated total. (DLV-GUEST-4)
               onChange={(e) => setDriverTip(e.target.value.replace(/-/g, ""))}
               isInvalid={tipUnclear}
-              errorMessage={t("bill.amountUnclear")}
+              errorMessage={amountExampleFor(t("bill.amountUnclear"), currency)}
               type="text"
               inputMode={wholeUnits ? "numeric" : "decimal"}
               startContent={

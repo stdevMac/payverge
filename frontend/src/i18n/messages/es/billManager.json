@@ -70,7 +70,8 @@
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cierra o cancela los pedidos abiertos antes de anular.",
       "refundFailed": "No se pudo reembolsar el pago",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Inténtalo de nuevo en unos minutos.",
-      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor."
+      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor.",
+      "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Pulsa el mismo botón otra vez sin cambiar nada: no se hará dos veces."
     },
     "audit": {
       "title": "Anulaciones y reembolsos",
@@ -161,9 +162,9 @@
       "drawerOpened": "Caja abierta"
     },
     "errors": {
-      "amountInvalid": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "amountInvalid": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "amountTooHigh": "El monto supera el saldo pendiente.",
-      "tipInvalid": "Ingresa una propina válida. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "tipInvalid": "Ingresa una propina válida. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "failed": "No se pudo registrar el pago. Intenta de nuevo o consulta al gerente.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intenta de nuevo o consulta al gerente.",
       "cashSessionRequired": "Abre una sesión de caja registradora antes de registrar efectivo.",

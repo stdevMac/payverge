@@ -33,6 +33,7 @@ import type { BillItem } from "@/api/bills";
 import { asDollars, type Dollars } from "@/types/money";
 import { asMoneyString, PaymentMethod } from "@/types/alternativePayments";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { amountExampleFor } from "@/lib/currencyUnits";
 import { CurrencyPrice } from "../common/CurrencyConverter";
 import { chargesWholeUnits, normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
@@ -475,6 +476,7 @@ export default function GuestBillSplitPanel({
   const customAmountParsed = tryParseLocaleDecimal(customAmount, {
     currency: defaultCurrency,
     locale: moneyLocale,
+    roundWholeUnits: true,
   });
   const rawCustomParsed = customAmountParsed ?? 0;
   const customFieldEmpty = customAmount.trim() === "";
@@ -1483,11 +1485,9 @@ export default function GuestBillSplitPanel({
                   role="status"
                   className="text-sm text-rose-700"
                 >
-                  {t(
-                    customAmountParsed === null
-                      ? "bill.amountUnclear"
-                      : "bill.splitAmountNonPositive",
-                  )}
+                  {customAmountParsed === null
+                    ? amountExampleFor(t("bill.amountUnclear"), defaultCurrency)
+                    : t("bill.splitAmountNonPositive")}
                 </p>
               ) : null}
               <button

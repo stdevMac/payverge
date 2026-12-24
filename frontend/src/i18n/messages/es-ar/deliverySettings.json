@@ -97,7 +97,7 @@
       "noZones": "Todavía no hay zonas. Agregá una para comenzar a aceptar entregas propias.",
       "activationNeedsName": "Ponele un nombre a la zona antes de activarla.",
       "activationNeedsGeography": "Agregá códigos postales o ciudades antes de activar la zona.",
-      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "activateConfirmBody": "Las zonas activas habilitan la entrega propia. Confirmá que esta zona está lista para recibir pedidos."
     },
     "configuration": {
@@ -110,7 +110,7 @@
       "paymentModeMismatch": "El pago en línea está seleccionado pero no hay método de pago conectado — los nuevos pedidos usarán efectivo contra entrega.",
       "baseFee": "Tarifa de entrega base",
       "freeAboveHelp": "Poné 0 para nunca eximir la tarifa",
-      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
+      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     },
     "save": {
       "unsavedChanges": "Tenés cambios sin guardar."

@@ -107,7 +107,8 @@
       "selectPayment": "Seleccioná un pago para reembolsar",
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cerrá o cancelá los pedidos abiertos antes de anular.",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Intentalo de nuevo en unos minutos.",
-      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisá el pago en el panel del proveedor."
+      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisá el pago en el panel del proveedor.",
+      "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Tocá el mismo botón otra vez sin cambiar nada: no se va a hacer dos veces."
     },
     "refundModal": {
       "choosePayment": "Elegí un pago"
@@ -136,8 +137,8 @@
       "description": "Ingresá el monto recibido. Saldo pendiente: {remaining}."
     },
     "errors": {
-      "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
-      "tipInvalid": "Ingresá una propina válida. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+      "tipInvalid": "Ingresá una propina válida. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intentá de nuevo o consultá al gerente.",
       "cashSessionRequired": "Abrí una sesión de caja registradora antes de registrar efectivo.",
       "cashSessionLookupFailed": "No se pudo comprobar la sesión de caja. Abrí un cajón e intentá de nuevo.",

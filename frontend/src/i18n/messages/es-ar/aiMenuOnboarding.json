@@ -62,7 +62,7 @@
       "back": "Volver a editar"
     },
     "errors": {
-      "invalidPrice": "Revisá el precio de {name}. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
+      "invalidPrice": "Revisá el precio de {name}. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     }
   }
 }

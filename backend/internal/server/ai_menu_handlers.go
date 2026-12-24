@@ -530,7 +530,7 @@ func ImportExtractedMenu(c *gin.Context) {
 		return
 	}
 
-	sanitized, report := services.SanitizeMenuCategories(req.Categories)
+	sanitized, report := services.SanitizeMenuCategories(req.Categories, business.DefaultCurrency)
 	if refuseDemoMenuImages(c, business.ID, sanitized) {
 		return
 	}
@@ -805,7 +805,7 @@ func ImportWizardMenu(c *gin.Context) {
 		return
 	}
 
-	sanitized, report := services.SanitizeMenuCategories(generatedMenu.Categories)
+	sanitized, report := services.SanitizeMenuCategories(generatedMenu.Categories, business.DefaultCurrency)
 	if refuseDemoMenuImages(c, business.ID, sanitized) {
 		return
 	}

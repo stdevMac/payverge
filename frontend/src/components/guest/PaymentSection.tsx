@@ -20,6 +20,7 @@ import {
   chargesWholeUnits,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
+import { amountExampleFor } from "@/lib/currencyUnits";
 import {
   guestPaymentErrorInfo,
   presentGuestPaymentError,
@@ -608,6 +609,7 @@ export default function PaymentSection({
     tryParseLocaleDecimal(value, {
       currency: defaultCurrency,
       locale: moneyLocale,
+      roundWholeUnits: true,
     });
   // "5.000" is 5000 or 5 depending on the reader: ask instead of charging 5.
   const customTipUnclear =
@@ -830,7 +832,7 @@ export default function PaymentSection({
                 inputMode={wholeUnits ? "numeric" : "decimal"}
                 onChange={(e) => handleCustomTipChange(e.target.value)}
                 isInvalid={customTipUnclear}
-                errorMessage={t("bill.amountUnclear")}
+                errorMessage={amountExampleFor(t("bill.amountUnclear"), defaultCurrency)}
                 startContent={
                   <div className="pointer-events-none flex items-center">
                     <span className="font-mono text-sm text-ink-500">

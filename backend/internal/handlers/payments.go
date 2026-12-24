@@ -627,6 +627,8 @@ func paymentWriteError(err error) (int, string) {
 		return http.StatusBadRequest, "Payment amount must be greater than zero"
 	case errors.Is(err, database.ErrInvalidTipAmount):
 		return http.StatusBadRequest, "Tip amount cannot be negative"
+	case errors.Is(err, database.ErrAmountHasDecimals):
+		return http.StatusBadRequest, "Amounts in this currency cannot have decimals"
 	default:
 		return http.StatusInternalServerError, "Failed to update bill"
 	}
@@ -654,7 +656,8 @@ func paymentWriteErrorCode(err error) string {
 		return "crypto_quote_used"
 	case errors.Is(err, database.ErrSplitShareNotFound),
 		errors.Is(err, database.ErrInvalidPaymentAmount),
-		errors.Is(err, database.ErrInvalidTipAmount):
+		errors.Is(err, database.ErrInvalidTipAmount),
+		errors.Is(err, database.ErrAmountHasDecimals):
 		return server.ErrCodeInvalidInput
 	default:
 		return ""
@@ -1119,6 +1122,8 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 		case errors.Is(err, database.ErrSplitHoldExpired), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitAmountUnavailable):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
+		case errors.Is(err, database.ErrAmountHasDecimals):
+			respondPaymentWriteError(c, err)
 		default:
 			server.RespondWithError(c, http.StatusInternalServerError, "payment_request_failed", "Failed to save payment request")
 		}

@@ -135,7 +135,7 @@
     "errors": {
       "generateImage": "Failed to generate image",
       "importMenu": "Failed to import menu",
-      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500 or 1500.50."
+      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
     },
     "deleteTypes": {
       "category": "category",

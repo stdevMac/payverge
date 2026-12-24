@@ -157,7 +157,7 @@
       "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Pulsa el mismo botón otra vez sin cambiar nada: no se contará dos veces.",
       "closeFailed": "No se pudo cerrar la caja.",
       "changedElsewhere": "La caja se abrió o se cerró en otro dispositivo. Se cargó el estado actual.",
-      "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "loadFailed": "No se pudo cargar esta sesión"
     },
     "viewSessionDetail": "Ver detalle de la sesión {id}",
@@ -2049,7 +2049,7 @@
           "fetchError": "No se pudieron cargar las ofertas. Actualiza la página.",
           "generateImageError": "No se pudo generar la imagen de la oferta. Inténtalo de nuevo.",
           "discountPercentMax": "Los descuentos porcentuales no pueden superar el 100%.",
-          "discountValueRequired": "Ingresa un descuento mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
+          "discountValueRequired": "Ingresa un descuento mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
         },
         "inventoryBlockedChip": "Pausada por inventario",
         "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
@@ -2090,7 +2090,7 @@
           "imageDefaultName": "Oferta combo",
           "imageDefaultDescription": "Visual promocional de combo para restaurante.",
           "generateImage": "Generar imagen con IA",
-          "priceInvalid": "Ingresa un precio mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
+          "priceInvalid": "Ingresa un precio mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
         },
         "buttons": {
           "cancel": "Cancelar",
@@ -2318,7 +2318,7 @@
         "categoryNameRequired": "El nombre de categoría es requerido",
         "itemNameRequired": "El nombre del elemento es requerido",
         "itemPriceRequired": "El precio del elemento es requerido",
-        "invalidPrice": "Ingresa un precio válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "invalidPrice": "Ingresa un precio válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "priceAboveZero": "Ingresa un precio mayor que 0."
       },
       "status": {
@@ -3152,7 +3152,7 @@
           "saved": "Compensación guardada",
           "saveError": "No se pudo guardar la compensación",
           "loadError": "No se pudo cargar la compensación.",
-          "invalidAmount": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
+          "invalidAmount": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
         },
         "rbacCategories": {
           "business": "Negocio",
@@ -4451,7 +4451,7 @@
       "invalidCurrentQuantity": "La cantidad actual no puede ser negativa.",
       "invalidReorderThreshold": "El umbral de reposición no puede ser negativo.",
       "ambiguousCostPerUnit": "Ese costo se puede leer de dos formas. Escribe {decimal} si es un decimal o {thousands} si son miles.",
-      "invalidCostPerUnit": "Ingresa un costo de 0 o más. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "invalidCostPerUnit": "Ingresa un costo de 0 o más. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "saveItem": "No se pudo guardar el artículo de inventario.",
       "deleteItem": "No se pudo eliminar el artículo de inventario.",
       "selectMenuItem": "Selecciona un producto del menú antes de guardar una receta.",
@@ -5043,7 +5043,7 @@
       "cancel": "Cancelar",
       "errors": {
         "amountRequired": "Ingresa un monto.",
-        "amountPositive": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "amountPositive": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "descriptionRequired": "Ingresa una descripción.",
         "categoryRequired": "Selecciona una categoría."
       },
@@ -5116,7 +5116,7 @@
         "periodInvalid": "La fecha de fin debe ser igual o posterior a la de inicio.",
         "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
-        "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente.",
         "grossRequired": "Ingresa un monto bruto mayor que cero."
       },
@@ -5505,7 +5505,7 @@
       "create": "Nueva plantilla",
       "cancelCreate": "Cancelar",
       "save": "Guardar plantilla",
-      "createInvalid": "Ingresa una descripción y un monto mayor que cero, sin separador de miles (por ejemplo 1500 o 1500,50).",
+      "createInvalid": "Ingresa una descripción y un monto mayor que cero, sin separador de miles (por ejemplo 1500, o 1500,50 si tu moneda tiene centavos).",
       "createError": "No se pudo crear la plantilla.",
       "updateError": "No se pudo actualizar la plantilla.",
       "pause": "Pausar",

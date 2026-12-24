@@ -1,6 +1,9 @@
 package money
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 // ChargesWholeUnits reports whether guests can only be charged whole major
 // units of a currency. That is every zero-decimal currency plus COP: ISO 4217
@@ -28,4 +31,16 @@ func RoundToChargeableCents(cents int64, code string) int64 {
 		return cents
 	}
 	return roundDiv(cents, 100) * 100
+}
+
+// IsChargeablePrice reports whether a price in major units can be stored and
+// charged exactly as written: whole units in a whole-unit currency, at most two
+// decimals in every other one (amounts are stored in 1/100 units, also for KWD).
+func IsChargeablePrice(major float64, code string) bool {
+	return math.Abs(major-ChargeablePrice(major, code)) < 1e-6
+}
+
+// ChargeablePrice rounds a price in major units to what IsChargeablePrice accepts.
+func ChargeablePrice(major float64, code string) float64 {
+	return MajorFromCents(RoundToChargeableCents(CentsFromMajor(major), code))
 }

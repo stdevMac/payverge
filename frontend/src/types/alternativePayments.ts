@@ -55,12 +55,20 @@ export function asMoneyString(amount: number | string): MoneyString {
  * it is empty, not positive, finer than cents, or ambiguous for the currency
  * ("1.500" is 1500 in Chilean pesos but refused in Argentine ones). This is the
  * single validation gate that must agree with `asMoneyString` above.
+ *
+ * Yen and similar currencies take no decimals, except for the exact `remaining`
+ * of a bill: one that already has a half unit on it must still be payable.
  */
 export function normalizeMoneyInput(
   value: string,
   currency = "",
+  remaining?: number,
 ): string | null {
-  const amount = tryParseLocaleDecimal(value, { currency });
+  let amount = tryParseLocaleDecimal(value, { currency });
+  if (amount === null && remaining !== undefined) {
+    const exact = tryParseLocaleDecimal(value, { currency: "" });
+    if (exact === Number(remaining.toFixed(2))) amount = exact;
+  }
   return amount !== null && amount > 0 ? amount.toFixed(2) : null;
 }
 

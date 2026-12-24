@@ -4032,6 +4032,9 @@ func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 			}
 		}
 
+		if err := requireChargeableAmountsTx(tx, &updatedBill, payment.Amount, payment.TipAmountCents); err != nil {
+			return err
+		}
 		if err := applyBillPaymentAmounts(tx, &updatedBill, payment.Amount, payment.TipAmountCents, closingStaffID, now); err != nil {
 			return err
 		}

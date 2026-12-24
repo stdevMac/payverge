@@ -484,7 +484,7 @@
       "freeAboveMinimum": "Umbral de entrega gratuita",
       "freeAboveHelp": "Pon 0 para nunca eximir la tarifa",
       "minimumOrder": "Monto mínimo de pedido",
-      "invalidMoney": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "invalidMoney": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "estimatedPrep": "Tiempo estimado de preparación",
       "maxConcurrent": "Entregas simultáneas máximas",
       "minutes": "min"
@@ -513,7 +513,7 @@
       "operatingHours": "Anulación de horario de operación (opcional)",
       "activationNeedsName": "Ponle un nombre a la zona antes de activarla.",
       "activationNeedsGeography": "Agrega códigos postales o ciudades antes de activar la zona.",
-      "invalidMoney": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+      "invalidMoney": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "activateConfirmTitle": "¿Activar esta zona?",
       "activateConfirmBody": "Las zonas activas habilitan la entrega propia. Confirma que esta zona está lista para recibir pedidos.",
       "activateConfirm": "Activar zona",

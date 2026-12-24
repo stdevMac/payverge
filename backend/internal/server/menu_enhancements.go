@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
@@ -787,6 +788,10 @@ func CreateBundle(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_currency_mismatch"})
 		return
 	}
+	if !money.IsChargeablePrice(req.Price, currency) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": unchargeablePriceMessage(currency), "code": ErrCodeInvalidInput})
+		return
+	}
 
 	refs, err := parseBundleItems(req.Items)
 	if err != nil {
@@ -912,6 +917,10 @@ func UpdateBundle(c *gin.Context) {
 	currency, err := resolveBundleCurrency(business.DefaultCurrency, req.Currency)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_currency_mismatch"})
+		return
+	}
+	if req.Price != existing.Price && !money.IsChargeablePrice(req.Price, currency) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": unchargeablePriceMessage(currency), "code": ErrCodeInvalidInput})
 		return
 	}
 

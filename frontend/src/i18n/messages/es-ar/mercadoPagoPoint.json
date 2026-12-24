@@ -37,7 +37,7 @@
   },
   "errors": {
     "selectTerminal": "Seleccioná una terminal para continuar.",
-    "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
+    "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
     "amountTooHigh": "El monto supera el saldo pendiente.",
     "terminalBusy": "Esa terminal está ocupada con otro cobro. Probá otra o cancelá el cobro abierto.",
     "pendingConflict": "Ya hay un cobro de Mercado Pago pendiente para esta cuenta.",
