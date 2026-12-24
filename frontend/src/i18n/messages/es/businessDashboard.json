@@ -1861,7 +1861,7 @@
         "syncTranslationsAria": "Traducir el menú a todos los demás idiomas",
         "syncTranslationsTooltip": "Traduce el menú desde el idioma predeterminado a todos los demás idiomas configurados.",
         "syncing": "Sincronizando {done}/{total}…",
-        "syncError": "No se pudieron sincronizar las traducciones",
+        "syncError": "Parte del menú quedó sin traducir. Vuelve a intentarlo más tarde.",
         "syncCancelled": "Sincronización cancelada",
         "syncCancelAria": "Cancelar sincronización de traducciones",
         "hasChanges": "Tienes cambios de idioma sin guardar",

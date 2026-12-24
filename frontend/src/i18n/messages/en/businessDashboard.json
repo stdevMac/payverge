@@ -1861,7 +1861,7 @@
         "syncTranslationsAria": "Translate menu into all other languages",
         "syncTranslationsTooltip": "Translate the menu from the default language into every other configured language.",
         "syncing": "Syncing {done}/{total}…",
-        "syncError": "Failed to sync translations",
+        "syncError": "Part of the menu was not translated. Try again later.",
         "syncCancelled": "Sync cancelled",
         "syncCancelAria": "Cancel translation sync",
         "hasChanges": "You have unsaved language changes",

@@ -1,9 +1,11 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/locales"
@@ -69,7 +71,7 @@ func TranslateEntireMenu(c *gin.Context) {
 		if err := performBatchTranslation(business.ID, req.LanguageCodes, jobID); err != nil {
 			updateTranslationJob(jobID, func(status *TranslationStatus) {
 				status.Status = "failed"
-				status.Message = err.Error()
+				status.Message = "Translation failed"
 			})
 			log.Printf("Failed to translate menu for business %d: %v", business.ID, err)
 		}
@@ -123,6 +125,10 @@ func TranslateBusinessMenuForLanguages(businessID uint, languageCodes []string) 
 	return translateMenuIntoLanguages(businessID, languageCodes, nil)
 }
 
+// errMenuTranslationIncomplete marks a run in which some or all entries of the
+// menu could not be translated.
+var errMenuTranslationIncomplete = errors.New("menu translation incomplete")
+
 // translateMenuIntoLanguages is the shared core behind the job-based
 // TranslateEntireMenu endpoint and the job-less automatic paths (language-add +
 // storefront backfill). progress may be nil. Entity IDs are kept in lockstep
@@ -153,7 +159,16 @@ func translateMenuIntoLanguages(businessID uint, languageCodes []string, progres
 		return err
 	}
 
-	var defaultLang string
+	// The language the menu is written in is never a target. A venue that has not
+	// saved its languages has no default row, only the one on the business.
+	business, err := database.GetBusinessByID(businessID)
+	if err != nil {
+		return err
+	}
+	defaultLang := business.DefaultLanguage
+	if defaultLang == "" {
+		defaultLang = "en"
+	}
 	for _, bl := range businessLanguages {
 		if bl.IsDefault {
 			defaultLang = bl.LanguageCode
@@ -166,7 +181,7 @@ func translateMenuIntoLanguages(businessID uint, languageCodes []string, progres
 	// extend well beyond the operator dashboard's locale set (en/es/es-AR).
 	var targetLanguages []string
 	for _, lang := range languageCodes {
-		if lang != defaultLang {
+		if !strings.EqualFold(lang, defaultLang) {
 			if !locales.IsGuestLocale(lang) {
 				return fmt.Errorf("unsupported guest target language: %s", lang)
 			}
@@ -179,31 +194,56 @@ func translateMenuIntoLanguages(businessID uint, languageCodes []string, progres
 		return nil
 	}
 
-	processed := 0
-	for i, category := range categories {
-		categoryID := uint(i)
-		if err := translationService.TranslateCategoryToLanguages(businessID, categoryID, category.Name, category.Description, targetLanguages); err != nil {
-			log.Printf("Failed to translate category %s: %v", category.ID, err)
-		}
+	// Rows that worked stay saved. The provider reports a bad key or a used-up
+	// quota on every call, so stop once nothing at all gets through.
+	const giveUpAfter = 5
+	var firstErr error
+	processed, failed := 0, 0
+	record := func(err error) (stop bool) {
 		processed++
 		if progress != nil {
 			progress(processed, total)
+		}
+		if err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+		return failed == processed && failed >= giveUpAfter
+	}
+
+	for i, category := range categories {
+		categoryID := uint(i)
+		err := translationService.TranslateCategoryToLanguages(businessID, categoryID, category.Name, category.Description, targetLanguages)
+		if err != nil {
+			log.Printf("Failed to translate category %s: %v", category.ID, err)
+		}
+		if record(err) {
+			return translationFailure(failed, total, firstErr)
 		}
 
 		for j, item := range category.Items {
 			// Keep menu-item IDs aligned with applyTranslationsToMenu.
 			itemID := uint(i*1000 + j)
-			if err := translationService.TranslateMenuItemToLanguages(businessID, itemID, item.Name, item.Description, targetLanguages); err != nil {
+			err := translationService.TranslateMenuItemToLanguages(businessID, itemID, item.Name, item.Description, targetLanguages)
+			if err != nil {
 				log.Printf("Failed to translate menu item %s: %v", item.ID, err)
 			}
-			processed++
-			if progress != nil {
-				progress(processed, total)
+			if record(err) {
+				return translationFailure(failed, total, firstErr)
 			}
 		}
 	}
 
+	if failed > 0 {
+		return translationFailure(failed, total, firstErr)
+	}
 	return nil
+}
+
+func translationFailure(failed, total int, cause error) error {
+	return fmt.Errorf("%w: %d of %d entries: %w", errMenuTranslationIncomplete, failed, total, cause)
 }
 
 // performBatchTranslation runs translateMenuIntoLanguages while reporting

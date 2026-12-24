@@ -95,6 +95,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         currentViewLanguage,
         setCurrentViewLanguage,
         languagesLoaded,
+        isMenuTranslated,
         handleTranslateMenu,
         handleSyncAllTranslations,
         cancelSyncAllTranslations,
@@ -166,7 +167,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // toast points the operator to switch back. currentViewLanguage is "" until
     // languages load — treat that as the default (editable) view.
     const isDefaultLanguageView =
-        !currentViewLanguage || currentViewLanguage === defaultLanguage;
+        !isMenuTranslated &&
+        (!currentViewLanguage || currentViewLanguage === defaultLanguage);
     const defaultLanguageNativeName = useMemo(() => {
         const match = supportedLanguages.find((l) => l.code === defaultLanguage);
         return match?.native_name || defaultLanguage || "";
@@ -776,6 +778,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     );
 
     const hasLanguageChanges = useMemo(() => {
+        // A venue that never saved its languages has just its own.
+        if (businessLanguages.length === 0) {
+            return selectedLanguages.some((code) => code !== defaultLanguage);
+        }
         const currentCodes = businessLanguages.map((bl) => bl.language_code).sort();
         const selectedCodes = selectedLanguages.slice().sort();
         const currentDefault = businessLanguages.find(

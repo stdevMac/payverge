@@ -602,6 +602,7 @@
       "languages": {
         "selectLanguages": "Seleccioná idiomas a soportar",
         "selectLanguage": "Seleccioná el idioma de tu menú",
+        "syncError": "Parte del menú quedó sin traducir. Volvé a intentarlo más tarde.",
         "hasChanges": "Tenés cambios de idioma sin guardar",
         "chooseNewDefault": "Elegí un nuevo idioma predeterminado antes de guardar.",
         "relabelConfirmTitle": "¿Etiquetar el menú existente?",
