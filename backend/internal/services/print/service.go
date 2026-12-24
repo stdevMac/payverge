@@ -110,6 +110,19 @@ func (s *Service) Enqueue(ctx context.Context, p EnqueueParams) (*database.Print
 	return s.EnqueueWithTx(ctx, s.db, p)
 }
 
+// QueueReceiptTx stores the final receipt of a paid bill without looking for a
+// printer, which RetryWorker does within seconds of the commit. It runs entirely
+// on tx, so a settlement that rolls back leaves no receipt behind.
+func (s *Service) QueueReceiptTx(ctx context.Context, tx *gorm.DB, businessID, billID uint) error {
+	now := time.Now()
+	_, err := s.insertReceiptDeduped(ctx, tx, &database.PrintJob{
+		BusinessID: businessID, Kind: database.PrintJobKindReceipt, SourceType: "bill", SourceID: billID,
+		Status: database.PrintJobStatusPending, Language: normalizeJobLanguage(BusinessPrintLanguage(tx, businessID)),
+		CreatedBy: defaultActor("system"), MaxAttempts: 6, NextAttemptAt: &now,
+	})
+	return err
+}
+
 // EnqueueWithTx is the transactional variant: callers (notably order create
 // in IMP-04) pass a *gorm.DB tied to an open transaction so the print_jobs
 // row commits atomically with the order row. The render/route step still

@@ -5078,14 +5078,18 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 			return nil, false, fmt.Errorf("failed to reload bill of recorded plugin payment: %w", err)
 		}
 		flushPluginPendingMilestones(bill.BusinessID)
+		shareID, err := trackedPluginSplitShareID(billID, paymentID)
+		if err != nil {
+			return nil, false, err
+		}
 		if providerAdjusted {
 			// Its amount no longer equals the share, which is not a double payment.
-			err = settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, method)
+			err = settleTrackedPluginSplitShare(bill, shareID, paymentID, txHash, tipAmountCents, method)
 			if errors.Is(err, errPluginSplitShareDoublePaid) {
 				err = nil
 			}
 		} else {
-			err = settlePluginSplitShareOrReverse(bill, paymentID, txHash, tipAmountCents, method)
+			err = settlePluginSplitShareOrReverse(bill, shareID, paymentID, txHash, tipAmountCents, method)
 		}
 		if err != nil {
 			return bill, false, err
@@ -5112,16 +5116,28 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		return nil, false, fmt.Errorf("%w: bill %d is %s", database.ErrBillNotPayable, billID, bill.Status)
 	}
 
+	shareID, err := trackedPluginSplitShareID(billID, paymentID)
+	if err != nil {
+		return nil, false, err
+	}
+	if shareID != 0 {
+		paymentInput.SplitShare = &database.SplitSharePayment{ShareID: shareID, PaymentID: paymentID}
+	}
+
 	// Plugin webhooks already provide amounts in cents (see WebhookResponse.Amount).
 	// Create a Payment record and update bill amounts atomically.
 	updatedBill, applied, err := database.ApplyConfirmedPayment(paymentInput, closingStaffID)
+	if errors.Is(err, database.ErrSplitShareDoublePaid) {
+		log.Printf("Plugin payment %s double-pays split share %d on bill %d", paymentID, shareID, billID)
+		return updatedBill, false, errPluginSplitShareDoublePaid
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to apply plugin payment: %w", err)
 	}
 
 	// The tracker is confirmed only once its share is settled: while it is
 	// pending, the reconciliation sweep retries a share that could not be.
-	splitErr := settlePluginSplitShareOrReverse(updatedBill, paymentID, txHash, tipAmountCents, method)
+	splitErr := settlePluginSplitShareOrReverse(updatedBill, shareID, paymentID, txHash, tipAmountCents, method)
 	if errors.Is(splitErr, errPluginSplitShareDoublePaid) || errors.Is(splitErr, errPluginDoublePaymentNotReversed) ||
 		(splitErr != nil && splitShareSettledByAnother(billID, paymentID, txHash)) {
 		// The surplus is off the bill, or the next delivery takes it off. It must
@@ -5349,9 +5365,8 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 
 // errPluginSplitShareDoublePaid signals that a confirmed plugin payment targeted
 // a split share that a DIFFERENT payment already settled — a double-pay. The
-// caller (updateBillPaymentStatus) reverses the just-applied local payment and
-// the webhook handler auto-refunds the surplus at the PSP so it never bleeds
-// into the other guests' still-owed shares.
+// webhook handler auto-refunds the surplus at the PSP. The payment is recorded as
+// reversed, so it never bleeds into the other guests' still-owed shares.
 var errPluginSplitShareDoublePaid = errors.New("plugin split share already settled by another payment")
 
 // errPluginDoublePaymentNotReversed: the payment is a double payment, but it is
@@ -5361,7 +5376,7 @@ var errPluginDoublePaymentNotReversed = errors.New("double-paid split-share paym
 // pluginDoublePaidReason is the tracker's resolution_reason from just before a
 // double payment is taken off the bill. It tells that reversal apart from one
 // the provider reported.
-const pluginDoublePaidReason = "split share already paid by another payment"
+const pluginDoublePaidReason = database.SplitShareDoublePaidReason
 
 // markTrackedPluginPaymentDoublePaid closes the tracker of a double payment once
 // its capture is refunded. Until then it stays pending, so the reconciliation
@@ -5426,8 +5441,12 @@ func splitShareSettledByAnother(billID uint, paymentID, txHash string) bool {
 // another payment already settled it (H3), this one is taken off the bill, so the
 // surplus does not pay down the shares other guests still owe, and the sentinel
 // makes the caller refund the capture at the PSP.
-func settlePluginSplitShareOrReverse(bill *database.Bill, paymentID, txHash string, tipAmountCents int64, tender string) error {
-	splitErr := settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, tender)
+//
+// ApplyConfirmedPayment already keeps a double payment off the bill. This covers
+// one that is on it: recorded by 1.1.0 or earlier, or whose share was settled in
+// between.
+func settlePluginSplitShareOrReverse(bill *database.Bill, shareID uint, paymentID, txHash string, tipAmountCents int64, tender string) error {
+	splitErr := settleTrackedPluginSplitShare(bill, shareID, paymentID, txHash, tipAmountCents, tender)
 	if !errors.Is(splitErr, errPluginSplitShareDoublePaid) {
 		return splitErr
 	}
@@ -5442,27 +5461,33 @@ func settlePluginSplitShareOrReverse(bill *database.Bill, paymentID, txHash stri
 	return splitErr
 }
 
+// trackedPluginSplitShareID returns the split share this payment is for, or 0
+// for a payment without one.
+func trackedPluginSplitShareID(billID uint, paymentID string) (uint, error) {
+	if strings.TrimSpace(paymentID) == "" {
+		return 0, nil
+	}
+	var tracker database.AlternativePayment
+	if err := database.GetDB().
+		Select("id", "bill_id", "participant_addr", "participant_name").
+		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).
+		First(&tracker).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
+	}
+	shareID, _ := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
+	return shareID, nil
+}
+
 // settleTrackedPluginSplitShare links a confirmed plugin payment to its split
 // share. It returns nil for regular (non-split) plugin payments and for the
 // idempotent re-settle of the SAME payment. It returns errPluginSplitShareDoublePaid
 // when the share was already finalized by a DIFFERENT payment (H3), so the
 // caller can undo the double charge.
-func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash string, tipAmountCents int64, tender string) error {
-	if bill == nil || strings.TrimSpace(paymentID) == "" {
-		return nil
-	}
-	var tracker database.AlternativePayment
-	if err := database.GetDB().
-		Select("id", "bill_id", "participant_addr", "participant_name").
-		Where("bill_id = ? AND participant_addr = ?", bill.ID, paymentID).
-		First(&tracker).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		return fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, bill.ID, err)
-	}
-	shareID, ok := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
-	if !ok {
+func settleTrackedPluginSplitShare(bill *database.Bill, shareID uint, paymentID string, txHash string, tipAmountCents int64, tender string) error {
+	if bill == nil || shareID == 0 {
 		return nil
 	}
 	payment, err := database.GetPaymentByTxHash(txHash)

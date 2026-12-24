@@ -157,8 +157,9 @@ func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int,
 // the current state of the lines they were computed from (L2-3: a derived
 // discount must never stay frozen while the lines under it change).
 //
-// Each discount line recomputes within its own order cohort — the bill lines
-// sharing its order_id. Offers are applied per order at pricing time, so
+// Each discount line recomputes within its own cohort — the bill lines sharing
+// its order_id or, for lines without an order, the bill they were on before a
+// merge (DiscountGroup). Offers are applied per order at pricing time, so
 // re-deriving every line from the whole bill would double-count an offer that
 // appears on several orders. Percentage offers re-derive from the cohort's
 // eligible subtotal; plate-scoped fixed offers scale by qualifying quantity
@@ -203,22 +204,26 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 		categoryOf = lookup
 	}
 
-	cohortKey := func(orderID *uint) uint {
-		if orderID == nil {
-			return 0
+	type cohort struct {
+		orderID uint
+		group   string
+	}
+	cohortOf := func(item *BillItem) cohort {
+		if item.OrderID != nil && *item.OrderID != 0 {
+			return cohort{orderID: *item.OrderID}
 		}
-		return *orderID
+		return cohort{group: item.DiscountGroup}
 	}
 
 	// Remaining discountable capacity per cohort, consumed in bill-line order so
 	// stacked offers can never discount more than the cohort's items are worth.
-	remainingCap := map[uint]int64{}
+	remainingCap := map[cohort]int64{}
 	for i := range items {
 		if !billLineIsDiscountBasis(&items[i]) {
 			continue
 		}
 		if cents := money.CentsFromMajor(items[i].Subtotal); cents > 0 {
-			remainingCap[cohortKey(items[i].OrderID)] += cents
+			remainingCap[cohortOf(&items[i])] += cents
 		}
 	}
 
@@ -230,7 +235,7 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 			result = append(result, item)
 			continue
 		}
-		cohort := cohortKey(item.OrderID)
+		own := cohortOf(&item)
 
 		offer, known := offers[offerID]
 		if !known {
@@ -239,10 +244,10 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 			// capacity so later recomputed lines cannot overdraw the bill.
 			consumed := -money.CentsFromMajor(item.Subtotal)
 			if consumed > 0 {
-				if cap := remainingCap[cohort]; consumed > cap {
+				if cap := remainingCap[own]; consumed > cap {
 					consumed = cap
 				}
-				remainingCap[cohort] -= consumed
+				remainingCap[own] -= consumed
 			}
 			result = append(result, item)
 			continue
@@ -252,7 +257,7 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 		var eligibleQty int
 		for j := range items {
 			line := &items[j]
-			if !billLineIsDiscountBasis(line) || cohortKey(line.OrderID) != cohort {
+			if !billLineIsDiscountBasis(line) || cohortOf(line) != own {
 				continue
 			}
 			cents := money.CentsFromMajor(line.Subtotal)
@@ -271,14 +276,14 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 		if discountCents > eligibleCents {
 			discountCents = eligibleCents
 		}
-		if cap := remainingCap[cohort]; discountCents > cap {
+		if cap := remainingCap[own]; discountCents > cap {
 			discountCents = cap
 		}
 		if discountCents <= 0 {
 			// Nothing left to discount in this cohort — drop the line.
 			continue
 		}
-		remainingCap[cohort] -= discountCents
+		remainingCap[own] -= discountCents
 
 		amount := money.MajorFromCents(discountCents)
 		item.Price = -amount

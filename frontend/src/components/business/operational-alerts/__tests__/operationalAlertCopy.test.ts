@@ -262,6 +262,28 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
     },
   );
 
+  it.each(["en", "es", "es-AR"] as const)(
+    "%s says what is missing when a removed payment cannot reopen its bill",
+    (locale) => {
+      const copy = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "undo_table_taken",
+            bill_number: "B-7",
+            open_bill_number: "B-9",
+            missing_cents: 6000,
+          },
+        }),
+        locale,
+      );
+      expect(copy.body).toContain("#B-7");
+      expect(copy.body).toContain("#B-9");
+      expect(copy.body).toContain("60.00");
+      expect(copy.body).not.toMatch(/partial|parcial/i);
+    },
+  );
+
   it("does not ask for a refund the provider already made", () => {
     expect(localizeAlert(review("provider_change_recorded"), "en").body).toContain(
       "do not refund it again",

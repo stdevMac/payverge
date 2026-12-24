@@ -28,7 +28,7 @@ func init() {
 }
 
 // setupHandlerTestDB creates an in-memory SQLite DB for handler tests.
-func setupHandlerTestDB(t *testing.T) {
+func setupHandlerTestDB(t testing.TB) {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{})
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func setupHandlerTestDB(t *testing.T) {
 	`).Error)
 }
 
-func createTestBusiness(t *testing.T) *database.Business {
+func createTestBusiness(t testing.TB) *database.Business {
 	t.Helper()
 	db := database.GetDB()
 	biz := &database.Business{

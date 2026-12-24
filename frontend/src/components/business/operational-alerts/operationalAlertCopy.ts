@@ -43,7 +43,7 @@ const p = (params: Record<string, unknown> | null | undefined): Params => {
 };
 
 /**
- * Rewrite bill_number / recorded_bill_number to the number the bills UI shows
+ * Rewrite bill_number and the numbers of other bills to the number the bills UI shows
  * (operatorBillDisplayNumber): an opaque stored handle such as
  * "B5-5be6dfbf-bc1" becomes the sequential id ("358"), so a toast and the
  * bill it names read the same.
@@ -53,6 +53,7 @@ function withOperatorBillNumbers(params: Params): Params {
   for (const [numberKey, idKey] of [
     ["bill_number", "bill_id"],
     ["recorded_bill_number", "recorded_bill_id"],
+    ["open_bill_number", "open_bill_id"],
   ] as const) {
     if (out[numberKey] == null && out[idKey] == null) continue;
     const id = out[idKey] != null ? Number(out[idKey]) : null;
@@ -106,8 +107,9 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded and an interrupted refund
- * set metadata.reason; any other reason keeps the partial-refund copy.
+ * bill, a provider refund that is already recorded, an interrupted refund and
+ * a removed payment whose bill could not be reopened set metadata.reason; any
+ * other reason keeps the partial-refund copy.
  */
 type ReviewReason =
   | "crypto_settlement_failed"
@@ -115,7 +117,8 @@ type ReviewReason =
   | "amount_mismatch"
   | "cancelled_order_refund"
   | "provider_change_recorded"
-  | "refund_interrupted";
+  | "refund_interrupted"
+  | "undo_table_taken";
 
 function reviewReason(v: Params): ReviewReason | null {
   switch (v.reason) {
@@ -125,6 +128,7 @@ function reviewReason(v: Params): ReviewReason | null {
     case "cancelled_order_refund":
     case "provider_change_recorded":
     case "refund_interrupted":
+    case "undo_table_taken":
       return v.reason;
     default:
       return null;
@@ -157,6 +161,10 @@ function recordedHolder(
 
 function refundAmount(v: Params): string {
   return (Number(v.overpaid_cents ?? 0) / 100).toFixed(2);
+}
+
+function missingAmount(v: Params): string {
+  return (Number(v.missing_cents ?? 0) / 100).toFixed(2);
 }
 
 const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
@@ -200,6 +208,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     title: () => "Refund was not finished",
     body: (v) =>
       `A refund on bill${billRef(v)} was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.`,
+  },
+  undo_table_taken: {
+    title: () => "Payment removed from a closed bill",
+    body: (v) =>
+      `A payment on bill${billRef(v)} was removed because it should not have counted, so ${missingAmount(v)} is missing. The bill stays closed because bill #${v.open_bill_number ?? ""} is already open at the same place. If the guest still owes the money, add it to a bill that is open.`,
   },
 };
 
@@ -245,6 +258,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente aún no tenga su dinero. Reembolsa el pago otra vez desde la cuenta: Payverge pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisa el pago en el panel del proveedor y reembólsalo allí.`,
   },
+  undo_table_taken: {
+    title: () => "Se quitó un pago de una cuenta cerrada",
+    body: (v) =>
+      `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar, así que faltan ${missingAmount(v)}. La cuenta sigue cerrada porque la cuenta #${v.open_bill_number ?? ""} ya está abierta en el mismo lugar. Si el cliente todavía debe ese dinero, hay que sumarlo a una cuenta abierta.`,
+  },
 };
 
 const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
@@ -278,6 +296,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
   },
+  undo_table_taken: REVIEW_ES.undo_table_taken,
 };
 
 const PARTIAL_REFUND_ES: AlertCopy = {

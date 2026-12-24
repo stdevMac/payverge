@@ -1746,7 +1746,7 @@ func UpdateBill(c *gin.Context) {
 
 	beforeSubtotal := bill.Subtotal
 	beforeTotal := bill.TotalAmount
-	req.Items = preserveBundleOccurrences(req.Items, existingItems)
+	database.FillSnapshotOnlyFields(req.Items, existingItems)
 
 	// Normalize every line through the shared line-subtotal rule (options
 	// included; bundle children stay $0), then ApplyBillTotals for tax/service.
@@ -1799,21 +1799,6 @@ func UpdateBill(c *gin.Context) {
 		"bill":  bill,
 		"items": req.Items,
 	})
-}
-
-func preserveBundleOccurrences(items, existingItems []database.BillItem) []database.BillItem {
-	occurrenceByID := make(map[string]string, len(existingItems))
-	for _, item := range existingItems {
-		if item.BundleOccurrenceID != "" {
-			occurrenceByID[item.ID] = item.BundleOccurrenceID
-		}
-	}
-	for i := range items {
-		if items[i].BundleOccurrenceID == "" {
-			items[i].BundleOccurrenceID = occurrenceByID[items[i].ID]
-		}
-	}
-	return items
 }
 
 // AddBillItem adds an item to an existing bill

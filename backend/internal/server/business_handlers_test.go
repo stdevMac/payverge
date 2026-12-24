@@ -618,14 +618,17 @@ func TestPromotionLinesToBillItemsPreservesBundleOccurrence(t *testing.T) {
 	require.Equal(t, 15.0, subtotal)
 }
 
-func TestPreserveBundleOccurrencesRestoresMetadataOmittedByClient(t *testing.T) {
+func TestFillSnapshotOnlyFieldsRestoresMetadataOmittedByClient(t *testing.T) {
 	existing := []database.BillItem{
 		{ID: "parent", BundleOccurrenceID: "occurrence-a"},
 		{ID: "child", BundleOccurrenceID: "occurrence-a"},
+		{ID: "merged", DiscountGroup: "bill:7"},
 	}
-	incoming := []database.BillItem{{ID: "parent"}, {ID: "child"}, {ID: "new-item"}}
+	got := []database.BillItem{{ID: "parent"}, {ID: "child"}, {ID: "new-item"}, {ID: "merged"}}
 
-	got := preserveBundleOccurrences(incoming, existing)
+	database.FillSnapshotOnlyFields(got, existing)
+	require.Equal(t, "bill:7", got[3].DiscountGroup)
+	require.Empty(t, got[2].DiscountGroup)
 	require.Equal(t, "occurrence-a", got[0].BundleOccurrenceID)
 	require.Equal(t, "occurrence-a", got[1].BundleOccurrenceID)
 	require.Empty(t, got[2].BundleOccurrenceID)

@@ -3829,3 +3829,33 @@ cd backend
 go test ./internal/services/print -run '^$' -bench 'PrintEnqueue|IdleSweep' -benchmem -benchtime 1000x -count=3 -cpu 4
 go test ./internal/services -run '^$' -bench PluginNotificationWorkerProcessDue -benchmem -count=3 -cpu 4
 ```
+
+## Double payments, receipts and waiting tickets (after 1.1.0, 2026-12-24)
+
+An online payment of a split share now checks, under the bill lock, whether somebody else
+already paid the share. That is two narrow reads (the share, and a count of other payments
+of it), and nothing for a payment without a share. A double payment is about 40% faster,
+because the bill is no longer paid and reopened. A bill settled without a payment also
+stores its receipt in the same transaction (about 80 µs), without looking for a printer. The
+print sweep reads the order status of each ticket that waits for a printer (about 20 µs a
+ticket); the idle sweep is unchanged.
+
+SQLite, `-count=3`, macOS arm64, 8 threads (shared machine, `-cpu 4`). "Before" is 1.1.0 for
+the payments, the old `worker.go` through `go test -overlay` for the sweeps, and the
+settlement without the receipt hook for the last row.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `UpdateBillPaymentStatus/whole_bill` | 590,337–603,536 | 581,140–605,176 | 462,742–494,619 → 462,688–494,699 | 3,069–3,071 → 3,069–3,072 |
+| `UpdateBillPaymentStatus/split_share` | 614,453–698,086 | 651,388–727,921 | 586,107–586,304 → 601,638–601,707 | 3,369–3,370 → 3,572 |
+| `UpdateBillPaymentStatus/double_payment` | 399,304–420,775 | 239,166–282,265 | 250,964–250,999 → 155,382–155,490 | 2,549–2,550 → 1,431–1,432 |
+| `RetryWorkerIdleSweep` | 97,948–100,998 | 97,951–102,337 | 70,308–70,584 → 70,309–70,589 | 672–673 → 672–673 |
+| `RetryWorkerWaitingTickets` (16 tickets) | 3,077,149–3,353,658 | 3,327,895–3,880,587 | 2,606,928–2,660,576 → 2,758,301–2,812,082 | 22,478–22,482 → 23,492–23,494 |
+| `SettleWithoutPayment` | 527,224–567,542 | 613,824–628,446 | 390,265–390,872 → 433,322–433,554 | 2,797–2,800 → 3,265 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench UpdateBillPaymentStatus -benchmem -benchtime 500x -count=3 -cpu 4
+go test ./internal/services/print -run '^$' -bench RetryWorker -benchmem -benchtime 300x -count=3 -cpu 4
+go test ./internal/services/paidreceipt -run '^$' -bench SettleWithoutPayment -benchmem -benchtime 200x -count=3 -cpu 4
+```

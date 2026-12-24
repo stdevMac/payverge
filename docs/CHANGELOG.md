@@ -6,6 +6,31 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixes
+
+- **Two guests paying the same split share.** The second payment no longer counts
+  towards the bill, not even for a moment. Before, it could fill the bill: the
+  automatic invoice was issued too early, and the last guest's own payment could be
+  refunded. The second payment is still refunded automatically.
+- **Removing a payment from a closed bill.** When Payverge takes a double payment off
+  a bill and the table or counter already has a new one, the old bill stays closed, as
+  before. Staff now get an alert that names both bills and the missing amount. Before,
+  nothing said that money was missing.
+- **Receipts.** A bill that becomes paid because an order was approved or cancelled,
+  with no new payment, now prints its receipt within seconds.
+- **Offers on merged bills.** Changing or removing a dish after a merge no longer
+  applies an offer twice or to the dishes of the other bill. Bills merged before this
+  version keep the old behaviour: check their total before the guests pay.
+- **Late kitchen tickets.** A ticket that had to wait for a printer is dropped once its
+  order is ready or served. After an upgrade from 1.0.3, such a ticket could still
+  print.
+- **Old login codes and password emails.** Codes and links queued by 1.0.3 are no longer
+  sent once they stopped working: after 10 minutes for a staff login code, 1 hour for a
+  password reset and 24 hours for an email confirmation. No email is sent more than 24
+  hours after it was queued.
+
 ## [1.1.0](https://github.com/stdevMac/payverge/compare/v1.0.3...v1.1.0) (2026-12-24)
 
 This release is mostly about getting everyday service right: bills, payments,

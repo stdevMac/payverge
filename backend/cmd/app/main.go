@@ -62,6 +62,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/services/marketing"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
+	"github.com/stdevmac/payverge/backend/internal/services/paidreceipt"
 	printsvc "github.com/stdevmac/payverge/backend/internal/services/print"
 	"github.com/stdevmac/payverge/backend/internal/services/reorgwatch"
 	"github.com/stdevmac/payverge/backend/internal/spaces/scan"
@@ -1303,6 +1304,9 @@ func main() {
 	database.SetBillPaidInTxHook(func(tx *gorm.DB, bill *database.Bill, paymentID, altPaymentID *uint) error {
 		return fiscal.EnqueueIssueJobInTx(tx, bill, paymentID, altPaymentID, "system")
 	})
+	// Payment handlers queue the receipt of the bill they settle. An approval or
+	// a cancellation that settles one has no payment handler.
+	database.SetBillPaidWithoutPaymentHook(paidreceipt.QueueInSettlement)
 
 	// Bills that become paid without a new payment get their visit and loyalty
 	// points right away too. crm imports server, so the recorder is injected.

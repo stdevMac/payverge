@@ -1,6 +1,7 @@
 // Package paidreceipt owns the non-blocking receipt side effect for a bill's
-// transition to paid. Payment handlers call this operation instead of talking
-// to the print queue directly.
+// transition to paid. Payment handlers call HandleBillPaid instead of talking
+// to the print queue directly; a settlement without a payment queues the receipt
+// in its own transaction (QueueInSettlement).
 package paidreceipt
 
 import (
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -55,7 +57,9 @@ func (s *Service) HandleBillPaid(ctx context.Context, bill *database.Bill, sourc
 		return result, fmt.Errorf("paid receipt queue unavailable")
 	}
 
-	job, err := printsvc.NewService(s.db).Enqueue(ctx, printsvc.EnqueueParams{
+	started := time.Now()
+	queue := printsvc.NewService(s.db)
+	job, err := queue.Enqueue(ctx, printsvc.EnqueueParams{
 		BusinessID: bill.BusinessID,
 		Kind:       database.PrintJobKindReceipt,
 		SourceType: "bill",
@@ -66,8 +70,15 @@ func (s *Service) HandleBillPaid(ctx context.Context, bill *database.Bill, sourc
 	result.Job = job
 	if err != nil {
 		result.State = StateManualPrintRequired
-		s.raiseManualRecoveryAlert(ctx, bill, source, err)
+		s.logManualRecoveryAlert(ctx, bill, source, err)
 		return result, err
+	}
+	if job.Status == database.PrintJobStatusPending && job.CreatedAt.Before(started) {
+		// The settlement queued it (QueueInSettlement). Print it now instead of on
+		// the next sweep of the retry worker, which takes over if this fails.
+		if routed, err := queue.Reroute(ctx, job.ID, "system"); err == nil {
+			job, result.Job = routed, routed
+		}
 	}
 
 	switch job.Status {
@@ -76,7 +87,7 @@ func (s *Service) HandleBillPaid(ctx context.Context, bill *database.Bill, sourc
 	case database.PrintJobStatusFailedRetryable, database.PrintJobStatusFailedPermanent:
 		result.State = StateManualPrintRequired
 		printErr := fmt.Errorf("receipt print job entered %s", job.Status)
-		s.raiseManualRecoveryAlert(ctx, bill, source, printErr)
+		s.logManualRecoveryAlert(ctx, bill, source, printErr)
 		return result, printErr
 	default:
 		result.State = StateQueued
@@ -84,10 +95,36 @@ func (s *Service) HandleBillPaid(ctx context.Context, bill *database.Bill, sourc
 	return result, nil
 }
 
-func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.Bill, source string, enqueueErr error) {
-	if s == nil || s.db == nil || bill == nil {
+// QueueInSettlement queues the receipt of a bill that became paid without a
+// payment, inside the transaction that settles it. A failure never undoes the
+// settlement: it is rolled back to a savepoint and staff are told to print the
+// receipt themselves.
+func QueueInSettlement(tx *gorm.DB, bill *database.Bill) {
+	if bill == nil || bill.PaidAmount <= 0 || bill.TotalAmount <= 0 {
+		return // nothing was sold
+	}
+	ctx := context.Background()
+	err := tx.Transaction(func(sp *gorm.DB) error {
+		return printsvc.NewService(sp).QueueReceiptTx(ctx, sp, bill.BusinessID, bill.ID)
+	})
+	if err == nil {
 		return
 	}
+	log.Printf("queue receipt of bill %d settled without a payment failed: %v", bill.ID, err)
+	if alertErr := tx.Transaction(func(sp *gorm.DB) error {
+		return NewService(sp).raiseManualRecoveryAlert(ctx, bill, "settled_without_payment", err)
+	}); alertErr != nil {
+		log.Printf("raise paid-receipt manual recovery alert for bill %d failed: %v", bill.ID, alertErr)
+	}
+}
+
+func (s *Service) logManualRecoveryAlert(ctx context.Context, bill *database.Bill, source string, enqueueErr error) {
+	if err := s.raiseManualRecoveryAlert(ctx, bill, source, enqueueErr); err != nil {
+		log.Printf("raise paid-receipt manual recovery alert for bill %d failed: %v", bill.ID, err)
+	}
+}
+
+func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.Bill, source string, enqueueErr error) error {
 	source = strings.TrimSpace(source)
 	if source == "" {
 		source = "paid_transition"
@@ -109,7 +146,5 @@ func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.B
 			"queue_error":       enqueueErr.Error(),
 		},
 	})
-	if err != nil {
-		log.Printf("raise paid-receipt manual recovery alert for bill %d failed: %v", bill.ID, err)
-	}
+	return err
 }

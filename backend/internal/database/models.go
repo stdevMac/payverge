@@ -682,7 +682,11 @@ type BillItem struct {
 	// component rows. Snapshot-only: bill reads merge it back into relational
 	// rows by item ID before a normal mutation rebuilds the JSON snapshot.
 	BundleOccurrenceID string `gorm:"-" json:"bundle_occurrence_id,omitempty"`
-	SourceOfferID      *uint  `json:"source_offer_id,omitempty"`
+	// DiscountGroup keeps the lines without an order that came from another bill
+	// in a merge apart, so that each offer still covers only the dishes of its
+	// own bill. Snapshot-only, like BundleOccurrenceID.
+	DiscountGroup string `gorm:"-" json:"discount_group,omitempty"`
+	SourceOfferID *uint  `json:"source_offer_id,omitempty"`
 	// OrderID links a bill item back to the approved order that added it, so that
 	// cancelling that order can remove exactly its items and recompute the bill.
 	// NULL for items added directly (not via an order). See settleBillTx.
