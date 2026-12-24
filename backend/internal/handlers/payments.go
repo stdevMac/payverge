@@ -2851,7 +2851,8 @@ func (h *PaymentHandler) sendPaymentCompletionEmails(bill *database.Bill, custom
 	currency := database.BusinessBillingCurrency(business)
 
 	// Build structured items for the receipt template (engine escapes each field).
-	receiptItems := receiptEmailItems(items, currency)
+	receiptItems := append(receiptEmailItems(items, currency),
+		receiptEmailCharges(h.db.GetGorm(), bill.ID, currency, language)...)
 
 	// Send payment receipt email
 	if err := emails.EmailServerInstance.ForReceipt(bill.BusinessID, bill.ID).SendPaymentReceiptEmail(

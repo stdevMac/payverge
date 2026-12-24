@@ -5,8 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/money"
+	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 )
 
 // i18n Batch C (C2-lite): formatting helpers for the guest payment-receipt /
@@ -76,6 +80,49 @@ func receiptEmailItems(items []database.BillItem, currency string) []map[string]
 			"quantity":   item.Quantity,
 			"line_total": receiptEmailMoney(lineCents, currency),
 		})
+	}
+	return lines
+}
+
+// receiptEmailCharges returns the lines that lead from the items to the bill
+// total: tax, service fee, delivery fee, driver tip and points discount, each
+// only when there is one. Best-effort: without them the receipt still has its
+// items and total.
+func receiptEmailCharges(db *gorm.DB, billID uint, currency, language string) []map[string]interface{} {
+	var bill database.Bill
+	if err := db.Select("id", "subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents", "total_amount").
+		First(&bill, billID).Error; err != nil {
+		logger.Logger.Warnf("Receipt email charges for bill %d: %v", billID, err)
+		return nil
+	}
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	var fee, tip int64
+	if bill.TotalAmount > database.NetBillTotalCents(gross, bill.LoyaltyDiscountCents) {
+		var delivery database.DeliveryOrder
+		if err := db.Select("id", "delivery_fee", "driver_tip").Where("bill_id = ?", billID).
+			Order("id DESC").Limit(1).Find(&delivery).Error; err != nil {
+			logger.Logger.Warnf("Receipt email delivery charges for bill %d: %v", billID, err)
+		}
+		fee, tip = database.SplitDeliveryCharges(&bill, delivery.DeliveryFee, delivery.DriverTip)
+	}
+	var discount int64
+	if bill.LoyaltyDiscountCents > 0 {
+		discount = max(gross+fee+tip-bill.TotalAmount, 0)
+	}
+	taxLabel, serviceLabel, feeLabel, tipLabel, loyaltyLabel := formatters.ChargeLabels(language)
+	var lines []map[string]interface{}
+	for _, charge := range []struct {
+		label string
+		cents int64
+	}{
+		{taxLabel, bill.TaxAmount}, {serviceLabel, bill.ServiceFeeAmount},
+		{feeLabel, fee}, {tipLabel, tip}, {loyaltyLabel, -discount},
+	} {
+		if charge.cents != 0 {
+			lines = append(lines, map[string]interface{}{
+				"name": charge.label, "quantity": "", "line_total": receiptEmailMoney(charge.cents, currency),
+			})
+		}
 	}
 	return lines
 }
