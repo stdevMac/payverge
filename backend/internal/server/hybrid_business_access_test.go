@@ -111,6 +111,37 @@ func TestHybridAuth_PlatformAdminCanGetListedDemoBusiness(t *testing.T) {
 		"admin impersonate must receive the full owner record, not the public projection")
 }
 
+// The dashboard opens a venue by slug, and the venue list includes suspended
+// ones, so the slug must resolve like the numeric id and reach the lock notice.
+func TestHybridAuth_OwnerOpensSuspendedVenueBySlug(t *testing.T) {
+	gdb := setupHybridBusinessAccessDB(t)
+	ownerID := uint(8)
+	biz := &database.Business{BusinessId: "suspended-cafe", Name: "Suspended Cafe", OwnerAddress: "0xowner8", UserID: &ownerID, IsActive: true}
+	require.NoError(t, gdb.Create(biz).Error)
+	require.NoError(t, gdb.Model(biz).Update("is_active", false).Error)
+	owner := issueInsideUserToken(t, ownerID, "owner@example.com", string(structs.RoleUser))
+
+	for _, identifier := range []string{biz.BusinessId, fmt.Sprint(biz.ID)} {
+		w := performHybridGetBusiness(t, owner, identifier)
+		require.Equal(t, http.StatusOK, w.Code, "%s: %s", identifier, w.Body.String())
+		assert.Contains(t, w.Body.String(), `"is_active":false`)
+	}
+
+	stranger := issueInsideUserToken(t, 99, "stranger@example.com", string(structs.RoleUser))
+	require.Equal(t, http.StatusForbidden, performHybridGetBusiness(t, stranger, biz.BusinessId).Code)
+
+	// Operator actions stay locked.
+	router := gin.New()
+	router.Use(HybridAuthenticationMiddleware())
+	router.PUT("/api/v1/inside/businesses/:id", RequireOperationalBusiness(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/inside/businesses/"+biz.BusinessId, nil)
+	req.Header.Set("Authorization", "Bearer "+owner)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "business_suspended")
+}
+
 // BenchmarkHybridAuthGetBusiness is a Backend Performance Gate probe for the
 // hybrid middleware + GET /inside/businesses/:id hot path after the shared
 // list/open rule. Compare with BenchmarkGetBusinessAuthScope for the loader.

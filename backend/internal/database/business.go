@@ -190,10 +190,12 @@ func GetBusinessByID(id uint) (*Business, error) {
 	return &business, nil
 }
 
-// GetBusinessByBusinessId retrieves a business by its BusinessId string
+// GetBusinessByBusinessId retrieves a business by its BusinessId string. Like
+// GetBusinessByID it also returns inactive ones: the owner of a suspended venue
+// must reach its lock notice. Callers that need an open venue check the lock.
 func GetBusinessByBusinessId(businessId string) (*Business, error) {
 	var business Business
-	if err := db.Where("business_id = ? AND is_active = ?", businessId, true).First(&business).Error; err != nil {
+	if err := db.Where("business_id = ?", businessId).First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("business not found")
 		}
@@ -243,9 +245,8 @@ var businessAuthScopeColumns = []string{
 
 // GetBusinessAuthScopeByIdOrBusinessId is a column-narrowed sibling of
 // GetBusinessByIdOrBusinessId for the auth middleware hot path. It resolves the
-// business by the SAME rules — numeric identifier → by primary key (no is_active
-// filter, matching GetBusinessByID); non-numeric → by business_id slug with
-// is_active = true (matching GetBusinessByBusinessId) — but projects only
+// business by the SAME rules — numeric identifier → by primary key; non-numeric →
+// by business_id slug; neither filters on is_active — but projects only
 // businessAuthScopeColumns instead of hydrating the full ~94-column row
 // (jsonb onboarding_state, text blobs, all Stripe IDs) on every authenticated
 // business-scoped request.
@@ -261,9 +262,9 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 		}
 		return &business, nil
 	}
-	// Slug path mirrors GetBusinessByBusinessId: business_id + is_active = true.
+	// Slug path mirrors GetBusinessByBusinessId.
 	if err := db.Select(businessAuthScopeColumns).
-		Where("business_id = ? AND is_active = ?", identifier, true).
+		Where("business_id = ?", identifier).
 		First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("business not found")

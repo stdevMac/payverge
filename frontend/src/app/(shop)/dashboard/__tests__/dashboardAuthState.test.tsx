@@ -99,8 +99,9 @@ describe("dashboard auth states", () => {
     mockSearchParams = new URLSearchParams();
   });
 
-  it("sends a signed-in operator with exactly one venue straight to its dashboard", async () => {
-    const business = { id: 42, business_id: "acme-bistro", name: "Acme Bistro" };
+  // A suspended venue opens too: its dashboard explains the lock.
+  it.each([true, false])("sends a signed-in operator with exactly one venue (is_active=%s) straight to its dashboard", async (is_active) => {
+    const business = { id: 42, business_id: "acme-bistro", name: "Acme Bistro", is_active };
     mockGetMyBusinesses.mockResolvedValue([business]);
 
     renderDashboard();
