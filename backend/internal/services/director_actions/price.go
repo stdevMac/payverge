@@ -181,7 +181,7 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 func nameList(names []string) string {
 	const limit = 10
 	if len(names) > limit {
-		return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
+		return fmt.Sprintf("%s (+%d)", strings.Join(names[:limit], ", "), len(names)-limit)
 	}
 	return strings.Join(names, ", ")
 }

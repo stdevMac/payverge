@@ -87,3 +87,18 @@ describe("L4-18 proposal summary + warnings localization", () => {
     ).toBe("Preview of 1 item.");
   });
 });
+
+describe("price proposal warnings that name items", () => {
+  const echo = (key: string, params?: Record<string, string | number>) =>
+    `${key}|${params?.items ?? ""}`;
+  // The texts are the ones director_actions/price.go writes.
+  it.each([
+    ["Free items were left out: Agua, Pan.", "proposal.warnings.freeItems|Agua, Pan"],
+    [
+      "The change is too small for these prices, so they stay the same: Dulce (+2).",
+      "proposal.warnings.unchangedPrices|Dulce (+2)",
+    ],
+  ])("%s", (warning, expected) => {
+    expect(localizedProposalWarning(warning, "es", echo)).toBe(expected);
+  });
+});
