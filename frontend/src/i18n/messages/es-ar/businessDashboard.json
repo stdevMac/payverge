@@ -1447,11 +1447,12 @@
     "overview": {
       "kpi": {
         "collectionGapHint": "Saldo pendiente de cuentas creadas en este rango de fechas (abiertas, parciales, abandonadas o cerradas) — facturado menos cobrado",
-        "collectionGapScope": "Pendientes de cobro es al cierre del {end} y lista saldos pendientes, incluidas cuentas anteriores al {start}."
+        "collectionGapScope": "No incluye cuentas anteriores al {start}. Pendientes de cobro muestra su total al cierre del {end}."
       }
     },
     "outstanding": {
-      "asOf": "Al cierre del {end} — saldos pendientes, incluidas cuentas anteriores a este rango."
+      "carriedOver": "Cuentas sin pagar anteriores al {start}: {count}, {amount} en total. Para verlas en la lista, elegí una fecha de inicio anterior.",
+      "asOf": "Al cierre del {end}: cuentas sin pagar creadas en este rango. Las cuentas anteriores a este rango solo se suman, no se listan."
     },
     "discardConfirm": {
       "entry": {
@@ -1568,6 +1569,13 @@
     "receiptDetail": {
       "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}.",
       "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Esperá a que se autorice y revisá la factura."
+    },
+    "errors": {
+      "reportingDateRangeTooLong": "Elegí un rango de 400 días o menos.",
+      "currencyUnknown": "No se pudo cargar la moneda de este local, así que no se pueden crear entradas ni nóminas. Recargá la página para intentarlo de nuevo."
+    },
+    "reports": {
+      "printFailed": "No se pudo abrir el diálogo de impresión. Intentá de nuevo."
     }
   },
   "menuBuilder": {

@@ -4742,7 +4742,7 @@
         "netProfitLoss": "Ganancia / pérdida neta",
         "collectionGap": "Brecha de cobro",
         "collectionGapHint": "Saldo pendiente de cuentas creadas en este rango de fechas (abiertas, parciales, abandonadas o cerradas) — facturado menos cobrado",
-        "collectionGapScope": "Pendientes de cobro es al cierre del {end} y lista saldos pendientes, incluidas cuentas anteriores al {start}.",
+        "collectionGapScope": "No incluye cuentas anteriores al {start}. Pendientes de cobro muestra su total al cierre del {end}.",
         "netIncludesEstimatedCogs": "Incluye costo de insumos estimado de platos con receta",
         "netCogsCaveat": "Incluye costo de insumos estimado de solo el {coverage}% de ventas con recetas — trata el neto como orientativo hasta completar inventario/recetas",
         "netCogsCaveatUnknown": "Incluye costo de insumos estimado con cobertura parcial de recetas — trata el neto como orientativo hasta completar inventario/recetas",
@@ -5308,7 +5308,11 @@
       "saveEntry": "No se pudo guardar la entrada.",
       "savePayroll": "No se pudo guardar la nómina.",
       "markPaid": "No se pudo marcar la nómina como pagada.",
-      "reportingDateRangeInvalid": "La fecha de fin del reporte debe ser igual o posterior a la fecha de inicio."
+      "reportingDateRangeInvalid": "La fecha de fin del reporte debe ser igual o posterior a la fecha de inicio.",
+      "reportingDateRangeTooLong": "Elige un rango de 400 días o menos.",
+      "loadSummary": "No se pudieron cargar los totales contables.",
+      "retry": "Reintentar",
+      "currencyUnknown": "No se pudo cargar la moneda de este local, así que no se pueden crear entradas ni nóminas. Recarga la página para intentarlo de nuevo."
     },
     "warnings": {
       "title": "Advertencias contables",
@@ -5393,7 +5397,21 @@
         "current": "Actual",
         "previous": "Anterior",
         "delta": "Variación"
-      }
+      },
+      "sections": {
+        "revenue": "Ingresos",
+        "costs": "Costos",
+        "net": "Resultado"
+      },
+      "lines": {
+        "revenue": "Ingresos (reconocidos)",
+        "otherIncome": "Otros ingresos",
+        "cogs": "CMV (costo de comida)",
+        "labor": "Mano de obra (nómina pagada)",
+        "opex": "Gastos operativos",
+        "net": "Resultado neto"
+      },
+      "printFailed": "No se pudo abrir el diálogo de impresión. Inténtalo de nuevo."
     },
     "recurring": {
       "title": "Asientos recurrentes",
@@ -5421,12 +5439,13 @@
         "nextRun": "Próxima ejecución"
       },
       "retry": "Reintentar",
-      "deleteError": "No se pudo eliminar la plantilla."
+      "deleteError": "No se pudo eliminar la plantilla.",
+      "nextOn": "próxima: {date}"
     },
     "outstanding": {
       "title": "Pendientes de cobro",
       "count": "{count} pendientes",
-      "asOf": "Al cierre del {end} — saldos pendientes, incluidas cuentas anteriores a este rango.",
+      "asOf": "Al cierre del {end}: cuentas sin pagar creadas en este rango. Las cuentas anteriores a este rango solo se suman, no se listan.",
       "loading": "Cargando…",
       "loadError": "No se pudieron cargar las cuentas pendientes.",
       "empty": "No hay saldos pendientes al cierre de este período.",
@@ -5436,7 +5455,9 @@
       "age": "Antigüedad",
       "ageDays": "{days}d",
       "viewError": "No se pudo abrir esta cuenta.",
-      "loadingBill": "Cargando cuenta…"
+      "loadingBill": "Cargando cuenta…",
+      "carriedOver": "Cuentas sin pagar anteriores al {start}: {count}, {amount} en total. Para verlas en la lista, elige una fecha de inicio anterior.",
+      "emptyInRange": "No hay cuentas sin pagar creadas en este rango."
     },
     "attachments": {
       "title": "Adjuntos",

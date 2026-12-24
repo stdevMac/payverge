@@ -15,8 +15,11 @@ import {
 export default function ManageCategoriesPanel({
   businessId,
   t,
+  onChanged,
 }: {
   businessId: string;
+  /** Called after a category was added, archived or restored. */
+  onChanged?: () => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
@@ -58,6 +61,7 @@ export default function ManageCategoriesPanel({
       });
       setKey("");
       setLabel("");
+      onChanged?.();
       await load();
     } catch {
       setError(t("categories.createError"));
@@ -71,6 +75,7 @@ export default function ManageCategoriesPanel({
       await accountingApi.updateAccountingCategory(businessId, row.id, {
         active,
       });
+      onChanged?.();
       await load();
     } catch {
       setError(t("categories.updateError"));

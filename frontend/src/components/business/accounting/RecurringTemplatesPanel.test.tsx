@@ -50,9 +50,9 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     return control;
   }
 
-  it("uses category Select and posts notes/reference/currency", async () => {
+  it("uses category Select and posts notes and reference, leaving the currency to the server", async () => {
     render(
-      <RecurringTemplatesPanel businessId="42" currency="ARS" t={(k) => k} />,
+      <RecurringTemplatesPanel businessId="42" currency="ARS" locale="en" t={(k) => k} />,
     );
 
     fireEvent.click(screen.getByText("recurring.manage"));
@@ -93,11 +93,11 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     expect(payload).toMatchObject({
       description: "Monthly rent",
       amount: 1200,
-      currency: "ARS",
       notes: "Lease building A",
       reference: "INV-9",
       category: "rent",
     });
+    expect(payload).not.toHaveProperty("currency");
   });
 
   const row = {
@@ -115,7 +115,7 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
 
   it("offers a retry after a failed load instead of saying there are none", async () => {
     listTemplates.mockRejectedValueOnce(new Error("down"));
-    render(<RecurringTemplatesPanel businessId="42" t={(k) => k} />);
+    render(<RecurringTemplatesPanel businessId="42" currency="USD" locale="en" t={(k) => k} />);
     fireEvent.click(screen.getByText("recurring.manage"));
     const retry = await screen.findByTestId("recurring-retry");
     expect(screen.getByText("recurring.loadError")).toBeInTheDocument();
@@ -130,16 +130,35 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     (accountingApi.deleteRecurringTemplate as jest.Mock).mockRejectedValue(
       new Error("nope"),
     );
-    render(<RecurringTemplatesPanel businessId="42" t={(k) => k} />);
+    render(<RecurringTemplatesPanel businessId="42" currency="USD" locale="en" t={(k) => k} />);
     fireEvent.click(screen.getByText("recurring.manage"));
     fireEvent.click(await screen.findByTestId("recurring-delete-5"));
     expect(await screen.findByText("recurring.deleteError")).toBeInTheDocument();
   });
 
+  it("shows cadence and next date in the operator's language", async () => {
+    listTemplates.mockResolvedValue([{ ...row, cadence: "weekly" }]);
+    render(
+      <RecurringTemplatesPanel
+        businessId="42"
+        currency="USD"
+        locale="es"
+        t={(k, params) => (params ? `${k} ${params.date}` : k)}
+      />,
+    );
+    fireEvent.click(screen.getByText("recurring.manage"));
+    const item = await screen.findByTestId("recurring-row-5");
+    // The calendar day itself, in any device timezone.
+    expect(item).toHaveTextContent(
+      /entryForm\.cadenceWeekly · recurring\.nextOn 1 abr 2026/,
+    );
+    expect(item).not.toHaveTextContent("weekly ·");
+  });
+
   it("is read-only without financial:write", async () => {
     listTemplates.mockResolvedValue([row]);
     render(
-      <RecurringTemplatesPanel businessId="42" t={(k) => k} canWrite={false} />,
+      <RecurringTemplatesPanel businessId="42" currency="USD" locale="en" t={(k) => k} canWrite={false} />,
     );
     fireEvent.click(screen.getByText("recurring.manage"));
     expect(await screen.findByText(/Monthly rent/)).toBeInTheDocument();

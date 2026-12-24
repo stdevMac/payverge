@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type {
   AccountingSummary,
   ProfitLossStatement,
@@ -24,6 +24,14 @@ jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useTimeseries: jest.fn(),
   useEntries: jest.fn(),
   useProfitLoss: jest.fn(),
+}));
+
+jest.mock("@/api/accounting", () => ({
+  accountingApi: {
+    listAccountingCategories: jest.fn(() =>
+      Promise.resolve({ defaults: [], custom: [] }),
+    ),
+  },
 }));
 
 jest.mock("@/hooks/accounting/useCostHealth", () => ({
@@ -378,6 +386,37 @@ describe("OverviewTab", () => {
     // Non-zero series render sparklines via Metric (all-zero would be suppressed).
     const series = screen.getAllByTestId("metric-series");
     expect(series.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("shows dashes and a retry, not zeros, when the totals did not load", () => {
+    const refetchSummary = jest.fn();
+    const refetchStatement = jest.fn();
+    useSummaryMock.mockReturnValue({
+      data: undefined,
+      isError: true,
+      refetch: refetchSummary,
+    });
+    useProfitLossMock.mockReturnValue({
+      data: undefined,
+      isError: true,
+      refetch: refetchStatement,
+    });
+    renderOverview({ currency: "ARS" });
+
+    expect(document.body.textContent).not.toMatch(/0\.00/);
+    expect(screen.getByTestId("overview-net-pnl")).toHaveTextContent("—");
+    expect(screen.getByTestId("overview-pnl-revenue")).toHaveTextContent("—");
+    fireEvent.click(screen.getByRole("button", { name: "errors.retry" }));
+    expect(refetchSummary).toHaveBeenCalledTimes(1);
+    expect(refetchStatement).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no zeros while the totals are loading either", () => {
+    useSummaryMock.mockReturnValue({ data: undefined, isError: false });
+    useProfitLossMock.mockReturnValue({ data: undefined, isError: false });
+    renderOverview({ currency: "ARS" });
+    expect(document.body.textContent).not.toMatch(/0\.00/);
+    expect(screen.queryByTestId("accounting-load-error")).toBeNull();
   });
 
   it("renders CategoryBreakdown panels from summary income/expense breakdowns", () => {

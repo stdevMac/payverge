@@ -63,7 +63,7 @@ export default function NeedsAttentionStrip({
   const draftCount = draftProbe.data?.total ?? 0;
   const attentionCount = attentionProbe.data?.total ?? 0;
   const collectionGap = summary?.collection_gap ?? 0;
-  const currency = summary?.currency || "USD";
+  const currency = summary?.currency ?? "";
 
   const signals: AttentionSignal[] = [];
 

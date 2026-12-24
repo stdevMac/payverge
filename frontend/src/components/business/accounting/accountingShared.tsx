@@ -47,6 +47,10 @@ export interface AccountingDashboardProps {
   /** Business IANA timezone; threaded into FiscalDashboard so receipt/credential
    *  dates render on the business calendar day, not the operator's device TZ. */
   businessTimezone?: string | null;
+  /** The venue's default currency, in which the ledger is kept. */
+  currency?: string | null;
+  /** Venue name, for printed statements. */
+  businessName?: string | null;
   /** Business address ISO country; gates AFIP identity capture on bill drawers. */
   country?: string | null;
   /**
@@ -93,6 +97,34 @@ export function toIsoDate(value: string, timeZone?: string | null): string {
     resolveBusinessTimeZone(timeZone ?? null),
   ).slice(0, 10);
   return venueDate === value ? noon : `${value}T00:00:00Z`;
+}
+
+/** A failed load with a retry, so that missing totals are never read as zeros. */
+export function LoadErrorBanner({
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      data-testid="accounting-load-error"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+    >
+      <span>{message}</span>
+      <button
+        type="button"
+        className="font-medium underline"
+        onClick={onRetry}
+      >
+        {retryLabel}
+      </button>
+    </div>
+  );
 }
 
 function titleCaseCategory(category: string): string {

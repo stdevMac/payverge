@@ -31,9 +31,9 @@ import {
   accountingPanelTitleClass,
   accountingPrimaryButtonClass,
   accountingSecondaryButtonClass,
-  formatCategoryLabel,
 } from "./accountingShared";
 import { allEntryCategories } from "./categories";
+import { useCategoryLabels } from "./useCategoryLabels";
 import RecurringTemplatesPanel from "./RecurringTemplatesPanel";
 import ManageCategoriesPanel from "./ManageCategoriesPanel";
 import { Paperclip } from "lucide-react";
@@ -88,49 +88,23 @@ export default function EntriesTab({
     entryId: number;
     description: string;
   } | null>(null);
-  // Defaults + custom keys for the category filter (mirrors EntryFormDrawer).
-  const [categoryFilterItems, setCategoryFilterItems] = useState<
-    { key: string; label: string }[]
-  >(() =>
-    allEntryCategories.map((cat) => ({
-      key: cat,
-      label: formatCategoryLabel(cat, t),
-    })),
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    void accountingApi
-      .listAccountingCategories(businessId)
-      .then((res) => {
-        if (cancelled) return;
-        const defaults = (res.defaults || []).map((d) => ({
-          key: d.key,
-          label: d.label || formatCategoryLabel(d.key, t),
-        }));
-        const customs = (res.custom || [])
-          .filter((c) => c.active !== false)
-          .map((c) => ({
-            key: c.key,
-            label: c.label || c.key,
-          }));
-        const byKey = new Map<string, string>();
-        for (const cat of allEntryCategories) {
-          byKey.set(cat, formatCategoryLabel(cat, t));
-        }
-        for (const d of defaults) byKey.set(d.key, d.label);
-        for (const c of customs) byKey.set(c.key, c.label);
-        setCategoryFilterItems(
-          Array.from(byKey.entries()).map(([key, label]) => ({ key, label })),
-        );
-      })
-      .catch(() => {
-        /* keep hardcoded defaults */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [businessId, t]);
+  const {
+    custom: customCategories,
+    labelFor,
+    reload: reloadCategories,
+  } = useCategoryLabels(businessId, t);
+  // Built-in + active custom categories. A key shared by both is listed once,
+  // under its built-in name.
+  const categoryFilterItems = useMemo(() => {
+    const keys = [
+      ...allEntryCategories,
+      ...customCategories.filter((c) => c.active !== false).map((c) => c.key),
+    ];
+    return Array.from(new Set(keys)).map((key) => ({
+      key,
+      label: labelFor(key),
+    }));
+  }, [customCategories, labelFor]);
 
   // Debounce search into `q` (250ms).
   useEffect(() => {
@@ -295,7 +269,7 @@ export default function EntriesTab({
         key: "category",
         header: t("entries.table.category"),
         hideBelow: "md",
-        render: (e) => formatCategoryLabel(e.category, t),
+        render: (e) => labelFor(e.category, e.entry_type),
       },
       {
         key: "type",
@@ -343,7 +317,7 @@ export default function EntriesTab({
         ),
       },
     ],
-    [t, locale, currency],
+    [t, locale, currency, labelFor],
   );
 
   const selectClassNames = {
@@ -358,10 +332,15 @@ export default function EntriesTab({
         businessId={businessId}
         currency={currency}
         canWrite={canWrite}
+        locale={locale}
         t={t}
       />
       {canWrite ? (
-        <ManageCategoriesPanel businessId={businessId} t={t} />
+        <ManageCategoriesPanel
+          businessId={businessId}
+          t={t}
+          onChanged={reloadCategories}
+        />
       ) : null}
       <PremiumPanel className={accountingPanelClass} withTexture={false}>
         <div className={accountingPanelHeaderClass}>
@@ -561,6 +540,11 @@ export default function EntriesTab({
         businessId={businessId}
         locale={locale}
         currency={currency}
+        categoryLabel={
+          selectedEntry
+            ? labelFor(selectedEntry.category, selectedEntry.entry_type)
+            : undefined
+        }
         canWrite={canWrite}
         onClose={() => setSelectedEntry(null)}
         onDuplicate={(entry) => {

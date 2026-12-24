@@ -4742,7 +4742,7 @@
         "netProfitLoss": "Net profit / loss",
         "collectionGap": "Collection gap",
         "collectionGapHint": "Remaining due on checks created in this date range (open, partial, abandoned, or closed) — billed minus collected",
-        "collectionGapScope": "Outstanding is as of {end} and lists remaining balances, including checks from before {start}.",
+        "collectionGapScope": "Checks from before {start} are not included. Outstanding shows their total as of {end}.",
         "netIncludesEstimatedCogs": "Includes estimated food cost from recipe-mapped dishes",
         "netCogsCaveat": "Includes estimated food cost from only {coverage}% of sales with recipes — treat net as directional until inventory/recipes are complete",
         "netCogsCaveatUnknown": "Includes estimated food cost from partial recipe coverage — treat net as directional until inventory/recipes are complete",
@@ -5308,7 +5308,11 @@
       "saveEntry": "Failed to save entry.",
       "savePayroll": "Failed to save payroll run.",
       "markPaid": "Failed to mark payroll run paid.",
-      "reportingDateRangeInvalid": "Reporting end date must be on or after the start date."
+      "reportingDateRangeInvalid": "Reporting end date must be on or after the start date.",
+      "reportingDateRangeTooLong": "Choose a range of 400 days or less.",
+      "loadSummary": "Could not load the accounting totals.",
+      "retry": "Try again",
+      "currencyUnknown": "The currency of this venue could not be loaded, so new entries and payroll are turned off. Reload the page to try again."
     },
     "warnings": {
       "title": "Accounting warnings",
@@ -5393,7 +5397,21 @@
         "current": "Current",
         "previous": "Previous",
         "delta": "Delta"
-      }
+      },
+      "sections": {
+        "revenue": "Income",
+        "costs": "Costs",
+        "net": "Result"
+      },
+      "lines": {
+        "revenue": "Revenue (recognized)",
+        "otherIncome": "Other income",
+        "cogs": "COGS (food cost)",
+        "labor": "Labor (paid payroll)",
+        "opex": "Operating expenses",
+        "net": "Net profit / loss"
+      },
+      "printFailed": "Could not open the print dialog. Try again."
     },
     "recurring": {
       "title": "Recurring entries",
@@ -5421,12 +5439,13 @@
         "nextRun": "Next run"
       },
       "retry": "Retry",
-      "deleteError": "Could not delete template."
+      "deleteError": "Could not delete template.",
+      "nextOn": "next on {date}"
     },
     "outstanding": {
       "title": "Outstanding bills",
       "count": "{count} unpaid",
-      "asOf": "As of {end} — remaining balances, including checks from before this range.",
+      "asOf": "As of {end}: unpaid checks created in this range. Checks from before this range are only added up, not listed.",
       "loading": "Loading…",
       "loadError": "Could not load outstanding bills.",
       "empty": "No remaining balances as of this period end.",
@@ -5436,7 +5455,9 @@
       "age": "Age",
       "ageDays": "{days}d",
       "viewError": "Could not open this bill.",
-      "loadingBill": "Loading bill…"
+      "loadingBill": "Loading bill…",
+      "carriedOver": "Older unpaid checks, from before {start}: {count}, {amount} in total. To list them, choose an earlier start date.",
+      "emptyInRange": "No unpaid checks were created in this range."
     },
     "attachments": {
       "title": "Attachments",

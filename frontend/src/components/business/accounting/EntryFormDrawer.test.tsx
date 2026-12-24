@@ -287,13 +287,21 @@ describe("EntryFormDrawer", () => {
         entry_type: "expense",
         category: "inventory",
         amount: 25.5,
-        currency: "USD",
         occurred_at: "2026-03-05T12:00:00Z",
         description: "Produce restock",
         notes: "From market",
         reference: "INV-9",
       }),
     );
+    // The server books it in the venue's own currency.
+    expect(payload).not.toHaveProperty("currency");
+  });
+
+  it("does not copy the reference of a scheduled entry when duplicating", () => {
+    renderDrawer({ initial: entry({ reference: "recurring:7:2026-01-01" }) });
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(mockMutate.mock.calls[0][0].reference).toBeUndefined();
   });
 
   it("keeps the picked date in venues far east of UTC", () => {

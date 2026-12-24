@@ -141,7 +141,11 @@ describe("EntriesTab", () => {
     });
     renderTab();
     await waitFor(() =>
-      expect(mockListAccountingCategories).toHaveBeenCalledWith("42"),
+      expect(mockListAccountingCategories).toHaveBeenCalledWith(
+        "42",
+        undefined,
+        { includeInactive: true },
+      ),
     );
 
     // Open category filter via the stable test id (NextUI mirrors a hidden select).
@@ -149,6 +153,41 @@ describe("EntriesTab", () => {
     expect(
       await screen.findByRole("option", { name: /Wine club dues/i }),
     ).toBeInTheDocument();
+  });
+
+  it("translates built-in categories and names rows by the venue's own label", async () => {
+    jest.useRealTimers();
+    const custom = (over: Record<string, unknown>) => ({
+      id: 1,
+      entry_type: "expense",
+      source: "custom",
+      active: true,
+      ...over,
+    });
+    mockListAccountingCategories.mockResolvedValue({
+      // The server labels built-in categories with their bare key.
+      defaults: [{ key: "rent", label: "rent", entry_type: "expense", source: "default" }],
+      custom: [
+        custom({ key: "ins", label: "Insurance & permits", active: false }),
+        custom({ key: "other", label: "My other", entry_type: "income" }),
+      ],
+    });
+    mockPage([entry({ id: 1, category: "ins", entry_type: "expense" })]);
+    renderTab({
+      t: (key: string) => (key === "categories.rent" ? "Alquiler" : key),
+    });
+    expect(await screen.findByText("Insurance & permits")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("entries-category-filter"));
+    expect(
+      await screen.findByRole("option", { name: "Alquiler" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "rent" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "My other" })).toBeNull();
+    // Archived: still names old rows, no longer offered.
+    expect(
+      screen.queryByRole("option", { name: "Insurance & permits" }),
+    ).toBeNull();
   });
 
   it("applies line-through to voided description cells", () => {
