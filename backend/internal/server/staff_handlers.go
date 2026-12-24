@@ -84,51 +84,6 @@ func staffLoginEmailUndeliverable(email string) bool {
 
 const loginCodeMaybeSentMessage = "If this address has an account, a login code was sent"
 
-// staffRoleDisplayName localizes role tokens for invite/login emails by family.
-func staffRoleDisplayName(role, language string) string {
-	family := strings.ToLower(strings.TrimSpace(language))
-	family = strings.ReplaceAll(family, "_", "-")
-	if family == "es-ar" || strings.HasPrefix(family, "es-ar") {
-		family = "es_ar"
-	} else if family == "es" || strings.HasPrefix(family, "es") {
-		family = "es"
-	} else {
-		family = "en"
-	}
-	names := map[string]map[string]string{
-		"en": {
-			"kitchen": "Kitchen",
-			"server":  "Server",
-			"host":    "Host",
-			"manager": "Manager",
-		},
-		"es": {
-			"kitchen": "Cocina",
-			"server":  "Camarero",
-			"host":    "Recepción",
-			"manager": "Encargado",
-		},
-		"es_ar": {
-			"kitchen": "Cocina",
-			"server":  "Mozo",
-			"host":    "Recepción",
-			"manager": "Encargado",
-		},
-	}
-	roleKey := strings.ToLower(strings.TrimSpace(role))
-	if m, ok := names[family]; ok {
-		if label, ok := m[roleKey]; ok {
-			return label
-		}
-	}
-	if m, ok := names["en"]; ok {
-		if label, ok := m[roleKey]; ok {
-			return label
-		}
-	}
-	return role
-}
-
 // sendStaffInvitationEmailIfConfigured delivers the invite email when the
 // email server is configured. Returns whether the email was actually handed
 // to the provider; (false, nil) means "email not configured". Package-level
@@ -144,7 +99,7 @@ var sendStaffInvitationEmailIfConfigured = func(businessID uint, to []string, bu
 		to,
 		businessName,
 		staffName,
-		staffRoleDisplayName(role, language),
+		emails.StaffRoleDisplayName(role, language),
 		invitationURL,
 		language,
 		expiresDays,
@@ -165,7 +120,7 @@ func sendStaffAddedEmailIfConfigured(businessID uint, to []string, ownerName, st
 		return nil
 	}
 
-	return emails.EmailServerInstance.ForBusiness(businessID).SendStaffAddedEmail(to, ownerName, staffRoleDisplayName(staffRole, language), dashboardURL, language)
+	return emails.EmailServerInstance.ForBusiness(businessID).SendStaffAddedEmail(to, ownerName, emails.StaffRoleDisplayName(staffRole, language), dashboardURL, language)
 }
 
 func getPendingInvitationByToken(token string) (*database.StaffInvitation, error) {

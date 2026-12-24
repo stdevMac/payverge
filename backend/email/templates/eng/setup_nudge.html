@@ -10,9 +10,9 @@
 
 {{ if eq .missing_step "menu" }}
 <p style="margin:0 0 18px 0;">
-    Your menu is still empty. Fastest fix: <strong>photograph your printed menu and let AI build it</strong>,
-    or add your first items in a couple of minutes. Restaurants with a live menu take their first order
-    5× sooner.
+    {{ if .ai_available }}Your menu is still empty. Fastest fix: <strong>photograph your printed menu and let AI build it</strong>,
+    or add your first items in a couple of minutes.{{ else }}Your menu is still empty. Add your first items in a
+    couple of minutes.{{ end }}
 </p>
 {{ else if eq .missing_step "tables" }}
 <p style="margin:0 0 18px 0;">
