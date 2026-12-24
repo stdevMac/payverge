@@ -86,6 +86,10 @@ export function spaceCardStats(
     measurement_unit: space.measurement_unit,
   });
   const assigned = tablesAssignedToSpace(space.id, assignedTables, spaceCount);
-  const seeded = autoPlaceMissingTables(doc, assigned.map(toSpaceTableRef));
+  const seeded = autoPlaceMissingTables(
+    doc,
+    assigned.map(toSpaceTableRef),
+    parseLayoutDocument(space.published_layout_json),
+  );
   return layoutTableStats(editorToLayout(seeded.doc));
 }

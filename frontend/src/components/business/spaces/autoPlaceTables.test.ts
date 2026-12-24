@@ -57,6 +57,13 @@ describe("autoPlaceTables", () => {
     expect(doc.tables[0].max_capacity).toBe(4);
   });
 
+  it("does not bring back a table that was removed from a published plan", () => {
+    const published = autoPlaceMissingTables(emptyDoc(), [tables[0]]).doc;
+    const { doc, placed } = autoPlaceMissingTables(emptyDoc(), tables, published);
+    expect(placed).toBe(1);
+    expect(doc.tables.map((t) => t.table_id)).toEqual([2]);
+  });
+
   it("skips tables already on the canvas", () => {
     const seeded = autoPlaceMissingTables(emptyDoc(), tables).doc;
     const again = autoPlaceMissingTables(seeded, tables);
