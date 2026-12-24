@@ -27,7 +27,6 @@ const I18N_STUB: Record<string, string> = {
   "businessDashboard.crm.searchPlaceholder": "Search customers",
   "businessDashboard.crm.addCustomer": "Add Customer",
   "businessDashboard.crm.customerNamePlaceholder": "Full name",
-  "businessDashboard.crm.phonePlaceholder": "+1 555 123 4567",
   "businessDashboard.crm.name": "Name",
   "businessDashboard.crm.email": "Email",
   "businessDashboard.crm.phone": "Phone",

@@ -294,12 +294,10 @@
     "searchPlaceholder": "Search by name, email, or phone...",
     "addCustomer": "Add Customer",
     "customerNamePlaceholder": "Full name",
-    "phonePlaceholder": "+1 555 123 4567",
     "validation": {
       "nameRequired": "Name is required.",
       "emailRequired": "Email is required.",
       "emailInvalid": "Enter a valid email address.",
-      "phoneInvalid": "Enter a valid phone number (digits only, at least 7).",
       "nameEmailRequired": "Name and email are required to save."
     },
     "customerList": "Customer List",

@@ -294,12 +294,10 @@
     "searchPlaceholder": "Buscar por nombre, email o teléfono...",
     "addCustomer": "Añadir cliente",
     "customerNamePlaceholder": "Nombre completo",
-    "phonePlaceholder": "+34 600 123 456",
     "validation": {
       "nameRequired": "El nombre es obligatorio.",
       "emailRequired": "El email es obligatorio.",
       "emailInvalid": "Ingresa un email válido.",
-      "phoneInvalid": "Ingresa un teléfono válido (solo dígitos, al menos 7).",
       "nameEmailRequired": "Nombre y email son obligatorios para guardar."
     },
     "customerList": "Lista de Clientes",

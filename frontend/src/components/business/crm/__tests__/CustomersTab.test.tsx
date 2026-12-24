@@ -43,13 +43,10 @@ const I18N_STUB: Record<string, string> = {
   "businessDashboard.crm.searchPlaceholder": "Search customers",
   "businessDashboard.crm.addCustomer": "Add Customer",
   "businessDashboard.crm.customerNamePlaceholder": "Full name",
-  "businessDashboard.crm.phonePlaceholder": "+1 555 123 4567",
   "businessDashboard.crm.name": "Name",
   "businessDashboard.crm.email": "Email",
   "businessDashboard.crm.phone": "Phone",
   "businessDashboard.crm.validation.emailInvalid": "Enter a valid email address.",
-  "businessDashboard.crm.validation.phoneInvalid":
-    "Enter a valid phone number (digits only, at least 7).",
   "businessDashboard.crm.validation.nameRequired": "Name is required.",
   "businessDashboard.crm.validation.emailRequired": "Email is required.",
   "businessDashboard.crm.validation.nameEmailRequired":
@@ -339,7 +336,8 @@ describe("L5-3 CRM add-customer localized validation", () => {
     expect(email).toHaveAttribute("inputmode", "email");
   });
 
-  it("rejects garbage phone with localized message and does not call API", async () => {
+  it("asks only for what the customer card can show, so no phone", async () => {
+    addCustomerMock.mockResolvedValue({ created: true, connection: {} });
     render(<CustomersTab businessId={1} />);
     fireEvent.click(await screen.findByRole("button", { name: /Add Customer/i }));
     fireEvent.change(await screen.findByTestId("crm-add-name"), {
@@ -348,17 +346,15 @@ describe("L5-3 CRM add-customer localized validation", () => {
     fireEvent.change(screen.getByTestId("crm-add-email"), {
       target: { value: "sam@example.com" },
     });
-    fireEvent.change(screen.getByTestId("crm-add-phone"), {
-      target: { value: "abc" },
-    });
+    expect(screen.queryByTestId("crm-add-phone")).toBeNull();
     const saveButtons = screen.getAllByText("businessDashboard.crm.save");
     fireEvent.click(saveButtons[saveButtons.length - 1]);
-    await waitFor(() => {
-      expect(screen.getByTestId("crm-add-field-error")).toHaveTextContent(
-        /valid phone/i,
-      );
-    });
-    expect(addCustomerMock).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(addCustomerMock).toHaveBeenCalledWith(1, {
+        name: "Sam",
+        email: "sam@example.com",
+      }),
+    );
   });
 
   it("explains missing name/email instead of silent disabled Guardar", async () => {
