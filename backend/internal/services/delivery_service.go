@@ -565,6 +565,11 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 		if err := validateOperatorFulfillmentTransition(&deliveryOrder, status); err != nil {
 			return err
 		}
+		if status != database.DeliveryStatusConfirmed {
+			if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
+				return err
+			}
+		}
 
 		deliveryOrder.Status = status
 		now := time.Now()
@@ -684,17 +689,8 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 			}
 		}
 
-		// A pending delivery whose linked order is still pending has not been
-		// accepted: assigning a driver would skip Accept, so the kitchen would
-		// never see the order.
-		if deliveryOrder.Status == database.DeliveryStatusPending && deliveryOrder.OrderID != nil {
-			var linkedOrder database.Order
-			if err := tx.Select("id", "status").First(&linkedOrder, *deliveryOrder.OrderID).Error; err != nil {
-				return fmt.Errorf("failed to load linked order: %w", err)
-			}
-			if linkedOrder.Status == database.OrderStatusPending {
-				return fmt.Errorf("%w: the order must be accepted before a driver is assigned", ErrInvalidDeliveryTransition)
-			}
+		if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
+			return err
 		}
 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&driver, driverID).Error; err != nil {

@@ -51,7 +51,8 @@ func TestFinishedDeliveryDropsItsClaim(t *testing.T) {
 	} {
 		t.Run(string(status), func(t *testing.T) {
 			svc, businessID := newDeliveryTestService(t)
-			_, _, delivery := seedDeliveryTriple(t, svc, businessID)
+			_, order, delivery := seedDeliveryTriple(t, svc, businessID)
+			require.NoError(t, svc.db.Model(&order).Update("status", database.OrderStatusApproved).Error)
 			staffID := uint(1)
 			actor := ClaimActor{StaffID: &staffID, Name: "Ana", Role: "server"}
 			_, _, err := svc.ClaimDeliveryOrder(businessID, delivery.ID, actor, false)

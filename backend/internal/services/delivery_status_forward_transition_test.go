@@ -104,12 +104,15 @@ func TestAssignDriver_RejectsOnlinePendingSkipAccept(t *testing.T) {
 }
 
 // TestUpdateDeliveryStatus_AllowsCODPendingFulfillment keeps COD (and legacy
-// empty payment_mode_stored) skip-tolerant pending advances working.
+// empty payment_mode_stored) skip-tolerant pending advances working once the
+// order is accepted. Before that the order would stay pending for good.
 func TestUpdateDeliveryStatus_AllowsCODPendingFulfillment(t *testing.T) {
 	svc, businessID := newDeliveryTestService(t)
-	_, _, delivery := seedDeliveryTriple(t, svc, businessID)
+	_, order, delivery := seedDeliveryTriple(t, svc, businessID)
 	require.NoError(t, svc.db.Model(&delivery).Update("payment_mode_stored", string(database.DeliveryPaymentCashOnDelivery)).Error)
 
+	require.ErrorIs(t, svc.UpdateDeliveryStatus(delivery.ID, database.DeliveryStatusDelivered, nil, "staff:1"), ErrInvalidDeliveryTransition)
+	require.NoError(t, svc.db.Model(&order).Update("status", database.OrderStatusApproved).Error)
 	require.NoError(t, svc.UpdateDeliveryStatus(delivery.ID, database.DeliveryStatusReady, nil, "staff:1"))
 	var d database.DeliveryOrder
 	require.NoError(t, svc.db.First(&d, delivery.ID).Error)
