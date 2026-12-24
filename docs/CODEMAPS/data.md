@@ -8,7 +8,7 @@
 ## Migrations
 Schema = genesis baseline (`backend/schema/genesis/current_schema.sql`, regenerated at the newest migration) + numbered pairs in `backend/migrations/` (`NNNNNN_name.up.sql` + `.down.sql`).
 
-**1 migration** currently (HEAD `000001`; releases 1.0.0 to 1.0.3 are at version 0, the open-source squash). Verify with `ls backend/migrations`.
+**2 migrations** currently (HEAD `000002`; release 1.1.0 is at version 1, releases 1.0.0 to 1.0.3 are at version 0, the open-source squash). Verify with `ls backend/migrations`.
 
 | Migration | Change |
 |---|---|

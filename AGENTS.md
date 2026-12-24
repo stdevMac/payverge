@@ -325,7 +325,7 @@ Production self-hosting uses `deploy/docker-compose.yml` (Caddy, release images,
 - **Database**: PostgreSQL 18
 - **ORM**: GORM v2 with `gorm.io/driver/postgres`
 - **Migration Tool**: `golang-migrate/migrate/v4`
-- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline was version 0; HEAD currently 1)
+- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline was version 0; HEAD currently 2)
 - **Schema source of truth**: the **genesis baseline** (`backend/schema/genesis/current_schema.sql`, embedded via `schema/genesis/embed.go`) plus **versioned SQL migrations** in `backend/migrations/`. On an **empty** database, `cmd/app/main.go` bootstraps from the genesis dump (`database.BootstrapGenesisSchema`); established versioned databases apply only pending numbered migrations. A non-empty database without a usable migration ledger is treated as inconsistent and startup refuses it rather than force-baselining an unverifiable shape.
 
 **Schema ownership (important)**:
