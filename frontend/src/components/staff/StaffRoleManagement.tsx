@@ -1264,6 +1264,7 @@ export default function StaffRoleManagement({
                 rateSaved: tString("staffPositions.rateSaved"),
                 ratedError: tString("staffPositions.ratedError"),
                 saveError: tString("staffPositions.saveError"),
+                invalidAmount: tString("compensation.invalidAmount"),
                 loadError: tString("staffPositions.loadError"),
                 retry: tString("staffPositions.retry"),
                 loading: tString("staffPositions.loading"),

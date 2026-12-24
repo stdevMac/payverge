@@ -3105,7 +3105,7 @@
           "primary": "Principal",
           "makePrimary": "Marcar como principal",
           "rate": "Tarifa por hora",
-          "rateHint": "El costo laboral real usa la tarifa del puesto del turno programado. Las horas sin turno programado, o sin tarifa para ese puesto, usan la tarifa del puesto principal.",
+          "rateHint": "El costo laboral real usa la tarifa del puesto del turno programado. Las horas sin turno programado, o sin tarifa para ese puesto, usan la tarifa del puesto principal. Si tampoco tiene, se usa la tarifa por hora de la persona, salvo que sea asalariada.",
           "saveRate": "Guardar tarifa",
           "rateSaved": "Tarifa por hora guardada",
           "ratedError": "Este puesto tiene una tarifa, así que solo el propietario puede quitarlo.",

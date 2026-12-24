@@ -36,6 +36,7 @@ const labels: StaffPositionsSectionProps["labels"] = {
   rateSaved: "Rate saved",
   ratedError: "Has a rate",
   saveError: "Could not save",
+  invalidAmount: "Not a valid amount",
   loadError: "Could not load",
   retry: "Retry",
   loading: "Loading",
@@ -135,6 +136,17 @@ it("shows and saves the pay rate for the owner only", async () => {
   await userEvent.type(input, "14");
   await userEvent.click(screen.getByRole("button", { name: "Save rate: Server" }));
   expect(api.setRate).toHaveBeenCalledWith("42", 9, 1, 14);
+
+  // Read like the pay in the compensation form: a comma is a decimal separator,
+  // and an amount that can be read two ways is refused.
+  await userEvent.clear(input);
+  await userEvent.type(input, "14,50");
+  await userEvent.click(screen.getByRole("button", { name: "Save rate: Server" }));
+  expect(api.setRate).toHaveBeenLastCalledWith("42", 9, 1, 14.5);
+  await userEvent.clear(input);
+  await userEvent.type(input, "1.500");
+  expect(screen.getByText("Not a valid amount")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save rate: Server" })).toBeDisabled();
 });
 
 it("never asks for the pay rate for anyone else", async () => {

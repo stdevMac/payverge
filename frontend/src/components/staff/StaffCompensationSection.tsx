@@ -40,7 +40,7 @@ function errStatus(err: unknown): number | undefined {
 }
 
 /** Empty clears the pay; null is text that is not a usable amount. */
-function parsePay(text: string): number | null {
+export function parsePay(text: string): number | null {
   if (!text.trim()) return 0;
   const amount = tryParseLocaleDecimal(text, { currency: "" });
   return amount !== null && amount >= 0 ? amount : null;

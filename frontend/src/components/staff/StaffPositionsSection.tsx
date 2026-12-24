@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Chip, Input, Spinner } from "@nextui-org/react";
+import { Button, Checkbox, Chip, Spinner } from "@nextui-org/react";
 import { toast } from "react-hot-toast";
 import { positionsApi, type Position } from "@/api/positions";
 import { asDollars } from "@/types/money";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { parsePay } from "./StaffCompensationSection";
 
 export interface StaffPositionsSectionProps {
   businessId: string;
@@ -24,6 +26,7 @@ export interface StaffPositionsSectionProps {
     rateSaved: string;
     ratedError: string;
     saveError: string;
+    invalidAmount: string;
     loadError: string;
     retry: string;
     loading: string;
@@ -232,10 +235,10 @@ function PositionRate({
     };
   }, [businessId, staffId, position.id, labels.loadError]);
 
-  const amount = Number(rate);
-  const valid = Number.isFinite(amount) && amount >= 0;
+  const amount = parsePay(rate);
 
   const save = useCallback(async () => {
+    if (amount === null) return;
     setSaving(true);
     try {
       await positionsApi.setRate(
@@ -254,18 +257,17 @@ function PositionRate({
 
   return (
     <>
-      <Input
-        type="number"
-        inputMode="decimal"
-        min="0"
-        step="0.01"
+      <DecimalInput
+        min={0}
+        currency=""
         size="sm"
         className="w-28"
         aria-label={`${labels.rate}: ${position.name}`}
         placeholder={labels.rate}
         value={rate}
         onValueChange={setRate}
-        isInvalid={!valid}
+        isInvalid={amount === null}
+        errorMessage={labels.invalidAmount}
         isDisabled={!loaded}
       />
       <Button
@@ -273,7 +275,7 @@ function PositionRate({
         variant="flat"
         aria-label={`${labels.saveRate}: ${position.name}`}
         isLoading={saving}
-        isDisabled={!loaded || !valid}
+        isDisabled={!loaded || amount === null}
         onPress={() => void save()}
       >
         {labels.saveRate}
