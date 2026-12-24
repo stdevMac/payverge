@@ -428,9 +428,9 @@ func TestGetDeliveryOrder_ProjectsBillTotalCurrencyAndCoords(t *testing.T) {
 
 // 896-B on the wire: businesses.default_currency has no DB default, so the
 // dispatch list used to emit a blank currency for every business that never
-// picked one — the exact symptom the issue reported. And a business that DID
-// set a display currency must see that currency here, not the default one.
-func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDisplay(t *testing.T) {
+// picked one — the exact symptom the issue reported. The totals are
+// stored in the default currency, so that one wins over the display currency.
+func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDefault(t *testing.T) {
 	setupHandlerTestDB(t)
 	business := createTestBusiness(t)
 	business.DisplayCurrency = ""
@@ -474,8 +474,8 @@ func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDisplay(t *testing.T
 
 	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
 		Updates(map[string]any{"default_currency": "ARS", "display_currency": "BRL"}).Error)
-	assert.Equal(t, "BRL", listCurrency(),
-		"display_currency must win over default_currency, matching bills/orders")
+	assert.Equal(t, "ARS", listCurrency(),
+		"default_currency must win over display_currency, matching bills/orders")
 }
 
 func TestGetBusinessDeliveries_RejectsUnknownStatusFilter(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 
 // Tests for the DEL-GT-5 quote-message slice: the below-minimum quote message
 // embedded a bare amount with no currency ("Minimum delivery order is 15.00"),
-// wrong for every non-USD business. The message must carry the business
-// display currency, and reason codes must stay stable machine codes since the
+// wrong for every non-USD business. The message must carry the currency
+// the minimum is set in, and reason codes must stay stable machine codes since the
 // frontend localizes by reason_code.
 
 func TestQuoteDeliveryBelowMinimumMessageIncludesBusinessCurrency(t *testing.T) {
@@ -35,7 +35,7 @@ func TestQuoteDeliveryBelowMinimumMessageIncludesBusinessCurrency(t *testing.T) 
 	require.NoError(t, err)
 	assert.False(t, quote.Eligible)
 	assert.Equal(t, "below_minimum", quote.ReasonCode, "reason codes must stay stable machine codes")
-	assert.Contains(t, quote.Message, "EUR 20.00", "below-minimum message must carry the business display currency")
+	assert.Contains(t, quote.Message, "ARS 20.00", "the minimum is not converted, so it keeps the pricing currency")
 }
 
 func TestQuoteDeliveryBelowMinimumMessageFallsBackToDefaultCurrencyThenUSD(t *testing.T) {
@@ -47,7 +47,7 @@ func TestQuoteDeliveryBelowMinimumMessageFallsBackToDefaultCurrencyThenUSD(t *te
 		PostalCode: "12345", Country: "US",
 	}
 
-	// DisplayCurrency empty → DefaultCurrency wins.
+	// Only DefaultCurrency set.
 	withDefault := createTestHospitalityBusiness(t, db, "delivery-quote-default-ccy")
 	withDefault.DefaultCurrency = "ARS"
 	require.NoError(t, db.Save(withDefault).Error)

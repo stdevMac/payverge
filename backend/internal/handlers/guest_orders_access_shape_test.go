@@ -154,10 +154,10 @@ type guestOrdersWire struct {
 // TestGetGuestOrdersByBillNumber_EmitsResolvedCurrencyMatchingOperator is
 // the #560 money-display gate: guestOrderView must not copy the empty
 // gorm:"-" Currency field. It has to emit the same resolved currency the
-// operator MarshalJSON path returns (display → default → USD).
+// operator MarshalJSON path returns (default → display → USD).
 func TestGetGuestOrdersByBillNumber_EmitsResolvedCurrencyMatchingOperator(t *testing.T) {
 	setupGuestOrdersAccessDB(t, nil)
-	_, bill, order := seedGuestOrdersVenue(t, "ARS", "USD")
+	_, bill, order := seedGuestOrdersVenue(t, "USD", "ARS")
 
 	guestW := invokeGuestOrders(bill.PublicToken)
 	require.Equal(t, http.StatusOK, guestW.Code, guestW.Body.String())
@@ -166,7 +166,7 @@ func TestGetGuestOrdersByBillNumber_EmitsResolvedCurrencyMatchingOperator(t *tes
 	require.Len(t, guest.Orders, 1)
 	require.Equal(t, order.ID, guest.Orders[0].ID)
 	require.NotEmpty(t, guest.Orders[0].Currency, "guest orders must not emit currency:\"\"")
-	assert.Equal(t, "ARS", guest.Orders[0].Currency, "guest view must resolve display currency")
+	assert.Equal(t, "ARS", guest.Orders[0].Currency, "guest view must resolve the pricing currency")
 
 	var op OrdersResponse
 	require.NoError(t, json.Unmarshal(operatorOrdersJSON(t, bill.ID), &op))
@@ -211,7 +211,7 @@ func TestGetGuestOrdersByBillNumberAccessShape(t *testing.T) {
 	var guest guestOrdersWire
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &guest))
 	require.Len(t, guest.Orders, 1)
-	assert.Equal(t, "AED", guest.Orders[0].Currency)
+	assert.Equal(t, "USD", guest.Orders[0].Currency)
 	assert.NotContains(t, w.Body.String(), "GUEST_ORDER_LEAK")
 	assert.NotContains(t, w.Body.String(), `"business"`)
 	assert.Zero(t, recorder.selectStarCount("businesses"),

@@ -17,20 +17,10 @@ import (
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
-// businessGuestCurrency resolves the currency guests see for a business:
-// display currency when set, else the pricing (default) currency, else USD —
-// matching the tracking page's display_currency ?? default_currency fallback.
+// businessGuestCurrency labels amounts in guest messages. They are not
+// converted, so it is the billing currency and not display_currency.
 func businessGuestCurrency(business *database.Business) string {
-	if business == nil {
-		return "USD"
-	}
-	if c := strings.TrimSpace(business.DisplayCurrency); c != "" {
-		return c
-	}
-	if c := strings.TrimSpace(business.DefaultCurrency); c != "" {
-		return c
-	}
-	return "USD"
+	return database.BusinessBillingCurrency(business)
 }
 
 // formatDeliveryMoney renders a stored "cents" amount (major units ×100 for

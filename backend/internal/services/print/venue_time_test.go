@@ -64,3 +64,23 @@ func TestBuildBillInput_LoyaltyAndPartialPayment(t *testing.T) {
 	update(map[string]interface{}{"loyalty_discount_cents": 5000, "total_amount": 0})
 	check(11, 5, 0)
 }
+
+// Bill amounts are stored in the default currency and printed as they are.
+func TestBuildBillInput_LabelsTheCurrencyTheAmountIsIn(t *testing.T) {
+	db := setupTestDB(t)
+	business := mustCreateBusiness(t, db)
+	bill := mustCreateBill(t, db, business.ID)
+	for _, tc := range []struct{ def, display, want string }{
+		{"EUR", "USD", "EUR"},
+		{"", "ARS", "ARS"},
+		{"", "", "USD"},
+	} {
+		requireNoErr(t, db.Model(&database.Business{}).Where("id = ?", business.ID).
+			Updates(map[string]interface{}{"default_currency": tc.def, "display_currency": tc.display}).Error)
+		in, err := buildBillInputFromBill(context.Background(), db, bill.ID, business.ID, "en")
+		requireNoErr(t, err)
+		if in.Currency != tc.want {
+			t.Errorf("default %q display %q printed %q, want %q", tc.def, tc.display, in.Currency, tc.want)
+		}
+	}
+}

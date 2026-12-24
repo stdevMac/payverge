@@ -289,6 +289,18 @@ describe("usePostComposer", () => {
     expect(api.generateMarketingCaption).not.toHaveBeenCalled();
   });
 
+  it("writes menu prices in the currency they are set in", async () => {
+    const { result } = renderHook(() =>
+      usePostComposer({
+        suggestion: { ...sugg, metrics: { price: 14 } } as CampaignSuggestion,
+        business: { ...business, default_currency: "EUR" },
+        t,
+      }),
+    );
+    await waitFor(() => expect(result.current.caption).toBe("AI caption"));
+    expect(result.current.slots.price).toContain("€");
+  });
+
   it("seeds photo from a suggestion and bootstraps an AI caption", async () => {
     const suggestion = {
       id: "x",

@@ -266,8 +266,8 @@ func getPaymentMetrics(stats *AdminStats) error {
 	return nil
 }
 
-// paymentVolumeCurrencies returns the distinct resolved currencies (display,
-// then default, then USD) of venues that have at least one bill, sorted.
+// paymentVolumeCurrencies returns the distinct resolved currencies (see
+// database.BusinessBillingCurrency) of venues that have at least one bill, sorted.
 func paymentVolumeCurrencies() ([]string, error) {
 	db := database.GetDB()
 	var rows []database.Business
@@ -281,7 +281,7 @@ func paymentVolumeCurrencies() ([]string, error) {
 	seen := make(map[string]struct{}, len(rows))
 	out := make([]string, 0, len(rows))
 	for i := range rows {
-		code := strings.ToUpper(strings.TrimSpace(database.BusinessDisplayCurrency(&rows[i])))
+		code := strings.ToUpper(strings.TrimSpace(database.BusinessBillingCurrency(&rows[i])))
 		if _, dup := seen[code]; dup {
 			continue
 		}

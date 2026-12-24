@@ -1339,7 +1339,7 @@ func recognizedPaymentEventsForExport(businessID uint, start, end time.Time) ([]
 
 // businessCurrency reads the venue's currency columns with a narrow projection
 // (no SELECT *, one query per export) and resolves them through the same
-// display → default → USD order every other money surface uses, so the sales
+// order every other money surface uses, so the sales
 // CSV can name the currency its amounts are denominated in (#926).
 func (s *AnalyticsService) businessCurrency(businessID uint) string {
 	var row struct {

@@ -24,29 +24,30 @@ func centsToDollars(cents int64) float64 {
 // venue that lands here is a data bug, not a USD venue (#852/#856).
 const DefaultDisplayCurrency = "USD"
 
-// BusinessDisplayCurrencySelectSQL is the SQL twin of BusinessDisplayCurrency:
-// the same display → default precedence, evaluated in the database so projected
+// BusinessBillingCurrencySelectSQL is the SQL twin of BusinessBillingCurrency:
+// the same default → display precedence, evaluated in the database so projected
 // bill reads can carry a venue's currency without preloading the Business
 // aggregate. It resolves to the empty string (not 'USD') when the business has
 // neither, so Go keeps ownership of the final fallback. Requires `businesses`
 // to be joined.
-const BusinessDisplayCurrencySelectSQL = "COALESCE(NULLIF(businesses.display_currency, ''), NULLIF(businesses.default_currency, ''), '')"
+const BusinessBillingCurrencySelectSQL = "COALESCE(NULLIF(businesses.default_currency, ''), NULLIF(businesses.display_currency, ''), '')"
 
-// BusinessDisplayCurrency resolves the guest/operator-facing currency label for
-// a business using the canonical precedence: display_currency, then
-// default_currency, then the USD fallback. Callers that shape a payload from a
-// business already in hand should use this rather than re-implementing the
-// order. Takes a pointer: Business is a wide struct and this runs per row on
-// list responses.
-func BusinessDisplayCurrency(business *Business) string {
+// BusinessBillingCurrency is the currency a venue's stored amounts are in, and
+// so the label for every amount shown without conversion: default_currency
+// (menu prices, bills and charges use it), then display_currency for a venue
+// that only set that one (#852), then USD. display_currency is what guests see
+// after conversion; never put it on an unconverted amount. Callers that hold a
+// business should use this rather than re-implementing the order. Takes a
+// pointer: Business is a wide struct and this runs per row on list responses.
+func BusinessBillingCurrency(business *Business) string {
 	if business == nil {
 		return DefaultDisplayCurrency
 	}
-	if business.DisplayCurrency != "" {
-		return business.DisplayCurrency
+	if code := strings.TrimSpace(business.DefaultCurrency); code != "" {
+		return code
 	}
-	if business.DefaultCurrency != "" {
-		return business.DefaultCurrency
+	if code := strings.TrimSpace(business.DisplayCurrency); code != "" {
+		return code
 	}
 	return DefaultDisplayCurrency
 }
@@ -55,12 +56,12 @@ func resolveBusinessCurrency(explicit string, business Business) string {
 	if explicit != "" {
 		return explicit
 	}
-	return BusinessDisplayCurrency(&business)
+	return BusinessBillingCurrency(&business)
 }
 
-// ResolvedCurrency returns the display currency for this order. Currency is
+// ResolvedCurrency returns the currency this order is priced in. Currency is
 // not an orders column (gorm:"-"); it is resolved from an explicit value or
-// the preloaded Business display/default currency, falling back to USD.
+// the preloaded Business (BusinessBillingCurrency), falling back to USD.
 // Guest views that bypass Order.MarshalJSON must call this instead of
 // copying the empty gorm:"-" field (#560).
 func (o Order) ResolvedCurrency() string {
@@ -68,7 +69,7 @@ func (o Order) ResolvedCurrency() string {
 }
 
 // ResolvedCurrency returns the currency a venue's money is denominated in:
-// display_currency, then default_currency, then USD. Exported so surfaces that
+// see BusinessBillingCurrency. Exported so surfaces that
 // build their own money payloads outside MarshalJSON — CSV exports especially —
 // name the venue's currency instead of leaving operators to assume dollars
 // (#926). A row projected with only the two currency columns is enough.

@@ -67,6 +67,19 @@ describe("BusinessPageClient — crawlable SEO menu block (SEO-0.1)", () => {
     expect(section).toHaveTextContent("12.50");
   });
 
+  it("labels the unconverted price with the pricing currency", () => {
+    render(
+      <BusinessPageClient
+        customUrl="seeded"
+        initialBusiness={{ ...seededBusiness, default_currency: "EUR" }}
+        initialMenuCategories={seededMenu}
+      />,
+    );
+    const section = screen.getByTestId("storefront-seo-menu");
+    expect(section).toHaveTextContent(/€|EUR/);
+    expect(section).not.toHaveTextContent(/\$|USD/);
+  });
+
   it("renders nothing when no menu seed was provided", () => {
     render(
       <BusinessPageClient

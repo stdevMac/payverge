@@ -20,7 +20,7 @@
     "defaultLabel": "Moneda Predeterminada",
     "defaultPlaceholder": "Seleccionar moneda predeterminada",
     "displayTitle": "Moneda de Visualización (Vista del Cliente)",
-    "displayDescription": "La moneda que tus clientes ven en menús y cuentas.",
+    "displayDescription": "La moneda que tus clientes ven en su pantalla, convertida desde tus precios. Las cuentas impresas, los recibos y los informes usan la moneda de los precios.",
     "displayLabel": "Moneda de Visualización",
     "displayPlaceholder": "Seleccionar moneda de visualización",
     "conversionPreview": "Vista Previa de Conversión",

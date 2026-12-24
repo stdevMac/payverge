@@ -211,12 +211,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
     getBusiness(businessId)
       .then((biz) => {
         if (!cancelled) {
-          // display_currency is what the venue chose to show guests and
-          // operators; default_currency is only the settlement fallback.
-          // Reading default_currency alone labelled an ARS venue's peso
-          // totals USD whenever display_currency was the field it set (#852).
+          // Bills are stored in default_currency and shown here without
+          // conversion. display_currency is only for a venue that set nothing
+          // else (#852).
           const fallbackCurrency =
-            biz?.display_currency || biz?.default_currency;
+            biz?.default_currency || biz?.display_currency;
           if (fallbackCurrency) setBusinessCurrency(fallbackCurrency);
           setBusinessTimezone(biz?.timezone ?? null);
           setBusinessCountry(biz?.address?.country ?? "");
@@ -1048,8 +1047,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
   }, [bills]);
 
   const visibleBills = activeTab === "active" ? activeBills : historyBills;
-  // The bill payload carries the venue's resolved currency (display_currency,
-  // then default_currency, resolved backend-side). Prefer it over the separate
+  // The bill payload carries the venue's billing currency (default_currency,
+  // then display_currency, resolved backend-side). Prefer it over the separate
   // business fetch, which can still be in flight or have failed, so the money
   // a row shows is labelled by the same row that carries the amount (#852).
   // Every row in this list belongs to one business, so the first labelled row

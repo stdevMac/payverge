@@ -184,7 +184,7 @@ export function PostCard({
         : whyExplain.rows.slice(0, WHY_COLLAPSED_ROWS)
       : [];
   const currency =
-    business.display_currency || business.default_currency || "USD";
+    business.default_currency || business.display_currency || "USD";
   const intlLocale = intlLocaleFor(business.default_language || "en");
   const logoUrl = brandLogoUrl(business);
   const templateStyle = defaultTemplateForPlay(suggestion.play);

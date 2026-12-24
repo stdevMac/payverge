@@ -20,7 +20,7 @@
     "defaultLabel": "Default Currency",
     "defaultPlaceholder": "Select default currency",
     "displayTitle": "Display Currency (Customer View)",
-    "displayDescription": "The currency your customers see on menus and bills.",
+    "displayDescription": "The currency your customers see on their screen, converted from your pricing. Printed bills, receipts and reports stay in the pricing currency.",
     "displayLabel": "Display Currency",
     "displayPlaceholder": "Select display currency",
     "conversionPreview": "Conversion Preview",

@@ -733,7 +733,7 @@ func (tp *TelegramPlugin) connectedConfig(businessID uint) (map[string]interface
 }
 
 // businessNotificationContext loads the rendering context for a business's
-// Telegram notifications in a single DB read: timezone, display currency, and
+// Telegram notifications in a single DB read: timezone, billing currency, and
 // the operator's language (business.DefaultLanguage, threaded into
 // RenderTelegramNotification for localization). On load failure it returns
 // neutral defaults and an empty language, which the renderer resolves to English.
@@ -746,13 +746,7 @@ func (tp *TelegramPlugin) businessNotificationContext(businessID uint) (string, 
 	if timezone == "" {
 		timezone = "UTC"
 	}
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	currency := database.BusinessBillingCurrency(business)
 	return timezone, currency, business.DefaultLanguage
 }
 

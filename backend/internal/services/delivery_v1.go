@@ -442,7 +442,7 @@ func (s *DeliveryService) QuoteDelivery(businessID uint, request DeliveryQuoteRe
 		// DEL-GT-5: carry the business currency — a bare amount reads as the
 		// wrong currency for every non-USD business. The frontend localizes by
 		// the stable reason_code; this message is the readable fallback.
-		quote.Message = fmt.Sprintf("Minimum delivery order is %s %.2f", deliveryDisplayCurrency(business), quote.MinimumOrderAmount)
+		quote.Message = fmt.Sprintf("Minimum delivery order is %s %.2f", database.BusinessBillingCurrency(business), quote.MinimumOrderAmount)
 	}
 
 	// Address is in a valid zone and capacity is available — from here on it is
@@ -868,10 +868,7 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 	totalCents := bill.TotalAmount
 	currency := ""
 	if business != nil {
-		currency = business.DisplayCurrency
-		if currency == "" {
-			currency = business.DefaultCurrency
-		}
+		currency = database.BusinessBillingCurrency(business)
 	}
 	payload := map[string]interface{}{
 		"order_id":     order.ID,
@@ -1572,19 +1569,6 @@ func parseSimpleClock(date time.Time, raw string, loc *time.Location) (time.Time
 		return time.Time{}, err
 	}
 	return time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, loc), nil
-}
-
-// deliveryDisplayCurrency resolves the currency code guest-facing delivery
-// copy should carry: display currency when set, else the business default,
-// else USD (matching the platform-wide display-currency fallback).
-func deliveryDisplayCurrency(business *database.Business) string {
-	if code := strings.TrimSpace(business.DisplayCurrency); code != "" {
-		return code
-	}
-	if code := strings.TrimSpace(business.DefaultCurrency); code != "" {
-		return code
-	}
-	return "USD"
 }
 
 func defaultString(value, fallback string) string {

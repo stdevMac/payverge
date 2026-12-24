@@ -75,11 +75,7 @@ func (t *ProposePriceChangeTool) Run(_ context.Context, args map[string]any, env
 	// own currency (AED, €, …) instead of a hardcoded "$". Best-effort → USD. (audit C6)
 	currency := "USD"
 	if biz, berr := database.GetBusinessByID(env.BusinessID); berr == nil && biz != nil {
-		if biz.DisplayCurrency != "" {
-			currency = biz.DisplayCurrency
-		} else if biz.DefaultCurrency != "" {
-			currency = biz.DefaultCurrency
-		}
+		currency = database.BusinessBillingCurrency(biz)
 	}
 	_, preview, warnings, reconfirm, err := director_actions.ComputePriceChange(categories, params, currency)
 	if err != nil {

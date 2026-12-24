@@ -1172,9 +1172,6 @@ func GetAiWaiterMessages(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// resolveBusinessCurrency picks the customer-facing currency code for a
-// business, preferring DisplayCurrency, then DefaultCurrency, then "USD". This
-// mirrors the resolution used elsewhere (see business_handlers.go).
 func resolveAIWaiterRequestLanguage(business *database.Business, requested string, telemetryEvent *llm.AITelemetryEvent) (businessDefault, resolved, languageOutcome string) {
 	businessDefault = strings.TrimSpace(business.DefaultLanguage)
 	if businessDefault == "" {
@@ -1219,16 +1216,10 @@ func syncAiWaiterConversationLocale(conv *database.AiWaiterConversation, locale 
 	conv.Language = locale
 }
 
+// resolveBusinessCurrency names the currency of the prices and bill amounts the
+// assistant is given, which are not converted.
 func resolveBusinessCurrency(business *database.Business) string {
-	if business != nil {
-		if c := strings.TrimSpace(business.DisplayCurrency); c != "" {
-			return c
-		}
-		if c := strings.TrimSpace(business.DefaultCurrency); c != "" {
-			return c
-		}
-	}
-	return "USD"
+	return database.BusinessBillingCurrency(business)
 }
 
 // aiWaiterCurrencySymbol maps an ISO 4217 code to a display glyph, falling back

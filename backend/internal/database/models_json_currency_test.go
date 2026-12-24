@@ -44,8 +44,11 @@ func TestBillMarshalJSONIncludesCurrencyAndPropagatesToPayments(t *testing.T) {
 	assert.Equal(t, 12.34, decoded.Payments[0].Amount)
 }
 
-func TestOrderResolvedCurrencyFallsBackDisplayDefaultUSD(t *testing.T) {
-	assert.Equal(t, "AED", Order{Business: Business{DisplayCurrency: "AED", DefaultCurrency: "USD"}}.ResolvedCurrency())
+// Amounts are stored in default_currency. display_currency is what guests see
+// after conversion, so it labels them only when nothing else is set (#852).
+func TestOrderResolvedCurrencyIsTheBillingCurrency(t *testing.T) {
+	assert.Equal(t, "USD", Order{Business: Business{DisplayCurrency: "AED", DefaultCurrency: "USD"}}.ResolvedCurrency())
+	assert.Equal(t, "ARS", Order{Business: Business{DisplayCurrency: "ARS"}}.ResolvedCurrency())
 	assert.Equal(t, "MXN", Order{Business: Business{DefaultCurrency: "MXN"}}.ResolvedCurrency())
 	assert.Equal(t, "USD", Order{}.ResolvedCurrency())
 	assert.Equal(t, "EUR", Order{Currency: "EUR", Business: Business{DisplayCurrency: "AED"}}.ResolvedCurrency())
@@ -68,5 +71,5 @@ func TestOrderMarshalJSONIncludesBusinessCurrency(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(payload, &decoded))
 
-	assert.Equal(t, "AED", decoded.Currency)
+	assert.Equal(t, "USD", decoded.Currency)
 }

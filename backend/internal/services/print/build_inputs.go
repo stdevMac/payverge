@@ -38,13 +38,7 @@ func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillIn
 		return formatters.BillInput{}, err
 	}
 
-	currency := bill.Business.DisplayCurrency
-	if currency == "" {
-		currency = bill.Business.DefaultCurrency
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	currency := database.BusinessBillingCurrency(&bill.Business)
 
 	// Compose address from the embedded BusinessAddress struct.
 	a := bill.Business.Address

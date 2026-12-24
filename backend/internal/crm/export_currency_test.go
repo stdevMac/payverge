@@ -104,7 +104,7 @@ func TestExportCustomersCSVCurrencyHeaderIsLocalized(t *testing.T) {
 }
 
 // TestExportCustomersCSVFallsBackToUSD pins the no-currency-configured venue on
-// the same resolver the rest of the platform uses (display → default → USD),
+// the same resolver the rest of the platform uses (default → display → USD),
 // so the column is never blank.
 func TestExportCustomersCSVFallsBackToUSD(t *testing.T) {
 	gin.SetMode(gin.TestMode)

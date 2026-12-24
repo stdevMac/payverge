@@ -430,7 +430,7 @@ export function usePostComposer({
   t,
 }: UsePostComposerArgs): PostComposerState {
   const currency =
-    business.display_currency || business.default_currency || "USD";
+    business.default_currency || business.display_currency || "USD";
   const intlLocale = intlLocaleFor(business.default_language || "en");
   const visualMood = creativeProfile?.visual_mood || "";
   const ctaStyle = creativeProfile?.cta_style || "";

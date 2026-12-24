@@ -122,13 +122,7 @@ func publicBillCurrency(bill *database.Bill) string {
 	if bill.Currency != "" {
 		return bill.Currency
 	}
-	if bill.Business.DisplayCurrency != "" {
-		return bill.Business.DisplayCurrency
-	}
-	if bill.Business.DefaultCurrency != "" {
-		return bill.Business.DefaultCurrency
-	}
-	return "USD"
+	return database.BusinessBillingCurrency(&bill.Business)
 }
 
 func publicGuestBillRemainingDollars(bill *database.Bill) float64 {

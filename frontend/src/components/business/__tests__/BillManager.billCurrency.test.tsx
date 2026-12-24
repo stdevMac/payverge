@@ -6,7 +6,7 @@
  * read only `default_currency`, so an ARS venue whose display currency is ARS
  * rendered peso totals as USD. The bill rows now carry their own resolved
  * currency; the list must prefer it, and fall back to the business payload's
- * display_currency before default_currency.
+ * default_currency, which bills are stored in, before display_currency.
  */
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -182,7 +182,10 @@ describe("BillManager venue currency (#852)", () => {
     ).toHaveTextContent("ARS 150.00");
   });
 
-  it("falls back to the business display_currency when the bills carry none", async () => {
+  it.each([
+    { default_currency: "EUR", display_currency: "USD", want: "EUR" },
+    { default_currency: "", display_currency: "ARS", want: "ARS" },
+  ])("falls back to the billing currency $want", async ({ want, ...pair }) => {
     const bills = [buildBill(3, 100)];
     mockGetBusinessBills.mockResolvedValue({
       bills,
@@ -191,8 +194,7 @@ describe("BillManager venue currency (#852)", () => {
     });
     mockGetBusiness.mockResolvedValue({
       id: 1,
-      display_currency: "ARS",
-      default_currency: "USD",
+      ...pair,
       timezone: "UTC",
     });
 
@@ -200,11 +202,11 @@ describe("BillManager venue currency (#852)", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("bills-table-currency")).toHaveTextContent(
-        "ARS",
+        want,
       );
     });
     expect(
       screen.getByTestId("stat-billManager.header.visibleValue"),
-    ).toHaveTextContent("ARS 100.00");
+    ).toHaveTextContent(`${want} 100.00`);
   });
 });

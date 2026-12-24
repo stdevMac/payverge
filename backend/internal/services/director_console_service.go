@@ -964,7 +964,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 	payload.Business.ID = req.BusinessID
 	payload.Business.Name = business.Name
 	payload.Business.Timezone = business.Timezone
-	payload.Business.Currency = deliveryDisplayCurrency(business)
+	payload.Business.Currency = database.BusinessBillingCurrency(business)
 	payload.Business.AssistantName = SanitizePromptField(business.AiSettings.AiName, 40)
 	if payload.Business.AssistantName == "" {
 		payload.Business.AssistantName = "Sage"
@@ -1037,7 +1037,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		deliveryDB = s.db.GetGorm()
 	}
 	payload.Delivery = loadDirectorDeliveryConfig(deliveryDB, req.BusinessID)
-	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, deliveryDisplayCurrency(business))
+	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, database.BusinessBillingCurrency(business))
 
 	// #902: the venue clock. Today's rows only — one indexed read on
 	// (business_id, day_of_week), not the whole week — and the weekday is taken

@@ -122,17 +122,9 @@ func (rs *ReportScheduler) checkAndSendDueReports() {
 }
 
 // resolveReportCurrency returns the ISO 4217 code report money should be
-// rendered in: the business display currency, then the default currency, then
-// USD as a last resort.
+// rendered in: the currency the amounts are stored in.
 func resolveReportCurrency(business *database.Business) string {
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
-	return currency
+	return database.BusinessBillingCurrency(business)
 }
 
 // formatReportMoney renders a major-unit dollar amount (analytics reports emit
