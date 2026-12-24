@@ -1392,7 +1392,7 @@
         "totalTips": "Propinas Totales",
         "transactions": "Transacciones",
         "bills": "Cuentas",
-        "uniqueCustomers": "Clientes Únicos",
+        "uniqueCustomers": "Clientes Identificados",
         "averageTicket": "Ticket Promedio"
       },
       "liveActivity": {

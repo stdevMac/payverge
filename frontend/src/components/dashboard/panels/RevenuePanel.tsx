@@ -405,8 +405,8 @@ function RevenueBody({
           label={tString("metrics.averageTicket")}
           value={formatCurrency(salesData.average_ticket as number || 0)}
         />
-        {/* Card and guest-wallet payments carry no payer identity: with sales but no
-            known customer, a 0 would be wrong rather than empty. */}
+        {/* Card and guest-wallet payments carry no payer identity, so this counts
+            identified customers only; with sales and none known, it says nothing. */}
         {salesData.unique_customers || !salesData.transaction_count ? (
           <MetricStat
             label={tString("metrics.uniqueCustomers")}

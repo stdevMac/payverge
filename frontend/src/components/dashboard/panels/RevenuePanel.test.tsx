@@ -95,12 +95,12 @@ describe("RevenuePanel", () => {
     (analyticsApi.getSalesAnalytics as jest.Mock).mockResolvedValue(sales);
     const { unmount } = render(<RevenuePanel businessId="42" />);
     expect(await screen.findByText("Transactions")).toBeInTheDocument();
-    expect(screen.queryByText("Unique Customers")).not.toBeInTheDocument();
+    expect(screen.queryByText("Identified Customers")).not.toBeInTheDocument();
     unmount();
 
     (analyticsApi.getSalesAnalytics as jest.Mock).mockResolvedValue({ ...sales, unique_customers: 3 });
     render(<RevenuePanel businessId="42" />);
-    expect(await screen.findByText("Unique Customers")).toBeInTheDocument();
+    expect(await screen.findByText("Identified Customers")).toBeInTheDocument();
   });
 
   it("asks for a trend of finished service days in the venue's timezone", async () => {

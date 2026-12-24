@@ -64,6 +64,23 @@ func TestRevenueSummaryTool_Run(t *testing.T) {
 	assert.InDelta(t, 1800.25, result.Data["tips"], 0.001)
 	assert.Equal(t, "week", result.Data["period"])
 	assert.Contains(t, result.Summary, "14,250.75")
+	assert.Equal(t, 91, result.Data["identified_customers"])
+}
+
+// Card payments have no known payer: the model must not read that as "0 guests",
+// nor a few recognized wallets as the guest count.
+func TestRevenueSummaryTool_DoesNotReportAnonymousPayersAsGuests(t *testing.T) {
+	db := newTestDB(t)
+	tool := &RevenueSummaryTool{Revenue: &stubRevenueProvider{byPeriod: map[string]*analytics.PaymentWindowSummary{
+		"week": {TotalRevenue: 5000, TransactionCount: 100, BillCount: 100, AverageTicket: 50},
+	}}}
+	env := ToolEnv{BusinessID: createTestBusiness(t, db, "Card Only Bistro"), Locale: "en", DB: db}
+
+	result, err := tool.Run(context.Background(), map[string]any{"period": "week"}, env)
+	require.NoError(t, err)
+	assert.NotContains(t, result.Data, "unique_guests")
+	assert.NotContains(t, result.Data, "identified_customers")
+	assert.NotContains(t, tool.Description(), "unique guests")
 }
 
 func TestRevenueSummaryTool_DefaultsToWeek(t *testing.T) {

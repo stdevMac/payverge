@@ -1392,7 +1392,7 @@
         "totalTips": "Total Tips",
         "transactions": "Transactions",
         "bills": "Bills",
-        "uniqueCustomers": "Unique Customers",
+        "uniqueCustomers": "Identified Customers",
         "averageTicket": "Average Ticket"
       },
       "liveActivity": {
