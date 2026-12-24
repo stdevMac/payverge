@@ -56,8 +56,9 @@ COMPOSE_PROJECT_NAME=payverge-drill
 COMPOSE_FILE=docker-compose.yml:docker-compose.drill.yml
 COMPOSE_PROFILES=
 BACKUP_DIR=./backups
-HTTP_PORT=127.0.0.1:8080
-HTTPS_PORT=127.0.0.1:8443
+HTTP_PORT=127.0.0.1:18080
+HTTPS_PORT=127.0.0.1:18443
+DRILL_PUBLIC_URL=https://localhost:18443
 EDGE_SUBNET=172.30.1.0/24
 EOF
 docker compose -p payverge-drill up -d --wait postgres
@@ -69,7 +70,7 @@ docker compose -p payverge-drill --profile '*' down -v    # delete the drill
 
 The count should match production on the day of the set. To click through
 the restored data, before the last command also run
-`docker compose -p payverge-drill up -d`, open `https://localhost:8443` (accept
+`docker compose -p payverge-drill up -d`, open `https://localhost:18443` (accept
 the certificate warning) and sign in with your email and password. Google
 sign-in, AI, card payments and USDC do not work there, on purpose.
 
@@ -79,6 +80,9 @@ sign-in, AI, card payments and USDC do not work there, on purpose.
 - Keep `PLUGIN_SECRET_KEY` and the other secrets in the drill's `.env` as they
   are, or the restored credentials cannot be read.
 - `EDGE_SUBNET` differs because the live stack holds the default one.
+- If port 18080 or 18443 is taken, change it. `DRILL_PUBLIC_URL` must have the
+  same port as `HTTPS_PORT` and be the address you open, or sign-in answers
+  `untrusted request origin`.
 - If your live `.env` sets `COMPOSE_FILE`, or you use a
   `docker-compose.override.yml`, list those files too, with
   `docker-compose.drill.yml` last.

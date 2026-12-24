@@ -217,6 +217,9 @@ test("docs never send an operator to a setting or port the deploy stack refuses"
   // enforceProductionSettlementChain refuses a testnet RPC in production.
   const usdc = read("docs/self-hosting/payments.md").split("## USDC on Base")[1];
   assert.match(usdc, /production install accepts only Base mainnet/);
+  // Production needs more than a key and a webhook secret for Resend: the README
+  // points to the recipe, which email_docs_test.go runs through the preflight.
+  assert.match(read("README.md"), /Resend needs[^)]*every other setting in its\s+\[recipe\]\(docs\/self-hosting\/email\.md#resend\)/);
 });
 
 test("the demo's cron example logs where the crontab's own user can write", () => {

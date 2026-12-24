@@ -21,8 +21,10 @@ name: payverge-drill
 services:
   backend:
     environment:
-      - PUBLIC_URL=https://localhost:8443
-      - APP_BASE_URL=https://localhost:8443
+      # The address you open. Sign-in refuses any other, so it must carry the
+      # port of HTTPS_PORT. Not PUBLIC_URL: the live one is still in .env.
+      - PUBLIC_URL=${DRILL_PUBLIC_URL:-https://localhost:18443}
+      - APP_BASE_URL=${DRILL_PUBLIC_URL:-https://localhost:18443}
       - APP_DOMAIN=localhost
       - EDGE=none
       - ALLOWED_ORIGINS=
@@ -68,7 +70,7 @@ services:
 
   frontend:
     environment:
-      PUBLIC_URL: https://localhost:8443
+      PUBLIC_URL: ${DRILL_PUBLIC_URL:-https://localhost:18443}
       EDGE: none
       VAPID_PUBLIC_KEY: ""
       SEO_INDEXING: "false"

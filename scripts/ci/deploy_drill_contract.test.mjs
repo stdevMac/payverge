@@ -97,12 +97,37 @@ test("the documented restore drill cannot reach guests, providers or the live st
   assert.equal(env.STORAGE_DRIVER, "local");
   assert.equal(env.PAYMENT_PROVIDER_STRIPE_ENABLED, "false");
   assert.equal(env.WHATSAPP_ENABLED, "false");
-  assert.equal(env.PUBLIC_URL, "https://localhost:8443");
   assert.equal(env.PLUGIN_SECRET_KEY, "plugin", "restored credentials need the same key");
   const live = Object.keys(env).filter((name) => PROVIDER_KEY.test(name) && !KEPT.has(name) && env[name]);
   assert.deepEqual(live, [], "provider keys that reach the drill's backend");
   for (const name of ["FRONTEND_SENTRY_DSN", "POSTHOG_KEY"]) {
     assert.equal(config.services.frontend.environment[name], "");
+  }
+});
+
+test("the drill's origin is the port Caddy publishes, and an operator can change both", () => {
+  const section = drillSection();
+  const lines = /cat >>\.env <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(section)[1];
+  const port = /^HTTPS_PORT=127\.0\.0\.1:(\d+)$/m.exec(lines)[1];
+  assert.ok(section.includes(`open \`https://localhost:${port}\``), "backups.md must open the published port");
+  const cases = [
+    [lines, port],
+    [lines.replace(/^DRILL_PUBLIC_URL=.*\n?/m, ""), port],
+    [`${lines}\nHTTPS_PORT=127.0.0.1:9443\nDRILL_PUBLIC_URL=https://localhost:9443`, "9443"],
+  ];
+  for (const [extra, want] of cases) {
+    const { backend, frontend, caddy } = composeConfig(`${extra}\n`).services;
+    assert.deepEqual([...new Set(caddy.ports.filter((p) => p.target === 443).map((p) => p.published))], [want]);
+    // Sign-in answers 403 to a browser on any other origin.
+    for (const url of [backend.environment.PUBLIC_URL, backend.environment.APP_BASE_URL, frontend.environment.PUBLIC_URL]) {
+      assert.equal(url, `https://localhost:${want}`);
+    }
+  }
+  // The drill may share a host with a live stack behind another web server.
+  const taken = [...read("deploy/README.md").matchAll(/^\s*HTTPS?_PORT=(?:[\d.]+:)?(\d+)$/gm)].map(([, p]) => p);
+  assert.ok(taken.length >= 2);
+  for (const [, p] of lines.matchAll(/^HTTPS?_PORT=127\.0\.0\.1:(\d+)$/gm)) {
+    assert.ok(!taken.includes(p), `port ${p} is the live stack's in deploy/README.md`);
   }
 });
 
