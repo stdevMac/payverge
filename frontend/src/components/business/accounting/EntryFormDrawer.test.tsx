@@ -401,6 +401,29 @@ describe("EntryFormDrawer", () => {
     expect(alert).toHaveTextContent(/Algo salió mal/i);
   });
 
+  it("says who can help when changes are switched off on the server", () => {
+    renderDrawer({ locale: "es" });
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    const opts = mockMutate.mock.calls[0][1] as {
+      onError: (err: unknown) => void;
+    };
+    act(() => {
+      opts.onError(
+        Object.assign(new Error("off"), {
+          status: 503,
+          response: {
+            status: 503,
+            data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+          },
+        }),
+      );
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /desactivados en este servidor.*administrador/,
+    );
+  });
+
   it("does not render when closed", () => {
     renderDrawer({ open: false });
     expect(screen.queryByTestId("entry-form-drawer")).not.toBeInTheDocument();

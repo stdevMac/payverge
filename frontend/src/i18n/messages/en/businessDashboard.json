@@ -5282,7 +5282,7 @@
       "viewInvoice": "View invoice",
       "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
       "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
-      "receiverInvalid": "Check the receiver’s details. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
+      "receiverInvalid": "Check the customer’s document number for typing mistakes. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
       "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again."
     },
     "payrollRuns": {

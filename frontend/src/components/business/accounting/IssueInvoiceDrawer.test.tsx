@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { IssuableBill } from "@/api/fiscal";
+import { getTranslation } from "@/i18n/getTranslation";
 import { resolveReceiptType } from "@/api/fiscal";
 import {
   useIssuableBills,
@@ -282,6 +283,8 @@ describe("IssueInvoiceDrawer", () => {
     [404, undefined, "issueInvoice.billNotFound"],
     [400, "fiscal_receiver_invalid", "issueInvoice.receiverInvalid"],
     [400, "fiscal_receiver_id_required", "issueInvoice.receiverIdRequired"],
+    // e-invoicing is off on a fresh install: say so and who can turn it on.
+    [503, "RUNTIME_CONTROL_DISABLED", /Electronic invoicing is switched off/],
   ])("translates issue failure %s %s", async (status, code, expected) => {
     mockIssueMutate.mockImplementation(
       (
@@ -315,6 +318,21 @@ describe("IssueInvoiceDrawer", () => {
     });
     // Receiver form stays open on failure so the operator can correct and retry.
     expect(screen.getByTestId("issue-receiver-form")).toBeInTheDocument();
+  });
+
+  // The server refuses a CUIT with swapped digits under the same code as a
+  // wrong length, so the text must not only talk about the digit count.
+  it.each([
+    ["en", /typing mistakes/],
+    ["es", /bien escrito/],
+    ["es-AR", /bien escrito/],
+  ] as const)("covers a mistyped number in %s", (locale, expected) => {
+    expect(
+      getTranslation(
+        "businessDashboard.accountingDashboard.issueInvoice.receiverInvalid",
+        locale,
+      ),
+    ).toMatch(expected);
   });
 
   // #907: the picker marks already-invoiced bills and swaps Issue for "View

@@ -15,7 +15,8 @@
     "notFound": "No se encontró el recurso solicitado.",
     "conflict": "Esta acción entra en conflicto con un cambio más reciente. Actualizá la página e intentá de nuevo.",
     "default": "Ocurrió un error inesperado. Intentá de nuevo.",
-    "rangeTooLarge": "Este rango es demasiado grande para exportar. Elegí un período más corto."
+    "rangeTooLarge": "Este rango es demasiado grande para exportar. Elegí un período más corto.",
+    "switchedOff": "Los cambios están desactivados en este servidor. Pedile al administrador del servidor que los vuelva a activar."
   },
   "metric": {
     "empty": "—",

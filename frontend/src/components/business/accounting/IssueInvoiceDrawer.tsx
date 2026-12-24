@@ -19,7 +19,11 @@ import {
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
-import { translatedErrorOr } from "@/utils/localizedError";
+import {
+  RUNTIME_CONTROL_DISABLED,
+  translatedErrorOr,
+} from "@/utils/localizedError";
+import { getTranslation } from "@/i18n/getTranslation";
 import DetailDrawer from "../shared/DetailDrawer";
 import {
   accountingPrimaryButtonClass,
@@ -311,6 +315,11 @@ export default function IssueInvoiceDrawer({
             setErrorMessage(t("issueInvoice.receiverInvalid"));
           } else if (getApiErrorCode(err) === FISCAL_RECEIVER_ID_REQUIRED) {
             setErrorMessage(t("issueInvoice.receiverIdRequired"));
+          } else if (getApiErrorCode(err) === RUNTIME_CONTROL_DISABLED) {
+            // fiscal_enabled is off on a fresh install. Same copy as the fiscal tab.
+            setErrorMessage(
+              String(getTranslation("fiscal.serviceUnavailable", locale)),
+            );
           } else {
             setErrorMessage(translatedErrorOr(err, locale, t("issueInvoice.error")));
           }

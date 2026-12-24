@@ -1,7 +1,10 @@
 import type { Locale } from "@/i18n/localeRegistry";
 import { getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
-import { translatedErrorOr } from "@/utils/localizedError";
+import {
+  RUNTIME_CONTROL_DISABLED,
+  translatedErrorOr,
+} from "@/utils/localizedError";
 
 /** Backend codes (server/errors.go) the waiter or the owner can act on. */
 const MESSAGE_KEYS: Record<string, string> = {
@@ -18,12 +21,18 @@ export function mercadoPagoChargeError(
   locale: Locale,
   fallback: string,
 ): string {
-  const key = MESSAGE_KEYS[getApiErrorCode(err) ?? ""];
+  const code = getApiErrorCode(err);
+  const key = MESSAGE_KEYS[code ?? ""];
   if (key) {
     const message = getTranslation(`mercadoPagoPoint.errors.${key}`, locale);
     return typeof message === "string" ? message : fallback;
   }
-  // A 5xx here is nearly always Mercado Pago itself: say what failed.
-  if ((getApiErrorStatus(err) ?? 0) >= 500) return fallback;
+  // Any other 5xx here is nearly always Mercado Pago itself: say what failed.
+  if (
+    code !== RUNTIME_CONTROL_DISABLED &&
+    (getApiErrorStatus(err) ?? 0) >= 500
+  ) {
+    return fallback;
+  }
   return translatedErrorOr(err, locale, fallback);
 }

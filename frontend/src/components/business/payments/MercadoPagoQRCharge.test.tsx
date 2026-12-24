@@ -109,6 +109,11 @@ describe("MercadoPagoQRCharge", () => {
   it.each([
     [502, "SERVER_ERROR", "mercadoPagoQR.toasts.chargeFailed"],
     [
+      503,
+      "RUNTIME_CONTROL_DISABLED",
+      "Changes are switched off on this server. Ask the server administrator to turn them back on.",
+    ],
+    [
       409,
       "mercadopago_charge_in_progress",
       "mercadoPagoPoint.errors.chargeInProgress",

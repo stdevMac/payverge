@@ -119,6 +119,11 @@ describe("MercadoPagoPointCharge", () => {
 
   it.each([
     [502, "SERVER_ERROR", "mercadoPagoPoint.toasts.chargeFailed"],
+    [
+      503,
+      "RUNTIME_CONTROL_DISABLED",
+      "Changes are switched off on this server. Ask the server administrator to turn them back on.",
+    ],
     [409, "CONFLICT", "mercadoPagoPoint.errors.terminalBusy"],
     [
       409,

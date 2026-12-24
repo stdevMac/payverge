@@ -11,6 +11,9 @@ import {
 } from "./apiError";
 import { sanitizeErrorKey } from "./errorMessages";
 
+/** 503 of a write that a runtime control (or maintenance / read-only mode) blocks. */
+export const RUNTIME_CONTROL_DISABLED = "RUNTIME_CONTROL_DISABLED";
+
 const catalogCodes = enApiErrors as Record<string, string>;
 
 function translationString(key: string, locale: Locale): string {
@@ -90,8 +93,8 @@ export function localizedErrorMessage(error: unknown, locale: Locale): string {
 
 /**
  * Like {@link surfaceBackendError}, but never returns untranslated backend
- * text: catalog code, then status generic, then the caller's translated
- * fallback. For toasts where an English string would be out of place.
+ * text: catalog code, switched-off server, then status generic, then the
+ * caller's translated fallback. For toasts where an English string would be out of place.
  */
 export function translatedErrorOr(
   error: unknown,
@@ -101,6 +104,10 @@ export function translatedErrorOr(
   const code = getApiErrorCode(error);
   if (code && code in catalogCodes) {
     return getLocalizedApiError(error, locale);
+  }
+  // Retrying cannot help here, so never fall through to "try again later".
+  if (code === RUNTIME_CONTROL_DISABLED) {
+    return translationString("common.errors.switchedOff", locale);
   }
   const { key } = sanitizeErrorKey(error);
   return key === "default"

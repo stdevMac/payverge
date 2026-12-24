@@ -451,6 +451,17 @@ describe("PayrollRunFormDrawer", () => {
       }),
       "payrollForm.errors.periodOverlap",
     ],
+    [
+      "a switched-off server",
+      Object.assign(new Error("off"), {
+        status: 503,
+        response: {
+          status: 503,
+          data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+        },
+      }),
+      "Changes are switched off on this server.",
+    ],
   ])("translates %s inline with role=alert", async (_name, error, expected) => {
     renderDrawer({ lastPeriodEnd: "2026-01-12" });
     await goToStep2();
