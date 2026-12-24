@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import PaymentHistory from "./PaymentHistory";
 import { getPaymentHistoryPage } from "@/api/payments";
 import { closeBill, getBill } from "@/api/bills";
+import { getBusiness } from "@/api/business";
 
 jest.mock("@/api/payments", () => ({
   __esModule: true,
@@ -103,6 +104,43 @@ describe("PaymentHistory", () => {
     expect(
       screen.queryByText((t) => /1[.,]?099/.test(t)),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows times in the venue's time zone, not the device's", async () => {
+    mockGetPaymentHistory.mockResolvedValue([
+      row({ created_at: "2026-07-01T02:30:00Z" }),
+    ]);
+    render(
+      <PaymentHistory
+        businessId="42"
+        businessTimezone="America/Argentina/Buenos_Aires"
+      />,
+    );
+    // Still 30 June at the venue.
+    expect(await screen.findByText(/Jun 30, 2026.*23:30/)).toBeInTheDocument();
+  });
+
+  it("keeps two payments of different kinds with the same number apart", async () => {
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockGetPaymentHistory.mockResolvedValue([
+      row({ id: 7, source: "payments", bill_number: "1001" }),
+      row({ id: 7, source: "alternative_payments", bill_number: "1002" }),
+    ]);
+    render(<PaymentHistory businessId="42" />);
+    expect(await screen.findByText(/1002/)).toBeInTheDocument();
+    const complaints = errors.mock.calls.flat().map(String).join(" ");
+    errors.mockRestore();
+    expect(complaints).not.toMatch(/same key/);
+  });
+
+  it("falls back to the display currency for a venue without a default", async () => {
+    (getBusiness as jest.Mock).mockResolvedValueOnce({
+      default_currency: "",
+      display_currency: "GBP",
+    });
+    mockGetPaymentHistory.mockResolvedValue([row({ currency: "" })]);
+    render(<PaymentHistory businessId="42" />);
+    expect((await screen.findAllByText(/£/)).length).toBeGreaterThan(0);
   });
 
   it("renders a per-row currency when present", async () => {

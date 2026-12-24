@@ -47,6 +47,8 @@ import {
 
 import { Input, Select, SelectItem, Button, DatePicker } from "@nextui-org/react";
 import { parseDate } from "@internationalized/date";
+import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   Search,
   Download,
@@ -122,7 +124,7 @@ interface PaymentHistoryProps {
 export default function PaymentHistory({
   businessId,
   currency: currencyProp,
-  businessTimezone: _businessTimezone,
+  businessTimezone,
   country: countryProp,
   period: sharedPeriod,
   onPeriodChange,
@@ -211,7 +213,7 @@ export default function PaymentHistory({
     getBusiness(numericId)
       .then((biz) => {
         if (cancelled) return;
-        if (biz?.default_currency) setFetchedCurrency(biz.default_currency);
+        setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
         setFetchedCountry(biz?.address?.country ?? "");
       })
       .catch(() => {});
@@ -390,14 +392,14 @@ export default function PaymentHistory({
   const formatCurrency = (amount: number, currency?: string) =>
     formatCurrencyIntl(amount, currency || businessCurrency, undefined, locale);
 
+  // Venue time, like the day filters, whatever device the list is read on.
   const formatDate = (dateString: string) =>
-    new Date(dateString).toLocaleDateString(locale, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    formatBusinessDateTime(
+      dateString,
+      locale,
+      businessTimezone ?? null,
+      DATE_TIME_SHORT,
+    );
 
   const truncateAddress = (address: string) => {
     if (address.length <= 10) return address;
@@ -824,7 +826,7 @@ export default function PaymentHistory({
               </thead>
               <tbody className={tableBody}>
                 {payments.map((payment) => (
-                  <tr key={payment.id} className="hover:bg-warm-50">
+                  <tr key={`${payment.source}-${payment.id}`} className="hover:bg-warm-50">
                     <td className={`${tableBodyCell} font-medium text-ink-900`}>
                       <OperatorBillNumber
                         id={payment.bill_id}
@@ -974,7 +976,7 @@ export default function PaymentHistory({
         businessId={Number(businessId)}
         tString={billTString}
         currency={businessCurrency}
-        businessTimezone={_businessTimezone ?? null}
+        businessTimezone={businessTimezone ?? null}
         country={businessCountry}
         mode="operator"
       />
