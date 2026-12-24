@@ -453,6 +453,9 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			}
 			usedIDs[movedItem.ID] = struct{}{}
 			movedItem.BillID = tgtBill.ID
+			if movedItem.OrderID == nil && movedItem.DiscountGroup == "" {
+				movedItem.DiscountGroup = fmt.Sprintf("bill:%d", srcBill.ID)
+			}
 			merged = append(merged, movedItem)
 		}
 		// Free the source rows' primary keys before the target rewrites its

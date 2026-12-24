@@ -216,3 +216,39 @@ func BenchmarkRetryWorkerIdleSweep(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkRetryWorkerWaitingTickets is one sweep over 16 kitchen tickets that
+// wait for a printer.
+func BenchmarkRetryWorkerWaitingTickets(b *testing.B) {
+	db, businessID, _, _ := setupPrintReceiptBenchDB(b)
+	if err := db.AutoMigrate(&database.Order{}); err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(&database.Printer{BusinessID: businessID, Name: "kitchen", Role: "kitchen", Transport: "browser", PaperWidthMM: 80, Enabled: true}).Error; err != nil {
+		b.Fatal(err)
+	}
+	for i := range 16 {
+		order := &database.Order{BusinessID: businessID, OrderNumber: fmt.Sprintf("w-%d", i), Status: database.OrderStatusApproved, Items: "[]"}
+		if err := db.Create(order).Error; err != nil {
+			b.Fatal(err)
+		}
+		if err := db.Create(&database.PrintJob{BusinessID: businessID, OrderID: &order.ID, Kind: database.PrintJobKindKitchen, SourceType: "order",
+			SourceID: order.ID, Status: database.PrintJobStatusPending, MaxAttempts: 6}).Error; err != nil {
+			b.Fatal(err)
+		}
+	}
+	worker := NewRetryWorker(db, nil, RetryWorkerConfig{})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		b.StopTimer()
+		if err := db.Model(&database.PrintJob{}).Where("order_id IS NOT NULL").
+			Updates(map[string]interface{}{"status": database.PrintJobStatusPending, "printer_id": nil, "next_attempt_at": nil, "created_at": time.Now()}).Error; err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		if n, err := worker.RunOnce(context.Background()); err != nil || n != 16 {
+			b.Fatal(n, err)
+		}
+	}
+}

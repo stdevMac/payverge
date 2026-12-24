@@ -233,6 +233,21 @@ func (w *RetryWorker) run(ctx context.Context, stopCh, done chan struct{}) {
 // for good once it is too old. attempt_count stays untouched: it says whether a
 // printer may have started on the job (see database.KitchenMayHaveTicket).
 func (w *RetryWorker) routeWaiting(ctx context.Context, job database.PrintJob) {
+	served, err := w.orderAlreadyServed(ctx, job)
+	if err != nil {
+		log.Printf("[print-retry] check order of job_id=%d failed: %v", job.ID, err)
+		return // the next sweep tries again
+	}
+	if served {
+		if _, err := w.queue.UpdateWaiting(ctx, job.ID, map[string]interface{}{
+			"status":     database.PrintJobStatusCancelled,
+			"last_error": "the order was ready before the ticket could print",
+		}); err != nil {
+			log.Printf("[print-retry] drop waiting job_id=%d failed: %v", job.ID, err)
+		}
+		return
+	}
+
 	now := time.Now()
 	giveUpAt := job.CreatedAt.Add(routeGiveUpAfter)
 	if !now.Before(giveUpAt) {
@@ -240,7 +255,7 @@ func (w *RetryWorker) routeWaiting(ctx context.Context, job database.PrintJob) {
 		return
 	}
 
-	_, err := w.service.route(ctx, &job, waitingForPrinter, "")
+	_, err = w.service.route(ctx, &job, waitingForPrinter, "")
 	var updates map[string]interface{}
 	switch {
 	case err == nil:
@@ -262,6 +277,19 @@ func (w *RetryWorker) routeWaiting(ctx context.Context, job database.PrintJob) {
 	if _, uErr := w.queue.UpdateWaiting(ctx, job.ID, updates); uErr != nil {
 		log.Printf("[print-retry] update waiting job_id=%d failed: %v", job.ID, uErr)
 	}
+}
+
+// orderAlreadyServed reports whether the kitchen is done with the order of a
+// kitchen or bar ticket. Printing it then would get the dishes made twice.
+func (w *RetryWorker) orderAlreadyServed(ctx context.Context, job database.PrintJob) (bool, error) {
+	if job.OrderID == nil || !isKitchenTicketKind(job.Kind) {
+		return false, nil
+	}
+	var served int64
+	err := w.db.WithContext(ctx).Model(&database.Order{}).
+		Where("id = ? AND status IN ?", *job.OrderID, []database.OrderStatus{database.OrderStatusOrderReady, database.OrderStatusOrderDelivered}).
+		Count(&served).Error
+	return served > 0, err
 }
 
 // giveUpWaiting raises the alert before it closes the job, so that a database

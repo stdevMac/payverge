@@ -247,3 +247,54 @@ func TestEnqueue_PostgresWithABusyRetryWorkerLosesNoTicket(t *testing.T) {
 	require.EqualValues(t, tickets, all)
 	require.EqualValues(t, tickets, routed)
 }
+
+// After an upgrade, or once a printer is added, a ticket nobody could print must
+// not come out when the kitchen is already done with the order.
+func TestRetryWorker_DropsTheTicketOfAServedOrder(t *testing.T) {
+	for _, tc := range []struct {
+		status  database.OrderStatus
+		age     time.Duration
+		dropped bool
+	}{
+		{database.OrderStatusApproved, 10 * time.Minute, false},
+		{database.OrderStatusInKitchen, 10 * time.Minute, false},
+		{database.OrderStatusOrderReady, 10 * time.Minute, true},
+		{database.OrderStatusOrderDelivered, 10 * time.Minute, true},
+		{database.OrderStatusOrderDelivered, time.Hour, true},
+	} {
+		t.Run(string(tc.status)+" "+tc.age.String(), func(t *testing.T) {
+			f, worker := newWaitingFixture(t)
+			job, err := f.svc.Enqueue(context.Background(), f.kitchenParams())
+			require.NoError(t, err)
+			f.printer(t)
+			require.NoError(t, f.db.Model(f.order).Update("status", tc.status).Error)
+			f.due(t, job.ID, tc.age)
+
+			sweep(t, worker)
+			sweep(t, worker)
+			got := f.job(t, job.ID)
+			if !tc.dropped {
+				require.Equal(t, database.PrintJobStatusRouted, got.Status)
+				return
+			}
+			require.Equal(t, database.PrintJobStatusCancelled, got.Status)
+			require.Nil(t, got.PrinterID)
+			require.Empty(t, f.alerts(t), "there is nothing left to tell the kitchen")
+		})
+	}
+}
+
+// A dish removed after it was served still concerns the kitchen's records.
+func TestRetryWorker_StillPrintsTheVoidTicketOfAServedOrder(t *testing.T) {
+	f, worker := newWaitingFixture(t)
+	event := f.lineVoidEvent(t, false)
+	job := database.PrintJob{
+		BusinessID: f.business.ID, OrderID: &f.order.ID, Kind: database.PrintJobKindModify, SourceType: "bill_event",
+		SourceID: event.ID, Status: database.PrintJobStatusPending, MaxAttempts: 6,
+	}
+	require.NoError(t, f.db.Create(&job).Error)
+	f.printer(t)
+	require.NoError(t, f.db.Model(f.order).Update("status", database.OrderStatusOrderDelivered).Error)
+	sweep(t, worker)
+	require.NotEqual(t, database.PrintJobStatusCancelled, f.job(t, job.ID).Status)
+}

@@ -1603,10 +1603,11 @@ func billItemsForBillSnapshotConn(conn *gorm.DB, billID uint, raw string) ([]Bil
 }
 
 // MergeBillItemSnapshotMetadata puts back what only the bills.items snapshot
-// keeps, the bundle link, on lines read from bill_items. Anything that writes
-// lines it read from the rows needs it, or the link is lost from the bill.
+// keeps, the bundle link and the discount group, on lines read from bill_items.
+// Anything that writes lines it read from the rows needs it, or they are lost
+// from the bill.
 func MergeBillItemSnapshotMetadata(items []BillItem, raw string) {
-	if !strings.Contains(raw, `"bundle_occurrence_id"`) {
+	if !strings.Contains(raw, `"bundle_occurrence_id"`) && !strings.Contains(raw, `"discount_group"`) {
 		return
 	}
 	var snapshot []BillItem
@@ -1614,20 +1615,28 @@ func MergeBillItemSnapshotMetadata(items []BillItem, raw string) {
 		return
 	}
 	adoptBillRowIDs(snapshot, items)
-	fillBundleOccurrences(items, snapshot)
+	FillSnapshotOnlyFields(items, snapshot)
 }
 
-// fillBundleOccurrences copies the snapshot-only bundle link onto rows.
-func fillBundleOccurrences(items, snapshot []BillItem) {
-	occurrenceByID := make(map[string]string, len(snapshot))
-	for _, item := range snapshot {
-		if item.BundleOccurrenceID != "" {
-			occurrenceByID[item.ID] = item.BundleOccurrenceID
+// FillSnapshotOnlyFields copies the bundle link and the discount group from
+// snapshot onto the items with the same id that lack them.
+func FillSnapshotOnlyFields(items, snapshot []BillItem) {
+	byID := make(map[string]*BillItem, len(snapshot))
+	for i := range snapshot {
+		if snapshot[i].BundleOccurrenceID != "" || snapshot[i].DiscountGroup != "" {
+			byID[snapshot[i].ID] = &snapshot[i]
 		}
 	}
 	for i := range items {
+		from, ok := byID[items[i].ID]
+		if !ok {
+			continue
+		}
 		if items[i].BundleOccurrenceID == "" {
-			items[i].BundleOccurrenceID = occurrenceByID[items[i].ID]
+			items[i].BundleOccurrenceID = from.BundleOccurrenceID
+		}
+		if items[i].DiscountGroup == "" {
+			items[i].DiscountGroup = from.DiscountGroup
 		}
 	}
 }
@@ -3424,6 +3433,17 @@ func SetBillPaidInTxHook(hook func(tx *gorm.DB, bill *Bill, paymentID, alternati
 	billPaidInTxHook = hook
 }
 
+// billPaidWithoutPaymentHook, when set (main.go wires it to the paid receipt
+// service), runs at the end of a transition to paid that no payment made. It
+// has no error to return: the receipt must never undo a settlement.
+var billPaidWithoutPaymentHook func(tx *gorm.DB, bill *Bill)
+
+// SetBillPaidWithoutPaymentHook installs the hook. Call once at startup before
+// the server accepts traffic; pass nil to clear (tests).
+func SetBillPaidWithoutPaymentHook(hook func(tx *gorm.DB, bill *Bill)) {
+	billPaidWithoutPaymentHook = hook
+}
+
 func runBillPaidInTxHook(tx *gorm.DB, bill *Bill, paymentID, alternativePaymentID *uint) error {
 	if billPaidInTxHook == nil || bill == nil || bill.Status != BillStatusPaid {
 		return nil
@@ -3438,8 +3458,8 @@ func runBillPaidInTxHook(tx *gorm.DB, bill *Bill, paymentID, alternativePaymentI
 // before invoking this function.
 //
 // It stamps canonical closure/settlement time, releases counter occupancy, held
-// split shares and waiting payment requests, and invokes the in-transaction paid
-// hook with nil payment identities. Any error rolls back the caller's
+// split shares and waiting payment requests, invokes the in-transaction paid
+// hook with nil payment identities and queues the receipt. Any error rolls back the caller's
 // transaction, so a paid row cannot escape without its fiscal outbox/lifecycle
 // side effects.
 func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime time.Time) error {
@@ -3477,6 +3497,9 @@ func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime 
 	}
 	if err := runBillPaidInTxHook(tx, bill, nil, nil); err != nil {
 		return fmt.Errorf("run paid bill hook: %w", err)
+	}
+	if billPaidWithoutPaymentHook != nil {
+		billPaidWithoutPaymentHook(tx, bill)
 	}
 	return nil
 }
@@ -3521,6 +3544,10 @@ type ConfirmedPaymentInput struct {
 	// operator settlements. It is attribution only: it never takes part in
 	// idempotent replay matching (PaymentMatchesConfirmedInput).
 	PayerGuestSession *string
+	// SplitShare is set for an online payment of a split share. When somebody
+	// else already paid the share, the payment is recorded as reversed without
+	// touching the bill, and ApplyConfirmedPayment returns ErrSplitShareDoublePaid.
+	SplitShare *SplitSharePayment
 }
 
 func effectivePaymentStatus(status PaymentStatus) PaymentStatus {
@@ -3728,6 +3755,17 @@ func applyConfirmedPaymentTx(tx *gorm.DB, input ConfirmedPaymentInput, closingSt
 		}
 	}
 
+	if input.SplitShare != nil && input.Amount > 0 && billStatusIsActive(updatedBill.Status) {
+		taken, err := splitShareTakenTx(tx, input.BillID, input.Amount, *input.SplitShare)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if taken {
+			payment, err := recordDoublePaidSplitShareTx(tx, &updatedBill, input, txHash, now)
+			return &updatedBill, payment, false, err
+		}
+	}
+
 	if err := applyBillPaymentAmounts(tx, &updatedBill, input.Amount, input.TipAmount, closingStaffID, now); err != nil {
 		return nil, nil, false, err
 	}
@@ -3822,18 +3860,22 @@ func ApplyConfirmedPayment(input ConfirmedPaymentInput, closingStaffID *uint) (*
 	now := time.Now()
 
 	var updatedBill *Bill
-	applied := false
+	applied, doublePaid := false, false
 	err := db.Transaction(func(tx *gorm.DB) error {
-		bill, _, wasApplied, err := applyConfirmedPaymentTx(tx, input, closingStaffID, txHash, generatedTxHash, now)
+		bill, payment, wasApplied, err := applyConfirmedPaymentTx(tx, input, closingStaffID, txHash, generatedTxHash, now)
 		if err != nil {
 			return err
 		}
 		updatedBill = bill
 		applied = wasApplied
+		doublePaid = payment.Status == PaymentStatusReversed && input.SplitShare != nil
 		return nil
 	})
 	if err != nil {
 		return nil, false, err
+	}
+	if doublePaid {
+		return updatedBill, false, ErrSplitShareDoublePaid
 	}
 
 	return updatedBill, applied, nil

@@ -235,15 +235,18 @@ func TestReplayOfProviderReversedSplitPaymentIsNotRefunded(t *testing.T) {
 	require.Zero(t, billPaidCents(t, bill.ID))
 }
 
-// Two guests paid the same share and taking the second payment off the bill
-// failed. The bill looks paid until the next delivery takes it off and refunds
-// it, so no receipt or invoice may be queued before the rest is really paid.
-func TestDoublePaidSplitShareIsRefundedAfterAFailedReversal(t *testing.T) {
+// 1.1.0 put a double payment on the bill before it noticed. The bill looks paid
+// until the next delivery takes it off and refunds it, so no receipt or invoice
+// may be queued before the rest is really paid.
+func TestDoublePaymentAlreadyOnTheBillIsRefunded(t *testing.T) {
 	bill, plugin := setupDoublePaidShare(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessFiscalSettings{}, &database.FiscalReceipt{}, &database.FiscalJob{}))
 	seedPaymentRegressionFiscalSettings(t, bill.BusinessID)
 
-	failUpdates(t, "bills", 2) // the first one applies the payment, the second reverses it
+	_, _, err := database.ApplyConfirmedPayment(database.ConfirmedPaymentInput{BillID: bill.ID, PayerAddr: "plugin", Amount: 1000,
+		TxHash: "plugin_704", Status: database.PaymentStatusConfirmed, PaymentMethod: "mercadopago"}, nil)
+	require.NoError(t, err)
+	failUpdates(t, "bills", 1) // the one that takes the payment off
 	require.Equal(t, http.StatusInternalServerError, postMercadoPagoCapture(bill.BusinessID, bill.ID, "payment.updated", "704").Code)
 	require.Equal(t, int64(2000), billPaidCents(t, bill.ID))
 	require.Zero(t, plugin.refundCalls)

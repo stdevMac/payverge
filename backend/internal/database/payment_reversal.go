@@ -28,7 +28,8 @@ func ReversePluginPayment(txHash string) error {
 
 // UndoPluginPayment is ReversePluginPayment for a payment that was recorded a
 // moment ago and should not have counted: the bill it settled takes payments
-// again.
+// again. When its table or counter already has a new bill, it stays paid and an
+// alert tells staff what is missing.
 func UndoPluginPayment(txHash string) error {
 	return reversePluginPayment(txHash, changePaymentUndone)
 }
@@ -209,10 +210,10 @@ func settleReversedBillTx(tx *gorm.DB, bill *Bill, newPaid, newTip int64, change
 	return saveSettledBillTx(tx, bill, updates, status)
 }
 
-// billSlotTakenByAnotherActiveBillTx reports whether another open or partial
-// check already holds bill's table or counter (the slots guarded by
-// idx_bills_active_per_table / idx_bills_active_per_counter).
-func billSlotTakenByAnotherActiveBillTx(tx *gorm.DB, bill *Bill) (bool, error) {
+// otherActiveBillOfSlotTx returns the id and number of another open or partial
+// check that holds bill's table or counter (the slots guarded by
+// idx_bills_active_per_table / idx_bills_active_per_counter), or nil.
+func otherActiveBillOfSlotTx(tx *gorm.DB, bill *Bill) (*Bill, error) {
 	active := []BillStatus{BillStatusOpen, BillStatusPartial}
 	q := tx.Model(&Bill{}).Where("id <> ? AND status IN ?", bill.ID, active)
 	switch {
@@ -221,13 +222,16 @@ func billSlotTakenByAnotherActiveBillTx(tx *gorm.DB, bill *Bill) (bool, error) {
 	case bill.CounterID != nil:
 		q = q.Where("counter_id = ?", *bill.CounterID)
 	default:
-		return false, nil
+		return nil, nil
 	}
-	var ids []uint
-	if err := q.Limit(1).Pluck("id", &ids).Error; err != nil {
-		return false, fmt.Errorf("failed to check active check on bill %d slot: %w", bill.ID, err)
+	var others []Bill
+	if err := q.Select("id", "bill_number").Limit(1).Find(&others).Error; err != nil {
+		return nil, fmt.Errorf("failed to check active check on bill %d slot: %w", bill.ID, err)
 	}
-	return len(ids) > 0, nil
+	if len(others) == 0 {
+		return nil, nil
+	}
+	return &others[0], nil
 }
 
 // lockBillAndPluginPaymentTx locks the payment row for txHash and its bill.
