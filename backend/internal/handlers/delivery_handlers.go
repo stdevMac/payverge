@@ -1369,6 +1369,16 @@ func notifyGuestDeliveryOrderCreated(checkout *services.GuestDeliveryCheckoutDTO
 
 // Public Handlers (for guests/customers)
 
+// driverHasDelivery is true from assignment until the order is finished.
+func driverHasDelivery(status database.DeliveryStatus) bool {
+	switch status {
+	case database.DeliveryStatusAssigned, database.DeliveryStatusPickedUp,
+		database.DeliveryStatusInTransit, database.DeliveryStatusNearby:
+		return true
+	}
+	return false
+}
+
 // TrackDelivery allows customers to track their delivery by delivery number
 func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	deliveryNumber := c.Param("delivery_number")
@@ -1393,7 +1403,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	// capability for the whole life of the order.
 	var bill database.Bill
 	billLoaded := false
-	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr").
+	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
 		First(&bill, deliveryOrder.BillID).Error; err == nil {
 		billLoaded = true
 	}
@@ -1428,9 +1438,16 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"name":  "",
 		"phone": "",
 	}
-	if deliveryOrder.Driver != nil {
+	// Only while the driver has the order: a finished one keeps its driver for
+	// the venue's records.
+	if deliveryOrder.Driver != nil && driverHasDelivery(deliveryOrder.Status) {
 		driverInfo["name"] = deliveryOrder.Driver.Name
 		driverInfo["phone"] = deliveryOrder.Driver.Phone
+	}
+
+	heldAmount := 0.0
+	if billLoaded && (deliveryOrder.Status == database.DeliveryStatusCancelled || deliveryOrder.Status == database.DeliveryStatusFailed) {
+		heldAmount = float64(services.DeliveryHeldCents(&bill)) / 100.0
 	}
 
 	var billSummary gin.H
@@ -1466,6 +1483,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"awaiting_payment":    awaitingPayment,
 		"payment_expires_at":  deliveryOrder.PaymentExpiresAt,
 		"cancellation_reason": deliveryOrder.CancellationReason,
+		"held_amount":         heldAmount,
 		"bill":                billSummary,
 		// Currency fields consumed by PaymentSection on the guest pay page.
 		"default_currency": deliveryOrder.Business.DefaultCurrency,

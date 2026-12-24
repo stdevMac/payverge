@@ -1061,6 +1061,7 @@
     "notFound": "हमें यह डिलीवरी नहीं मिली। कृपया अपना लिंक जांचें।",
     "cancelledReasonPaymentExpired": "ऑर्डर का भुगतान होने से पहले भुगतान की समय-सीमा समाप्त हो गई।",
     "cancelledReasonFromRestaurant": "रेस्टोरेंट की ओर से कारण: {reason}",
+    "cancelledPaid": "आपने {amount} का भुगतान किया है। इस राशि के बारे में रेस्टोरेंट आपसे संपर्क करेगा।",
     "courierPickedUpAnnouncement": "कूरियर ने आपका ऑर्डर ले लिया",
     "couriersNamed": "पार्टनर: {names}"
   },

@@ -89,4 +89,22 @@ describe("PaymentBlock COD convert-then-format (#499)", () => {
     });
     expect(convertAmount).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [4, "$6.00"],
+    [10, null],
+  ])("asks only for what is still owed after %s was paid", async (paid, due) => {
+    const tracking = buildTracking({ default_currency: "USD", display_currency: "USD" });
+    render(
+      <PaymentBlock
+        tracking={{ ...tracking, bill: { ...tracking.bill!, paid_amount: paid as any } }}
+        deliveryNumber="DEL-X"
+        onExpired={jest.fn()}
+        tString={tString}
+        guestLocale="en"
+      />,
+    );
+    if (due) expect(await screen.findByTestId("cod-row")).toHaveTextContent(due);
+    else expect(screen.queryByTestId("cod-row")).not.toBeInTheDocument();
+  });
 });

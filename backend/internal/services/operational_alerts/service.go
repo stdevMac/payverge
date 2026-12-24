@@ -391,6 +391,10 @@ func (s *Service) ResolveAlertForResource(ctx context.Context, businessID uint, 
 // resource (riding idx_operational_alerts_active_unique) replaces a full
 // active-alert list per resource, so a batch of N resources costs one read
 // plus one transition per alert that is actually open.
+//
+// The refund review of a cancelled delivery stays: the cancellation that ends
+// the other alerts is what raised it, and only staff can say the money is
+// settled.
 func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, actor Actor, reason string) error {
 	if len(resourceIDs) == 0 {
 		return nil
@@ -407,6 +411,8 @@ func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint
 				database.OperationalAlertStatusOpen,
 				database.OperationalAlertStatusClaimed,
 			}).
+		Where("NOT (resource_type = ? AND alert_type = ?)",
+			database.OperationalAlertResourceTypeDelivery, database.OperationalAlertTypePaymentRefundReview).
 		Order("id ASC").
 		Pluck("id", &alertIDs).Error; err != nil {
 		return err

@@ -1061,6 +1061,7 @@
     "notFound": "We konden deze bezorging niet vinden. Controleer je link.",
     "cancelledReasonPaymentExpired": "De betalingstermijn is verstreken voordat de bestelling was betaald.",
     "cancelledReasonFromRestaurant": "Reden van het restaurant: {reason}",
+    "cancelledPaid": "U heeft {amount} betaald. Het restaurant neemt contact met u op over dit bedrag.",
     "courierPickedUpAnnouncement": "De koerier heeft je bestelling opgehaald",
     "couriersNamed": "Bezorgpartners: {names}"
   },

@@ -1061,6 +1061,7 @@
     "notFound": "We couldn't find this delivery. Please check your link.",
     "cancelledReasonPaymentExpired": "The payment window expired before the order was paid.",
     "cancelledReasonFromRestaurant": "Reason from the restaurant: {reason}",
+    "cancelledPaid": "You paid {amount}. The restaurant will contact you about that amount.",
     "courierPickedUpAnnouncement": "Courier picked up your order",
     "couriersNamed": "Partners: {names}"
   },

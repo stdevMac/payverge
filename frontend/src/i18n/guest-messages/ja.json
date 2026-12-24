@@ -1061,6 +1061,7 @@
     "notFound": "この配達が見つかりませんでした。リンクをご確認ください。",
     "cancelledReasonPaymentExpired": "お支払い期限までにご注文の支払いが完了しませんでした。",
     "cancelledReasonFromRestaurant": "レストランからの理由：{reason}",
+    "cancelledPaid": "{amount} をお支払い済みです。この金額についてはレストランからご連絡します。",
     "courierPickedUpAnnouncement": "配達員がご注文を受け取りました",
     "couriersNamed": "パートナー: {names}"
   },

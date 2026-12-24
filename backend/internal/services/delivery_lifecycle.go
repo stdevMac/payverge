@@ -552,7 +552,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 			if dbErr := s.db.Select("total_amount", "paid_amount").First(&bill, delivery.BillID).Error; dbErr == nil {
 				// DEL-GT-5: format in the business currency with its real minor
 				// units — never a hardcoded "$"/2-decimals (JPY has no cents).
-				total = formatDeliveryMoney(bill.TotalAmount, businessGuestCurrency(business))
+				total = formatDeliveryMoney(bill.TotalAmount-bill.PaidAmount, businessGuestCurrency(business))
 				nothingDue = bill.PaidAmount >= bill.TotalAmount
 			}
 		}

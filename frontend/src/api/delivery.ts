@@ -384,7 +384,8 @@ export interface PublicDeliveryTrackingDto {
    * Wire truth (backend TrackDelivery, delivery_handlers.go): the driver
    * summary carries ONLY name + phone (the Driver preload selects id/name/
    * phone and the handler emits `{name, phone}`). The handler currently
-   * always sends an object (with empty strings when unassigned), but treat it
+   * always sends an object (with empty strings unless a driver is on the way),
+   * but treat it
    * as absent-able and gate rendering on `driver?.name`.
    */
   driver?: {
@@ -400,6 +401,8 @@ export interface PublicDeliveryTrackingDto {
   awaiting_payment?: boolean;
   payment_expires_at?: string | null;
   cancellation_reason?: string;
+  /** What the venue still holds of a cancelled or failed order (0 = nothing). */
+  held_amount?: Dollars;
   /** Currency fields for PaymentSection on the guest pay page. */
   default_currency?: string;
   display_currency?: string;

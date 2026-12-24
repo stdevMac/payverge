@@ -1033,6 +1033,12 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 			delivery.CancellationReason,
 			locale,
 		)
+		var bill database.Bill
+		if err := s.noticeDB().Select("id", "table_id", "counter_id", "paid_amount").First(&bill, delivery.BillID).Error; err != nil {
+			log.Printf("Failed to load bill %d for cancellation notification: %v", delivery.BillID, err)
+		} else if held := DeliveryHeldCents(&bill); held > 0 {
+			body += " " + localizedHeldAmount(formatDeliveryMoney(held, businessGuestCurrency(business)), locale)
+		}
 		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
 	}
 

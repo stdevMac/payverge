@@ -263,10 +263,19 @@ func localizedPaymentReceivedMessage(deliveryNumber string, locale NotificationL
 func localizedExpiredPartlyPaidMessage(deliveryNumber, paidDisplay string, locale NotificationLocale) (string, string) {
 	if locale == LocaleES {
 		return "Pedido vencido",
-			fmt.Sprintf("Tu pedido %s venció porque no se completó el pago a tiempo. Recibimos %s de tu parte. El restaurante se pondrá en contacto contigo por ese importe.", deliveryNumber, paidDisplay)
+			fmt.Sprintf("Tu pedido %s venció porque no se completó el pago a tiempo. %s", deliveryNumber, localizedHeldAmount(paidDisplay, locale))
 	}
 	return "Order expired",
-		fmt.Sprintf("Your order %s expired because payment wasn't completed in time. We received %s from you. The restaurant will contact you about that amount.", deliveryNumber, paidDisplay)
+		fmt.Sprintf("Your order %s expired because payment wasn't completed in time. %s", deliveryNumber, localizedHeldAmount(paidDisplay, locale))
+}
+
+// localizedHeldAmount tells a guest whose order ended that the venue has their
+// money. It does not promise a refund: that is up to the venue.
+func localizedHeldAmount(paidDisplay string, locale NotificationLocale) string {
+	if locale == LocaleES {
+		return fmt.Sprintf("Recibimos %s de tu parte. El restaurante se pondrá en contacto contigo por ese importe.", paidDisplay)
+	}
+	return fmt.Sprintf("We received %s from you. The restaurant will contact you about that amount.", paidDisplay)
 }
 
 // localizedExpiredMessage is sent when a prepay order's payment window lapses

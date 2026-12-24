@@ -1061,6 +1061,7 @@
     "notFound": "Bu teslimatı bulamadık. Lütfen bağlantınızı kontrol edin.",
     "cancelledReasonPaymentExpired": "Sipariş ödenmeden önce ödeme süresi doldu.",
     "cancelledReasonFromRestaurant": "Restoranın belirttiği neden: {reason}",
+    "cancelledPaid": "{amount} ödediniz. Restoran bu tutarla ilgili sizinle iletişime geçecek.",
     "courierPickedUpAnnouncement": "Kurye siparişinizi aldı",
     "couriersNamed": "İş ortakları: {names}"
   },

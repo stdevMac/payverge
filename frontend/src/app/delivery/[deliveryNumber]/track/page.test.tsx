@@ -181,6 +181,33 @@ describe("5-stage ladder", () => {
 });
 
 describe("terminal cards", () => {
+  it.each(["cancelled", "failed"] as const)(
+    "tells a guest who paid a %s order about their money, in the billing currency",
+    async (status) => {
+      mockTrack.mockResolvedValue(
+        buildTracking({
+          status,
+          held_amount: 24000 as any,
+          default_currency: "ARS",
+          display_currency: "USD",
+        }),
+      );
+      render(<DeliveryTrackingPage />);
+      const card = await screen.findByTestId("terminal-card");
+      expect(card).toHaveTextContent("deliveryTracking.cancelledPaid");
+      expect(card).toHaveTextContent(/ARS\s?24,000/);
+    },
+  );
+
+  it("says nothing about money when the guest paid nothing", async () => {
+    mockTrack.mockResolvedValue(
+      buildTracking({ status: "cancelled", held_amount: 0 as any }),
+    );
+    render(<DeliveryTrackingPage />);
+    const card = await screen.findByTestId("terminal-card");
+    expect(card).not.toHaveTextContent("deliveryTracking.cancelledPaid");
+  });
+
   it("status 'failed' renders the failed terminal card with no ladder", async () => {
     mockTrack.mockResolvedValue(buildTracking({ status: "failed" }));
     render(<DeliveryTrackingPage />);

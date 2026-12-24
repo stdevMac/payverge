@@ -1061,6 +1061,7 @@
     "notFound": "لم نعثر على هذا الطلب. يرجى التحقق من الرابط.",
     "cancelledReasonPaymentExpired": "انتهت مهلة الدفع قبل سداد الطلب.",
     "cancelledReasonFromRestaurant": "السبب من المطعم: {reason}",
+    "cancelledPaid": "لقد دفعت {amount}. سيتواصل معك المطعم بشأن هذا المبلغ.",
     "courierPickedUpAnnouncement": "استلم المندوب طلبك",
     "couriersNamed": "الشركاء: {names}"
   },
