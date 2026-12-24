@@ -203,6 +203,12 @@ snapshot: the full menu, sold-out lists, opening hours and visit facts, bill
 splits and tips, tables, service calls, wait times, categories,
 recommendations, pairings, alternatives and specific items.
 
+The owner's **priority mode** and **special instructions** only reach a model
+prompt, and these answers are not written by the model. In the table and page
+chat they therefore change nothing a guest reads. They shape the replies of
+the WhatsApp waiter, so the dashboard shows the two settings only when the
+backend has that channel. The saved values and API fields stay in place.
+
 When the model is called, `ChatWithWaiter` in
 [ai.go](../../backend/internal/services/ai.go) gets:
 

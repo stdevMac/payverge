@@ -58,6 +58,8 @@ type Props = {
   businessId: number;
   /** Operator locale — required so status copy is never hard-English (L4-3). */
   locale: string;
+  /** Told once the server confirms this build has the WhatsApp channel. */
+  onBuilt?: () => void;
 };
 
 function statusColor(status: string): "success" | "warning" | "danger" | "default" | "primary" {
@@ -111,7 +113,7 @@ export default function WhatsAppChannelStatus(props: Props) {
   return <WhatsAppChannelStatusCard {...props} />;
 }
 
-function WhatsAppChannelStatusCard({ businessId, locale }: Props) {
+function WhatsAppChannelStatusCard({ businessId, locale, onBuilt }: Props) {
   const t = useCallback(
     (key: string, vars?: Record<string, string | number>) => {
       const value = getTranslation(`aiWaiterDashboard.${key}`, locale as "en" | "es" | "es-AR", vars);
@@ -166,6 +168,11 @@ function WhatsAppChannelStatusCard({ businessId, locale }: Props) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const built = availability?.built === true;
+  useEffect(() => {
+    if (built) onBuilt?.();
+  }, [built, onBuilt]);
 
   const status = state?.status || "disconnected";
   const pollQr = availability?.enabled === true && status === "pairing" && !qrUnavailable;

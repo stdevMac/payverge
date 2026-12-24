@@ -205,6 +205,11 @@ export default function AiWaiterDashboard({
   const [aiPriority, setAiPriority] = useState(
     business.ai_settings?.ai_priority || "balanced",
   );
+  // Priority mode and special instructions only shape WhatsApp replies: the
+  // table and page chat answers from the menu. Without that channel they do
+  // nothing, so they are not offered.
+  const [whatsappBuilt, setWhatsappBuilt] = useState(false);
+  const handleWhatsappBuilt = useCallback(() => setWhatsappBuilt(true), []);
   const [specialInstructions, setSpecialInstructions] = useState(
     business.ai_settings?.special_instructions || "",
   );
@@ -1164,7 +1169,11 @@ export default function AiWaiterDashboard({
                   <span>{t("shell.idleBanner")}</span>
                 </div>
               ) : null}
-              <WhatsAppChannelStatus businessId={business.id} locale={locale} />
+              <WhatsAppChannelStatus
+                businessId={business.id}
+                locale={locale}
+                onBuilt={handleWhatsappBuilt}
+              />
               <PremiumPanel className="p-4 sm:p-6" withTexture={false}>
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex flex-col">
@@ -1202,61 +1211,65 @@ export default function AiWaiterDashboard({
                       }
                     />
 
-                    <LabelledSelect
-                      label={t("settings.priorityMode")}
-                      selectedKeys={[aiPriority]}
-                      onChange={(e) => handlePriorityChange(e.target.value)}
-                      description={t("settings.priorityDescription")}
-                      isDisabled={!aiEnabled}
-                      data-testid="ai-priority-select"
-                    >
-                      <SelectItem
-                        key="balanced"
-                        value="balanced"
-                        description={t("settings.priorities.balancedDesc")}
-                      >
-                        {t("settings.priorities.balanced")}
-                      </SelectItem>
-                      <SelectItem
-                        key="service"
-                        value="service"
-                        description={t("settings.priorities.serviceDesc")}
-                      >
-                        {t("settings.priorities.service")}
-                      </SelectItem>
-                      <SelectItem
-                        key="upselling"
-                        value="upselling"
-                        description={t("settings.priorities.upsellingDesc")}
-                      >
-                        {t("settings.priorities.upselling")}
-                      </SelectItem>
-                    </LabelledSelect>
-                    {aiPriority === "upselling" ? (
-                      <p
-                        className="-mt-2 text-[12px] leading-snug text-amber-700"
-                        role="note"
-                        data-testid="ai-upselling-guardrail"
-                      >
-                        {t("settings.upsellingGuardrail")}
-                      </p>
-                    ) : null}
+                    {whatsappBuilt ? (
+                      <>
+                        <LabelledSelect
+                          label={t("settings.priorityMode")}
+                          selectedKeys={[aiPriority]}
+                          onChange={(e) => handlePriorityChange(e.target.value)}
+                          description={t("settings.priorityDescription")}
+                          isDisabled={!aiEnabled}
+                          data-testid="ai-priority-select"
+                        >
+                          <SelectItem
+                            key="balanced"
+                            value="balanced"
+                            description={t("settings.priorities.balancedDesc")}
+                          >
+                            {t("settings.priorities.balanced")}
+                          </SelectItem>
+                          <SelectItem
+                            key="service"
+                            value="service"
+                            description={t("settings.priorities.serviceDesc")}
+                          >
+                            {t("settings.priorities.service")}
+                          </SelectItem>
+                          <SelectItem
+                            key="upselling"
+                            value="upselling"
+                            description={t("settings.priorities.upsellingDesc")}
+                          >
+                            {t("settings.priorities.upselling")}
+                          </SelectItem>
+                        </LabelledSelect>
+                        {aiPriority === "upselling" ? (
+                          <p
+                            className="-mt-2 text-[12px] leading-snug text-amber-700"
+                            role="note"
+                            data-testid="ai-upselling-guardrail"
+                          >
+                            {t("settings.upsellingGuardrail")}
+                          </p>
+                        ) : null}
 
-                    <Textarea
-                      label={t("settings.specialInstructions")}
-                      placeholder={t("settings.specialInstructionsPlaceholder")}
-                      value={specialInstructions}
-                      onValueChange={setSpecialInstructions}
-                      description={t("settings.specialInstructionsDescription")}
-                      minRows={3}
-                      isDisabled={!aiEnabled}
-                    />
-                    <p
-                      className="-mt-2 text-[12px] leading-snug text-amber-700"
-                      role="note"
-                    >
-                      {t("settings.specialInstructionsWarning")}
-                    </p>
+                        <Textarea
+                          label={t("settings.specialInstructions")}
+                          placeholder={t("settings.specialInstructionsPlaceholder")}
+                          value={specialInstructions}
+                          onValueChange={setSpecialInstructions}
+                          description={t("settings.specialInstructionsDescription")}
+                          minRows={3}
+                          isDisabled={!aiEnabled}
+                        />
+                        <p
+                          className="-mt-2 text-[12px] leading-snug text-amber-700"
+                          role="note"
+                        >
+                          {t("settings.specialInstructionsWarning")}
+                        </p>
+                      </>
+                    ) : null}
                     <p
                       className="-mt-1 text-[12px] leading-snug text-amber-700"
                       role="note"
@@ -1275,10 +1288,14 @@ export default function AiWaiterDashboard({
                           name: aiName || "...",
                           business: business.name,
                         })}
-                        {aiPriority === "upselling" && " " + upsellIntroLine}
-                        {aiPriority === "balanced" &&
+                        {whatsappBuilt &&
+                          aiPriority === "upselling" &&
+                          " " + upsellIntroLine}
+                        {whatsappBuilt &&
+                          aiPriority === "balanced" &&
                           " " + t("settings.introTemplates.balanced")}
-                        {aiPriority === "service" &&
+                        {whatsappBuilt &&
+                          aiPriority === "service" &&
                           " " + t("settings.introTemplates.service")}
                         &quot;
                       </p>

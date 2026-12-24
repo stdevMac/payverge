@@ -10,7 +10,7 @@ jest.mock("@/api/tools/instance", () => {
   (m.axiosInstance.get as jest.Mock).mockImplementation((url: string) => {
     if (url.includes("/conversations?")) return Promise.resolve({ data: { conversations: [], total_pages: 1 } });
     if (url.includes("/insights")) return Promise.resolve({ data: { total_conversations: 0, total_messages: 0 } });
-    if (url.includes("/whatsapp/status")) return Promise.resolve({ data: { status: "disconnected", enabled: false, built: false } });
+    if (url.includes("/whatsapp/status")) return Promise.resolve({ data: { status: "disconnected", enabled: false, built: true } });
     return Promise.resolve({ data: [] });
   });
   return m;
