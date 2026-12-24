@@ -72,25 +72,30 @@ jest.mock("./_components/CartModal", () => ({
   default: ({
     cart,
     unavailableLines,
+    quoteBlocked,
     quoteBlockedMessage,
+    quoteError,
   }: {
     cart: Array<{ name: string }>;
     unavailableLines: number[];
+    quoteBlocked: boolean;
     quoteBlockedMessage: string;
+    quoteError: unknown;
   }) => (
     <div>
       <span data-testid="cart">{cart.map((l) => l.name).join(",")}</span>
       <span data-testid="marked">
         {unavailableLines.map((i) => cart[i].name).join(",")}
       </span>
-      <span data-testid="message">{quoteBlockedMessage}</span>
+      <span data-testid="message">
+        {quoteError ? "quote failed" : quoteBlocked ? quoteBlockedMessage : ""}
+      </span>
     </div>
   ),
 }));
 
 const mockT = (key: string, params?: { name?: string }) =>
   params?.name ? `${key}:${params.name}` : key;
-let mockBlockedLines: unknown[] = [];
 const mockSetBusinessId = jest.fn();
 jest.mock("../../../../i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
@@ -108,17 +113,11 @@ jest.mock("../../../../api/bills", () => ({
   guestBillRef: () => "bill-token",
   setBillFiscalCustomerByNumber: jest.fn(),
 }));
-jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
-jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: jest.fn() }));
-jest.mock("@/hooks/useOrderQuote", () => ({
-  useOrderQuote: () => ({
-    quote: null,
-    isPending: false,
-    error: null,
-    isValid: true,
-    blockedLines: mockBlockedLines,
-  }),
+jest.mock("../../../../api/orders", () => ({
+  createGuestOrder: jest.fn(),
+  quoteGuestOrder: jest.fn(),
 }));
+jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: jest.fn() }));
 
 import {
   getBusinessByTableCode,
@@ -126,6 +125,7 @@ import {
   getOpenBillByTableCode,
   getTableByCode,
 } from "../../../../api/bills";
+import { quoteGuestOrder } from "../../../../api/orders";
 import GuestMenuPage from "./page";
 
 const categories = [
@@ -157,13 +157,26 @@ const bundles = [
     items: [{ menu_item_id: "cake", quantity: 1 }],
   },
 ];
-const blocked = (key: string, state: string) => ({
-  key,
-  orderability: { state, orderable: false },
-});
+// What the quote endpoint answers for a cart with blocked dishes, as the axios
+// layer rethrows it. It never answers 200 with an unorderable line.
+const refusal = (items: Array<{ menu_item_id: string; reason: string }>) =>
+  Object.assign(new Error("One or more items are unavailable"), {
+    status: 409,
+    response: {
+      status: 409,
+      data: {
+        code: "item_not_orderable",
+        error: "One or more items are unavailable",
+        message: "One or more items are unavailable",
+        details: { items },
+      },
+    },
+  });
 
-async function renderCartWith(lines: unknown[]) {
-  mockBlockedLines = lines;
+async function renderCartWith(
+  items: Array<{ menu_item_id: string; reason: string }>,
+) {
+  (quoteGuestOrder as jest.Mock).mockRejectedValue(refusal(items));
   render(<GuestMenuPage />);
   fireEvent.click(await screen.findByText("add all"));
   await waitFor(() =>
@@ -190,11 +203,13 @@ describe("cart blocked by a dish that sold out", () => {
 
   it.each([
     ["soup", "inventory_out", "Soup"],
-    ["soup", "manual_unavailable", "Soup"],
+    ["soup", "manual_disabled", "Soup"],
     ["cake", "inventory_out", "Lunch combo"],
-  ])("marks and names the line for %s (%s)", async (key, state, name) => {
-    await renderCartWith([blocked(key, state)]);
-    expect(screen.getByTestId("marked").textContent).toBe(name);
+  ])("marks and names the line for %s (%s)", async (id, reason, name) => {
+    await renderCartWith([{ menu_item_id: id, reason }]);
+    await waitFor(() =>
+      expect(screen.getByTestId("marked").textContent).toBe(name),
+    );
     expect(screen.getByTestId("message").textContent).toBe(
       `menu.orderErrorItemUnavailable:${name}`,
     );
@@ -202,12 +217,14 @@ describe("cart blocked by a dish that sold out", () => {
 
   it("marks nothing when the venue is closed", async () => {
     await renderCartWith([
-      blocked("beer", "business_closed"),
-      blocked("soup", "business_closed"),
+      { menu_item_id: "beer", reason: "business_closed" },
+      { menu_item_id: "soup", reason: "business_closed" },
     ]);
-    expect(screen.getByTestId("marked").textContent).toBe("");
-    expect(screen.getByTestId("message").textContent).toBe(
-      "menu.businessClosed",
+    await waitFor(() =>
+      expect(screen.getByTestId("message").textContent).toBe(
+        "menu.businessClosed",
+      ),
     );
+    expect(screen.getByTestId("marked").textContent).toBe("");
   });
 });
