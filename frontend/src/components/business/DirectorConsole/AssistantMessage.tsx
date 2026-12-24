@@ -298,7 +298,7 @@ function Actions({
   vote?: "up" | "down";
 }) {
   return (
-    <div className="pt-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center gap-1 text-ink-400">
+    <div className="pt-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity flex items-center gap-1 text-ink-400">
       <button
         aria-label={t("feedback.helpful")}
         onClick={() => onFeedback("up")}
