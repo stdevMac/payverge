@@ -113,14 +113,18 @@ jest.mock("@nextui-org/react", () => {
         />
       </label>
     ),
-    // Any click picks table 3.
+    // A click picks table 3.
     Select: ({
       children,
       onSelectionChange,
     }: {
       children: React.ReactNode;
       onSelectionChange?: (keys: Set<string>) => void;
-    }) => <div onClick={() => onSelectionChange?.(new Set(["3"]))}>{children}</div>,
+    }) => (
+      <button type="button" onClick={() => onSelectionChange?.(new Set(["3"]))}>
+        {children}
+      </button>
+    ),
     SelectItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   };
 });

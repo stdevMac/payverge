@@ -16,7 +16,7 @@ const httpError = (status: number, data: object) =>
 async function submitPin(retry: () => Promise<string>) {
   const outcome: { value?: string; error?: unknown } = {};
   const request = jest
-    .fn()
+    .fn<Promise<string>, [string?]>()
     .mockRejectedValueOnce(httpError(403, { code: "pin_required" }))
     .mockImplementation(retry);
   function Action() {
