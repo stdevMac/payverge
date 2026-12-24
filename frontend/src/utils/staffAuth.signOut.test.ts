@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { axiosInstance } from "@/api/tools/instance";
+import { PUSH_DISMISSED_KEY } from "./releasePushSubscription";
 import { clearStaffSession } from "./staffAuth";
 
 jest.mock("@/api/tools/instance", () => ({
@@ -34,6 +35,12 @@ it("stops this device's push notices when staff sign out", async () => {
   await clearStaffSession();
   expect(unsubscribe).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith("/staff/logout");
+});
+
+it("offers notifications again after a sign-out turned them off", async () => {
+  localStorage.setItem(PUSH_DISMISSED_KEY, "7");
+  await clearStaffSession();
+  expect(localStorage.getItem(PUSH_DISMISSED_KEY)).toBeNull();
 });
 
 it("signs out when the browser refuses to unsubscribe", async () => {

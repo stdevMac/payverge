@@ -20,6 +20,7 @@ import {
   redirectToStaffLogin,
   type StaffData,
 } from "@/utils/staffAuth";
+import { PUSH_DISMISSED_KEY } from "@/utils/releasePushSubscription";
 import { coverageApi, type CancelKind } from "@/api/coverage";
 import { engagementBadgesApi } from "@/api/engagementBadges";
 import { positionsApi, type Position } from "@/api/positions";
@@ -102,10 +103,12 @@ export default function StaffDashboardShell() {
       if (mountedRef.current) setInstallPending(false);
     }
   }, [pwaInstall]);
-  const [pushDismissed, setPushDismissed] = useState(() => {
-    if (typeof localStorage === "undefined") return false;
-    return localStorage.getItem("staff_push_dismissed") === "1";
-  });
+  // Per person: on a shared device one "not now" does not speak for the others.
+  const [pushDismissedBy, setPushDismissedBy] = useState(() =>
+    typeof localStorage === "undefined"
+      ? null
+      : localStorage.getItem(PUSH_DISMISSED_KEY),
+  );
   const {
     isSupported: pushSupported,
     isSubscribed: pushSubscribed,
@@ -339,7 +342,8 @@ export default function StaffDashboardShell() {
         />
       </header>
 
-      {pushSupported && !pushSubscribed && !pushDismissed ? (
+      {pushSupported && !pushSubscribed &&
+      pushDismissedBy !== String(staffData.id) ? (
         <div className="mb-4 rounded-2xl border border-brand-200 bg-brand-50 p-4">
           <p className="mb-2 text-sm text-brand-900">{tn("push.prompt")}</p>
           <div className="flex gap-2">
@@ -354,8 +358,9 @@ export default function StaffDashboardShell() {
             <button
               type="button"
               onClick={() => {
-                localStorage.setItem("staff_push_dismissed", "1");
-                setPushDismissed(true);
+                const by = String(staffData.id);
+                localStorage.setItem(PUSH_DISMISSED_KEY, by);
+                setPushDismissedBy(by);
               }}
               className="rounded-full px-4 py-1.5 text-sm text-gray-600 transition hover:text-gray-900"
             >
