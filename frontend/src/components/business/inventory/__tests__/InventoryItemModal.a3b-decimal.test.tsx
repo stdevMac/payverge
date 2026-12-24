@@ -15,6 +15,8 @@ jest.mock("@/api/inventory", () => ({
   },
 }));
 
+import { inventoryCostText, parseInventoryCost } from "../inventoryDecimal";
+
 const t = (key: string) => {
   const map: Record<string, string> = {
     "itemForm.fields.currentQuantity": "Quantity",
@@ -79,6 +81,36 @@ describe("A3b InventoryItemModal DecimalInput fields", () => {
     await waitFor(() => {
       expect((cost as HTMLInputElement).value).toBe("0");
     });
+  });
+
+  it.each([
+    ["ARS", "1.500", "true"],
+    ["CLP", "1.500", null],
+    ["ARS", "0.1255", null],
+  ])("in %s reads the cost %p (invalid: %p)", async (currency, typed, invalid) => {
+    render(
+      <InventoryItemModal
+        isOpen
+        onClose={jest.fn()}
+        mode="create"
+        initial={null}
+        businessId={1}
+        categories={[]}
+        onSaved={jest.fn()}
+        currency={currency}
+        t={t}
+      />,
+    );
+    const cost = await screen.findByTestId("inventory-cost-per-unit");
+    fireEvent.change(cost, { target: { value: typed } });
+    if (invalid) expect(cost).toHaveAttribute("aria-invalid", "true");
+    else expect(cost).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows a stored 1.125 so that saving keeps it", () => {
+    expect(inventoryCostText(1.125)).toBe("1.1250");
+    expect(parseInventoryCost(inventoryCostText(1.125), "CLP")).toBe(1.125);
+    expect(inventoryCostText(12.5)).toBe("12.5");
   });
 
   it("quantity rejects garbage with aria-invalid", async () => {

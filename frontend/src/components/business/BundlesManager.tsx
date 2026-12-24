@@ -371,7 +371,9 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
 
   // Live parse of priceText so savings preview and submit see what the
   // operator typed even before blur (L3-17 string state).
-  const livePrice = tryParseLocaleDecimal(priceText);
+  const livePrice = tryParseLocaleDecimal(priceText, {
+    currency: businessCurrency,
+  });
   const effectivePrice =
     livePrice !== null && livePrice >= 0 ? livePrice : formData.price;
 
@@ -639,10 +641,12 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                       }
                     }}
                     min={0}
+                    currency={businessCurrency}
                     variant="bordered"
                     startContent={<div className="pointer-events-none flex items-center"><span className="text-default-400 text-small">{deriveCurrencyPrefix(businessCurrency, "symbol")}</span></div>}
                     data-testid="bundle-price-input"
                     isInvalid={priceText.trim() !== "" && (livePrice === null || livePrice <= 0)}
+                    errorMessage={t("form.priceInvalid")}
                   />
                 </div>
 

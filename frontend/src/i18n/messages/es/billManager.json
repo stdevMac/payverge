@@ -156,9 +156,9 @@
       "drawerOpened": "Caja abierta"
     },
     "errors": {
-      "amountInvalid": "Ingresa un monto válido mayor que cero.",
+      "amountInvalid": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
       "amountTooHigh": "El monto supera el saldo pendiente.",
-      "tipInvalid": "Ingresa una propina válida.",
+      "tipInvalid": "Ingresa una propina válida. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
       "failed": "No se pudo registrar el pago. Intenta de nuevo o consulta al gerente.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intenta de nuevo o consulta al gerente.",
       "cashSessionRequired": "Abre una sesión de caja registradora antes de registrar efectivo.",

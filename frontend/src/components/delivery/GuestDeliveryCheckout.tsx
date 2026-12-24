@@ -26,7 +26,7 @@ import {
   formatGuestCurrency,
   percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import { useRouter } from "next/navigation";
@@ -192,7 +192,12 @@ export default function GuestDeliveryCheckout({
   // Clamped to >= 0 so a typed "-5" can never understate the displayed total
   // the guest commits to. (DLV-GUEST-4)
   const wholeUnits = chargesWholeUnits(currency);
-  const parsedTip = Math.max(0, parseLocaleDecimal(driverTip) || 0);
+  const typedTip = tryParseLocaleDecimal(driverTip, {
+    currency,
+    locale: currentLanguage,
+  });
+  const tipUnclear = driverTip.trim() !== "" && typedTip === null;
+  const parsedTip = Math.max(0, typedTip ?? 0);
   const tipAmount = wholeUnits ? Math.round(parsedTip) : parsedTip;
   // Mirror backend ComputeBillTotals: apply each rate to the whole-cent subtotal
   // and round to what the currency can be charged in.
@@ -236,6 +241,10 @@ export default function GuestDeliveryCheckout({
       return;
     }
     setFieldErrors({});
+    if (tipUnclear) {
+      setError(t("bill.amountUnclear"));
+      return;
+    }
     if (!meetsMinimum) {
       setError(
         (t("businessPage.checkout.belowMinimum", {
@@ -595,6 +604,8 @@ export default function GuestDeliveryCheckout({
               // Tips can't be negative — strip minus signs at the input so the
               // field can never display an understated total. (DLV-GUEST-4)
               onChange={(e) => setDriverTip(e.target.value.replace(/-/g, ""))}
+              isInvalid={tipUnclear}
+              errorMessage={t("bill.amountUnclear")}
               type="text"
               inputMode={wholeUnits ? "numeric" : "decimal"}
               startContent={

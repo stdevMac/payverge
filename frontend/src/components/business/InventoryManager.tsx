@@ -2468,6 +2468,7 @@ export default function InventoryManager({
         onSaved={handleItemSaved}
         onError={(message) => setError(message)}
         canAdjust={canAdjust}
+        currency={currencyCode}
         t={t}
       />
 

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, SelectItem, Textarea } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
@@ -204,8 +206,8 @@ export default function EntryFormDrawer({
     if (!trimmedAmount) {
       errors.amount = t("entryForm.errors.amountRequired");
     } else {
-      const n = Number(trimmedAmount);
-      if (!Number.isFinite(n) || n <= 0) {
+      const n = tryParseLocaleDecimal(trimmedAmount, { currency });
+      if (n === null || n <= 0) {
         errors.amount = t("entryForm.errors.amountPositive");
       }
     }
@@ -216,7 +218,7 @@ export default function EntryFormDrawer({
       errors.category = t("entryForm.errors.categoryRequired");
     }
     return errors;
-  }, [amount, description, category, t]);
+  }, [amount, currency, description, category, t]);
 
   const saveTemplate = useCallback(
     async (template: RecurringTemplateInput) => {
@@ -247,7 +249,8 @@ export default function EntryFormDrawer({
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    const n = Number(amount.trim());
+    const n = tryParseLocaleDecimal(amount, { currency });
+    if (n === null) return;
     createMutation.mutate(
       {
         entry_type: entryType,
@@ -497,10 +500,9 @@ export default function EntryFormDrawer({
               )}
             </LabelledSelect>
 
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <DecimalInput
+              min={0}
+              currency={currency}
               label={t("entryForm.amount")}
               aria-label={t("entryForm.amount")}
               labelPlacement="outside"
@@ -509,11 +511,6 @@ export default function EntryFormDrawer({
               value={amount}
               onValueChange={(val) => {
                 setAmount(val);
-                setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-              }}
-              // fireEvent.change path used by tests
-              onChange={(e) => {
-                setAmount(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, amount: undefined }));
               }}
               startContent={

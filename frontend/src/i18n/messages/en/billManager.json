@@ -156,9 +156,9 @@
       "drawerOpened": "Cash drawer opened"
     },
     "errors": {
-      "amountInvalid": "Enter a valid amount greater than zero.",
+      "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
       "amountTooHigh": "Amount exceeds the remaining balance.",
-      "tipInvalid": "Enter a valid tip amount.",
+      "tipInvalid": "Enter a valid tip amount. Write it without a thousands separator, for example 1500 or 1500.50.",
       "failed": "Could not record payment. Try again or ask a manager.",
       "rejectFailed": "Could not reject the payment request. Try again or ask a manager.",
       "cashSessionRequired": "Open a cash register session before recording cash.",

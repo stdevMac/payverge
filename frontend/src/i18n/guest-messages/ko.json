@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "내 몫 (세금 포함)",
     "splitSelectedItemsTotal": "선택한 항목",
     "splitAmountOverRemaining": "남은 잔액보다 많습니다. 몫은 남은 금액으로 제한됩니다.",
+    "amountUnclear": "천 단위 구분 기호 없이 금액을 입력하세요. 예: 1500 또는 1500.50.",
     "splitAmountNonPositive": "양수 금액을 입력하세요.",
     "splitPeopleOutOfRange": "{min}~{max}명 사이로 입력하세요.",
     "splitSharesOutOfRange": "{min}~{max}좌석까지 부담할 수 있습니다.",

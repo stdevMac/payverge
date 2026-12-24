@@ -609,6 +609,48 @@ describe("GuestDeliveryCheckout", () => {
     });
   });
 
+  it("does not place the order with a tip that can be read two ways", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({
+      eligible: true,
+      reason_code: "quote_available",
+      message: "Delivery available",
+      delivery_fee: asDollars(5.99),
+      minimum_order_amount: asDollars(20),
+      free_delivery_minimum: asDollars(50),
+      order_subtotal: asDollars(32),
+      meets_minimum: true,
+      estimated_prep_time: 15,
+      estimated_delivery_minutes: 25,
+      estimated_total_minutes: 40,
+      fulfillment_mode: "delivery",
+      partner_fallback_available: false,
+      external_partner_links: [],
+    });
+    (guestDeliveryApi.checkout as jest.Mock).mockResolvedValue(mockCheckoutResponse);
+
+    render(<GuestDeliveryCheckout {...defaultProps} />);
+
+    fireEvent.change(screen.getByLabelText(/fullName|Full name/i), {
+      target: { value: "Jane Smith" },
+    });
+    fireEvent.change(screen.getByLabelText(/phoneNumber|Phone number/i), {
+      target: { value: "+1 555 000 1234" },
+    });
+    fireEvent.change(screen.getByLabelText(/businessPage\.checkout\.emailLabel|Email/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/businessPage\.checkout\.driverTip|Driver tip/i), {
+      target: { value: "1.500" },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("place-order-btn"));
+    });
+
+    expect(guestDeliveryApi.checkout).not.toHaveBeenCalled();
+    expect(screen.getAllByText("bill.amountUnclear").length).toBeGreaterThan(0);
+  });
+
   it("sends a whole tip and shows whole tax and service in COP", async () => {
     (guestDeliveryApi.checkout as jest.Mock).mockResolvedValue(mockCheckoutResponse);
     (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({

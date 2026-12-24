@@ -1,0 +1,23 @@
+// Currencies the payment providers charge without a fractional part. Mirrors
+// ChargesWholeUnits in backend/internal/money/wholeunit.go.
+const WHOLE_UNIT_CURRENCIES = new Set([
+  "BIF", "CLP", "COP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "MGA",
+  "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+]);
+
+// Mirrors threeDecimalCurrencies in backend/internal/money/minorunits.go.
+const THREE_DECIMAL_CURRENCIES = new Set([
+  "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND",
+]);
+
+const normalizeCode = (code?: string) => (code ?? "").trim().toUpperCase();
+
+/** True when an amount with cents cannot be charged in this currency. */
+export function chargesWholeUnits(currencyCode?: string): boolean {
+  return WHOLE_UNIT_CURRENCIES.has(normalizeCode(currencyCode));
+}
+
+/** True when prices in this currency are written with three decimals (1.250). */
+export function usesThreeDecimals(currencyCode?: string): boolean {
+  return THREE_DECIMAL_CURRENCIES.has(normalizeCode(currencyCode));
+}

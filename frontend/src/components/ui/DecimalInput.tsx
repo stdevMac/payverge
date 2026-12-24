@@ -20,12 +20,18 @@ import {
   tryParseLocaleDecimal,
   type ParseLocaleDecimalOptions,
 } from "@/lib/parseLocaleDecimal";
+import { chargesWholeUnits } from "@/lib/currencyUnits";
 
 export type DecimalBlurOptions = {
   min?: number;
   max?: number;
   step?: number;
   maxFractionDigits?: number;
+  /**
+   * Money fields: the currency of the amount. An ambiguous amount ("1.500" in
+   * euros) stays as typed and is reported as null instead of becoming 1.50.
+   */
+  currency?: string;
   /** When true, rewrite the display string to a canonical form after blur. Default true. */
   normalizeDisplay?: boolean;
 };
@@ -43,10 +49,10 @@ export function applyDecimalBlur(
   raw: string,
   opts: DecimalBlurOptions = {},
 ): DecimalBlurResult {
-  const parseOpts: ParseLocaleDecimalOptions | undefined =
-    opts.maxFractionDigits !== undefined
-      ? { maxFractionDigits: opts.maxFractionDigits }
-      : undefined;
+  const parseOpts: ParseLocaleDecimalOptions = {
+    maxFractionDigits: opts.maxFractionDigits,
+    currency: opts.currency,
+  };
   const parsed = tryParseLocaleDecimal(raw, parseOpts);
   if (parsed === null) {
     return { ok: false, value: null, text: raw };
@@ -78,7 +84,10 @@ export function applyDecimalBlur(
   let text: string;
   if (!normalize) {
     text = raw;
-  } else if (Number.isInteger(next) && places === 0) {
+  } else if (
+    Number.isInteger(next) &&
+    (places === 0 || chargesWholeUnits(opts.currency))
+  ) {
     text = String(next);
   } else if (places === 0) {
     text = String(Math.round(next));
@@ -97,6 +106,14 @@ export function applyDecimalBlur(
     } else {
       text = usedComma ? trimmed.replace(".", ",") : trimmed;
     }
+  }
+  // "1.1250" trimmed to "1.125" would be ambiguous the next time it is read.
+  if (
+    opts.currency !== undefined &&
+    normalize &&
+    tryParseLocaleDecimal(text, parseOpts) !== next
+  ) {
+    text += "0";
   }
 
   return { ok: true, value: next, text };
@@ -119,6 +136,8 @@ export type DecimalInputProps = Omit<
   max?: number;
   step?: number;
   maxFractionDigits?: number;
+  /** Set on every money field; see DecimalBlurOptions.currency. */
+  currency?: string;
   /** When false, blur does not rewrite the displayed string. Default true. */
   normalizeOnBlur?: boolean;
   /**
@@ -139,6 +158,7 @@ export function DecimalInput({
   max,
   step,
   maxFractionDigits,
+  currency,
   normalizeOnBlur = true,
   inputMode = "decimal",
   onBlur,
@@ -151,6 +171,7 @@ export function DecimalInput({
         max,
         step,
         maxFractionDigits,
+        currency,
         normalizeDisplay: normalizeOnBlur,
       });
       if (result.ok) {
@@ -169,6 +190,7 @@ export function DecimalInput({
       max,
       step,
       maxFractionDigits,
+      currency,
       normalizeOnBlur,
       onValueChange,
       onParsedChange,

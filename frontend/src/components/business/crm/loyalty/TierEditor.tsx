@@ -16,6 +16,8 @@ interface TierEditorProps {
   tiers: LoyaltyTier[];
   onChange: (tiers: LoyaltyTier[]) => void;
   currency?: string;
+  /** A threshold cannot be read, so saving would keep the old one. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 /** Currency glyph/code for the threshold prefix (locale-aware, not bare "USD"). */
@@ -90,6 +92,7 @@ export default function TierEditor({
   tiers,
   onChange,
   currency = "USD",
+  onInvalidChange,
 }: TierEditorProps) {
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -111,6 +114,13 @@ export default function TierEditor({
   useEffect(() => {
     setThresholdTexts(tiers.map((t) => String(t.min_lifetime_spent ?? 0)));
   }, [tiers]);
+
+  const thresholdInvalid = (text = "") =>
+    text.trim() !== "" && tryParseLocaleDecimal(text, { currency }) === null;
+  const anyThresholdInvalid = thresholdTexts.some(thresholdInvalid);
+  useEffect(() => {
+    onInvalidChange?.(anyThresholdInvalid);
+  }, [anyThresholdInvalid, onInvalidChange]);
 
   // Per-keystroke commit: validate thresholds only (never names). A transient
   // duplicate name mid-typing must not drop the edit. On threshold failure we
@@ -188,6 +198,7 @@ export default function TierEditor({
           <DecimalInput
             min={0}
             maxFractionDigits={2}
+            currency={currency}
             label={t("tierThreshold")}
             labelPlacement="outside"
             value={thresholdTexts[i] ?? String(tier.min_lifetime_spent ?? 0)}
@@ -203,9 +214,12 @@ export default function TierEditor({
               update(i, { min_lifetime_spent: n });
             }}
             isInvalid={
-              (thresholdTexts[i] ?? "").trim() !== "" &&
-              tryParseLocaleDecimal(thresholdTexts[i] ?? "") === null
+              thresholdInvalid(thresholdTexts[i])
             }
+            errorMessage={getTranslation(
+              "businessDashboard.crm.loyalty.rateInvalid",
+              locale,
+            )}
             startContent={
               <span
                 className="text-ink-500 text-sm"

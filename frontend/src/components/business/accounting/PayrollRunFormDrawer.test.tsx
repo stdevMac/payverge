@@ -331,6 +331,30 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.getByTestId("payroll-line-net-0")).toHaveTextContent("105");
   });
 
+  it("stops on a pay it cannot read instead of leaving that person out", async () => {
+    renderDrawer({ lastPeriodEnd: "2026-01-12" });
+    await goToStep2();
+    await waitFor(() => {
+      expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+    });
+    const [first, second] = screen.getAllByLabelText("payrollForm.gross");
+    fireEvent.change(first, { target: { value: "500" } });
+    fireEvent.change(second, { target: { value: "1.500" } });
+    const next = within(screen.getByTestId("payroll-form-footer")).getByRole(
+      "button",
+      { name: "payrollForm.next" },
+    );
+    fireEvent.click(next);
+    expect(
+      screen.getAllByText("payrollForm.errors.amountInvalid").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("payrollForm.totals")).toBeNull();
+
+    fireEvent.change(second, { target: { value: "1500,50" } });
+    fireEvent.click(next);
+    expect(await screen.findByText("payrollForm.totals")).toBeInTheDocument();
+  });
+
   it("Create draft posts only lines with gross > 0", async () => {
     renderDrawer({ lastPeriodEnd: "2026-01-12" });
     await goToStep2();

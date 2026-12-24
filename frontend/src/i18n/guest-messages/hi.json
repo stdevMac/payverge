@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "आपका हिस्सा (कर सहित)",
     "splitSelectedItemsTotal": "चयनित आइटम",
     "splitAmountOverRemaining": "यह शेष राशि से अधिक है — आपका हिस्सा बचे हुए तक सीमित है।",
+    "amountUnclear": "राशि हज़ार के विभाजक के बिना लिखें, जैसे 1500 या 1500.50।",
     "splitAmountNonPositive": "आरक्षित करने के लिए धनात्मक राशि दर्ज करें।",
     "splitPeopleOutOfRange": "{min} से {max} लोगों के बीच दर्ज करें।",
     "splitSharesOutOfRange": "आप {min} से {max} शेयर कवर कर सकते हैं।",

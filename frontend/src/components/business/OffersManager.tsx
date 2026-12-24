@@ -29,7 +29,7 @@ import ImageUpload from "./ImageUpload";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import { runWithFeedback } from "@/lib/runWithFeedback";
 import { businessDateKey } from "@/utils/businessTime";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import {
   isOfferDiscountValid,
   offerDiscountErrorKey,
@@ -434,8 +434,13 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
     }
   }, []);
 
+  // L3-42: the raw string is parsed exactly once, here.
+  const parsedDiscountValue = tryParseLocaleDecimal(formData.discount_value, {
+    currency: formData.discount_type === "fixed" ? businessCurrency : "",
+  });
+
   const buildOfferStampText = useCallback(() => {
-    const value = parseLocaleDecimal(formData.discount_value);
+    const value = parsedDiscountValue ?? 0;
     if (formData.discount_type === "percentage") {
       // Same localized template as the offer-card stamp — the stamp text is
       // baked into the AI-generated offer image, so it must not be hardcoded
@@ -447,7 +452,7 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
     // Show the actual business currency on the offer "stamp" preview
     // instead of always rendering "$N OFF" for an AED restaurant.
     return fixedDiscountLabel(value);
-  }, [formData.discount_type, formData.discount_value, fixedDiscountLabel, t]);
+  }, [formData.discount_type, parsedDiscountValue, fixedDiscountLabel, t]);
 
   const offerRelatedItemNames = useMemo(() => {
     const dedupe = (names: string[]) => {
@@ -590,9 +595,6 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
     );
   };
 
-  // L3-42: the raw string is parsed exactly once, here and in validation.
-  const parsedDiscountValue = parseLocaleDecimal(formData.discount_value);
-
   const buildPayload = (): Offer => ({
     name: formData.name.trim(),
     description: formData.description.trim(),
@@ -600,7 +602,7 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
     // Always sent: an empty string is how the server knows the code was removed.
     code: formData.code.trim(),
     discount_type: formData.discount_type,
-    discount_value: parsedDiscountValue,
+    discount_value: parsedDiscountValue ?? 0,
     is_active: formData.is_active,
     // Plain days: the server resolves them in the venue timezone.
     start_date: formData.start_date || undefined,
@@ -621,11 +623,11 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
   // L3-14: type-aware discount bound (percentage ≤ 100).
   const discountInvalid = !isOfferDiscountValid(
     formData.discount_type,
-    parsedDiscountValue,
+    parsedDiscountValue ?? 0,
   );
   const discountErrorKey = offerDiscountErrorKey(
     formData.discount_type,
-    parsedDiscountValue,
+    parsedDiscountValue ?? 0,
   );
 
   // F25: surface why the save can't proceed instead of a silent no-op.

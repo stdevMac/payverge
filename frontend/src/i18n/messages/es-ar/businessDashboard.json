@@ -69,7 +69,7 @@
     },
     "loyalty": {
       "rateRequired": "Ingresá una tasa de puntos para guardar.",
-      "rateInvalid": "Ingresá un número válido (por ejemplo 1 o 2,5).",
+      "rateInvalid": "Ingresá un número sin separador de miles, por ejemplo 2,5 o 1500.",
       "readOnly": "Podés ver el programa de lealtad, pero no modificarlo."
     },
     "tiers": {
@@ -403,7 +403,7 @@
       "drawerHint": "Fondo inicial + ventas + ingresos − reembolsos − retiros"
     },
     "errors": {
-      "amountInvalid": "Ingresá un monto válido."
+      "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
     },
     "openSession": "Abrí una nueva sesión de caja para este turno.",
     "error": "No se pudieron cargar los datos de caja. Intentalo de nuevo."
@@ -687,7 +687,8 @@
           "saveError": "No se pudo guardar la oferta. Intentalo de nuevo.",
           "deleteError": "No se pudo eliminar la oferta. Intentalo de nuevo.",
           "generateImageError": "No se pudo generar la imagen de la oferta. Intentalo de nuevo.",
-          "codeTaken": "Otra oferta ya usa este código. Elegí uno diferente o quitalo de la otra oferta, aunque esté inactiva o haya terminado."
+          "codeTaken": "Otra oferta ya usa este código. Elegí uno diferente o quitalo de la otra oferta, aunque esté inactiva o haya terminado.",
+          "discountValueRequired": "Ingresá un descuento mayor que 0. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
         },
         "inventoryBlockedChip": "Pausada por inventario",
         "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
@@ -701,7 +702,8 @@
         "form": {
           "descriptionPlaceholder": "Describí qué incluye...",
           "itemSelectionPlaceholder": "Elegí elementos del menú y cantidades para crear este combo.",
-          "imageDescription": "Subí o generá una imagen para representar este combo."
+          "imageDescription": "Subí o generá una imagen para representar este combo.",
+          "priceInvalid": "Ingresá un precio mayor que 0. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
         },
         "messages": {
           "validationError": "Agregá un nombre, un precio mayor que 0 y al menos un elemento antes de guardar.",
@@ -779,7 +781,8 @@
         "reorderCategory": "Arrastrá para reordenar la categoría"
       },
       "validation": {
-        "invalidPrice": "Por favor ingresá un precio válido"
+        "invalidPrice": "Ingresá un precio válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "priceAboveZero": "Ingresá un precio mayor que 0."
       },
       "header": {
         "handoff": "Construí, traducí, ajustá precios y enriquecé platos desde un solo espacio controlado."
@@ -935,6 +938,9 @@
         "customPermissions": {
           "grantNotAllowed": "Solo podés conceder permisos de tu propio rol",
           "sensitiveConfirm": "¿Confirmás {action} para el permiso sensible \"{permission}\"? Puede afectar dinero, impuestos o acceso de propietario."
+        },
+        "compensation": {
+          "invalidAmount": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
         }
       },
       "search": {
@@ -1310,7 +1316,8 @@
       "completeRecipeRows": "Completá o limpiá todas las filas de la receta antes de guardar.",
       "selectAdjustmentItem": "Seleccioná un artículo de inventario para ajustar.",
       "nonZeroQuantity": "Ingresá un cambio de cantidad distinto de cero.",
-      "loadHint": "Revisá tu conexión e intentá de nuevo. Tu inventario no cambió."
+      "loadHint": "Revisá tu conexión e intentá de nuevo. Tu inventario no cambió.",
+      "invalidCostPerUnit": "Ingresá un costo de 0 o más. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
     },
     "settings": {
       "subtitle": "Controlá si el stock está activo y cómo se muestran las alertas.",
@@ -1521,7 +1528,8 @@
       "errors": {
         "amountRequired": "Ingresá un monto.",
         "descriptionRequired": "Ingresá una descripción.",
-        "categoryRequired": "Seleccioná una categoría."
+        "categoryRequired": "Seleccioná una categoría.",
+        "amountPositive": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
       },
       "recurringNotSaved": "La entrada se guardó, pero todavía no es recurrente. Reintentá para crear la recurrencia, o cerrá y configurala después."
     },
@@ -1533,7 +1541,7 @@
       "errors": {
         "linesRequired": "Agregá al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Seleccioná un miembro del personal o ingresá el nombre del contratista en cada línea con pago.",
-        "grossRequired": "Ingresá un monto bruto mayor que cero."
+        "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
       },
       "draftSaved": "La nómina quedó guardada como borrador. Volvé a marcarla como pagada, o cerrá y terminá después."
     },
@@ -1564,7 +1572,10 @@
       "confirmMarkPaidBody": "Confirmá que la nómina de {period} ha sido pagada. Esto actualiza el libro contable."
     },
     "receiptDetail": {
-      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}."
+      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}, sin separador de miles."
+    },
+    "recurring": {
+      "createInvalid": "Ingresá una descripción y un monto mayor que cero, sin separador de miles (por ejemplo 1500 o 1500,50)."
     }
   },
   "menuBuilder": {

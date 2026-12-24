@@ -44,7 +44,7 @@ it("exposes the review and keeps focus in it while the import modal is open", as
       <ModalContent>
         <ModalBody>
           <MenuReviewEditor
-            businessId={7}
+            businessId={7} currency="USD"
             extractedMenu={extractedMenu}
             onImport={jest.fn()}
             onCancel={jest.fn()}

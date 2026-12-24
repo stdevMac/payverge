@@ -27,7 +27,7 @@ import AIMenuOnboarding from "../index";
 describe("L3-21 AI onboarding entry", () => {
   it("opens on the PDF tab with no upsell", () => {
     render(
-      <AIMenuOnboarding businessId={1} onImportComplete={jest.fn()} />,
+      <AIMenuOnboarding businessId={1} currency="USD" onImportComplete={jest.fn()} />,
     );
     expect(screen.getByTestId("pdf-digitizer")).toBeInTheDocument();
     expect(screen.queryByTestId("ai-upsell-pdf")).not.toBeInTheDocument();

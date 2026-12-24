@@ -316,7 +316,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     // the validation gate agrees with the asMoneyString submit path — before,
     // "10,50"/"10.999"/".50" passed parseFloat then threw a generic failure at
     // submit time (R3-BP-6).
-    const normalizedAmount = normalizeMoneyInput(amount);
+    const normalizedAmount = normalizeMoneyInput(amount, currency);
     if (normalizedAmount === null) {
       toast.error(tString("recordPayment.errors.amountInvalid"));
       return;
@@ -328,7 +328,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
 
     let normalizedTip: string | null = null;
     if (tipAmount.trim()) {
-      normalizedTip = normalizeMoneyInput(tipAmount);
+      normalizedTip = normalizeMoneyInput(tipAmount, currency);
       if (normalizedTip === null) {
         toast.error(tString("recordPayment.errors.tipInvalid"));
         return;
@@ -733,13 +733,14 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   min={0}
                   step={0.01}
                   maxFractionDigits={2}
+                  currency={currency}
                   value={amount}
                   onValueChange={setAmount}
                   isInvalid={
-                    amount.trim() !== "" && normalizeMoneyInput(amount) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
                   }
                   errorMessage={
-                    amount.trim() !== "" && normalizeMoneyInput(amount) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency) === null
                       ? tString("recordPayment.errors.amountInvalid")
                       : undefined
                   }
@@ -758,15 +759,16 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   min={0}
                   step={0.01}
                   maxFractionDigits={2}
+                  currency={currency}
                   value={tipAmount}
                   onValueChange={setTipAmount}
                   isInvalid={
                     tipAmount.trim() !== "" &&
-                    normalizeMoneyInput(tipAmount) === null
+                    normalizeMoneyInput(tipAmount, currency) === null
                   }
                   errorMessage={
                     tipAmount.trim() !== "" &&
-                    normalizeMoneyInput(tipAmount) === null
+                    normalizeMoneyInput(tipAmount, currency) === null
                       ? tString("recordPayment.errors.tipInvalid")
                       : undefined
                   }

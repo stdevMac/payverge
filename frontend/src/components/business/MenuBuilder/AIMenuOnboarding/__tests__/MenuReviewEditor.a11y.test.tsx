@@ -193,7 +193,7 @@ function renderEditor(locale: OperatorLocale = "en") {
   mockLocale = locale;
   return render(
     <MenuReviewEditor
-      businessId={7}
+      businessId={7} currency="USD"
       extractedMenu={extractedMenu}
       onImport={jest.fn()}
       onCancel={jest.fn()}

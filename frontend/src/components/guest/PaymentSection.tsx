@@ -11,7 +11,7 @@ import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import { paymentPluginAPI, Plugin } from "../../api/plugins";
 import { HOUSE_COUNTER_RAIL, PLUGIN } from "@/constants/plugins";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
 import { useInstance } from "@/hooks/useInstance";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
@@ -585,6 +585,15 @@ export default function PaymentSection({
     { label: "25%", value: toChargeableTip(tipPresetBase * 0.25) },
   ];
 
+  const parseTip = (value: string) =>
+    tryParseLocaleDecimal(value, {
+      currency: defaultCurrency,
+      locale: moneyLocale,
+    });
+  // "5.000" is 5000 or 5 depending on the reader: ask instead of charging 5.
+  const customTipUnclear =
+    !hideTip && customTipInput.trim() !== "" && parseTip(customTipInput) === null;
+
   const handleTipPreset = (value: number) => {
     // Store the preset rounded to cents so a manual re-type of the displayed
     // 2-dp value compares equal under the cent-tolerant preset highlight check.
@@ -595,10 +604,9 @@ export default function PaymentSection({
 
   const handleCustomTipChange = (value: string) => {
     setCustomTipInput(value);
-    // parseLocaleDecimal normalizes comma-decimal separators (es/fr/de/...) so
-    // "5,50" tips 5.50, not a truncated 5; clamp to >= 0 so a negative tip can
-    // never lower the total below the bill amount.
-    setTipAmount(toChargeableTip(Math.max(0, parseLocaleDecimal(value))));
+    // Clamp to >= 0 so a negative tip can never lower the total below the bill
+    // amount.
+    setTipAmount(toChargeableTip(Math.max(0, parseTip(value) ?? 0)));
   };
 
   return (
@@ -799,6 +807,8 @@ export default function PaymentSection({
                 value={customTipInput}
                 inputMode={wholeUnits ? "numeric" : "decimal"}
                 onChange={(e) => handleCustomTipChange(e.target.value)}
+                isInvalid={customTipUnclear}
+                errorMessage={t("bill.amountUnclear")}
                 startContent={
                   <div className="pointer-events-none flex items-center">
                     <span className="font-mono text-sm text-ink-500">
@@ -880,7 +890,12 @@ export default function PaymentSection({
         <Button
           size="lg"
           onPress={handlePayment}
-          isDisabled={!selectedMethod || isProcessingPlugin || cashierPaymentLoading}
+          isDisabled={
+            !selectedMethod ||
+            isProcessingPlugin ||
+            cashierPaymentLoading ||
+            customTipUnclear
+          }
           isLoading={isProcessingPlugin || cashierPaymentLoading}
           className={
             isMercadoPagoSelected

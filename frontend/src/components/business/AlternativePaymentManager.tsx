@@ -197,7 +197,7 @@ const AlternativePaymentManager = React.memo(
       // validation gate agrees with the asMoneyString submit path — otherwise
       // "10,50"/"10.999"/".50" passed a parseFloat check then threw a generic
       // failure at submit time (R3-BP-6).
-      const normalized = normalizeMoneyInput(amount);
+      const normalized = normalizeMoneyInput(amount, currency);
       if (normalized === null) {
         toast.error(tString("messages.validation.amountInvalid"));
         return;
@@ -507,12 +507,14 @@ const AlternativePaymentManager = React.memo(
                   min={0}
                   step={0.01}
                   maxFractionDigits={2}
+                  currency={currency}
                   value={amount}
                   onValueChange={setAmount}
                   isInvalid={
                     amount.trim() !== "" &&
-                    normalizeMoneyInput(amount) === null
+                    normalizeMoneyInput(amount, currency) === null
                   }
+                  errorMessage={tString("messages.validation.amountInvalid")}
                   startContent={
                     <span className="text-ink-500">
                       {formatCurrencyIntl(0, currency)

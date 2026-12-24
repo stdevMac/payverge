@@ -73,8 +73,29 @@ it("enables Create for a valid non-negative price", () => {
   expect(createButton()).not.toBeDisabled();
 });
 
-it("allows a zero price (free item)", () => {
+it("refuses a zero price, which the server would drop", () => {
   render(<AddItemModal {...baseProps} itemPrice="0" />);
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByText("validation.priceAboveZero")).toBeInTheDocument();
+});
+
+it("shows no error on an untouched price", () => {
+  render(<AddItemModal {...baseProps} itemPrice="" />);
+  expect(screen.queryByText(/^validation\./)).not.toBeInTheDocument();
+});
+
+it.each(["15.000", "1,500"])("refuses the ambiguous price %p in ARS", (price) => {
+  render(
+    <AddItemModal {...baseProps} defaultCurrency="ARS" itemPrice={price} />,
+  );
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
+});
+
+it("takes 15.000 as fifteen thousand in CLP", () => {
+  render(
+    <AddItemModal {...baseProps} defaultCurrency="CLP" itemPrice="15.000" />,
+  );
   expect(createButton()).not.toBeDisabled();
 });
 

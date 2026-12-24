@@ -48,7 +48,7 @@ describe("L6-11 accountingDashboard es vs es-ar register", () => {
     "accountingDashboard.payrollForm.prefillHint",
     "accountingDashboard.payrollForm.errors.linesRequired",
     "accountingDashboard.payrollForm.errors.staffRequired",
-    "accountingDashboard.payrollForm.errors.grossRequired",
+    "accountingDashboard.payrollForm.errors.amountInvalid",
     "accountingDashboard.invoices.empty.subtitle",
     "accountingDashboard.issueInvoice.issueByIdHint",
     "accountingDashboard.periodLock.dateRequired",

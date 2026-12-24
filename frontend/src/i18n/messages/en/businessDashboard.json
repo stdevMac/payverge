@@ -156,7 +156,7 @@
       "movementFailed": "Couldn't record the movement.",
       "closeFailed": "Couldn't close the register.",
       "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
-      "amountInvalid": "Enter a valid amount.",
+      "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
       "loadFailed": "Couldn't load this session"
     },
     "viewSessionDetail": "View session {id} detail",
@@ -257,7 +257,7 @@
       "redeemExplanation": "{rate} point(s) = {amount} discount at checkout.",
       "cashbackHint": "Effective reward rate ≈ {pct}% of spend (earn ÷ redeem).",
       "rateRequired": "Enter a points rate to save.",
-      "rateInvalid": "Enter a valid number (for example 1 or 2.5).",
+      "rateInvalid": "Enter a number without a thousands separator, for example 2.5 or 1500.",
       "rateOutOfRange": "Earn rate must be between 0 and 100.",
       "redeemRateOutOfRange": "Redeem rate must be between 0 and 10000.",
       "tierLadder": "Tier ladder",
@@ -2040,7 +2040,7 @@
           "fetchError": "Failed to load offers. Please refresh.",
           "generateImageError": "Failed to generate the offer image. Please try again.",
           "discountPercentMax": "Percentage discounts cannot exceed 100%.",
-          "discountValueRequired": "Discount must be greater than 0."
+          "discountValueRequired": "Enter a discount greater than 0. Write it without a thousands separator, for example 1500 or 1500.50."
         },
         "inventoryBlockedChip": "Paused by inventory",
         "inventoryBlockedTooltip": "The dish this offer targets can't be made right now, so guests don't see the offer."
@@ -2080,7 +2080,8 @@
           "imageDescription": "Upload or generate one image to represent this bundle.",
           "imageDefaultName": "Bundle deal",
           "imageDefaultDescription": "A promotional food bundle visual for a restaurant.",
-          "generateImage": "Generate image with AI"
+          "generateImage": "Generate image with AI",
+          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500 or 1500.50."
         },
         "buttons": {
           "cancel": "Cancel",
@@ -2304,7 +2305,8 @@
         "categoryNameRequired": "Category name is required",
         "itemNameRequired": "Item name is required",
         "itemPriceRequired": "Item price is required",
-        "invalidPrice": "Please enter a valid price"
+        "invalidPrice": "Enter a valid price. Write it without a thousands separator, for example 1500 or 1500.50.",
+        "priceAboveZero": "Enter a price above 0."
       },
       "status": {
         "available": "Available",
@@ -3110,7 +3112,8 @@
           "save": "Save compensation",
           "saved": "Compensation saved",
           "saveError": "Could not save compensation",
-          "loadError": "Couldn't load compensation."
+          "loadError": "Couldn't load compensation.",
+          "invalidAmount": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50."
         },
         "rbacCategories": {
           "business": "Business",
@@ -4396,7 +4399,7 @@
       "invalidNumber": "Enter valid numeric values before saving this item.",
       "invalidCurrentQuantity": "Current quantity cannot be negative.",
       "invalidReorderThreshold": "Reorder threshold cannot be negative.",
-      "invalidCostPerUnit": "Cost per unit cannot be negative.",
+      "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500 or 1500.50.",
       "saveItem": "Failed to save inventory item.",
       "deleteItem": "Failed to delete inventory item.",
       "selectMenuItem": "Select a menu item before saving a recipe.",
@@ -4988,7 +4991,7 @@
       "cancel": "Cancel",
       "errors": {
         "amountRequired": "Enter an amount.",
-        "amountPositive": "Amount must be greater than zero.",
+        "amountPositive": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
         "descriptionRequired": "Enter a description.",
         "categoryRequired": "Select a category."
       },
@@ -5090,7 +5093,7 @@
         "periodInvalid": "End date must be on or after the start date.",
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
-        "grossRequired": "Enter a gross amount greater than zero."
+        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50."
       },
       "keepDraft": "Close and keep draft",
       "draftSaved": "The run is saved as a draft. Mark it paid again, or close and finish later."
@@ -5225,7 +5228,7 @@
       "creditAmount": "Amount (optional)",
       "creditAmountHint": "Leave blank for full total ({max}). Partial must be ≤ original.",
       "ncLetter": "Will issue nota de crédito {letter}",
-      "creditAmountInvalid": "Enter an amount greater than zero and up to {max}.",
+      "creditAmountInvalid": "Enter an amount greater than zero and up to {max}, without a thousands separator.",
       "feedback": {
         "creditQueued": "Credit note queued.",
         "creditFailed": "Could not issue the credit note.",
@@ -5403,7 +5406,7 @@
       "create": "New template",
       "cancelCreate": "Cancel",
       "save": "Save template",
-      "createInvalid": "Description and positive amount are required.",
+      "createInvalid": "Enter a description and an amount greater than zero, without a thousands separator (for example 1500 or 1500.50).",
       "createError": "Could not create template.",
       "updateError": "Could not update template.",
       "pause": "Pause",

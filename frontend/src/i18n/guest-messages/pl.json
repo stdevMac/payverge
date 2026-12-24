@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Twoja część (z podatkami)",
     "splitSelectedItemsTotal": "Wybrane pozycje",
     "splitAmountOverRemaining": "To więcej niż pozostałe saldo — Twoja część jest ograniczona do reszty.",
+    "amountUnclear": "Wpisz kwotę bez separatora tysięcy, na przykład 1500 lub 1500,50.",
     "splitAmountNonPositive": "Wpisz dodatnią kwotę, aby zarezerwować.",
     "splitPeopleOutOfRange": "Wpisz od {min} do {max} osób.",
     "splitSharesOutOfRange": "Możesz pokryć od {min} do {max} części.",

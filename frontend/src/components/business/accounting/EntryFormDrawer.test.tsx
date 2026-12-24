@@ -235,6 +235,30 @@ describe("EntryFormDrawer", () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["1,500", undefined],
+    ["12,50", 12.5],
+  ])("reads the amount %p as %p", (typed, value) => {
+    renderDrawer();
+    fireEvent.change(getCategorySelect(), { target: { value: "rent" } });
+    fireEvent.change(getFieldInput("entryForm.amount"), {
+      target: { value: typed },
+    });
+    fireEvent.change(getFieldInput("entryForm.description"), {
+      target: { value: "Rent" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+
+    if (value === undefined) {
+      expect(
+        screen.getByText("entryForm.errors.amountPositive"),
+      ).toBeInTheDocument();
+      expect(mockMutate).not.toHaveBeenCalled();
+    } else {
+      expect(mockMutate.mock.calls[0][0]).toMatchObject({ amount: value });
+    }
+  });
+
   it("swaps category options when type toggles income/expense", async () => {
     renderDrawer();
 
@@ -326,7 +350,7 @@ describe("EntryFormDrawer", () => {
       "true",
     );
 
-    expect(getFieldInput("entryForm.amount")).toHaveValue(120);
+    expect(getFieldInput("entryForm.amount")).toHaveValue("120");
     expect(getFieldInput("entryForm.description")).toHaveValue("Private event");
     expect(getFieldInput("entryForm.notes")).toHaveValue("Deposit");
     expect(getFieldInput("entryForm.reference")).toHaveValue("EVT-3");

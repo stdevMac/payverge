@@ -11,6 +11,7 @@ import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvide
 
 interface AIMenuOnboardingProps {
     businessId: number;
+    currency: string;
     onImportComplete: () => void;
     initialTab?: "pdf" | "wizard";
     /** L3-3: true while sanitization review owns Esc (parent must not dismiss). */
@@ -21,6 +22,7 @@ type View = "selection" | "review";
 
 export default function AIMenuOnboarding({
     businessId,
+    currency,
     onImportComplete,
     initialTab = "pdf",
     onBlockingOverlayChange,
@@ -48,14 +50,15 @@ export default function AIMenuOnboarding({
                 name: cat.name,
                 items: cat.items.map((item) => ({
                     name: item.name,
-                    price: item.price.toString(),
+                    // Two decimals, so 1.125 is not taken for a printed 1,125.
+                    price: item.price.toFixed(2),
                     description: item.description,
                     category: cat.name,
                     allergens: item.allergens || [],
                     dietary_tags: item.dietary_tags || [],
                     add_ons: item.options?.map((opt) => ({
                         name: opt.name,
-                        price: opt.price_change.toString(),
+                        price: opt.price_change.toFixed(2),
                     })) || [],
                     image_url: item.image,
                 })),
@@ -88,6 +91,7 @@ export default function AIMenuOnboarding({
                 <MenuReviewEditor
                     businessId={businessId}
                     extractedMenu={extractedMenu}
+                    currency={currency}
                     onImport={handleImport}
                     onCancel={handleCancel}
                     onSanitizationBlockingChange={onBlockingOverlayChange}

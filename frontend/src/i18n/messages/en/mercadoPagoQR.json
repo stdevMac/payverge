@@ -28,7 +28,7 @@
     "chargeFailed": "Could not create the QR charge"
   },
   "errors": {
-    "amountInvalid": "Enter a valid amount greater than zero.",
+    "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
     "amountTooHigh": "Amount exceeds the remaining balance.",
     "pendingConflict": "A Mercado Pago charge is already pending for this bill.",
     "otherDevice": "A charge is already in progress on another device — cancel to retry."

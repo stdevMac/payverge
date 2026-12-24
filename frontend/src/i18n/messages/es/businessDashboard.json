@@ -156,7 +156,7 @@
       "movementFailed": "No se pudo registrar el movimiento.",
       "closeFailed": "No se pudo cerrar la caja.",
       "changedElsewhere": "La caja se abrió o se cerró en otro dispositivo. Se cargó el estado actual.",
-      "amountInvalid": "Ingresa un monto válido.",
+      "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
       "loadFailed": "No se pudo cargar esta sesión"
     },
     "viewSessionDetail": "Ver detalle de la sesión {id}",
@@ -257,7 +257,7 @@
       "redeemExplanation": "{rate} punto(s) = {amount} de descuento al pagar.",
       "cashbackHint": "Tasa efectiva de recompensa ≈ {pct}% del gasto (ganar ÷ canjear).",
       "rateRequired": "Ingresa una tasa de puntos para guardar.",
-      "rateInvalid": "Ingresa un número válido (por ejemplo 1 o 2,5).",
+      "rateInvalid": "Ingresa un número sin separador de miles, por ejemplo 2,5 o 1500.",
       "rateOutOfRange": "La tasa de ganancia debe estar entre 0 y 100.",
       "redeemRateOutOfRange": "La tasa de canje debe estar entre 0 y 10000.",
       "tierLadder": "Escalera de niveles",
@@ -2040,7 +2040,7 @@
           "fetchError": "No se pudieron cargar las ofertas. Actualiza la página.",
           "generateImageError": "No se pudo generar la imagen de la oferta. Inténtalo de nuevo.",
           "discountPercentMax": "Los descuentos porcentuales no pueden superar el 100%.",
-          "discountValueRequired": "El descuento debe ser mayor que 0."
+          "discountValueRequired": "Ingresa un descuento mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
         },
         "inventoryBlockedChip": "Pausada por inventario",
         "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
@@ -2080,7 +2080,8 @@
           "imageDescription": "Sube o genera una imagen para representar este combo.",
           "imageDefaultName": "Oferta combo",
           "imageDefaultDescription": "Visual promocional de combo para restaurante.",
-          "generateImage": "Generar imagen con IA"
+          "generateImage": "Generar imagen con IA",
+          "priceInvalid": "Ingresa un precio mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
         },
         "buttons": {
           "cancel": "Cancelar",
@@ -2304,7 +2305,8 @@
         "categoryNameRequired": "El nombre de categoría es requerido",
         "itemNameRequired": "El nombre del elemento es requerido",
         "itemPriceRequired": "El precio del elemento es requerido",
-        "invalidPrice": "Por favor ingresa un precio válido"
+        "invalidPrice": "Ingresa un precio válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "priceAboveZero": "Ingresa un precio mayor que 0."
       },
       "status": {
         "available": "Disponible",
@@ -3110,7 +3112,8 @@
           "save": "Guardar compensación",
           "saved": "Compensación guardada",
           "saveError": "No se pudo guardar la compensación",
-          "loadError": "No se pudo cargar la compensación."
+          "loadError": "No se pudo cargar la compensación.",
+          "invalidAmount": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
         },
         "rbacCategories": {
           "business": "Negocio",
@@ -4396,7 +4399,7 @@
       "invalidNumber": "Ingresa valores numéricos válidos antes de guardar este artículo.",
       "invalidCurrentQuantity": "La cantidad actual no puede ser negativa.",
       "invalidReorderThreshold": "El umbral de reposición no puede ser negativo.",
-      "invalidCostPerUnit": "El costo por unidad no puede ser negativo.",
+      "invalidCostPerUnit": "Ingresa un costo de 0 o más. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
       "saveItem": "No se pudo guardar el artículo de inventario.",
       "deleteItem": "No se pudo eliminar el artículo de inventario.",
       "selectMenuItem": "Selecciona un producto del menú antes de guardar una receta.",
@@ -4988,7 +4991,7 @@
       "cancel": "Cancelar",
       "errors": {
         "amountRequired": "Ingresa un monto.",
-        "amountPositive": "El monto debe ser mayor que cero.",
+        "amountPositive": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
         "descriptionRequired": "Ingresa una descripción.",
         "categoryRequired": "Selecciona una categoría."
       },
@@ -5061,7 +5064,7 @@
         "periodInvalid": "La fecha de fin debe ser igual o posterior a la de inicio.",
         "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
-        "grossRequired": "Ingresa un monto bruto mayor que cero."
+        "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
       },
       "keepDraft": "Cerrar y conservar borrador",
       "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."
@@ -5225,7 +5228,7 @@
       "creditAmount": "Monto (opcional)",
       "creditAmountHint": "Dejar vacío para el total completo ({max}). El parcial no puede superar el original.",
       "ncLetter": "Se emitirá nota de crédito {letter}",
-      "creditAmountInvalid": "Ingresa un monto mayor que cero y de hasta {max}.",
+      "creditAmountInvalid": "Ingresa un monto mayor que cero y de hasta {max}, sin separador de miles.",
       "feedback": {
         "creditQueued": "Nota de crédito en cola.",
         "creditFailed": "No se pudo emitir la nota de crédito.",
@@ -5403,7 +5406,7 @@
       "create": "Nueva plantilla",
       "cancelCreate": "Cancelar",
       "save": "Guardar plantilla",
-      "createInvalid": "Se requieren descripción y monto positivo.",
+      "createInvalid": "Ingresa una descripción y un monto mayor que cero, sin separador de miles (por ejemplo 1500 o 1500,50).",
       "createError": "No se pudo crear la plantilla.",
       "updateError": "No se pudo actualizar la plantilla.",
       "pause": "Pausar",

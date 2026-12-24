@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "ส่วนของคุณ (รวมภาษี)",
     "splitSelectedItemsTotal": "รายการที่เลือก",
     "splitAmountOverRemaining": "มากกว่ายอดคงเหลือ — ส่วนของคุณถูกจำกัดตามที่เหลือ",
+    "amountUnclear": "กรอกจำนวนเงินโดยไม่ใส่ตัวคั่นหลักพัน เช่น 1500 หรือ 1500.50",
     "splitAmountNonPositive": "กรอกจำนวนเงินที่เป็นบวกเพื่อจอง",
     "splitPeopleOutOfRange": "กรอกระหว่าง {min} ถึง {max} คน",
     "splitSharesOutOfRange": "คุณครอบคลุมได้ระหว่าง {min} ถึง {max} ส่วน",

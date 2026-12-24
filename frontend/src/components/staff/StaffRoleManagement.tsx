@@ -1262,6 +1262,7 @@ export default function StaffRoleManagement({
                 saved: tString("compensation.saved"),
                 saveError: tString("compensation.saveError"),
                 loadError: tString("compensation.loadError"),
+                invalidAmount: tString("compensation.invalidAmount"),
               }}
             />
           ) : null}

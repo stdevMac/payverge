@@ -132,10 +132,15 @@ export default function EditItemModal({
   const latestImages = useRef(itemImages);
   latestImages.current = itemImages;
   // L3-2 / L3-5: tryParse returns null for garbage; never treat garbage as $0.
-  const parsedPrice = tryParseLocaleDecimal(itemPrice);
-  const priceValid = parsedPrice !== null && parsedPrice >= 0;
+  const parsedPrice = tryParseLocaleDecimal(itemPrice, {
+    currency: defaultCurrency,
+  });
+  // The server refuses a dish without a price above 0.
+  const priceValid = parsedPrice !== null && parsedPrice > 0;
   // A3b: optional COGS — empty OK; garbage / negative → error slot + Save off.
-  const parsedCogs = tryParseLocaleDecimal(itemCogs);
+  const parsedCogs = tryParseLocaleDecimal(itemCogs, {
+    currency: defaultCurrency,
+  });
   const cogsInvalid =
     itemCogs.trim() !== "" &&
     (parsedCogs === null || parsedCogs < 0);
@@ -144,7 +149,9 @@ export default function EditItemModal({
   // then silently discarded the option with no feedback. Gate on a finite,
   // non-negative parse instead, and only surface inline feedback once the
   // operator has actually typed something invalid (not on a pristine field).
-  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice);
+  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice, {
+    currency: defaultCurrency,
+  });
   const optionPriceValid =
     parsedOptionPrice !== null && parsedOptionPrice >= 0;
   const optionPriceInvalid =
@@ -240,10 +247,15 @@ export default function EditItemModal({
                       onValueChange={setItemPrice}
                       isRequired
                       min={0}
+                      currency={defaultCurrency}
                       isInvalid={itemPrice.trim() !== "" && !priceValid}
                       errorMessage={
                         itemPrice.trim() !== "" && !priceValid
-                          ? tString("validation.invalidPrice")
+                          ? tString(
+                              parsedPrice === 0
+                                ? "validation.priceAboveZero"
+                                : "validation.invalidPrice",
+                            )
                           : undefined
                       }
                       variant="bordered"
@@ -308,6 +320,7 @@ export default function EditItemModal({
                         value={newOptionPrice}
                         onValueChange={setNewOptionPrice}
                         min={0}
+                        currency={defaultCurrency}
                         variant="bordered"
                         size="sm"
                         isInvalid={optionPriceInvalid}
@@ -363,6 +376,7 @@ export default function EditItemModal({
                       value={itemCogs}
                       onValueChange={setItemCogs}
                       min={0}
+                      currency={defaultCurrency}
                       isInvalid={cogsInvalid}
                       errorMessage={
                         cogsInvalid

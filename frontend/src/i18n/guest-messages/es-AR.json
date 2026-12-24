@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Tu parte (con impuestos)",
     "splitSelectedItemsTotal": "Artículos seleccionados",
     "splitAmountOverRemaining": "Es más que el saldo restante: tu parte se limita a lo que queda.",
+    "amountUnclear": "Escribí el importe sin separador de miles, por ejemplo 1500 o 1500,50.",
     "splitAmountNonPositive": "Ingresá un importe positivo para reservar.",
     "splitPeopleOutOfRange": "Ingresá entre {min} y {max} personas.",
     "splitSharesOutOfRange": "Podés cubrir entre {min} y {max} partes.",

@@ -8,6 +8,8 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, Textarea } from "@nextui-org/react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
@@ -120,10 +122,17 @@ export function defaultPayrollPeriod(
   return { start: formatDateInput(mon), end: formatDateInput(sun) };
 }
 
-function lineNet(line: FormLine): number {
-  const gross = Number(line.gross) || 0;
-  const bonus = Number(line.bonus) || 0;
-  const deduction = Number(line.deduction) || 0;
+/** An empty box is 0; null is text that is not a usable amount. */
+function payrollAmount(text: string, currency: string): number | null {
+  if (!text.trim()) return 0;
+  const amount = tryParseLocaleDecimal(text, { currency });
+  return amount !== null && amount >= 0 ? amount : null;
+}
+
+function lineNet(line: FormLine, currency: string): number {
+  const gross = payrollAmount(line.gross, currency) ?? 0;
+  const bonus = payrollAmount(line.bonus, currency) ?? 0;
+  const deduction = payrollAmount(line.deduction, currency) ?? 0;
   return gross + bonus - deduction;
 }
 
@@ -272,11 +281,8 @@ export default function PayrollRunFormDrawer({
 
   const eligibleLines = useMemo(
     () =>
-      lines.filter((l) => {
-        const g = Number(l.gross);
-        return Number.isFinite(g) && g > 0;
-      }),
-    [lines],
+      lines.filter((l) => (payrollAmount(l.gross, currency) ?? 0) > 0),
+    [lines, currency],
   );
 
   const reviewTotals = useMemo(() => {
@@ -284,9 +290,9 @@ export default function PayrollRunFormDrawer({
     let bonus = 0;
     let deduction = 0;
     eligibleLines.forEach((l) => {
-      gross += Number(l.gross) || 0;
-      bonus += Number(l.bonus) || 0;
-      deduction += Number(l.deduction) || 0;
+      gross += payrollAmount(l.gross, currency) ?? 0;
+      bonus += payrollAmount(l.bonus, currency) ?? 0;
+      deduction += payrollAmount(l.deduction, currency) ?? 0;
     });
     return {
       gross,
@@ -295,7 +301,7 @@ export default function PayrollRunFormDrawer({
       net: gross + bonus - deduction,
       count: eligibleLines.length,
     };
-  }, [eligibleLines]);
+  }, [eligibleLines, currency]);
 
   const validatePeriod = useCallback((): string | null => {
     if (!periodStart || !periodEnd) {
@@ -308,6 +314,13 @@ export default function PayrollRunFormDrawer({
   }, [periodStart, periodEnd, t]);
 
   const validateLines = useCallback((): string | null => {
+    // Before the filter: a line whose pay cannot be read must not drop out.
+    const unreadable = lines.some((l) =>
+      [l.gross, l.bonus, l.deduction].some(
+        (text) => payrollAmount(text, currency) === null,
+      ),
+    );
+    if (unreadable) return t("payrollForm.errors.amountInvalid");
     if (eligibleLines.length === 0) {
       return t("payrollForm.errors.linesRequired");
     }
@@ -318,13 +331,9 @@ export default function PayrollRunFormDrawer({
       if (line.payee_type === "contractor" && !line.payee_name.trim()) {
         return t("payrollForm.errors.staffRequired");
       }
-      const g = Number(line.gross);
-      if (!Number.isFinite(g) || g <= 0) {
-        return t("payrollForm.errors.grossRequired");
-      }
     }
     return null;
-  }, [eligibleLines, t]);
+  }, [lines, eligibleLines, currency, t]);
 
   const goNext = useCallback(() => {
     setServerError(null);
@@ -394,9 +403,9 @@ export default function PayrollRunFormDrawer({
       (l) => {
         const base: CreatePayrollLineItemRequest = {
           payee_type: l.payee_type,
-          gross_amount: asDollars(Number(l.gross)),
-          bonus_amount: asDollars(Number(l.bonus) || 0),
-          deduction_amount: asDollars(Number(l.deduction) || 0),
+          gross_amount: asDollars(payrollAmount(l.gross, currency) ?? 0),
+          bonus_amount: asDollars(payrollAmount(l.bonus, currency) ?? 0),
+          deduction_amount: asDollars(payrollAmount(l.deduction, currency) ?? 0),
         };
         if (l.payee_type === "staff" && l.staff_id != null) {
           base.staff_id = l.staff_id;
@@ -417,7 +426,7 @@ export default function PayrollRunFormDrawer({
       notes: notes.trim() || undefined,
       line_items,
     };
-  }, [eligibleLines, periodStart, periodEnd, notes, roster]);
+  }, [eligibleLines, currency, periodStart, periodEnd, notes, roster]);
 
   const markCreatedPaid = useCallback(
     (runId: number) => {
@@ -783,10 +792,9 @@ export default function PayrollRunFormDrawer({
                   )}
 
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <DecimalInput
+                      min={0}
+                      currency={currency}
                       label={t("payrollForm.gross")}
                       aria-label={t("payrollForm.gross")}
                       labelPlacement="outside"
@@ -794,9 +802,8 @@ export default function PayrollRunFormDrawer({
                       variant="bordered"
                       value={line.gross}
                       onValueChange={(v) => updateLine(line.key, { gross: v })}
-                      onChange={(e) =>
-                        updateLine(line.key, { gross: e.target.value })
-                      }
+                      isInvalid={payrollAmount(line.gross, currency) === null}
+                      errorMessage={t("payrollForm.errors.amountInvalid")}
                       startContent={
                         <span className="pointer-events-none text-xs text-ink-500">
                           {currency}
@@ -804,10 +811,9 @@ export default function PayrollRunFormDrawer({
                       }
                       classNames={{ inputWrapper: inputWrapperClass }}
                     />
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <DecimalInput
+                      min={0}
+                      currency={currency}
                       label={t("payrollForm.bonus")}
                       aria-label={t("payrollForm.bonus")}
                       labelPlacement="outside"
@@ -815,9 +821,8 @@ export default function PayrollRunFormDrawer({
                       variant="bordered"
                       value={line.bonus}
                       onValueChange={(v) => updateLine(line.key, { bonus: v })}
-                      onChange={(e) =>
-                        updateLine(line.key, { bonus: e.target.value })
-                      }
+                      isInvalid={payrollAmount(line.bonus, currency) === null}
+                      errorMessage={t("payrollForm.errors.amountInvalid")}
                       startContent={
                         <span className="pointer-events-none text-xs text-ink-500">
                           {currency}
@@ -825,10 +830,9 @@ export default function PayrollRunFormDrawer({
                       }
                       classNames={{ inputWrapper: inputWrapperClass }}
                     />
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <DecimalInput
+                      min={0}
+                      currency={currency}
                       label={t("payrollForm.deduction")}
                       aria-label={t("payrollForm.deduction")}
                       labelPlacement="outside"
@@ -838,9 +842,8 @@ export default function PayrollRunFormDrawer({
                       onValueChange={(v) =>
                         updateLine(line.key, { deduction: v })
                       }
-                      onChange={(e) =>
-                        updateLine(line.key, { deduction: e.target.value })
-                      }
+                      isInvalid={payrollAmount(line.deduction, currency) === null}
+                      errorMessage={t("payrollForm.errors.amountInvalid")}
                       startContent={
                         <span className="pointer-events-none text-xs text-ink-500">
                           {currency}
@@ -856,7 +859,7 @@ export default function PayrollRunFormDrawer({
                         data-testid={`payroll-line-net-${index}`}
                         className="flex h-10 items-center rounded-xl border border-warm-200 bg-warm-50/80 px-3 text-sm font-semibold tabular-nums text-ink-900"
                       >
-                        {lineNet(line)}
+                        {lineNet(line, currency)}
                       </div>
                     </div>
                   </div>
@@ -950,20 +953,20 @@ export default function PayrollRunFormDrawer({
                           {name}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums sm:px-4">
-                          {formatMoney(Number(line.gross) || 0, currency, locale)}
+                          {formatMoney(payrollAmount(line.gross, currency) ?? 0, currency, locale)}
                         </td>
                         <td className="hidden px-3 py-2.5 text-right tabular-nums sm:table-cell sm:px-4">
-                          {formatMoney(Number(line.bonus) || 0, currency, locale)}
+                          {formatMoney(payrollAmount(line.bonus, currency) ?? 0, currency, locale)}
                         </td>
                         <td className="hidden px-3 py-2.5 text-right tabular-nums sm:table-cell sm:px-4">
                           {formatMoney(
-                            Number(line.deduction) || 0,
+                            payrollAmount(line.deduction, currency) ?? 0,
                             currency,
                             locale,
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums sm:px-4">
-                          {formatMoney(lineNet(line), currency, locale)}
+                          {formatMoney(lineNet(line, currency), currency, locale)}
                         </td>
                       </tr>
                     );

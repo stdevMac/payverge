@@ -1,12 +1,35 @@
 import { ExtractedMenu, MenuCategory } from "@/api/business";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { usesThreeDecimals } from "@/lib/currencyUnits";
 
-// mapExtractedMenu turns OCR/AI-extracted string prices into Dollars. Extracted
-// prices arrive as locale-formatted strings ("$10", "5,50", "1.250,00"); parse
-// them with parseLocaleDecimal, NOT parseFloat (which truncates comma decimals,
-// e.g. "5,50" -> 5 and "1.250,00" -> 1.25).
-export function mapExtractedMenu(extractedMenu: ExtractedMenu): MenuCategory[] {
+/**
+ * Reads a price as printed on a menu: "$12.000", "R$ 45", "120 kr", "12,-".
+ * A menu that prints "1,200" or "12.000" means thousands, except in currencies
+ * that are written with three decimals. Returns null when the text has digits
+ * but no single price in it, so the operator can type the price.
+ */
+export function parseExtractedPrice(
+  text: string,
+  currency: string,
+): number | null {
+  const numbers = String(text ?? "").match(/\d[\d.,' \u00a0\u202f\u2019]*/g);
+  if (!numbers) return 0;
+  if (numbers.length > 1) return null;
+  const amount = numbers[0].replace(/\D+$/, "");
+  const parsed = tryParseLocaleDecimal(amount, { currency });
+  if (parsed !== null) return parsed;
+  return /^[1-9]\d{0,2}[.,]\d{3}$/.test(amount) && !usesThreeDecimals(currency)
+    ? Number(amount.replace(/\D/, ""))
+    : null;
+}
+
+// mapExtractedMenu turns OCR/AI-extracted string prices into Dollars. Items are
+// stamped with the venue currency: the extracted one is a symbol ("$", "€").
+export function mapExtractedMenu(
+  extractedMenu: ExtractedMenu,
+  currency: string,
+): MenuCategory[] {
   return extractedMenu.categories.map((cat) => ({
     name: cat.name,
     description: "",
@@ -14,8 +37,8 @@ export function mapExtractedMenu(extractedMenu: ExtractedMenu): MenuCategory[] {
       id: `temp-${Math.random().toString(36).slice(2)}`,
       name: item.name,
       description: item.description,
-      price: asDollars(parseLocaleDecimal(item.price) || 0),
-      currency: extractedMenu.currency.replace(/[^\w]/g, "") || "USD",
+      price: asDollars(parseExtractedPrice(item.price, currency) ?? 0),
+      currency,
       image: item.image_url || "",
       images: item.image_url ? [item.image_url] : [],
       allergens: item.allergens || [],
@@ -25,9 +48,29 @@ export function mapExtractedMenu(extractedMenu: ExtractedMenu): MenuCategory[] {
         item.add_ons?.map((addon) => ({
           id: `addon-${Math.random().toString(36).slice(2)}`,
           name: addon.name,
-          price_change: asDollars(parseLocaleDecimal(addon.price) || 0),
+          price_change: asDollars(
+            parseExtractedPrice(addon.price, currency) ?? 0,
+          ),
           is_required: false,
         })) || [],
     })),
   }));
+}
+
+/** The printed text of each price that could not be read, by item id. */
+export function unreadPriceTexts(
+  extractedMenu: ExtractedMenu,
+  categories: MenuCategory[],
+  currency: string,
+): Record<string, string> {
+  const texts: Record<string, string> = {};
+  extractedMenu.categories.forEach((cat, c) =>
+    cat.items.forEach((item, i) => {
+      const id = categories[c].items[i].id;
+      if (id && parseExtractedPrice(item.price, currency) === null) {
+        texts[id] = item.price;
+      }
+    }),
+  );
+  return texts;
 }

@@ -19,6 +19,8 @@ import { Coins, PackagePlus, Save } from "lucide-react";
 import { InventoryItem, inventoryApi } from "@/api/inventory";
 import {
   INVENTORY_FRACTION_DIGITS,
+  inventoryCostText,
+  parseInventoryCost,
   parseInventoryDecimal,
 } from "./inventoryDecimal";
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
@@ -64,7 +66,7 @@ function formStateFrom(
     unit: initial.unit || unitDefault,
     currentQuantity: String(initial.current_quantity ?? 0),
     reorderThreshold: String(initial.reorder_threshold ?? 0),
-    costPerUnit: String(initial.cost_per_unit ?? 0),
+    costPerUnit: inventoryCostText(initial.cost_per_unit ?? 0),
   };
 }
 
@@ -101,6 +103,8 @@ export interface InventoryItemModalProps {
   onSaved: (result: { item: InventoryItem; mode: "create" | "edit" }) => void | Promise<void>;
   /** Changing the quantity of an existing item needs inventory:adjust. */
   canAdjust?: boolean;
+  /** Currency of the unit cost. */
+  currency?: string;
   /** Surfaces non-validation errors up to the parent's error banner. */
   onError?: (message: string) => void;
   /** Local i18n scoped to `businessDashboard.inventoryManager.*`. */
@@ -128,6 +132,7 @@ export default function InventoryItemModal({
   onSaved,
   onError,
   canAdjust = true,
+  currency = "",
   t,
 }: InventoryItemModalProps) {
   // L5-37: localized unit default/placeholder (not English "unit" literal).
@@ -171,7 +176,9 @@ export default function InventoryItemModal({
 
     const currentQuantity = parseOptionalNumber(form.currentQuantity);
     const reorderThreshold = parseOptionalNumber(form.reorderThreshold);
-    const costPerUnit = parseOptionalNumber(form.costPerUnit);
+    const costPerUnit = form.costPerUnit.trim()
+      ? parseInventoryCost(form.costPerUnit, currency) ?? Number.NaN
+      : undefined;
 
     if (
       (currentQuantity !== undefined && !Number.isFinite(currentQuantity)) ||
@@ -256,6 +263,7 @@ export default function InventoryItemModal({
     onError,
     t,
     includeQuantity,
+    currency,
   ]);
 
   return (
@@ -411,17 +419,18 @@ export default function InventoryItemModal({
                   }
                   min={0}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
+                  currency={currency}
                   isInvalid={
                     form.costPerUnit.trim() !== "" &&
                     (() => {
-                      const n = parseInventoryDecimal(form.costPerUnit);
+                      const n = parseInventoryCost(form.costPerUnit, currency);
                       return n === null || n < 0;
                     })()
                   }
                   errorMessage={
                     form.costPerUnit.trim() !== "" &&
                     (() => {
-                      const n = parseInventoryDecimal(form.costPerUnit);
+                      const n = parseInventoryCost(form.costPerUnit, currency);
                       return n === null || n < 0;
                     })()
                       ? t("errors.invalidCostPerUnit")

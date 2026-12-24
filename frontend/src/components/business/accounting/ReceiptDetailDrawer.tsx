@@ -26,6 +26,7 @@ import {
   useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
 import { formatMoney } from "@/components/business/accounting/format";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import {
   DATE_TIME_SHORT,
   formatBusinessDateTime,
@@ -271,9 +272,11 @@ export default function ReceiptDetailDrawer({
     const maxDollars = (receipt.total_amount_cents || 0) / 100;
     let amountCents: number | undefined;
     if (creditAmountDollars.trim()) {
-      const parsed = Number(creditAmountDollars.trim().replace(",", "."));
+      const parsed = tryParseLocaleDecimal(creditAmountDollars, {
+        currency: receipt.currency || currency,
+      });
       if (
-        !Number.isFinite(parsed) ||
+        parsed === null ||
         parsed <= 0 ||
         parsed > maxDollars + 1e-9
       ) {

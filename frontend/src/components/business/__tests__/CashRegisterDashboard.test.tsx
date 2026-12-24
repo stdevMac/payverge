@@ -403,6 +403,20 @@ describe("CashRegisterDashboard", () => {
     }
   });
 
+  it("does not take 1.500 for 1.5 in the cash drawer", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "Manual movement" });
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    const amount = screen.getByLabelText("Amount");
+    await userEvent.type(amount, "1.500");
+    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+
+    expect(amount).toHaveValue("1.500");
+    expect(mockedApi.createMovement).not.toHaveBeenCalled();
+  });
+
   it("does not allow zero manual movement amounts", async () => {
     setupApi({ currentSession: openSession() });
     renderDashboard();

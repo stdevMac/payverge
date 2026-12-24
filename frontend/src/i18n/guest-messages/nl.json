@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Jouw deel (incl. btw)",
     "splitSelectedItemsTotal": "Geselecteerde items",
     "splitAmountOverRemaining": "Dat is meer dan het resterende saldo — je deel wordt begrensd tot wat over is.",
+    "amountUnclear": "Vul het bedrag in zonder scheidingsteken voor duizendtallen, bijvoorbeeld 1500 of 1500,50.",
     "splitAmountNonPositive": "Voer een positief bedrag in om te reserveren.",
     "splitPeopleOutOfRange": "Voer tussen {min} en {max} personen in.",
     "splitSharesOutOfRange": "Je kunt tussen {min} en {max} delen dekken.",

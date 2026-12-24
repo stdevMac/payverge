@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "La tua quota (con tasse)",
     "splitSelectedItemsTotal": "Articoli selezionati",
     "splitAmountOverRemaining": "È più del saldo rimanente: la tua quota è limitata a quanto resta.",
+    "amountUnclear": "Scrivi l'importo senza separatore delle migliaia, per esempio 1500 o 1500,50.",
     "splitAmountNonPositive": "Inserisci un importo positivo da riservare.",
     "splitPeopleOutOfRange": "Inserisci tra {min} e {max} persone.",
     "splitSharesOutOfRange": "Puoi coprire tra {min} e {max} quote.",

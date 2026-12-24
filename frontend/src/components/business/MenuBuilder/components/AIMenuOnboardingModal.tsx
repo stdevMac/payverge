@@ -15,6 +15,7 @@ interface AIMenuOnboardingModalProps {
     isOpen: boolean;
     onClose: () => void;
     businessId: number;
+    currency: string;
     onImportComplete: () => void;
     initialTab: "pdf" | "wizard";
 }
@@ -24,6 +25,7 @@ export function AIMenuOnboardingModal({
     isOpen,
     onClose,
     businessId,
+    currency,
     onImportComplete,
     initialTab,
 }: AIMenuOnboardingModalProps) {
@@ -63,6 +65,7 @@ export function AIMenuOnboardingModal({
                 <ModalBody className="py-6">
                     <AIMenuOnboarding
                         businessId={businessId}
+                        currency={currency}
                         onImportComplete={() => {
                             onImportComplete();
                             onClose();

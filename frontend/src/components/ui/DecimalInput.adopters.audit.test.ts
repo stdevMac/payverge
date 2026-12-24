@@ -62,6 +62,29 @@ describe("A3b DecimalInput adopters audit", () => {
     expect(missing).toEqual([]);
   });
 
+  it("every DecimalInput names its currency, unless it is not money", () => {
+    const notMoney = [
+      "schedule/ScheduleSettingsModal.tsx",
+      "schedule/ShiftEditorModal.tsx", // break minutes
+      "inventory/QuickAdjustDrawer.tsx", // stock quantities
+      "inventory-current-quantity",
+      "inventory-reorder-threshold",
+      "BusinessPaymentSettingsTab.tsx", // tax and service percentages
+    ];
+    const missing: string[] = [];
+    for (const f of files) {
+      const src = fs.readFileSync(f, "utf8");
+      const blocks = src.match(/<DecimalInput\b[\s\S]*?\/>/g) ?? [];
+      for (const b of blocks) {
+        const exempt = notMoney.some((k) => f.endsWith(k) || b.includes(k));
+        if (!exempt && !/\bcurrency=|\{\.\.\.RATE_PARSE\}/.test(b)) {
+          missing.push(`${path.relative(ROOT, f)}: ${b.slice(0, 80)}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it("money/qty testids use DecimalInput with isInvalid or errorMessage", () => {
     const critical = [
       "bundle-price-input",
