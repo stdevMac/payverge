@@ -291,7 +291,7 @@ const (
 type ScheduledLaborProvider interface {
 	GetScheduleShiftLines(businessID, scheduleID uint) ([]database.ScheduleShiftLine, error)
 	GetStaffPositionRates(businessID uint) (map[database.StaffPositionKey]int64, error)
-	GetStaffHourlyRates(businessID uint) (map[uint]int64, error)
+	GetStaffFallbackRates(businessID uint) (map[uint]int64, error)
 }
 type ScheduleSettingsProvider interface {
 	GetOrCreateBusinessScheduleSettings(businessID uint) (*database.BusinessScheduleSettings, error)
@@ -368,7 +368,7 @@ func (sc *ScheduledCalculator) Preview(in ScheduledPreviewInput) (ScheduledPrevi
 	out.Lines = []PositionLaborLine{}
 	out.Warnings = []Warning{}
 
-	var hourly map[uint]int64 // loaded once, when a position has no rate
+	var fallback map[uint]int64 // loaded once, when a position has no rate
 	byPos := map[uint]*PositionLaborLine{}
 	weeklyMinByStaff := map[uint]int{}
 
@@ -390,12 +390,12 @@ func (sc *ScheduledCalculator) Preview(in ScheduledPreviewInput) (ScheduledPrevi
 			weeklyMinByStaff[*s.StaffID] += mins
 			rate := rates[database.StaffPositionKey{StaffID: *s.StaffID, PositionID: s.PositionID}]
 			if rate <= 0 {
-				if hourly == nil {
-					if hourly, err = sc.shifts.GetStaffHourlyRates(in.BusinessID); err != nil {
-						return ScheduledPreview{}, fmt.Errorf("labor: hourly rates: %w", err)
+				if fallback == nil {
+					if fallback, err = sc.shifts.GetStaffFallbackRates(in.BusinessID); err != nil {
+						return ScheduledPreview{}, fmt.Errorf("labor: fallback rates: %w", err)
 					}
 				}
-				rate = hourly[*s.StaffID]
+				rate = fallback[*s.StaffID]
 			}
 			cost := int64(mins) * rate / 60 // (cents·min) ÷ (min/hr) = cents
 			line.LaborCostCents += cost
