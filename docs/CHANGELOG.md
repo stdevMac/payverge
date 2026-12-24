@@ -6,6 +6,18 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.0](https://github.com/stdevMac/payverge/compare/v1.0.3...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* payment, kitchen, staff and self-hosting fixes for 1.1.0 ([#118](https://github.com/stdevMac/payverge/issues/118)) ([421e480](https://github.com/stdevMac/payverge/commit/421e4802db7384686e170240daa9ad32ed427164))
+
+
+### Fixes
+
+* **deps:** Node 26.13.1, zustand 5, pdfjs-dist 6, fontkit 3 and the late-November minor/patch rollup ([#91](https://github.com/stdevMac/payverge/issues/91)) ([fe68412](https://github.com/stdevMac/payverge/commit/fe6841241519c49ae5c7b7a64f21204fb0e22398))
+
 ## [Unreleased]
 
 This release is mostly about getting everyday service right: bills, payments,
