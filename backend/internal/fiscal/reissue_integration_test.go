@@ -12,22 +12,22 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
-	"github.com/stdevmac/payverge/backend/internal/testperf"
+	"github.com/stdevmac/payverge/backend/internal/runtimecontrol"
+	"github.com/stdevmac/payverge/backend/internal/testperf/genesisdb"
 )
 
+// newFiscalPostgres is a database at the production schema with fiscal issuing
+// switched on, which a new install has off.
 func newFiscalPostgres(t *testing.T) *gorm.DB {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := testperf.StartPostgres(ctx)
+	pg, err := genesisdb.Start(ctx)
 	if err != nil {
 		t.Skipf("postgres unavailable: %v", err)
 	}
 	t.Cleanup(func() { _ = pg.Terminate(ctx) })
-	require.NoError(t, pg.DB.AutoMigrate(
-		&database.Business{}, &database.Table{}, &database.Bill{}, &database.Payment{}, &database.AlternativePayment{},
-		&database.BusinessFiscalSettings{}, &database.FiscalReceipt{}, &database.FiscalJob{},
-		&database.FiscalAuditEvent{}, &database.FiscalDeliveryTask{}, &database.OperationalAlert{},
-	))
+	require.NoError(t, pg.DB.Model(&runtimecontrol.Control{}).
+		Where("key = ?", runtimecontrol.ControlFiscal).Update("enabled", true).Error)
 	return pg.DB
 }
 

@@ -24,7 +24,7 @@ func newInvoicedBillOn(t *testing.T, db *gorm.DB, credited bool) (*FiscalWorker,
 	prov := &stubProvider{}
 	w := NewFiscalWorker(db, &fakeFactory{provider: prov})
 	w.WorkerID = "test-worker"
-	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX idx_fiscal_jobs_bill_issue_unique
+	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_fiscal_jobs_bill_issue_unique
 		ON fiscal_jobs (bill_id, action, COALESCE(reissue_of_receipt_id, 0)) WHERE action = 'issue_receipt'`).Error)
 	number := 0
 	authorize := func(receiptType string) *ReceiptResult {
