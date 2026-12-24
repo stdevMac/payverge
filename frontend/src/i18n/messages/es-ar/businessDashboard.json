@@ -766,6 +766,7 @@
         "itemDescriptionPlaceholder": "Ingresá descripción del elemento",
         "itemPricePlaceholder": "Ingresá precio",
         "optionNamePlaceholder": "Ingresá nombre de opción",
+        "optionUnfinished": "Completá este extra con nombre y precio, o vaciá los dos campos.",
         "optionPricePlaceholder": "Ingresá precio adicional",
         "optionsHelp": "Agregá opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omitilo si este elemento no tiene.",
         "allergensHelp": "Marcá todos los alérgenos que contiene este plato. Los clientes ven advertencias y pueden filtrar por ellos.",

@@ -174,3 +174,31 @@ it("update: a comma-decimal price '5,50' is submitted as 5.5, not 5 (MONEY)", as
   expect(payload.price).toBe(5.5);
   expect(payload.price).not.toBe(5);
 });
+
+it.each([
+  ["open-add", "onAddItem", mockHandleAddItem],
+  ["open-edit", "onUpdateItem", mockHandleUpdateItem],
+])(
+  "%s: saves an add-on that was typed but not added, once per save",
+  async (open, prop, handler) => {
+    render(<MenuBuilder businessId={1} />);
+    fireEvent.click(screen.getByText(open));
+    fireEvent.click(screen.getByText(`set-price-${prop}`));
+    fireEvent.click(screen.getByText(`type-option-${prop}`));
+    fireEvent.click(screen.getByText(`clear-option-price-${prop}`));
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    expect(handler).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText(`type-option-${prop}`));
+    handler.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(2));
+    for (const [payload] of handler.mock.calls) {
+      expect(payload.options).toEqual([
+        expect.objectContaining({ name: "Extra cheese", price_change: 1.5 }),
+      ]);
+    }
+  },
+);

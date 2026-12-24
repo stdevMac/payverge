@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
   ModalContent,
@@ -170,6 +170,17 @@ export default function AddItemModal({
     parsedOptionPrice !== null && parsedOptionPrice >= 0;
   const optionPriceInvalid =
     newOptionPrice.trim() !== "" && !optionPriceValid;
+  // Saving takes in a typed add-on that was not added yet, but not half of one.
+  const optionUnfinished =
+    !newOptionName.trim() !== !newOptionPrice.trim() || optionPriceInvalid;
+  const [showUnfinishedOption, setShowUnfinishedOption] = useState(false);
+  const optionRowRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!optionUnfinished) setShowUnfinishedOption(false);
+    else if (showUnfinishedOption) {
+      optionRowRef.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [optionUnfinished, showUnfinishedOption]);
   // L3-13: remount the form body on each open so exit-fade cannot resurrect
   // values. Do not key ModalContent — that remount races NextUI header/input
   // ids and leaves the dialog and textboxes unnamed (#389).
@@ -414,6 +425,15 @@ export default function AddItemModal({
                     {tString("items.addOptionShort")}
                   </Button>
                 </div>
+                {showUnfinishedOption && (
+                  <p
+                    ref={optionRowRef}
+                    role="alert"
+                    className="text-xs font-medium text-rose-700"
+                  >
+                    {tString("items.optionUnfinished")}
+                  </p>
+                )}
                 {itemOptions.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {itemOptions.map((option, index) => (
@@ -491,7 +511,9 @@ export default function AddItemModal({
               </button>
               <button
                 type="button"
-                onClick={onAddItem}
+                onClick={() =>
+                  optionUnfinished ? setShowUnfinishedOption(true) : onAddItem()
+                }
                 disabled={
                   !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
                 }

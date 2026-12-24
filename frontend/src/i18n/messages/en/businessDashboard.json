@@ -2265,6 +2265,7 @@
         "optionName": "Option Name",
         "optionPrice": "Option Price",
         "optionNamePlaceholder": "Enter option name",
+        "optionUnfinished": "Finish this add-on with a name and a price, or clear both fields.",
         "optionPricePlaceholder": "Enter additional price",
         "currency": "Currency",
         "imagesSection": "Images",

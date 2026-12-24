@@ -599,6 +599,27 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const parseTypedMoney = (text: string) =>
         tryParseLocaleDecimal(text, { currency: defaultCurrency });
 
+    const buildTypedOption = (): MenuItemOption | null => {
+        if (!newOptionName.trim() || !newOptionPrice.trim()) return null;
+        const price = parseTypedMoney(newOptionPrice);
+        if (price === null || price < 0) return null;
+        return {
+            id: `option-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
+            name: newOptionName.trim(),
+            price_change: asDollars(price),
+            is_required: false,
+        };
+    };
+
+    // An add-on that was typed but not added yet is part of the dish. Half of
+    // one blocks the save: null. The fields stay filled until the save works, so
+    // a retry builds the same list again.
+    const optionsToSave = (): MenuItemOption[] | null => {
+        if (!newOptionName.trim() && !newOptionPrice.trim()) return itemOptions;
+        const typed = buildTypedOption();
+        return typed && [...itemOptions, typed];
+    };
+
     const onAddItemSubmit = async () => {
         // Keep the singular `image` in sync with the first entry of `images`
         // so consumers that only read one or the other still see the upload.
@@ -608,7 +629,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // just-removed photo (R3-MB-6).
         const primaryImage = itemImages[0] || "";
         const price = parseTypedMoney(itemPrice);
-        if (price === null) return;
+        const options = optionsToSave();
+        if (price === null || options === null) return;
         const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
         const newItem = {
             name: itemName,
@@ -621,7 +643,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             image: primaryImage,
             images: itemImages,
             is_available: itemAvailable,
-            options: itemOptions,
+            options,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
             currency: defaultCurrency,
@@ -638,7 +660,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // photos must clear the singular `image`, not fall back to the legacy one.
         const primaryImage = itemImages[0] || "";
         const price = parseTypedMoney(itemPrice);
-        if (price === null) return;
+        const options = optionsToSave();
+        if (price === null || options === null) return;
         const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
         const updatedItem = {
             ...editingItem!,
@@ -652,7 +675,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             image: primaryImage,
             images: itemImages,
             is_available: itemAvailable,
-            options: itemOptions,
+            options,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
             currency: defaultCurrency,
@@ -798,15 +821,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
         // surfaces inline feedback. This stays as a defensive backstop.
-        if (!newOptionName.trim() || !newOptionPrice.trim()) return;
-        const price = parseTypedMoney(newOptionPrice);
-        if (price === null || price < 0) return;
-        const option: MenuItemOption = {
-            id: `option-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
-            name: newOptionName.trim(),
-            price_change: asDollars(price),
-            is_required: false,
-        };
+        const option = buildTypedOption();
+        if (!option) return;
         setItemOptions([...itemOptions, option]);
         setNewOptionName("");
         setNewOptionPrice("");

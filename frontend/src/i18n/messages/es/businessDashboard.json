@@ -2265,6 +2265,7 @@
         "optionName": "Nombre de Opción",
         "optionPrice": "Precio de Opción",
         "optionNamePlaceholder": "Ingresa nombre de opción",
+        "optionUnfinished": "Completa este extra con nombre y precio, o vacía los dos campos.",
         "optionPricePlaceholder": "Ingresa precio adicional",
         "currency": "Moneda",
         "imagesSection": "Imágenes",
