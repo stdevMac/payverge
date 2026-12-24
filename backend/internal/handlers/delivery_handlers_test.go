@@ -739,6 +739,18 @@ func TestTrackDelivery_ExposesPublicTokenOnlyWhileAwaitingPayment(t *testing.T) 
 	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 0 WHERE id = ?", bill.ID).Error)
 	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"])
 
+	// The guest was told to pay online within the window. A venue that switches
+	// to cash meanwhile does not take the pay page away from them.
+	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 1700 WHERE id = ?", bill.ID).Error)
+	require.NoError(t, db.Create(&database.DeliverySettings{BusinessID: business.ID, DeliveryEnabled: true,
+		PaymentMode: string(database.DeliveryPaymentCashOnDelivery)}).Error)
+	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"], "no payment window: the current setting applies")
+	require.NoError(t, db.Exec("UPDATE delivery_orders SET payment_expires_at = ? WHERE delivery_number = ?",
+		time.Now().UTC().Add(10*time.Minute), "DEL-AWAIT-PAY").Error)
+	waiting := track("DEL-AWAIT-PAY")
+	assert.Equal(t, true, waiting["awaiting_payment"])
+	assert.Equal(t, "online", waiting["payment_mode"])
+
 	onRoute := track("DEL-ON-ROUTE")
 	assert.Equal(t, false, onRoute["awaiting_payment"])
 	onRouteBill, ok := onRoute["bill"].(map[string]any)
@@ -1035,6 +1047,27 @@ func TestCreateDriver_RejectsUnknownVehicleType(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "invalid vehicle_type")
+}
+
+func TestCreateDriver_AvailabilityIsTakenAsSent(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	for body, want := range map[string]bool{
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car"}`:                      true,
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car","is_available":false}`: false,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).CreateDriver(c)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var driver database.DeliveryDriver
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &driver))
+		assert.Equal(t, want, driver.IsAvailable, body)
+	}
 }
 
 // L3-42: garbage phones like "abc" must not pass the create path.
@@ -1428,6 +1461,34 @@ func TestUpdateDeliverySettings_ValidationErrorReturnsSafeMessage(t *testing.T) 
 		"validation errors must stay 400")
 	assert.Contains(t, w.Body.String(), "invalid payment_mode",
 		"validation message must be forwarded to the operator")
+}
+
+// Custom hours without times, or with bad ones, are the owner's mistake: 400
+// with the code the dashboard has a text for, not a generic 500.
+func TestUpdateDeliverySettings_BadDeliveryHoursReturnTheHoursCode(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(
+		&database.DeliverySettings{}, &database.DeliveryZone{}))
+	biz := createTestBusiness(t)
+
+	for _, body := range []string{
+		`{"delivery_hours_same_as_business":false}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":""}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"25:00","delivery_end_time":"22:00"}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":"late"}`,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).UpdateDeliverySettings(c)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+		assert.Contains(t, w.Body.String(), "delivery_hours_invalid", body)
+	}
 }
 
 // --- DELIV-NOTIF-2: post-commit delivery order.created enqueue must be idempotent ---

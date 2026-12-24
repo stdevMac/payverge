@@ -197,7 +197,6 @@ func TestGetDeliverySettingsDTO_PublicAccessShape(t *testing.T) {
 		Boundaries: `{"type":"Polygon","coordinates":[[[9,9],[8,8],[7,7],[9,9]]]}`,
 	}
 	require.NoError(t, logged.Create(&inactive).Error)
-	require.NoError(t, logged.Model(&inactive).UpdateColumn("is_active", false).Error)
 
 	plugin := database.Plugin{
 		Name:         "stripe-delivery-shape",

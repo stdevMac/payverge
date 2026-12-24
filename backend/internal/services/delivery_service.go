@@ -1143,7 +1143,15 @@ func (s *DeliveryService) sendDeliveryNotificationToEmail(origin structs.Notific
 
 // CreateDriver creates a new delivery driver
 func (s *DeliveryService) CreateDriver(driver *database.DeliveryDriver) error {
-	if err := s.db.Create(driver).Error; err != nil {
+	// GORM replaces false with the column default (true) on create.
+	available := driver.IsAvailable
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(driver).Error; err != nil || available {
+			return err
+		}
+		return tx.Model(driver).UpdateColumn("is_available", false).Error
+	})
+	if err != nil {
 		return fmt.Errorf("failed to create driver: %w", err)
 	}
 	return nil
@@ -1162,10 +1170,11 @@ func (s *DeliveryService) GetDriverByBusiness(businessID, driverID uint) (*datab
 	return &driver, nil
 }
 
-// GetBusinessDrivers retrieves all drivers for a business
+// GetBusinessDrivers retrieves the drivers of a business. Drivers that were
+// removed but have past deliveries (is_active = false) are left out.
 func (s *DeliveryService) GetBusinessDrivers(businessID uint) ([]database.DeliveryDriver, error) {
 	var drivers []database.DeliveryDriver
-	if err := s.db.Where("business_id = ?", businessID).
+	if err := s.db.Where("business_id = ? AND is_active = ?", businessID, true).
 		Order("name ASC").
 		Find(&drivers).Error; err != nil {
 		return nil, fmt.Errorf("failed to get business drivers: %w", err)
@@ -1254,30 +1263,48 @@ func (s *DeliveryService) updateDriverGuardingBusyStatus(businessID, driverID ui
 	return nil
 }
 
-// DeleteDriverByBusiness deletes a driver only when it belongs to the given business.
+// DeleteDriverByBusiness removes a driver only when it belongs to the given
+// business. Past deliveries reference their driver, so a driver who has any is
+// deactivated instead: gone from the roster and from assignment, still named in
+// the delivery history and scorecards. The row lock keeps AssignDriver out.
 func (s *DeliveryService) DeleteDriverByBusiness(businessID, driverID uint) error {
-	var driver database.DeliveryDriver
-	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).First(&driver).Error; err != nil {
-		return fmt.Errorf("driver not found: %w", err)
-	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var driver database.DeliveryDriver
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND business_id = ?", driverID, businessID).First(&driver).Error; err != nil {
+			return fmt.Errorf("driver not found: %w", err)
+		}
+		if driver.CurrentDeliveryID != nil {
+			return fmt.Errorf("cannot delete driver with active delivery")
+		}
 
-	if driver.CurrentDeliveryID != nil {
-		return fmt.Errorf("cannot delete driver with active delivery")
-	}
-
-	if err := s.db.Delete(&database.DeliveryDriver{}, driver.ID).Error; err != nil {
-		return fmt.Errorf("failed to delete driver: %w", err)
-	}
-	return nil
+		var pastDeliveryIDs []uint
+		if err := tx.Model(&database.DeliveryOrder{}).Where("driver_id = ?", driver.ID).
+			Limit(1).Pluck("id", &pastDeliveryIDs).Error; err != nil {
+			return fmt.Errorf("failed to delete driver: %w", err)
+		}
+		if len(pastDeliveryIDs) > 0 {
+			if err := tx.Model(&driver).Updates(map[string]interface{}{
+				"is_active":    false,
+				"is_available": false,
+				"status":       database.DriverStatusOffline,
+			}).Error; err != nil {
+				return fmt.Errorf("failed to deactivate driver: %w", err)
+			}
+			return nil
+		}
+		if err := tx.Delete(&database.DeliveryDriver{}, driver.ID).Error; err != nil {
+			return fmt.Errorf("failed to delete driver: %w", err)
+		}
+		return nil
+	})
 }
 
 // defaultDeliverySettings is the in-memory row used when a business has never
-// saved settings. Money fields are int64 CENTS: $5.00 fee, $30.00
-// free-delivery threshold. (Untyped float literals like 5.0 silently truncate
-// to 5 cents here — the DTO divides by 100 and would surface $0.05 in the
-// settings form.) DeliveryHoursSameAsBusiness mirrors the column's
-// `gorm:"default:true"`. That tag only fires on INSERT, so this in-memory
-// default must set it explicitly: UpdateDeliverySettingsDTO patches this
+// saved settings. It names no fee and no free-delivery threshold: the first
+// save stores whatever is here, and an amount that is sensible in one currency
+// waives the fee of nearly every order in another. DeliveryHoursSameAsBusiness
+// must be set explicitly: UpdateDeliverySettingsDTO patches this
 // struct and only overwrites the flag when the caller sends it. Leaving the
 // bool zero-value here makes a first-ever save that omits delivery hours (the
 // zone editor does exactly that) fail the custom-hours fail-closed check with
@@ -1287,8 +1314,6 @@ func defaultDeliverySettings(businessID uint) *database.DeliverySettings {
 		BusinessID:                  businessID,
 		DeliveryEnabled:             false,
 		DeliveryHoursSameAsBusiness: true,
-		FlatDeliveryFee:             500,
-		FreeDeliveryMinimum:         3000,
 		// L3-39: no default radius. The field has no operator UI and is
 		// no longer distance-gated, so seeding 10km implied a delivery
 		// limit that nothing enforces.

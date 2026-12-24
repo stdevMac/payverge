@@ -22,7 +22,7 @@ func TestHospitalityDeliveryFixturesCoverFinalUTCMinute(t *testing.T) {
 	var persisted database.DeliverySettings
 	require.NoError(t, db.First(&persisted, settings.ID).Error)
 	assert.False(t, persisted.DeliveryHoursSameAsBusiness,
-		"createDeliverySettings must persist custom hours despite gorm default:true")
+		"createDeliverySettings must persist custom hours")
 	assert.False(t, settings.DeliveryHoursSameAsBusiness)
 	assert.Equal(t, "00:00", persisted.DeliveryStartTime)
 	assert.Equal(t, "00:00", persisted.DeliveryEndTime)

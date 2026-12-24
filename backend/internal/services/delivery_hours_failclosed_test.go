@@ -185,8 +185,7 @@ func TestUpdateDeliverySettingsRejectsMalformedHours(t *testing.T) {
 	})
 
 	strPtr := func(s string) *string { return &s }
-	// DeliverySettings.DeliveryHoursSameAsBusiness has gorm default:true, so an
-	// operator configuring a custom window sends the flag alongside the times.
+	// An operator configuring a custom window sends the flag with the times.
 	customHours := false
 
 	badCases := []struct {

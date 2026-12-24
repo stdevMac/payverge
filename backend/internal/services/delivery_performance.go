@@ -94,9 +94,10 @@ func (s *DeliveryService) GetDriverPerformance(businessID, driverID uint) (*Driv
 // The active queue is included on each card so the leaderboard can show a
 // "currently delivering N" badge.
 func (s *DeliveryService) ListDriverPerformance(businessID uint) ([]*DriverPerformanceDTO, error) {
-	drivers, err := s.GetBusinessDrivers(businessID)
-	if err != nil {
-		return nil, err
+	// Removed drivers stay in the scorecards, unlike in GetBusinessDrivers.
+	var drivers []database.DeliveryDriver
+	if err := s.db.Where("business_id = ?", businessID).Order("name ASC").Find(&drivers).Error; err != nil {
+		return nil, fmt.Errorf("failed to get business drivers: %w", err)
 	}
 	now := time.Now().In(s.businessLocation(businessID))
 	driverIDs := make([]uint, 0, len(drivers))

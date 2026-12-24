@@ -1139,11 +1139,22 @@ func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs
 		}
 		keepIDs = append(keepIDs, zone.ID)
 	}
-	cleanup := tx.Where("business_id = ?", businessID)
-	if len(keepIDs) > 0 {
-		cleanup = cleanup.Where("id NOT IN ?", keepIDs)
+	removed := func() *gorm.DB {
+		zones := tx.Model(&database.DeliveryZone{}).Where("business_id = ?", businessID)
+		if len(keepIDs) > 0 {
+			zones = zones.Where("id NOT IN ?", keepIDs)
+		}
+		return zones
 	}
-	if err := cleanup.Delete(&database.DeliveryZone{}).Error; err != nil {
+	// Orders reference their zone without an ON DELETE action, so unlink them
+	// first. quote_metadata keeps the zone as it was quoted. UpdateColumn leaves
+	// updated_at alone: delivery lists filter and sort by it.
+	if err := tx.Model(&database.DeliveryOrder{}).
+		Where("business_id = ? AND zone_id IN (?)", businessID, removed().Select("id")).
+		UpdateColumn("zone_id", nil).Error; err != nil {
+		return nil, err
+	}
+	if err := removed().Delete(&database.DeliveryZone{}).Error; err != nil {
 		return nil, err
 	}
 	// Use tx for the final read so the serialized snapshot reflects the

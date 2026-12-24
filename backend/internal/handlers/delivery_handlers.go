@@ -177,6 +177,8 @@ var deliverySettingsValidationMessageMarkers = []string{
 	"priority must be >= 1",
 	"duplicate active zone priority",
 	"estimated_time must be > 0",
+	"delivery_end_time are required",
+	"must be HH:MM (24-hour)",
 }
 
 func isDeliverySettingsValidationMessage(err error) bool {
@@ -809,7 +811,8 @@ type createDriverInput struct {
 	LicenseNumber string               `json:"license_number"`
 	VehicleType   database.VehicleType `json:"vehicle_type"`
 	VehiclePlate  string               `json:"vehicle_plate"`
-	IsAvailable   bool                 `json:"is_available"`
+	// Omitted means available.
+	IsAvailable *bool `json:"is_available"`
 	// StaffID links the driver to a staff member. Validated server-side to
 	// ensure the staff record belongs to the same business (cross-tenant guard).
 	StaffID *uint `json:"staff_id"`
@@ -860,7 +863,7 @@ func (h *DeliveryHandler) CreateDriver(c *gin.Context) {
 		LicenseNumber: input.LicenseNumber,
 		VehicleType:   input.VehicleType,
 		VehiclePlate:  input.VehiclePlate,
-		IsAvailable:   input.IsAvailable,
+		IsAvailable:   input.IsAvailable == nil || *input.IsAvailable,
 		StaffID:       input.StaffID,
 	}
 
@@ -1395,7 +1398,12 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	// off the full settings DTO (business aggregate + zones). Skipped for
 	// terminal deliveries: terminal cards never render payment UI.
 	paymentMode := ""
-	if !deliveryOrder.Status.IsTerminal() {
+	if deliveryOrder.Status == database.DeliveryStatusConfirmed && deliveryOrder.PaymentExpiresAt != nil {
+		// Accepted for online payment, with the window running. That stays true
+		// when the venue changes its payment setting meanwhile, and the expiry
+		// sweep cancels on the same two fields.
+		paymentMode = string(database.DeliveryPaymentOnline)
+	} else if !deliveryOrder.Status.IsTerminal() {
 		paymentMode = h.deliveryService.EffectiveDeliveryPaymentMode(deliveryOrder.BusinessID)
 	}
 

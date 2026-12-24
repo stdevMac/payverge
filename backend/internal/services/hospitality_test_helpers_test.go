@@ -207,15 +207,7 @@ func createDeliverySettings(t *testing.T, db *gorm.DB, businessID uint, mutate f
 	if mutate != nil {
 		mutate(settings)
 	}
-	// Capture before Create: GORM's default:true omits a false zero-value from
-	// INSERT and then reflects the schema default back into the struct, so reading
-	// settings.DeliveryHoursSameAsBusiness after Create would re-write true.
-	wantSameAsBusiness := settings.DeliveryHoursSameAsBusiness
 	require.NoError(t, db.Create(settings).Error)
-	require.NoError(t, db.Model(settings).UpdateColumn(
-		"delivery_hours_same_as_business", wantSameAsBusiness,
-	).Error)
-	settings.DeliveryHoursSameAsBusiness = wantSameAsBusiness
 	return settings
 }
 
