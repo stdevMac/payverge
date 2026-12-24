@@ -223,3 +223,21 @@ func TestResolveBusinessLocation(t *testing.T) {
 	// Unrecognised zone negative-caches to UTC.
 	assert.Equal(t, time.UTC, resolveBusinessLocation(&database.Business{Timezone: "Not/AZone"}))
 }
+
+// The briefing (cached for a minute) reads the same service days as Overview.
+func TestBriefingProvidersFollowServiceDay(t *testing.T) {
+	setupStaffHandlerTestDB(t)
+	business := createBusinessHandlerTestBusiness(t, "0xOwnerA", "briefing-service-day")
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.AlternativePayment{}))
+	require.NoError(t, database.GetDB().Model(business).Update("service_day_start_minute", 240).Error)
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+
+	assert.Equal(t, 240, database.ServiceDayStartMinute(database.GetDB(), business.ID))
+	assert.Equal(t, 0, database.ServiceDayStartMinute(database.GetDB(), business.ID+1000))
+
+	report, err := newBriefingProviders(business.ID, loc, 240).WeekReport()
+	require.NoError(t, err)
+	assert.Equal(t, 4, report.StartDate.In(loc).Hour())
+	assert.Equal(t, time.Monday, report.StartDate.In(loc).Weekday())
+}

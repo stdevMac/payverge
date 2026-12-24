@@ -153,7 +153,7 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 	var popular []analytics.ItemStats
 	if e.analytics != nil {
 		var perr error
-		if popular, perr = e.analytics.GetPopularItems(businessID, 5, period, loc); perr != nil {
+		if popular, perr = e.analytics.WithServiceDay(database.ServiceDayStartMinute(e.db.GetGorm(), businessID)).GetPopularItems(businessID, 5, period, loc); perr != nil {
 			return SuggestionBatch{}, fmt.Errorf("load popular item signals: %w", perr)
 		}
 	}

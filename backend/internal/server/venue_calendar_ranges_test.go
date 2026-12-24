@@ -21,7 +21,7 @@ func TestDayRangesOnClockChanges(t *testing.T) {
 		date := day.Format("2006-01-02")
 		next := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, loc)
 		for _, startStr := range []string{date, ""} {
-			start, end, err := resolvePaymentHistoryRange("", startStr, date, now, loc)
+			start, end, err := resolvePaymentHistoryRange("", startStr, date, now, loc, 0)
 			require.NoError(t, err)
 			require.True(t, start.Equal(day), "payments of %s start %s", date, start)
 			require.True(t, end.Equal(next), "payments of %s end %s", date, end)

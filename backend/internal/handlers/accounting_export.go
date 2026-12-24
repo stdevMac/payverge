@@ -32,6 +32,7 @@ func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
 	if !ok {
 		return
 	}
+	start, end = calendarDateRange(start, end, business)
 	startStr := strings.TrimSpace(c.Query("start"))
 	endStr := strings.TrimSpace(c.Query("end"))
 
@@ -125,6 +126,7 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 	if !ok {
 		return
 	}
+	start, end = calendarDateRange(start, end, business)
 	startStr := strings.TrimSpace(c.Query("start"))
 	endStr := strings.TrimSpace(c.Query("end"))
 

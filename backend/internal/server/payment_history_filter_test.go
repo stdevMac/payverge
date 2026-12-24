@@ -363,7 +363,7 @@ func TestLoadPaymentHistoryUnionsBothPaymentTables(t *testing.T) {
 // than a year is capped (mirrors the analytics timeseries clamp).
 func TestResolvePaymentHistoryRangeClampsTo366Days(t *testing.T) {
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-	start, end, err := resolvePaymentHistoryRange("", "2020-01-01", "2026-07-21", now, time.UTC)
+	start, end, err := resolvePaymentHistoryRange("", "2020-01-01", "2026-07-21", now, time.UTC, 0)
 	require.NoError(t, err)
 
 	span := end.Sub(start)
@@ -377,7 +377,7 @@ func TestResolvePaymentHistoryRangeClampsTo366Days(t *testing.T) {
 func TestResolvePaymentHistoryRangeYesterday(t *testing.T) {
 	loc := time.UTC
 	now := time.Date(2026, 8, 6, 15, 30, 0, 0, loc)
-	start, end, err := resolvePaymentHistoryRange("yesterday", "", "", now, loc)
+	start, end, err := resolvePaymentHistoryRange("yesterday", "", "", now, loc, 0)
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2026, 8, 5, 0, 0, 0, 0, loc), start)
 	assert.Equal(t, time.Date(2026, 8, 6, 0, 0, 0, 0, loc), end)
@@ -398,7 +398,7 @@ func TestResolvePaymentHistoryRangeInterpretsDatesInBusinessTimezone(t *testing.
 	require.NoError(t, err)
 
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-	start, end, err := resolvePaymentHistoryRange("", "2026-07-20", "2026-07-20", now, loc)
+	start, end, err := resolvePaymentHistoryRange("", "2026-07-20", "2026-07-20", now, loc, 0)
 	require.NoError(t, err)
 
 	// A payment at 2026-07-20 00:30 New-York-local (= 04:30 UTC) must be in range.
@@ -425,7 +425,7 @@ func TestResolvePaymentHistoryRangeMatchesAnalyticsPresets(t *testing.T) {
 		"year":    time.Date(2026, 1, 1, 0, 0, 0, 0, loc),
 	}
 	for period, want := range wantStart {
-		start, end, err := resolvePaymentHistoryRange(period, "", "", now, loc)
+		start, end, err := resolvePaymentHistoryRange(period, "", "", now, loc, 0)
 		require.NoError(t, err, period)
 		assert.True(t, want.Equal(start), "%s starts at %s, want %s", period, start, want)
 		assert.True(t, now.Equal(end), "%s ends at %s", period, end)
@@ -438,3 +438,30 @@ func TestResolvePaymentHistoryRangeMatchesAnalyticsPresets(t *testing.T) {
 }
 
 var _ = database.ResolveBusinessLocation
+
+// Payments uses the venue's service day, like Revenue: at 01:30 "today" is still
+// the evening before, and a picked date runs from cutoff to cutoff.
+func TestResolvePaymentHistoryRangeFollowsServiceDay(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	now := time.Date(2026, 8, 5, 1, 30, 0, 0, loc)
+	at := func(day int) time.Time { return time.Date(2026, 8, day, 4, 0, 0, 0, loc) }
+
+	for _, tc := range []struct {
+		period, from, to   string
+		wantStart, wantEnd time.Time
+	}{
+		{period: "today", wantStart: at(4), wantEnd: now},
+		{period: "", wantStart: at(4), wantEnd: now},
+		{period: "yesterday", wantStart: at(3), wantEnd: at(4)},
+		{period: "week", wantStart: at(3), wantEnd: now},
+		{from: "2026-08-02", to: "2026-08-03", wantStart: at(2), wantEnd: at(4)},
+		{to: "2026-08-03", wantStart: at(3), wantEnd: at(4)},
+		{from: "2026-08-03", wantStart: at(3), wantEnd: now},
+	} {
+		start, end, err := resolvePaymentHistoryRange(tc.period, tc.from, tc.to, now, loc, 240)
+		require.NoError(t, err)
+		assert.True(t, tc.wantStart.Equal(start), "%+v starts at %s", tc, start)
+		assert.True(t, tc.wantEnd.Equal(end), "%+v ends at %s", tc, end)
+	}
+}

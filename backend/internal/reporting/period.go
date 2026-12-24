@@ -96,6 +96,22 @@ func ServiceDayOn(day time.Time, startMinute int, loc *time.Location) time.Time 
 	return dayClock(day, clampDayMinute(startMinute), locOrUTC(loc))
 }
 
+// CalendarWindow maps a window of service days onto local midnights of the same
+// dates. Records that carry a date a person typed (ledger entries, payroll) belong
+// to that date and have no hour to compare with the cutoff.
+func CalendarWindow(start, end time.Time, loc *time.Location, startMinute int) (time.Time, time.Time) {
+	if clampDayMinute(startMinute) == 0 || !end.After(start) {
+		return start, end
+	}
+	loc = locOrUTC(loc)
+	firstDay := ServiceDayStart(start, loc, startMinute)
+	lastDay := ServiceDayStart(end.Add(-time.Nanosecond), loc, startMinute)
+	if midnight := AddDays(lastDay, 1); midnight.Before(end) {
+		end = midnight
+	}
+	return DayStart(firstDay, loc).UTC(), end.UTC()
+}
+
 func clampDayMinute(minute int) int {
 	if minute < 0 || minute >= 24*60 {
 		return 0

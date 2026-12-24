@@ -284,3 +284,25 @@ func TestAnalyzeWindow_PayrollPeriodsAreInclusiveVenueDays(t *testing.T) {
 		})
 	}
 }
+
+type cutoffWindow struct {
+	fakeWindow
+	minute int
+}
+
+func (f *cutoffWindow) ServiceDayStartMinute() int { return f.minute }
+
+// With a 04:00 cutoff, the report for the 15th runs to 04:00 on the 16th. A run
+// that starts on the 16th must not leak into it.
+func TestAnalyzeWindow_PayrollDaysStartAtServiceDayCutoff(t *testing.T) {
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	runs := []database.PayrollRunCost{
+		{ID: 1, PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), GrossTotal: 150000},
+		{ID: 2, PeriodStart: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC), GrossTotal: 480000},
+	}
+	c := NewCalculator(&fakePayroll{runs: runs}, &fakeSales{}, &cutoffWindow{minute: 240})
+	rep, err := c.AnalyzeWindow(1, time.Date(2026, 12, 15, 4, 0, 0, 0, loc).UTC(), time.Date(2026, 12, 16, 4, 0, 0, 0, loc).UTC(), "custom", loc)
+	require.NoError(t, err)
+	assert.InDelta(t, 100, rep.LaborCost, 0.001)
+}

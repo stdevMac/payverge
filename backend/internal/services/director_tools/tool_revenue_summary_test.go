@@ -179,6 +179,25 @@ func TestRevenueSummaryTool_CompareToPrior(t *testing.T) {
 	assert.InDelta(t, 20.0, delta["revenue_pct"], 0.001) // (1200-1000)/1000*100
 }
 
+// A day that is still running is compared with the same hours yesterday, not with
+// the whole of yesterday.
+func TestRevenueSummaryTool_TodayComparesSameHours(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusiness(t, db, "Coastal Bistro")
+	start := time.Now().Add(-3 * time.Hour)
+	provider := &stubRevenueProvider{
+		byPeriod: map[string]*analytics.PaymentWindowSummary{
+			"today": {StartDate: start, EndDate: start.Add(24 * time.Hour), TotalRevenue: 100},
+		},
+		window: &analytics.PaymentWindowSummary{TotalRevenue: 80},
+	}
+	_, err := (&RevenueSummaryTool{Revenue: provider}).Run(context.Background(),
+		map[string]any{"period": "day", "compare_to_prior": true}, ToolEnv{BusinessID: bizID, DB: db})
+	require.NoError(t, err)
+	assert.True(t, provider.windowStart.Equal(start.Add(-24*time.Hour)))
+	assert.WithinDuration(t, time.Now().Add(-24*time.Hour), provider.windowEnd, time.Minute)
+}
+
 func TestRevenueSummaryTool_NoPriorWhenFlagOff(t *testing.T) {
 	db := newTestDB(t)
 	bizID := createTestBusiness(t, db, "Coastal Bistro")

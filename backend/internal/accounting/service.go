@@ -1465,7 +1465,18 @@ func (s *Service) VoidPayrollRun(businessID, runID uint, voidedAt time.Time, voi
 // This is intentional cash-basis treatment for payroll; do not "fix" it to the
 // period window without revisiting the income/expense bases too.
 func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Summary, error) {
+	return s.GetSummaryWithEntryDates(businessID, startDate, endDate, startDate, endDate)
+}
+
+// GetSummaryWithEntryDates is GetSummary for a venue with a service-day cutoff:
+// sales and bills use [startDate, endDate), while manual entries and paid payroll,
+// which carry a chosen date, use [entriesStartDate, entriesEndDate).
+func (s *Service) GetSummaryWithEntryDates(businessID uint, startDate, endDate, entriesStartDate, entriesEndDate time.Time) (*Summary, error) {
 	start, end, err := normalizeRange(startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+	entriesStart, entriesEnd, err := normalizeRange(entriesStartDate, entriesEndDate)
 	if err != nil {
 		return nil, err
 	}
@@ -1517,15 +1528,15 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 	dialect := db.Name()
 	loc := time.UTC
 
-	incomeBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeIncome, start, end, dialect, loc)
+	incomeBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeIncome, entriesStart, entriesEnd, dialect, loc)
 	if err != nil {
 		return nil, err
 	}
-	expenseBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeExpense, start, end, dialect, loc)
+	expenseBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeExpense, entriesStart, entriesEnd, dialect, loc)
 	if err != nil {
 		return nil, err
 	}
-	payrollBuckets, err := s.loadPayrollDayCurrencyAggs(businessID, start, end, dialect, loc)
+	payrollBuckets, err := s.loadPayrollDayCurrencyAggs(businessID, entriesStart, entriesEnd, dialect, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -1540,14 +1551,14 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 	for _, b := range payrollBuckets {
 		rawCurrencies = append(rawCurrencies, b.Currency)
 	}
-	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, summary.Currency, start, end)
+	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, summary.Currency, entriesStart, entriesEnd)
 	if err != nil {
 		return nil, err
 	}
 
 	manualIncomeSummary := s.summarizeManualBuckets(
 		incomeBuckets, resolver, summary.Currency, database.AccountingEntryTypeIncome,
-		businessID, start, end, loc,
+		businessID, entriesStart, entriesEnd, loc,
 	)
 	summary.ManualIncomeTotal = manualIncomeSummary.Total
 	summary.IncomeBreakdown = manualIncomeSummary.Breakdown
@@ -1556,7 +1567,7 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 
 	expenseSummary := s.summarizeManualBuckets(
 		expenseBuckets, resolver, summary.Currency, database.AccountingEntryTypeExpense,
-		businessID, start, end, loc,
+		businessID, entriesStart, entriesEnd, loc,
 	)
 	summary.ExpenseTotal = expenseSummary.Total
 	summary.ExpenseBreakdown = expenseSummary.Breakdown

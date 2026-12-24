@@ -108,9 +108,9 @@ func resolveBusinessLocation(business *database.Business) *time.Location {
 // assembler. foodcost.Analyze is invoked once (via the FoodCost closure) and its
 // result is fed by assembleBriefing to the pulse, the play, and the insights
 // food-cost-high check — see the perf contract.
-func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders {
+func newBriefingProviders(businessID uint, loc *time.Location, serviceDayStartMinute int) briefingProviders {
 	db := database.GetDBWrapper()
-	an := analytics.NewAnalyticsService(db)
+	an := analytics.NewAnalyticsService(db).WithServiceDay(serviceDayStartMinute)
 
 	return briefingProviders{
 		Now: time.Now,
@@ -143,7 +143,7 @@ func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders
 			return report, err
 		},
 		DailyBuckets: func() ([]analyticsBucket, error) {
-			now := time.Now().In(loc)
+			now := database.ServiceDayStart(time.Now(), loc, serviceDayStartMinute)
 			from := reporting.AddDays(now, -27)
 			series, err := an.GetDailySeries(businessID, from, now)
 			if err != nil || series == nil {
@@ -259,7 +259,7 @@ func GetDirectorBriefing(c *gin.Context) {
 	loc := resolveBusinessLocation(business)
 
 	briefing := getOrBuildBriefing(businessID, func() briefingResponse {
-		return assembleBriefing(businessID, loc, newBriefingProviders(businessID, loc))
+		return assembleBriefing(businessID, loc, newBriefingProviders(businessID, loc, business.ServiceDayStartMinute))
 	})
 
 	c.JSON(http.StatusOK, briefing)

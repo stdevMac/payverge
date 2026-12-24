@@ -153,6 +153,10 @@ func (t *RevenueSummaryTool) Run(_ context.Context, args map[string]any, env Too
 		length := summary.EndDate.Sub(summary.StartDate)
 		priorEnd := summary.StartDate
 		priorStart := summary.StartDate.Add(-length)
+		if now := time.Now(); period == "day" && now.After(summary.StartDate) && now.Before(summary.EndDate) {
+			// The day is still running: compare with the same hours yesterday.
+			priorEnd = priorStart.Add(now.Sub(summary.StartDate))
+		}
 		if prior, perr := provider.GetPaymentWindowSummary(env.BusinessID, priorStart, priorEnd); perr == nil && prior != nil {
 			data["prior"] = map[string]any{
 				"revenue":        prior.TotalRevenue,

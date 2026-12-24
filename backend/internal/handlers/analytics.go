@@ -50,6 +50,11 @@ func NewAnalyticsHandler(db *database.DB) *AnalyticsHandler {
 	}
 }
 
+// forBusiness returns the analytics service on the venue's service day.
+func (h *AnalyticsHandler) forBusiness(business *database.Business) *analytics.AnalyticsService {
+	return h.analytics.WithServiceDay(business.ServiceDayStartMinute)
+}
+
 func businessFromRouteIdentifier(c *gin.Context) (*database.Business, error) {
 	return database.GetBusinessByIdOrBusinessId(utils.BusinessIdentifierFromParam(c, "id"))
 }
@@ -67,9 +72,9 @@ func analyticsRangeParam(c *gin.Context, primary, alias string) string {
 }
 
 // parseAnalyticsRange resolves the optional explicit sales window into a
-// half-open [start, end) pair of UTC instants anchored on the venue's calendar
-// (end is the requested day inclusive, so the exclusive bound is the next local
-// midnight — same convention as accounting's parseDateRange).
+// half-open [start, end) pair of UTC instants anchored on the venue's service
+// days (end is the requested day inclusive, so the exclusive bound is the start of
+// the next one — same convention as accounting's parseDateRange).
 //
 // Returns (nil, nil, true) when no range was asked for, leaving the preset
 // period in charge. Any range that IS asked for and cannot be honoured — one
@@ -77,7 +82,7 @@ func analyticsRangeParam(c *gin.Context, primary, alias string) string {
 // returns ok=false. Silently substituting the default period for a bad range is
 // exactly the #925 defect: the owner asked for last night and got last week
 // with a 200.
-func parseAnalyticsRange(c *gin.Context, loc *time.Location) (*time.Time, *time.Time, bool) {
+func parseAnalyticsRange(c *gin.Context, loc *time.Location, serviceDayStartMinute int) (*time.Time, *time.Time, bool) {
 	startStr := analyticsRangeParam(c, "start", "start_date")
 	endStr := analyticsRangeParam(c, "end", "end_date")
 
@@ -120,9 +125,9 @@ func parseAnalyticsRange(c *gin.Context, loc *time.Location) (*time.Time, *time.
 		return nil, nil, false
 	}
 
-	// Inclusive end day → exclusive start of the next local day.
-	startUTC := start.UTC()
-	endUTC := reporting.AddDays(end, 1).UTC()
+	// Inclusive end day → exclusive start of the next service day.
+	startUTC := reporting.ServiceDayOn(start, serviceDayStartMinute, loc).UTC()
+	endUTC := reporting.ServiceDayOn(reporting.AddDays(end, 1), serviceDayStartMinute, loc).UTC()
 	return &startUTC, &endUTC, true
 }
 
@@ -179,7 +184,7 @@ func (h *AnalyticsHandler) GetSalesAnalytics(c *gin.Context) {
 			return
 		}
 
-		report, err := h.analytics.GetDailySales(business.ID, date)
+		report, err := h.forBusiness(business).GetDailySales(business.ID, date)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"success": false,
@@ -197,13 +202,13 @@ func (h *AnalyticsHandler) GetSalesAnalytics(c *gin.Context) {
 
 	// An explicit start/end (or start_date/end_date) window wins over the
 	// preset; a broken one 400s instead of quietly becoming the preset (#925).
-	rangeStart, rangeEnd, ok := parseAnalyticsRange(c, loc)
+	rangeStart, rangeEnd, ok := parseAnalyticsRange(c, loc, business.ServiceDayStartMinute)
 	if !ok {
 		return
 	}
 
 	// Get period report
-	report, err := h.analytics.GetPeriodReportRange(business.ID, period, rangeStart, rangeEnd, loc)
+	report, err := h.forBusiness(business).GetPeriodReportRange(business.ID, period, rangeStart, rangeEnd, loc)
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get sales analytics")
 		return
@@ -234,7 +239,7 @@ func (h *AnalyticsHandler) GetTipAnalytics(c *gin.Context) {
 
 	period := c.DefaultQuery("period", "today")
 
-	report, err := h.analytics.GetTipAnalytics(business.ID, period, resolveBusinessLocation(business))
+	report, err := h.forBusiness(business).GetTipAnalytics(business.ID, period, resolveBusinessLocation(business))
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get tip analytics")
 		return
@@ -259,7 +264,7 @@ func (h *AnalyticsHandler) GetTipsByStaff(c *gin.Context) {
 		return
 	}
 	period := c.DefaultQuery("period", "week")
-	rows, err := h.analytics.GetTipsByStaff(business.ID, period, resolveBusinessLocation(business))
+	rows, err := h.forBusiness(business).GetTipsByStaff(business.ID, period, resolveBusinessLocation(business))
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get tips by staff")
 		return
@@ -300,7 +305,7 @@ func (h *AnalyticsHandler) GetItemAnalytics(c *gin.Context) {
 		}
 	}
 
-	items, err := h.analytics.GetPopularItems(business.ID, limit, period, resolveBusinessLocation(business))
+	items, err := h.forBusiness(business).GetPopularItems(business.ID, limit, period, resolveBusinessLocation(business))
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get item analytics")
 		return
@@ -340,12 +345,12 @@ func (h *AnalyticsHandler) ExportSalesData(c *gin.Context) {
 	// An explicit start/end (or start_date/end_date) window wins over the
 	// preset; a broken one 400s instead of quietly downloading the preset's
 	// rows under a filename that names a period nobody asked for (#925).
-	rangeStart, rangeEnd, ok := parseAnalyticsRange(c, loc)
+	rangeStart, rangeEnd, ok := parseAnalyticsRange(c, loc, business.ServiceDayStartMinute)
 	if !ok {
 		return
 	}
 
-	data, err := h.analytics.ExportSalesDataRange(business.ID, period, rangeStart, rangeEnd, format, loc, lang)
+	data, err := h.forBusiness(business).ExportSalesDataRange(business.ID, period, rangeStart, rangeEnd, format, loc, lang)
 	if err != nil {
 		status, message := exportSalesDataErrorResponse(err)
 		c.JSON(status, gin.H{
@@ -436,17 +441,17 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 		return
 	}
 
-	// Anchor the series window to the business's own calendar so day buckets
-	// align to the operator's local days, not the server clock.
+	// Anchor the series to the venue's service days, not the server clock. from and
+	// to are dates here; GetDailySeries applies the cutoff.
 	loc := resolveBusinessLocation(business)
 	now := time.Now().In(loc)
-	to := reporting.DayStart(now, loc)
+	to := reporting.DayStart(reporting.ServiceDayStart(now, loc, business.ServiceDayStartMinute), loc)
 	from := reporting.AddDays(to, -29) // default: last 30 days inclusive
 
 	hasFrom := c.Query("from") != ""
 	hasTo := c.Query("to") != ""
 	if period := strings.TrimSpace(c.Query("period")); period != "" && !hasFrom && !hasTo {
-		win, perr := reporting.ResolveWindowAt(period, nil, nil, loc, now)
+		win, perr := reporting.ResolveWindowAt(period, nil, nil, loc, now, business.ServiceDayStartMinute)
 		if perr != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": server.ErrCodeInvalidDateRange, "error": "unsupported period: " + period})
 			return
@@ -455,7 +460,7 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 		// GetDailySeries treats `to` as an inclusive calendar day. ResolveWindow
 		// is half-open [start, end), so the last included instant is end-ε.
 		last := win.End.In(loc).Add(-time.Nanosecond)
-		to = reporting.DayStart(last, loc)
+		to = reporting.DayStart(reporting.ServiceDayStart(last, loc, business.ServiceDayStartMinute), loc)
 	}
 
 	if v := c.Query("from"); v != "" {
@@ -485,7 +490,7 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 
 	// GetDailySeries widens the SQL window to whole days internally, so plain
 	// day-aligned bounds are correct here — no need to add 24h to `to`.
-	series, err := h.analytics.GetDailySeries(business.ID, from, to)
+	series, err := h.forBusiness(business).GetDailySeries(business.ID, from, to)
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get analytics series")
 		return
@@ -734,7 +739,7 @@ func (h *AnalyticsHandler) dashboardSummaryForBusiness(c *gin.Context, business 
 	// Same ISO week-to-date window as GET /analytics/sales?period=week so
 	// Overview and Analytics cannot disagree (#703). Overview labels this
 	// block "This week".
-	weekReport, err := h.analytics.GetPaymentPeriodSummary(business.ID, "week", loc)
+	weekReport, err := h.forBusiness(business).GetPaymentPeriodSummary(business.ID, "week", loc)
 	if err != nil {
 		return nil, http.StatusInternalServerError, "Failed to get week's analytics"
 	}
@@ -745,7 +750,7 @@ func (h *AnalyticsHandler) dashboardSummaryForBusiness(c *gin.Context, business 
 	}
 
 	// Get top 5 items for the week; limit is applied at SQL level.
-	topItems, err := h.analytics.GetPopularItems(business.ID, 5, "week", loc)
+	topItems, err := h.forBusiness(business).GetPopularItems(business.ID, 5, "week", loc)
 	if err != nil {
 		topItems = []analytics.ItemStats{} // Default to empty if error
 	}

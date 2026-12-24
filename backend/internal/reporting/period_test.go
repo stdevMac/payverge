@@ -577,3 +577,34 @@ func TestPriorWindow_CustomKeepsServiceDayCutoff(t *testing.T) {
 		t.Fatalf("prior = [%v, %v)", prior.Start, prior.End)
 	}
 }
+
+func TestCalendarWindow(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, loc) }
+
+	start, end := CalendarWindow(at(7, 4), at(9, 4), loc, 240)
+	if !(at(7, 0).Equal(start)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+	if !(at(9, 0).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+
+	// Still open at 20:00, and at 01:30 after midnight.
+	_, end = CalendarWindow(at(7, 4), at(8, 20), loc, 240)
+	if !(at(8, 20).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+	_, end = CalendarWindow(at(7, 4), at(9, 1), loc, 240)
+	if !(at(9, 0).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+
+	start, end = CalendarWindow(at(7, 0), at(8, 20), loc, 0)
+	if !(at(7, 0).Equal(start) && at(8, 20).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+}

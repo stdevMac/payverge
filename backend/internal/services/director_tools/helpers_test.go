@@ -120,6 +120,8 @@ type stubRevenueProvider struct {
 	err           error
 	window        *analytics.PaymentWindowSummary
 	windowCalls   int
+	windowStart   time.Time
+	windowEnd     time.Time
 	openRemaining float64
 }
 
@@ -137,8 +139,9 @@ func (s *stubRevenueProvider) GetPaymentPeriodSummary(_ uint, period string, _ *
 	return v, nil
 }
 
-func (s *stubRevenueProvider) GetPaymentWindowSummary(_ uint, _, _ time.Time) (*analytics.PaymentWindowSummary, error) {
+func (s *stubRevenueProvider) GetPaymentWindowSummary(_ uint, start, end time.Time) (*analytics.PaymentWindowSummary, error) {
 	s.windowCalls++
+	s.windowStart, s.windowEnd = start, end
 	if s.window == nil {
 		return nil, fmt.Errorf("stub: no window summary")
 	}

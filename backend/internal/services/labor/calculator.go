@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // ErrUnsupportedPeriod marks an invalid period (client error → 400).
@@ -113,7 +114,8 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 // half-open [start, end) window (accounting Overview date range). periodLabel
 // is echoed in Report.Period (use "custom" when none). Payroll periods are
 // inclusive calendar days in loc, the venue's timezone (nil means UTC): a run for
-// the 1st to the 15th covers 15 local days, and a one-day run covers one.
+// the 1st to the 15th covers 15 local days, and a one-day run covers one. When the
+// window provider has a service-day cutoff, those days start at the cutoff too.
 func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, periodLabel string, loc *time.Location) (Report, error) {
 	if !end.After(start) {
 		return Report{}, fmt.Errorf("%w: end must be after start", ErrUnsupportedPeriod)
@@ -137,9 +139,13 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 
 	report := Report{Period: periodLabel, WindowStart: start, WindowEnd: end}
 	report.Contributions = []RunContribution{}
+	cutoff := 0
+	if p, ok := c.window.(interface{ ServiceDayStartMinute() int }); ok {
+		cutoff = p.ServiceDayStartMinute()
+	}
 	for _, r := range runs {
-		runStart := calendarDayStart(r.PeriodStart, 0, localStart.Location())
-		runEnd := calendarDayStart(r.PeriodEnd, 1, localStart.Location())
+		runStart := payrollDayStart(r.PeriodStart, 0, cutoff, localStart.Location())
+		runEnd := payrollDayStart(r.PeriodEnd, 1, cutoff, localStart.Location())
 		dur := runEnd.Sub(runStart)
 		if dur <= 0 {
 			continue // defensive: malformed run period
@@ -180,11 +186,11 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 	return report, nil
 }
 
-// calendarDayStart returns local midnight of the calendar date stored in day
-// (UTC midnight), moved by addDays.
-func calendarDayStart(day time.Time, addDays int, loc *time.Location) time.Time {
+// payrollDayStart returns the start of the venue day that carries the date stored
+// in day (UTC midnight), moved by addDays.
+func payrollDayStart(day time.Time, addDays, serviceDayStartMinute int, loc *time.Location) time.Time {
 	y, m, d := day.UTC().Date()
-	return time.Date(y, m, d+addDays, 0, 0, 0, 0, loc)
+	return reporting.ServiceDayOn(time.Date(y, m, d+addDays, 0, 0, 0, 0, time.UTC), serviceDayStartMinute, loc)
 }
 
 // AnalyzeActual computes the labor-cost ACTUALS basis: laborCost = Σ over staff

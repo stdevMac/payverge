@@ -125,7 +125,7 @@ const maxAccountingRangeDays = 400
 
 // parseDateRange parses the "start" and "end" YYYY-MM-DD query parameters in
 // the business's local timezone, returning a half-open UTC window
-// [start-of-day, next-day-start-of-day). Falls back to UTC if the business has
+// [start-of-day, next-day-start-of-day) of the venue's service days. Falls back to UTC if the business has
 // an empty or unparseable Timezone. Mirrors the reservation handler pattern
 // in backend/internal/server/reservation_handlers.go and reuses the cached
 // resolveBusinessLocation helper in analytics.go.
@@ -148,7 +148,7 @@ func parseDateRange(c *gin.Context, business *database.Business) (time.Time, tim
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidDateRange, "start and end query parameters are required")
 			return time.Time{}, time.Time{}, false
 		}
-		win, err := reporting.ResolveWindow(period, nil, nil, loc)
+		win, err := reporting.ResolveWindow(period, nil, nil, loc, business.ServiceDayStartMinute)
 		if err != nil {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidDateRange, err.Error())
 			return time.Time{}, time.Time{}, false
@@ -188,8 +188,21 @@ func parseDateRange(c *gin.Context, business *database.Business) (time.Time, tim
 	}
 
 	// End boundary is exclusive: add one day in the same timezone so DST
-	// transitions produce the correct wall-clock "next midnight".
-	return start.UTC(), reporting.AddDays(end, 1).UTC(), true
+	// transitions produce the correct wall-clock boundary.
+	cutoff := business.ServiceDayStartMinute
+	return reporting.ServiceDayOn(start, cutoff, loc).UTC(),
+		reporting.ServiceDayOn(reporting.AddDays(end, 1), cutoff, loc).UTC(), true
+}
+
+// calendarDateRange is the parseDateRange window on local midnights. Ledger
+// entries and payroll carry a date somebody chose, so the cutoff does not apply.
+func calendarDateRange(start, end time.Time, business *database.Business) (time.Time, time.Time) {
+	return reporting.CalendarWindow(start, end, resolveBusinessLocation(business), business.ServiceDayStartMinute)
+}
+
+// businessAnalytics returns an analytics service on the venue's service day.
+func (h *AccountingHandler) businessAnalytics(business *database.Business) *analytics.AnalyticsService {
+	return analytics.NewAnalyticsService(h.db).WithServiceDay(business.ServiceDayStartMinute)
 }
 
 func actorIDs(c *gin.Context) (*uint, *uint) {
@@ -232,7 +245,8 @@ func (h *AccountingHandler) GetSummary(c *gin.Context) {
 		return
 	}
 
-	summary, err := h.accounting.GetSummary(businessID, start, end)
+	entriesStart, entriesEnd := calendarDateRange(start, end, business)
+	summary, err := h.accounting.GetSummaryWithEntryDates(businessID, start, end, entriesStart, entriesEnd)
 	if err != nil {
 		if errors.Is(err, accounting.ErrInvalidDateRange) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid date range")
@@ -260,6 +274,7 @@ func (h *AccountingHandler) GetTimeseries(c *gin.Context) {
 		return
 	}
 
+	start, end = calendarDateRange(start, end, business)
 	loc := resolveBusinessLocation(business)
 	series, err := h.accounting.GetTimeseries(businessID, start, end, loc)
 	if err != nil {
@@ -292,7 +307,7 @@ func (h *AccountingHandler) GetFoodCost(c *gin.Context) {
 		return
 	}
 
-	calc := foodcost.NewCalculator(h.db, analytics.NewAnalyticsService(h.db))
+	calc := foodcost.NewCalculator(h.db, h.businessAnalytics(business))
 	var report foodcost.Report
 	var err error
 	if costHealthHasCustomRange(c) {
@@ -335,7 +350,7 @@ func (h *AccountingHandler) GetMenuEngineering(c *gin.Context) {
 	}
 	period := c.DefaultQuery("period", "week")
 
-	calc := foodcost.NewCalculator(h.db, analytics.NewAnalyticsService(h.db))
+	calc := foodcost.NewCalculator(h.db, h.businessAnalytics(business))
 	report, err := calc.Analyze(businessID, period, resolveBusinessLocation(business))
 	if err != nil {
 		if errors.Is(err, foodcost.ErrUnsupportedPeriod) {
@@ -361,7 +376,7 @@ func (h *AccountingHandler) GetWasteVariance(c *gin.Context) {
 	}
 	period := c.DefaultQuery("period", "week")
 
-	an := analytics.NewAnalyticsService(h.db)
+	an := h.businessAnalytics(business)
 	calc := wastevariance.NewCalculator(h.db, an, h.db, h.db, an)
 	report, err := calc.Analyze(businessID, period, resolveBusinessLocation(business))
 	if err != nil {
@@ -417,7 +432,7 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 	period := c.DefaultQuery("period", "week")
 	basis := strings.ToLower(strings.TrimSpace(c.DefaultQuery("basis", "payroll")))
 	loc := resolveBusinessLocation(business)
-	an := analytics.NewAnalyticsService(h.db)
+	an := h.businessAnalytics(business)
 
 	switch basis {
 	case "", "payroll", "actual":
@@ -458,7 +473,7 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 			return
 		}
 		var werr error
-		win, werr = reporting.ResolveWindow(period, nil, nil, loc)
+		win, werr = reporting.ResolveWindow(period, nil, nil, loc, business.ServiceDayStartMinute)
 		if werr != nil {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, werr.Error())
 			return
