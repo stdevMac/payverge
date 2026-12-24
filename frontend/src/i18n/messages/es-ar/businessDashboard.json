@@ -405,7 +405,7 @@
       "drawerHint": "Fondo inicial + ventas + ingresos − reembolsos − retiros"
     },
     "errors": {
-      "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Revisá la lista de movimientos antes de registrarlo otra vez.",
+      "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Tocá el mismo botón otra vez sin cambiar nada: no se va a contar dos veces.",
       "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
     },
     "openSession": "Abrí una nueva sesión de caja para este turno.",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Drawer,
@@ -38,7 +38,8 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { asDollars, formatDollars } from "@/types/money";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { operatorTenderLabel } from "@/lib/operatorBillNumber";
@@ -589,31 +590,51 @@ export default function CashRegisterDashboard({
     onError: (error) => toastMutationError(error, "errors.openFailed"),
   });
 
+  // The key of the last movement sent and not confirmed. Sending the same
+  // movement again reuses it, so a lost answer never records the money twice.
+  const movementAttemptRef = useRef<{ content: string; key: string } | null>(
+    null,
+  );
   const movementMutation = useMutation({
     mutationFn: (movement_type: MovementType) => {
       const amount = parsePositiveMoneyInput(movementAmount, businessCurrency);
       const session = currentQuery.data?.session;
       if (amount === null || !session) throw new Error("invalid_movement");
-      return cashRegisterApi.createMovement(businessId, session.id, {
+      const movement = {
         movement_type,
         amount,
         reason: movementReason.trim(),
         note: movementNote.trim(),
+      };
+      const content = JSON.stringify([businessId, session.id, movement]);
+      if (movementAttemptRef.current?.content !== content) {
+        movementAttemptRef.current = { content, key: randomUUID() };
+      }
+      return cashRegisterApi.createMovement(businessId, session.id, {
+        ...movement,
+        idempotency_key: movementAttemptRef.current.key,
       });
     },
     onSuccess: async () => {
+      movementAttemptRef.current = null;
       setMovementAmount("");
       setMovementReason("");
       setMovementNote("");
       await invalidateCaja(currentQuery.data?.session?.id);
     },
     onError: (error) => {
-      // No answer, or only a gateway's: the movement may have been saved, and
-      // sending it again would count it twice.
+      // No answer, or only a gateway's: the movement may have been saved.
+      // Sending the same one again is safe; an edited one is a new movement.
       const status = getApiErrorStatus(error);
       const sent = !(error instanceof Error && invalidSentinels.has(error.message));
       if (sent && (status === undefined || status === 502 || status === 504)) {
         toast.error(t("errors.movementUnknown"), { duration: 10_000 });
+        void invalidateCaja(currentQuery.data?.session?.id);
+        return;
+      }
+      if (getApiErrorCode(error) === "IDEMPOTENCY_KEY_REUSED") {
+        movementAttemptRef.current = null;
+        toast.error(t("errors.movementFailed"));
         void invalidateCaja(currentQuery.data?.session?.id);
         return;
       }

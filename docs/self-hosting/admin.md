@@ -308,6 +308,12 @@ curl "$PUBLIC_URL/api/v1/inside/businesses/1/cash-register/current" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+To record cash put in or taken out, `POST .../sessions/{sessionId}/movements`
+with `movement_type` (`cash_in` or `cash_out`), `amount`, `reason` and an
+`idempotency_key` of up to 64 characters. Use a new key for each movement and the
+same key when you repeat a request: the answer is then the movement already
+recorded. The same key with other content gets `409 IDEMPOTENCY_KEY_REUSED`.
+
 Close the session at the end of the shift with
 `POST /api/v1/inside/businesses/{id}/cash-register/sessions/{sessionId}/close`.
 

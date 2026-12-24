@@ -27,7 +27,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.cashRegisterDashboard.errors.changedElsewhere":
         "Changed on another device",
       "businessDashboard.cashRegisterDashboard.errors.movementUnknown":
-        "Check the movements list first",
+        "Press the same button again",
       "businessDashboard.cashRegisterDashboard.title": "Caja",
       "businessDashboard.cashRegisterDashboard.subtitle":
         "Cash register control",
@@ -367,6 +367,7 @@ describe("CashRegisterDashboard", () => {
         amount: asDollars(30),
         reason: "Bank top-up",
         note: "Manager approved",
+        idempotency_key: expect.any(String),
       }),
     );
 
@@ -384,11 +385,54 @@ describe("CashRegisterDashboard", () => {
         amount: asDollars(12.25),
         reason: "Petty cash",
         note: "",
+        idempotency_key: expect.any(String),
       }),
     );
   });
 
-  it("asks to check the list when a movement gets no answer", async () => {
+  it("repeats the key only while the same movement is unconfirmed", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+    const send = async (button: string) => {
+      const calls = mockedApi.createMovement.mock.calls.length;
+      const control = screen.getByRole("button", { name: button });
+      await waitFor(() => expect(control).toBeEnabled());
+      await userEvent.click(control);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(calls + 1),
+      );
+      return mockedApi.createMovement.mock.calls[calls][2].idempotency_key;
+    };
+    const fill = async (amount: string) => {
+      const field = screen.getByLabelText("Amount");
+      await userEvent.clear(field);
+      await userEvent.type(field, amount);
+    };
+
+    await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
+    await fill("30");
+    const first = await send("Add cash in");
+    expect(first).toBeTruthy();
+    expect(await send("Add cash in")).toBe(first);
+    expect(await send("Add cash out")).not.toBe(first);
+
+    await fill("31");
+    const edited = await send("Add cash in");
+    expect(edited).not.toBe(first);
+
+    mockedApi.createMovement.mockResolvedValue({
+      movement: {} as any,
+      session: openSession(),
+    });
+    expect(await send("Add cash in")).toBe(edited);
+    await waitFor(() => expect(screen.getByLabelText("Amount")).toHaveValue(""));
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    await fill("31");
+    expect(await send("Add cash in")).not.toBe(edited);
+  });
+
+  it("says a retry is safe when a movement gets no answer", async () => {
     setupApi({ currentSession: openSession() });
     mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
     renderDashboard();
@@ -400,7 +444,7 @@ describe("CashRegisterDashboard", () => {
 
     await waitFor(() =>
       expect(mockToastError).toHaveBeenCalledWith(
-        "Check the movements list first",
+        "Press the same button again",
         expect.anything(),
       ),
     );

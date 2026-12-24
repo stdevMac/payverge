@@ -112,6 +112,7 @@ describe("cashRegisterApi", () => {
       amount: asDollars(25),
       reason: "change_bank",
       note: "Added small bills",
+      idempotency_key: "key-1",
     };
     const data: { movement: CashRegisterMovement; session: CashRegisterSession } = {
       movement,
