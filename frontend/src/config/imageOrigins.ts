@@ -31,7 +31,8 @@ export function canOptimizeImageSrc(src: unknown): boolean {
   if (src.startsWith("data:") || src.startsWith("blob:")) return true;
   try {
     const { hostname } = new URL(src, "https://placeholder.invalid");
-    if (hostname === "placeholder.invalid") return true; // relative path
+    // Relative path. Next 16 refuses local images that carry a query string.
+    if (hostname === "placeholder.invalid") return !src.includes("?");
     return optimizableImageHosts.has(hostname.toLowerCase());
   } catch {
     return false;

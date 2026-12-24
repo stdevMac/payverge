@@ -48,6 +48,9 @@ const nextConfig = {
   // a build when DevTools-level debugability is required.
   productionBrowserSourceMaps: emitProdSourceMaps,
   experimental: {
+    // Tabs still running the Next 15 client get a redirect loop when this is
+    // on. Turn it on once clients from 1.2.x and older are gone.
+    validateRSCRequestHeaders: false,
     webpackBuildWorker: true,
     // Tree-shake barrel exports for libraries that PageSpeed flagged as
     // duplicated/oversized chunks. Without this, importing a single
@@ -145,8 +148,9 @@ const nextConfig = {
     // immutable URL hash Next ships, repeat visitors skip the network round
     // trip entirely and PageSpeed stops flagging cache TTL on logos.
     minimumCacheTTL: 31536000,
-    // `localPatterns` is deliberately unset: every same-origin path is
-    // optimizable, including uploads proxied from the backend at /media/**.
+    // `localPatterns` is deliberately unset: every same-origin path
+    // without a query string is optimizable, including uploads proxied from the
+    // backend at /media/**.
     // `remotePatterns` is BUILD-TIME (Next freezes it into the image): only
     // the generic hosts in src/config/imageOrigins.json. A deployment that
     // serves uploads from its own S3/CDN host adds it to MEDIA_ORIGINS at

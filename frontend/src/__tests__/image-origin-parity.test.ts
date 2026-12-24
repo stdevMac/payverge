@@ -36,6 +36,8 @@ describe("remote image origin contract", () => {
     // not in the build-time remotePatterns: they must render unoptimized.
     expect(canOptimizeImageSrc("https://bucket.example.test/a.jpg")).toBe(false);
     expect(canOptimizeImageSrc("//bucket.example.test/a.jpg")).toBe(false);
+    // Next 16 answers 400 for a local image with a query string.
+    expect(canOptimizeImageSrc("/media/uploads/a.jpg?v=1")).toBe(false);
     expect(canOptimizeImageSrc("")).toBe(false);
     expect(canOptimizeImageSrc(undefined)).toBe(false);
   });
