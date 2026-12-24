@@ -30,6 +30,8 @@ import Link from "next/link";
 import { apiErrorDetail } from "@/utils/apiError";
 
 const PAGE_SIZE = 20;
+// Every status in which a receipt has not been issued because of an error.
+const FAILED_RECEIPT_STATUSES = "failed_permanent,failed_retryable,rejected";
 
 function centsToMoney(cents: number, currency = "USD") {
   return formatAdminCurrency(cents / 100, { currency });
@@ -62,7 +64,7 @@ export default function AdminFiscalPage() {
         getAdminFiscalReceipts({
           page: receiptPage,
           limit: PAGE_SIZE,
-          status: "failed_retryable",
+          status: FAILED_RECEIPT_STATUSES,
         }),
       ]);
       setSummary(sum);

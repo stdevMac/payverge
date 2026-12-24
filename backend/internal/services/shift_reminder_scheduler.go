@@ -242,7 +242,7 @@ func (s *ShiftReminderScheduler) enqueueReminder(businessID uint, cand reminderC
 
 	shiftDate := cand.StartsAt.In(loc).Format("2006-01-02")
 	NotifyStaff(s.dbw, s.wp, businessID, []uint{staffID}, shiftReminderKind,
-		PushKeyShiftReminder, PushArgs{ShiftDate: shiftDate}, shiftReminderURL)
+		PushKeyShiftReminder, PushArgs{ShiftDate: shiftDate, ShiftStartsAt: cand.StartsAt}, shiftReminderURL)
 
 	// The staff notification above is the reminder of record; the Telegram outbox
 	// is a secondary operator channel. Gate it so businesses without a connected

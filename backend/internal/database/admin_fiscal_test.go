@@ -145,3 +145,32 @@ func TestGetAdminFiscalSummary_JobCountsScopeToReal(t *testing.T) {
 		"failed_retryable_jobs must count only kind=real")
 	assert.EqualValues(t, 1, summary.JobsByStatus[string(FiscalStatusFailedRetryable)])
 }
+
+// The admin's failed list asks for several statuses at once; the count and the
+// rows must both honour the list.
+func TestListAdminFiscalReceipts_AcceptsStatusList(t *testing.T) {
+	db := setupAdminFiscalDB(t)
+	biz := seedAdminFiscalBusiness(t, db, "Real Bistro", BusinessKindReal)
+	for i, status := range []FiscalStatus{
+		FiscalStatusFailedPermanent, FiscalStatusFailedRetryable, FiscalStatusRejected, FiscalStatusAuthorized,
+	} {
+		require.NoError(t, db.Create(&FiscalReceipt{
+			BusinessID: biz.ID, BillID: uint(i + 1), Status: status,
+		}).Error)
+	}
+
+	rows, total, err := ListAdminFiscalReceiptsWithKind(25, 0, "failed_permanent, failed_retryable,rejected", "")
+	require.NoError(t, err)
+	require.EqualValues(t, 3, total)
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		require.NotEqual(t, FiscalStatusAuthorized, row.Status)
+	}
+
+	_, total, err = ListAdminFiscalReceiptsWithKind(25, 0, "failed_permanent", "")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total, "a single status still works")
+	_, total, err = ListAdminFiscalReceiptsWithKind(25, 0, "", "")
+	require.NoError(t, err)
+	require.EqualValues(t, 4, total, "no status means all")
+}

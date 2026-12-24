@@ -1,6 +1,9 @@
 package services
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Web-push notification localization.
 //
@@ -39,7 +42,8 @@ const (
 // PushArgs carries the dynamic values interpolated into a localized push
 // title/body. Only the fields a given key needs are read; the rest stay zero.
 // Staff-tier fields are locale-neutral strings (ISO dates, plain titles) — no
-// money ever crosses this struct for staff notifications.
+// money ever crosses this struct for staff notifications. ShiftStartsAt is the
+// exception: it is never shown, it only expires an undelivered shift_reminder.
 type PushArgs struct {
 	OrderNumber  string // new_order / new_delivery_order body
 	CustomerName string // new_reservation body
@@ -49,6 +53,8 @@ type PushArgs struct {
 	Title        string // announcement body — the announcement title
 	StealerName  string // claim_stolen body — who took the claim
 	Resource     string // claim_stolen body — what was taken (chat / delivery #)
+
+	ShiftStartsAt time.Time // shift_reminder delivery deadline
 }
 
 // pushMessage is the localized title + a body template for one notification key

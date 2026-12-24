@@ -55,7 +55,10 @@ func NotifyStaff(db *database.DB, wp *WebPushService, businessID uint, targets [
 			Kind: kind, Title: title, Body: body, URL: url,
 		})
 		staffIDs = append(staffIDs, t.StaffID)
-		pushes = append(pushes, StaffPush{StaffID: t.StaffID, UserID: t.UserID, Title: title, Body: body})
+		pushes = append(pushes, StaffPush{
+			StaffID: t.StaffID, UserID: t.UserID, Title: title, Body: body,
+			Key: key, ShiftStartsAt: args.ShiftStartsAt,
+		})
 	}
 
 	if err := db.CreateStaffNotifications(rows); err != nil {

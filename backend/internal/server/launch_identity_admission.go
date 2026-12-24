@@ -92,7 +92,7 @@ func getOrCreateWalletUserWithInvite(ctx context.Context, address string, role s
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
-			created = database.User{Address: address, Role: string(role)}
+			created = database.User{Address: address, Role: string(role), NotificationPreferences: structs.NewAccountNotificationPreferences()}
 			return tx.Create(&created).Error
 		},
 	)

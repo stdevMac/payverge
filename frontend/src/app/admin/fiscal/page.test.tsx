@@ -127,6 +127,15 @@ describe("AdminFiscalPage — Task 15 operable queue", () => {
     expect(call.kind).not.toBe("test");
   });
 
+  it("lists receipts that failed for good, not only those still being retried", async () => {
+    render(<AdminFiscalPage />);
+    await waitFor(() => expect(mockGetReceipts).toHaveBeenCalled());
+    const statuses = String(mockGetReceipts.mock.calls[0][0].status).split(",");
+    expect(statuses).toEqual(
+      expect.arrayContaining(["failed_permanent", "failed_retryable", "rejected"]),
+    );
+  });
+
   it("says the queue could not load, and retries", async () => {
     mockGetJobs.mockRejectedValueOnce(new Error("offline"));
     render(<AdminFiscalPage />);

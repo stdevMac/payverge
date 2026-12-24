@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -168,6 +169,7 @@ func ListAdminFiscalJobsWithKind(limit, offset int, status, kind string) ([]Admi
 }
 
 // ListAdminFiscalReceiptsWithKind is the kind-aware receipt list entry point.
+// status is one status or a comma-separated list; empty means all.
 func ListAdminFiscalReceiptsWithKind(limit, offset int, status, kind string) ([]AdminFiscalReceiptRow, int64, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
@@ -186,8 +188,14 @@ func ListAdminFiscalReceiptsWithKind(limit, offset int, status, kind string) ([]
 	if k != AdminBusinessKindAll {
 		base = base.Where("businesses.kind = ?", k)
 	}
-	if status != "" {
-		base = base.Where("fiscal_receipts.status = ?", status)
+	var statuses []string
+	for _, part := range strings.Split(status, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			statuses = append(statuses, part)
+		}
+	}
+	if len(statuses) > 0 {
+		base = base.Where("fiscal_receipts.status IN ?", statuses)
 	}
 
 	var total int64

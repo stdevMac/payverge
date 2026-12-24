@@ -127,6 +127,7 @@ func TestGoogleMerge_VerifiedEmail_NoExistingAccount_CreatesNewUser(t *testing.T
 	assert.True(t, isNew, "a fresh account with no prior match is a new user")
 	assert.NotZero(t, user.ID)
 	assert.Equal(t, "fresh@example.com", user.Email)
+	assert.True(t, user.NotificationPreferences.ReportsEnabled, "the daily briefing's switch starts on")
 
 	var googleAuth UserAuth
 	require.NoError(t, db.Where("provider = ? AND provider_user_id = ?", "google", "fresh-google-id").First(&googleAuth).Error)

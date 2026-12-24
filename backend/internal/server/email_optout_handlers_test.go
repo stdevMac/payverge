@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -22,7 +23,7 @@ func setupOptoutTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := gdb.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&database.User{}))
+	require.NoError(t, gdb.AutoMigrate(&database.User{}, &database.Business{}))
 	database.SetTestDB(gdb)
 	return gdb
 }
@@ -36,7 +37,8 @@ func TestUnsubscribeMarketingEmail_OneClickOptsOutAllCaseCollidingUsers(t *testi
 	for _, email := range []string{"owner@example.com", "OWNER@example.com"} {
 		u := database.User{Email: email}
 		require.NoError(t, db.Create(&u).Error)
-		require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).Update("email_enabled", true).Error)
+		require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).
+			Updates(map[string]any{"email_enabled": true, "reports_enabled": true}).Error)
 	}
 
 	token, ok := emails.SignUnsubscribeToken("owner@example.com")
@@ -54,7 +56,7 @@ func TestUnsubscribeMarketingEmail_OneClickOptsOutAllCaseCollidingUsers(t *testi
 
 	var stillEnabled int64
 	require.NoError(t, db.Model(&database.User{}).
-		Where("LOWER(email) = ? AND email_enabled = ?", "owner@example.com", true).
+		Where("LOWER(email) = ? AND (email_enabled = ? OR reports_enabled = ?)", "owner@example.com", true, true).
 		Count(&stillEnabled).Error)
 	require.Zero(t, stillEnabled, "every case-colliding account must be opted out")
 
@@ -103,4 +105,67 @@ func TestGetUnsubscribeStatus_MasksEmailWithoutMutating(t *testing.T) {
 	var stillEnabled int64
 	require.NoError(t, db.Model(&database.User{}).Where("email_enabled = ?", true).Count(&stillEnabled).Error)
 	require.Equal(t, int64(1), stillEnabled, "GET must not mutate")
+}
+
+func unsubscribeRequest(t *testing.T, email string) {
+	t.Helper()
+	token, ok := emails.SignUnsubscribeToken(email)
+	require.True(t, ok)
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/email/unsubscribe?token="+token, nil)
+	UnsubscribeMarketingEmail(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+// Accounts from before preferences had defaults have everything off, which the
+// daily briefing reads as "never chosen". Unsubscribing must leave that state.
+func TestUnsubscribeMarketingEmail_CountsAsAChoiceOnAnUntouchedAccount(t *testing.T) {
+	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "optout-test-secret")
+	db := setupOptoutTestDB(t)
+	require.NoError(t, db.Create(&database.User{ID: 1, Email: "owner@example.com"}).Error)
+
+	unsubscribeRequest(t, "owner@example.com")
+
+	var user database.User
+	require.NoError(t, db.First(&user, 1).Error)
+	require.False(t, user.NotificationPreferences.ReportsEnabled)
+	require.False(t, user.NotificationPreferences.NeverChosen())
+}
+
+// Venue mail goes to the venue's contact address but follows its owner's
+// preferences, so unsubscribing that address must reach the owner's account.
+func TestUnsubscribeMarketingEmail_ReachesTheOwnerOfTheVenueAddress(t *testing.T) {
+	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "optout-test-secret")
+	db := setupOptoutTestDB(t)
+	on := structs.NewDefaultNotificationPreferences()
+	for _, u := range []database.User{
+		{ID: 1, Email: "maria@example.com", Address: "0x1", NotificationPreferences: on},
+		{ID: 2, Email: "wallet@example.com", Address: "0xabc", NotificationPreferences: on},
+		{ID: 3, Email: "other@example.com", Address: "0x3", NotificationPreferences: on},
+		{ID: 4, Email: "former@example.com", Address: "0x4", NotificationPreferences: on},
+	} {
+		require.NoError(t, db.Create(&u).Error)
+	}
+	maria, other := uint(1), uint(3)
+	for _, b := range []database.Business{
+		// The account id decides the owner; the wallet only counts without one.
+		{BusinessId: "a", Email: "Info@bistro.example", UserID: &maria, OwnerAddress: "0x4"},
+		{BusinessId: "b", Email: "info@bistro.example", OwnerAddress: "0xABC"},
+		{BusinessId: "c", Email: "info@cafe.example", UserID: &other},
+	} {
+		require.NoError(t, db.Create(&b).Error)
+	}
+
+	unsubscribeRequest(t, "info@bistro.example")
+
+	var stillOn []uint
+	require.NoError(t, db.Model(&database.User{}).
+		Where("email_enabled = ? AND reports_enabled = ?", true, true).Order("id").Pluck("id", &stillOn).Error)
+	require.Equal(t, []uint{3, 4}, stillOn)
+	var off int64
+	require.NoError(t, db.Model(&database.User{}).
+		Where("email_enabled = ? AND reports_enabled = ?", false, false).Count(&off).Error)
+	require.Equal(t, int64(2), off)
 }

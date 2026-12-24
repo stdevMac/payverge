@@ -73,3 +73,21 @@ func NewDefaultNotificationPreferences() NotificationPreferences {
 		StatisticsEnabled:    true,
 	}
 }
+
+// NeverChosen reports whether every preference is off, which is how accounts were
+// created before preferences had defaults. Such an account still gets the daily
+// briefing. Anything that saves an owner's choice must not leave this state:
+// it sets SecurityEnabled, which no page shows and nothing reads.
+func (p NotificationPreferences) NeverChosen() bool {
+	return p == NotificationPreferences{}
+}
+
+// NewAccountNotificationPreferences is what a new account starts with. Without it
+// every preference is off, and the account page shows "Reports & analytics" off
+// while the daily briefing is sent. EmailEnabled only gates milestone emails; it
+// stays off, as it always was for a new account.
+func NewAccountNotificationPreferences() NotificationPreferences {
+	prefs := NewDefaultNotificationPreferences()
+	prefs.EmailEnabled = false
+	return prefs
+}
