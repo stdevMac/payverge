@@ -18,6 +18,9 @@ import (
 var (
 	ErrTokenInvalid = errors.New("invalid verification token")
 	ErrTokenExpired = errors.New("expired verification token")
+	// ErrAlreadyVerified means the link was used before and its address is
+	// verified. The holder may be told so, but never gets a session from it.
+	ErrAlreadyVerified = errors.New("email already verified")
 	// ErrUnprovenEmailAccount means an existing account holds an
 	// email/password credential nobody proved by clicking a verification link,
 	// and the account has already been used (it held a session, or owns a
@@ -61,7 +64,8 @@ type VerifiedIdentity struct {
 // VerifyEmail atomically consumes one active email-verification token and
 // converges users + user_auths to verified state. The conditional auth update
 // is the single-use claim: concurrent or replayed requests affect zero rows and
-// cannot issue a second normal session.
+// cannot issue a second normal session. The used token hash stays until its
+// expiry so that opening the link again reports ErrAlreadyVerified.
 func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentity, error) {
 	if s == nil || s.db == nil || strings.TrimSpace(tokenHash) == "" {
 		return nil, ErrTokenInvalid
@@ -75,9 +79,6 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 				return ErrTokenInvalid
 			}
 			return err
-		}
-		if auth.EmailVerified || auth.VerificationToken == "" {
-			return ErrTokenInvalid
 		}
 		if auth.VerificationExpiry == nil || !now.Before(*auth.VerificationExpiry) {
 			return ErrTokenExpired
@@ -96,20 +97,31 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 		if strings.TrimSpace(user.Email) == "" || !strings.EqualFold(strings.TrimSpace(user.Email), strings.TrimSpace(auth.ProviderUserID)) {
 			return ErrTokenInvalid
 		}
+		if auth.EmailVerified {
+			return ErrAlreadyVerified
+		}
 
 		claim := tx.Model(&emailAuthState{}).
 			Where("id = ? AND provider = ? AND email_verified = ? AND verification_token = ? AND verification_expiry > ?",
 				auth.ID, "email", false, tokenHash, now).
 			Updates(map[string]interface{}{
-				"email_verified":      true,
-				"verification_token":  "",
-				"verification_expiry": nil,
-				"updated_at":          now,
+				"email_verified": true,
+				"updated_at":     now,
 			})
 		if claim.Error != nil {
 			return claim.Error
 		}
 		if claim.RowsAffected != 1 {
+			// A concurrent request used or replaced the token. Read which.
+			var used int64
+			if err := tx.Model(&emailAuthState{}).
+				Where("id = ? AND email_verified = ? AND verification_token = ?", auth.ID, true, tokenHash).
+				Count(&used).Error; err != nil {
+				return err
+			}
+			if used == 1 {
+				return ErrAlreadyVerified
+			}
 			return ErrTokenInvalid
 		}
 

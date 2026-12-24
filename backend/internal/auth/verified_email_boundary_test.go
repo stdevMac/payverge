@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,17 +92,17 @@ func TestVerifyEmailAtomicallyUpdatesCanonicalStateAndIssuesOneSession(t *testin
 	var reloadedAuth UserAuth
 	require.NoError(t, db.First(&reloadedAuth, authRecord.ID).Error)
 	assert.True(t, reloadedAuth.EmailVerified)
-	assert.Empty(t, reloadedAuth.VerificationToken, "a successful verification token must be consumed")
-	assert.Nil(t, reloadedAuth.VerificationExpiry)
 
 	var sessionCount int64
 	require.NoError(t, db.Model(&session.UserSession{}).Where("user_id = ?", user.ID).Count(&sessionCount).Error)
 	assert.Equal(t, int64(1), sessionCount)
 
-	// Replaying the same link must neither succeed nor mint another session.
+	// Replaying the same link reports the state and mints no other session.
 	wReplay, cReplay := postJSON(t, map[string]string{"token": plaintext})
 	h.VerifyEmail(cReplay)
-	assert.Equal(t, http.StatusBadRequest, wReplay.Code)
+	assert.Equal(t, http.StatusOK, wReplay.Code)
+	assert.Contains(t, wReplay.Body.String(), `"already_verified":true`)
+	assert.NotContains(t, wReplay.Body.String(), `"token"`)
 	assert.Equal(t, latencySamplesBefore+1, verificationLatencySampleCount(t),
 		"invalid/replayed verification must not emit latency")
 	require.NoError(t, db.Model(&session.UserSession{}).Where("user_id = ?", user.ID).Count(&sessionCount).Error)
@@ -125,7 +126,7 @@ func TestConcurrentVerificationClaimsIssueExactlyOneOperatorSession(t *testing.T
 	authRecord.UserID = user.ID
 	require.NoError(t, db.Create(authRecord).Error)
 
-	responses := make(chan int, 2)
+	responses := make(chan bool, 2)
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
@@ -133,18 +134,20 @@ func TestConcurrentVerificationClaimsIssueExactlyOneOperatorSession(t *testing.T
 			defer wg.Done()
 			w, c := postJSON(t, map[string]string{"token": plaintext})
 			h.VerifyEmail(c)
-			responses <- w.Code
+			assert.Equal(t, http.StatusOK, w.Code)
+			responses <- strings.Contains(w.Body.String(), `"already_verified":true`)
 		}()
 	}
 	wg.Wait()
 	close(responses)
 
-	statusCounts := map[int]int{}
-	for status := range responses {
-		statusCounts[status]++
+	already := 0
+	for used := range responses {
+		if used {
+			already++
+		}
 	}
-	assert.Equal(t, 1, statusCounts[http.StatusOK])
-	assert.Equal(t, 1, statusCounts[http.StatusBadRequest])
+	assert.Equal(t, 1, already, "one request verifies, the other reports the used link")
 
 	var sessionCount int64
 	require.NoError(t, db.Model(&session.UserSession{}).Where("user_id = ? AND revoked = ?", user.ID, false).Count(&sessionCount).Error)
