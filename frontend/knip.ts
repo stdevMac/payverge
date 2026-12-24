@@ -65,6 +65,8 @@ const ignoreDependencies = [
   // fontkit's own dependency; jest.config.js maps its "#binary-trie" import
   // to a file inside it.
   "unicode-properties",
+  // qrcode's own PNG codec; qrRender.test.ts reads the images back with it.
+  "pngjs",
 ];
 
 const productionIgnoreDependencies = [

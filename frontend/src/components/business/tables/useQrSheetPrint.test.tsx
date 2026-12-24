@@ -41,7 +41,7 @@ jest.mock("../qrRender", () => {
       (code: string, style: { logoUrl: string }, logo: unknown, size: number) =>
         logo
           ? Promise.resolve(`data:image/png;base64,${code}-${style.logoUrl}`)
-          : actual.qrDataUrl(code, style, size),
+          : actual.qrDataUrlWithLogo(code, style, null, size),
     ),
   };
 });

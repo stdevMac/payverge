@@ -57,7 +57,7 @@ export const clampQrLogoSize = (size: number): number =>
 type QrLook = Pick<QrStyle, "logoUrl" | "foregroundColor" | "backgroundColor">;
 
 /** The code alone, as a PNG data URL. */
-export function qrDataUrl(
+function qrDataUrl(
   tableCode: string,
   style: QrLook,
   width: number,
@@ -104,7 +104,7 @@ export async function loadQrLogo(
 }
 
 /** Draws the logo on a plate in the middle of a code of `size` at (x, y). */
-export function drawQrLogo(
+function drawQrLogo(
   ctx: CanvasRenderingContext2D,
   logo: HTMLImageElement,
   style: Pick<QrStyle, "backgroundColor" | "logoSize">,
