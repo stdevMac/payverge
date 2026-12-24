@@ -146,7 +146,7 @@ returns `{error, code}`. Match either one here.
 | Symptom or code | Cause | Fix |
 |---|---|---|
 | `owner_invalid_credentials`, `owner_login_locked` | Wrong password, or too many failed attempts | The operator resets it on the host: `/app/server admin reset-password --email ... --password-stdin`, run with `docker compose exec -T backend`. The reset also clears the lockout. See `docs/self-hosting/admin.md`. |
-| `owner_email_unverified` | The account never clicked its verification link | With the `log` email provider, the link is in the backend log. See `docs/self-hosting/email.md`. |
+| `owner_email_unverified` | The account never clicked its verification link | Set up SMTP and request a new link, or set `EMAIL_VERIFICATION=off` on a private instance. The `log` email provider writes only metadata, not the link (see "Emails do not arrive" below). |
 | `owner_auth_not_configured`, `owner_token_expired`, `owner_token_rejected` | The MCP server has no usable owner credentials | Set `PAYVERGE_OWNER_EMAIL` and `PAYVERGE_OWNER_PASSWORD` (or a fresh `PAYVERGE_OWNER_TOKEN`) in the MCP client config, then restart the MCP server |
 | `forbidden` | The account is not the owner or a manager of that business | Use the business owner's account |
 | `admin_auth_not_configured` | `PAYVERGE_ADMIN_MCP_TOKEN` is not set for the MCP server | See "Platform admin token" in `tools/payverge-admin-mcp/README.md` |
@@ -168,7 +168,7 @@ returns `{error, code}`. Match either one here.
 | Symptom | Cause | Fix |
 |---|---|---|
 | QR codes, email links or redirects point at the wrong host | The canonical origin is wrong | Set `PUBLIC_URL`. For the MCP, also `PAYVERGE_PUBLIC_URL`. Printed QR codes keep the old host. |
-| Emails do not arrive | The provider is `log`, or delivery fails | `docker compose logs backend \| grep 'Email provider:'` shows the provider. With `log`, emails are only written to the backend log. Then read "Testing delivery" and "Bounces and suppression" in `docs/self-hosting/email.md`. |
+| Emails do not arrive | The provider is `log`, or delivery fails | `docker compose logs backend \| grep 'Email provider:'` shows the provider. With `log`, nothing is sent and the log holds only metadata: set up SMTP. To read a link from the log instead, set `EMAIL_LOG_CONTENT=true` (in production also `EMAIL_PROVIDER_LOG_ALLOW_PRODUCTION=true`), restart, and request a new email; earlier ones are not shown. That also logs password-reset links, so turn it off again. Then read "Testing delivery" and "Bounces and suppression" in `docs/self-hosting/email.md`. |
 | The dashboard cannot reach the API, or images answer 404 | The web app has no private route to the backend | Check `BACKEND_INTERNAL_URL`. The frontend logs `BACKEND_INTERNAL_URL: missing (...)` at boot. See `docs/self-hosting/frontend-config.md`. |
 | Guests see a browser warning on a LAN install | Plain `http` on a local address | See "LAN installs" in `docs/self-hosting/frontend-config.md` |
 
