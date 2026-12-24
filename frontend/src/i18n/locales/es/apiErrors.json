@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "No pudimos iniciar el pago. Inténtalo de nuevo.",
   "STRIPE_NOT_CONFIGURED": "Los pagos no están disponibles temporalmente. Inténtalo de nuevo en unos minutos.",
   "CONFLICT": "Este cambio entra en conflicto con el estado actual. Actualiza la página e inténtalo de nuevo.",
+  "NETWORK_ERROR": "No pudimos contactar al servidor. Revisa tu conexión e inténtalo de nuevo.",
   "SERVER_ERROR": "Algo salió mal de nuestro lado. Inténtalo de nuevo.",
   "GENERIC_ERROR": "Algo salió mal. Inténtalo de nuevo.",
   "INVITE_EXPIRED": "Esta invitación ha expirado. Pide una invitación nueva.",

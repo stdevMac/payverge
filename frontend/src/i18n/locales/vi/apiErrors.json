@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Thay đổi này xung đột với trạng thái hiện tại. Làm mới và thử lại.",
+  "NETWORK_ERROR": "Không thể kết nối với máy chủ. Vui lòng kiểm tra kết nối và thử lại.",
   "SERVER_ERROR": "Đã xảy ra lỗi phía chúng tôi. Vui lòng thử lại.",
   "GENERIC_ERROR": "Đã xảy ra lỗi. Vui lòng thử lại.",
   "INVITE_EXPIRED": "Lời mời này đã hết hạn. Hãy yêu cầu lời mời mới.",

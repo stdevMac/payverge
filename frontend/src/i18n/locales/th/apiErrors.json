@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "การเปลี่ยนแปลงนี้ขัดแย้งกับสถานะปัจจุบัน โปรดรีเฟรชแล้วลองอีกครั้ง",
+  "NETWORK_ERROR": "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   "SERVER_ERROR": "เกิดข้อผิดพลาดฝั่งเรา โปรดลองอีกครั้ง",
   "GENERIC_ERROR": "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
   "INVITE_EXPIRED": "คำเชิญนี้หมดอายุแล้ว ขอคำเชิญใหม่",

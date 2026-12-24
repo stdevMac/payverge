@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Non siamo riusciti ad avviare il checkout. Riprova.",
   "STRIPE_NOT_CONFIGURED": "I pagamenti sono temporaneamente non disponibili. Riprova tra qualche minuto.",
   "CONFLICT": "Questa modifica è in conflitto con lo stato attuale. Aggiorna e riprova.",
+  "NETWORK_ERROR": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
   "SERVER_ERROR": "Qualcosa è andato storto da parte nostra. Riprova.",
   "GENERIC_ERROR": "Qualcosa è andato storto. Riprova.",
   "INVITE_EXPIRED": "Questo invito è scaduto. Richiedi un nuovo invito.",
