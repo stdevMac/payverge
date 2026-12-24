@@ -49,6 +49,8 @@ import { localDateKey } from "@/lib/localDate";
 import { guestReservationDetailsPath } from "@/lib/guestReservationPaths";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { getRadiusClass, getShadowClass } from "./designClasses";
+import StorefrontLoadError from "./StorefrontLoadError";
+import { getApiErrorStatus } from "@/utils/apiError";
 import {
   getGuestSlotState,
   pickRecommendedSlotTime,
@@ -347,6 +349,8 @@ export default function GuestReservationForm({
   const localizeGuestError = useGuestApiErrorMessage();
   const [settings, setSettings] = useState<ReservationSettingsDto | null>(null);
   const [loading, setLoading] = useState(true);
+  // The settings request failed, so whether booking is on is unknown.
+  const [settingsFailed, setSettingsFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   useSuppressCookieBanner(showConfirmation);
@@ -473,6 +477,7 @@ export default function GuestReservationForm({
       if (!settingsLoadedRef.current) {
         setLoading(true);
       }
+      setSettingsFailed(false);
       const data = await guestReservationAPI.getSettings(customUrl);
       setSettings(data);
       settingsLoadedRef.current = true;
@@ -487,6 +492,8 @@ export default function GuestReservationForm({
       });
     } catch (error) {
       console.error("Failed to load reservation settings:", error);
+      const status = getApiErrorStatus(error);
+      setSettingsFailed(status !== 403 && status !== 404);
       toast.error(reservationT("loadError"));
     } finally {
       setLoading(false);
@@ -830,6 +837,10 @@ export default function GuestReservationForm({
         <Spinner size="lg" />
       </div>
     );
+  }
+
+  if (!settings && settingsFailed) {
+    return <StorefrontLoadError t={t} onRetry={() => void loadSettings()} />;
   }
 
   if (!settings?.enabled) {

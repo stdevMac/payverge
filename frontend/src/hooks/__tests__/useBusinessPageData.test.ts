@@ -5,6 +5,7 @@ import React from "react";
 
 import { useBusinessPageData, normalizeExternalPartnerLinks } from "@/hooks/useBusinessPageData";
 import { guestDeliveryApi } from "@/api/delivery";
+import { guestReservationAPI } from "@/api/reservations";
 import { getBusinessGoogleDetails } from "@/api/googleReviews";
 import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { asDollars } from "@/types/money";
@@ -123,6 +124,59 @@ describe("useBusinessPageData — feature tab readiness", () => {
     await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
     expect(result.current.deliverySettingsLoading).toBe(false);
     expect(result.current.reservationSettingsLoading).toBe(false);
+  });
+});
+
+describe("useBusinessPageData — settings request failures", () => {
+  const mockReservations = guestReservationAPI.getSettings as jest.Mock;
+  const render = () =>
+    renderHook(() => useBusinessPageData(1, "biz", "en", false, ""), {
+      wrapper,
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("reports a failure instead of a disabled feature, and recovers on retry", async () => {
+    mockGet.mockRejectedValueOnce(new Error("Network Error"));
+    mockReservations.mockRejectedValueOnce(
+      Object.assign(new Error("busy"), { status: 429 }),
+    );
+    const { result } = render();
+    await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(true);
+    expect(result.current.reservationSettingsFailed).toBe(true);
+
+    mockGet.mockResolvedValueOnce({
+      ...baseSettings,
+      delivery_enabled: true,
+      in_house_delivery_enabled: true,
+    });
+    mockReservations.mockResolvedValueOnce({
+      enabled: true,
+      external_partner_links: [],
+    });
+    act(() => {
+      result.current.retryDeliverySettings();
+      result.current.retryReservationSettings();
+    });
+    await waitFor(() => expect(result.current.deliveryEnabled).toBe(true));
+    await waitFor(() => expect(result.current.reservationsEnabled).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+  });
+
+  it("treats a missing venue feature (404) as disabled, not as a failure", async () => {
+    const missing = Object.assign(new Error("not found"), { status: 404 });
+    mockGet.mockRejectedValueOnce(missing);
+    mockReservations.mockRejectedValueOnce(missing);
+    const { result } = render();
+    await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+    expect(result.current.deliveryEnabled).toBe(false);
+    expect(result.current.reservationsEnabled).toBe(false);
   });
 });
 

@@ -8,6 +8,7 @@ import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { guestReservationAPI, ReservationSettingsDto } from "@/api/reservations";
 import { guestDeliveryApi, DeliverySettingsDto } from "@/api/delivery";
 import { logError } from '@/utils/errorLogger';
+import { getApiErrorStatus } from '@/utils/apiError';
 import { queryKeys } from "@/api/queryKeys";
 import {
   normalizeStorefrontMenuPayload,
@@ -106,6 +107,15 @@ export const normalizeExternalPartnerLinks = (raw: unknown): ExternalPartnerLink
     .slice(0, 5);
 };
 
+/**
+ * The venue has no such feature, as opposed to a request that failed. Only
+ * this may hide a tab; other errors are thrown so React Query retries.
+ */
+const isFeatureAbsent = (error: unknown): boolean => {
+  const status = getApiErrorStatus(error);
+  return status === 403 || status === 404;
+};
+
 interface BusinessPageData {
   menu: MenuCategory[];
   offers: Offer[];
@@ -119,10 +129,15 @@ interface BusinessPageData {
   deliveryPartnerLinks: ExternalPartnerLink[];
   deliverySettings: DeliverySettingsDto | null;
   deliverySettingsLoading: boolean;
+  /** The settings could not be loaded, so whether delivery is on is unknown. */
+  deliverySettingsFailed: boolean;
+  retryDeliverySettings: () => void;
   reservationsEnabled: boolean;
   reservationPartnerLinks: ExternalPartnerLink[];
   reservationSettings: ReservationSettingsDto | null;
   reservationSettingsLoading: boolean;
+  reservationSettingsFailed: boolean;
+  retryReservationSettings: () => void;
   featureTabsReady: boolean;
 }
 
@@ -246,6 +261,8 @@ export function useBusinessPageData(
   const {
     data: deliveryData,
     isLoading: deliverySettingsLoading,
+    isLoadingError: deliverySettingsFailed,
+    refetch: refetchDeliverySettings,
   } = useQuery({
     queryKey: queryKeys.business.deliverySettings(String(businessId)),
     queryFn: async (): Promise<{
@@ -268,6 +285,7 @@ export function useBusinessPageData(
         };
       } catch (error) {
         void logError(error instanceof Error ? error : String(error), 'useBusinessPageData', 'loadDeliverySettings');
+        if (!isFeatureAbsent(error)) throw error;
         return { settings: null, deliveryEnabled: false, deliveryPartnerLinks: [] };
       }
     },
@@ -283,6 +301,8 @@ export function useBusinessPageData(
   const {
     data: reservationData,
     isLoading: reservationSettingsLoading,
+    isLoadingError: reservationSettingsFailed,
+    refetch: refetchReservationSettings,
   } = useQuery({
     queryKey: [...queryKeys.business.reservationSettings(String(businessId)), customUrl],
     queryFn: async (): Promise<{
@@ -299,6 +319,7 @@ export function useBusinessPageData(
         };
       } catch (error) {
         void logError(error instanceof Error ? error : String(error), 'useBusinessPageData', 'loadReservationSettings');
+        if (!isFeatureAbsent(error)) throw error;
         return {
           settings: null,
           reservationsEnabled: false,
@@ -327,10 +348,14 @@ export function useBusinessPageData(
     deliveryPartnerLinks,
     deliverySettings,
     deliverySettingsLoading,
+    deliverySettingsFailed,
+    retryDeliverySettings: () => void refetchDeliverySettings(),
     reservationsEnabled,
     reservationPartnerLinks,
     reservationSettings,
     reservationSettingsLoading,
+    reservationSettingsFailed,
+    retryReservationSettings: () => void refetchReservationSettings(),
     featureTabsReady: !deliverySettingsLoading && !reservationSettingsLoading,
   };
 }

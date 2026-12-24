@@ -9,6 +9,7 @@ import {
 import type { DeliverySettingsDto } from "@/api/delivery";
 import SectionHeader from "./SectionHeader";
 import PartnerLinkRow from "./PartnerLinkRow";
+import StorefrontLoadError from "./StorefrontLoadError";
 import { getSectionPadding } from "./designClasses";
 import { withResolvedIcon, type ExternalPartnerLink } from "./partnerIconResolver";
 import { isGuestFacingDeliveryNote } from "@/lib/deliveryGuestNote";
@@ -20,6 +21,9 @@ interface BusinessDeliveryTabProps {
   deliveryEnabled: boolean;
   deliverySettings?: DeliverySettingsDto | null;
   deliveryLoading?: boolean;
+  /** The delivery settings could not be loaded. */
+  deliveryFailed?: boolean;
+  onRetry?: () => void;
   deliveryPartnerLinks: ExternalPartnerLink[];
   designSettings: any;
   onQuoteReady: (context: GuestDeliveryQuoteContext) => void;
@@ -43,6 +47,8 @@ export default function BusinessDeliveryTab({
   deliveryEnabled,
   deliverySettings,
   deliveryLoading,
+  deliveryFailed = false,
+  onRetry,
   deliveryPartnerLinks,
   designSettings,
   onQuoteReady,
@@ -62,6 +68,16 @@ export default function BusinessDeliveryTab({
           <div className="max-w-6xl mx-auto px-6">
             <p className="text-sm text-gray-600">{t("businessPage.loadingAria")}</p>
           </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (deliveryFailed) {
+    return (
+      <div role="tabpanel" id="tabpanel-delivery" aria-labelledby="tab-delivery" tabIndex={-1}>
+        <section className={`${sectionPadding} relative z-10`}>
+          <StorefrontLoadError t={t} onRetry={onRetry} />
         </section>
       </div>
     );
