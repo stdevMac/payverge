@@ -265,3 +265,23 @@ func TestTimesheetQueueKeepsOldUnresolvedEntries(t *testing.T) {
 		require.Len(t, resp.Data, int(want), query)
 	}
 }
+
+// Cancelling is the third way a taken swap ends: whoever took it is told.
+func TestCancellingATakenSwapTellsTheCoworker(t *testing.T) {
+	do, cleanup := newCoverageTestServer(t, 1, "server", "staff")
+	defer cleanup()
+	g := database.GetDB()
+	require.NoError(t, g.AutoMigrate(&database.User{}, &database.StaffNotification{}))
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	ana, ben := addStaffForNotice(t, "ana"), addStaffForNotice(t, "ben")
+	require.Equal(t, uint(1), ana)
+	start := time.Now().UTC().Add(48 * time.Hour)
+	require.NoError(t, g.Create(&database.Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: &ana, Status: database.ShiftStatusFilled, Published: true, StartsAt: start, EndsAt: start.Add(4 * time.Hour), CreatedByStaffID: 1}).Error)
+	for id, acceptor := range map[uint]*uint{1: &ben, 2: nil} {
+		require.NoError(t, g.Create(&database.ShiftSwapRequest{ID: id, BusinessID: 1, ShiftID: 10, RequestingStaffID: ana, AcceptingStaffID: acceptor, Kind: database.SwapKindSwap, Status: database.SwapStatusPendingApproval}).Error)
+		w := do(http.MethodPost, fmt.Sprintf("/b/1/coverage/%d/cancel", id), map[string]interface{}{"kind": "swap"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	require.Equal(t, []string{"Coverage update|Your coverage request was updated"}, takeNotices(t, ben))
+	require.Empty(t, takeNotices(t, ana))
+}

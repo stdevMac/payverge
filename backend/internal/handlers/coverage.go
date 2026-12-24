@@ -293,6 +293,7 @@ func (h *CoverageHandler) Cancel(c *gin.Context) {
 			return
 		}
 		events.GetHub().PublishJSON(businessID, "shift.swap.decided", gin.H{"swap_id": sw.ID, "shift_id": sw.ShiftID, "status": sw.Status})
+		h.notifyAcceptingStaff(sw)
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": sw})
 	case "open_claim":
 		cl, err := h.db.WithdrawClaim(businessID, reqID, staffID, callerActor(c))
@@ -403,7 +404,7 @@ func (h *CoverageHandler) notifyCoverageOffer(businessID uint, targets []uint, r
 }
 
 // notifyAcceptingStaff tells the coworker who took a swap what was decided: on
-// approval the shift is now theirs, on denial it is not.
+// approval the shift is now theirs, on denial or cancellation it is not.
 func (h *CoverageHandler) notifyAcceptingStaff(sw *database.ShiftSwapRequest) {
 	if sw.AcceptingStaffID == nil {
 		return
