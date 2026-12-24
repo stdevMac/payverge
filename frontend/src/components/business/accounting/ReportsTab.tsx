@@ -41,6 +41,7 @@ function Row({
   currency,
   locale,
   bold,
+  cost,
 }: {
   label: string;
   amount: number;
@@ -49,7 +50,10 @@ function Row({
   currency: string;
   locale: Locale;
   bold?: boolean;
+  /** A cost: more of it is bad news. */
+  cost?: boolean;
 }) {
+  const gain = cost ? -(delta ?? 0) : (delta ?? 0);
   const cls = bold ? "font-semibold text-ink-950" : "text-ink-800";
   return (
     <tr className="border-b border-warm-100 last:border-0">
@@ -65,9 +69,9 @@ function Row({
       {delta != null ? (
         <td
           className={`py-2 text-right text-sm tabular-nums ${
-            delta < 0
+            gain < 0
               ? "text-rose-700"
-              : delta > 0
+              : gain > 0
                 ? "text-emerald-700"
                 : "text-ink-500"
           }`}
@@ -300,6 +304,7 @@ export default function ReportsTab({
                   delta={delta ? Number(delta.cogs) || 0 : null}
                   currency={curCurrency}
                   locale={locale}
+                  cost
                 />
                 <Row
                   label={t("reports.labor")}
@@ -308,6 +313,7 @@ export default function ReportsTab({
                   delta={delta ? Number(delta.labor) || 0 : null}
                   currency={curCurrency}
                   locale={locale}
+                  cost
                 />
                 <Row
                   label={t("reports.opex")}
@@ -316,6 +322,7 @@ export default function ReportsTab({
                   delta={delta ? Number(delta.opex) || 0 : null}
                   currency={curCurrency}
                   locale={locale}
+                  cost
                 />
                 {(cur.opex_by_category || []).map((line) => (
                   <Row
