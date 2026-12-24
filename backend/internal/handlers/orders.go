@@ -587,7 +587,8 @@ func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order
 	return nil
 }
 
-// summarizeOrderItemsForNotification returns the item count and the net
+// summarizeOrderItemsForNotification returns the number of dishes, counted as
+// on the kitchen ticket (no discounts or bundle headers), and the net
 // items subtotal in cents (post-discount: PriceOrderInputsByBusinessID
 // represents an applied offer as its own line with a negative Subtotal, so a
 // plain sum already nets out discounts; bundle-child lines carry Subtotal 0
@@ -598,7 +599,9 @@ func summarizeOrderItemsForNotification(items []database.OrderItem) (int, int64)
 	var itemCount int
 	var subtotalCents int64
 	for _, item := range items {
-		itemCount += item.Quantity
+		if database.IsKitchenOrderItem(item) {
+			itemCount += item.Quantity
+		}
 		subtotalCents += int64(math.Round(item.Subtotal * 100))
 	}
 	return itemCount, subtotalCents

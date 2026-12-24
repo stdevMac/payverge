@@ -172,7 +172,11 @@ func TestEnqueueDeliveryTelegramOrderCreatedUsesBillTotalCents(t *testing.T) {
 		Subtotal:    1200,
 		TotalAmount: 2516, // items + fee + tip + tax/service, already cents
 	}
-	items := []database.OrderItem{{Quantity: 1, Subtotal: 12.00}}
+	items := []database.OrderItem{
+		{Quantity: 1, Subtotal: 13.00},
+		// The offer is a line of its own, but not something to prepare.
+		{ItemType: OrderItemTypeDiscount, Quantity: 1, Subtotal: -1.00},
+	}
 
 	require.NoError(t, enqueueDeliveryTelegramOrderCreatedTx(db, order, bill, business, items))
 

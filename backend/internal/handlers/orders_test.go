@@ -382,6 +382,18 @@ func TestEnqueueTelegramOrderCreatedNotificationTx_UsesItemsPlusTaxAndServiceFee
 	assert.NotEqual(t, float64(bill.TotalAmount), row.Payload["total_cents"], "must not echo the bill's stale pre-approval total")
 }
 
+// A discounted combo is its dishes: not the header, and not the offer.
+func TestSummarizeOrderItemsForNotification_CountsDishes(t *testing.T) {
+	count, subtotalCents := summarizeOrderItemsForNotification([]database.OrderItem{
+		{MenuItemName: "Combo", ItemType: services.OrderItemTypeBundle, Quantity: 1, Subtotal: 30},
+		{MenuItemName: "Pizza", ItemType: services.OrderItemTypeBundleItem, Quantity: 1},
+		{MenuItemName: "Beer", ItemType: services.OrderItemTypeBundleItem, Quantity: 2},
+		{MenuItemName: "Happy hour", ItemType: services.OrderItemTypeDiscount, Quantity: 1, Subtotal: -5},
+	})
+	assert.Equal(t, 3, count)
+	assert.EqualValues(t, 2500, subtotalCents)
+}
+
 func TestCreateOrder_InvalidBusinessID(t *testing.T) {
 	setupHandlerTestDB(t)
 

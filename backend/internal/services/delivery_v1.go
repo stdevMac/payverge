@@ -857,7 +857,9 @@ func isDuplicateKeyError(err error) bool {
 func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bill database.Bill, business *database.Business, items []database.OrderItem) error {
 	var itemCount int
 	for _, item := range items {
-		itemCount += item.Quantity
+		if database.IsKitchenOrderItem(item) {
+			itemCount += item.Quantity
+		}
 	}
 	// Bill.TotalAmount is already canonical cents (items + tax/service +
 	// delivery fee + driver tip + platform fee). The shared Telegram template
