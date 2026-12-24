@@ -30,8 +30,10 @@ func TestBillAndReceipt_ExplainTheLoyaltyDiscount(t *testing.T) {
 	redeemed := plain
 	redeemed.LoyaltyDiscount, redeemed.Total = 10, 40
 	render := map[string]func(BillInput) (string, error){
-		"bill":    func(in BillInput) (string, error) { return Bill(in, 80) },
-		"receipt": func(in BillInput) (string, error) { return Receipt(ReceiptInput{BillInput: in, TotalPaid: in.Total}, 80) },
+		"bill": func(in BillInput) (string, error) { return Bill(in, 80) },
+		"receipt": func(in BillInput) (string, error) {
+			return Receipt(ReceiptInput{BillInput: in, TotalPaid: in.Total}, 80)
+		},
 	}
 	for name, f := range render {
 		without, err := f(plain)

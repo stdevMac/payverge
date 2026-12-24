@@ -413,6 +413,9 @@ func TestQueue_BrowserLease_ExpiredReclaim(t *testing.T) {
 	if recovered.ClaimedBy == nil || *recovered.ClaimedBy != "survivor" {
 		t.Fatalf("expected claimed_by=survivor, got %v", recovered.ClaimedBy)
 	}
+	if recovered.AttemptCount != 1 {
+		t.Fatalf("the lost station may have printed it: want 1 attempt, got %d", recovered.AttemptCount)
+	}
 }
 
 func TestQueue_BrowserLease_RetryAndFail(t *testing.T) {

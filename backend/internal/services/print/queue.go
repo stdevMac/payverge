@@ -550,6 +550,9 @@ func (q *Queue) FailBrowserJob(ctx context.Context, jobID uint, clientID string,
 
 // ReclaimExpiredBrowserLeases returns printing browser jobs whose lease has
 // expired back to routed so another tab can claim them. Clears claim fields.
+// The attempt counts because the ticket may already be on paper: the station
+// went silent before it could say so (see database.KitchenMayHaveTicket).
+// Browser claims ignore max_attempts, so this never uses a job up.
 // Returns the number of jobs reclaimed.
 func (q *Queue) ReclaimExpiredBrowserLeases(ctx context.Context, now time.Time) (int64, error) {
 	// Only reclaim rows that are on browser printers (or already have a
@@ -569,6 +572,8 @@ func (q *Queue) ReclaimExpiredBrowserLeases(ctx context.Context, now time.Time) 
 			"claimed_by":       nil,
 			"lease_expires_at": nil,
 			"presented_at":     nil,
+			"attempt_count":    gorm.Expr("attempt_count + 1"),
+			"retries":          gorm.Expr("attempt_count + 1"),
 			"last_error":       "reclaimed: browser lease expired",
 			"updated_at":       now,
 		})
@@ -579,6 +584,37 @@ func (q *Queue) ReclaimExpiredBrowserLeases(ctx context.Context, now time.Time) 
 		metrics.PrintBrowserExpiredLeases.Add(float64(res.RowsAffected))
 	}
 	return res.RowsAffected, nil
+}
+
+// ReleaseFromDisabledPrinters takes the jobs that wait on a disabled printer off
+// it, so that the retry worker routes them to another one. A job a station is
+// printing right now stays, until its lease runs out: that station is gone, and
+// the attempt counts as in ReclaimExpiredBrowserLeases. A printerID of 0 covers
+// every disabled printer. Returns the number of jobs released.
+func (q *Queue) ReleaseFromDisabledPrinters(ctx context.Context, printerID uint, now time.Time) (int64, error) {
+	disabled := q.db.Model(&database.Printer{}).Select("id").Where("enabled = ?", false)
+	if printerID > 0 {
+		disabled = disabled.Where("id = ?", printerID)
+	}
+	attempts := gorm.Expr("attempt_count + CASE WHEN status = ? THEN 1 ELSE 0 END", database.PrintJobStatusPrinting)
+	res := q.db.WithContext(ctx).Model(&database.PrintJob{}).
+		Where("status = ? OR (status = ? AND claimed_by IS NOT NULL AND lease_expires_at < ?)",
+			database.PrintJobStatusRouted, database.PrintJobStatusPrinting, now).
+		Where("printer_id IN (?)", disabled).
+		Updates(map[string]interface{}{
+			"status":           database.PrintJobStatusPending,
+			"printer_id":       nil,
+			"payload_html":     nil,
+			"claimed_by":       nil,
+			"lease_expires_at": nil,
+			"presented_at":     nil,
+			"attempt_count":    attempts,
+			"retries":          attempts,
+			"next_attempt_at":  now,
+			"last_error":       "the printer was disabled",
+			"updated_at":       now,
+		})
+	return res.RowsAffected, res.Error
 }
 
 // browserLeaseMutationError distinguishes "wrong owner / wrong state" from

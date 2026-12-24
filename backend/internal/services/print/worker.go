@@ -174,6 +174,15 @@ func (w *RetryWorker) RunOnce(ctx context.Context) (processed int, err error) {
 		}
 	}
 
+	// Disabling a printer releases its jobs at once. This also covers jobs routed
+	// to it at that very moment, a station that vanished while printing, and
+	// jobs from before an upgrade.
+	if n, dErr := w.queue.ReleaseFromDisabledPrinters(ctx, 0, time.Now()); dErr != nil {
+		log.Printf("[print-retry] release jobs of disabled printers error: %v", dErr)
+	} else if n > 0 {
+		log.Printf("[print-retry] released %d job(s) from disabled printers", n)
+	}
+
 	waiting, wErr := w.queue.WaitingForPrinter(ctx, time.Now(), w.batch)
 	if wErr != nil {
 		log.Printf("[print-retry] list jobs without a printer error: %v", wErr)
