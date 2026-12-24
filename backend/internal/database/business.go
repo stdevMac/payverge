@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/txhash"
@@ -5157,7 +5158,7 @@ func isGeneratedCounterName(name string, counterNumber int) bool {
 		return false
 	}
 	prefix := strings.TrimSuffix(name, suffix)
-	if prefix == "" || len(prefix) > counterPrefixMaxLen {
+	if prefix == "" || utf8.RuneCountInString(prefix) > counterPrefixMaxLen {
 		return false
 	}
 	if strings.ContainsAny(prefix, " \t\n\r") {
