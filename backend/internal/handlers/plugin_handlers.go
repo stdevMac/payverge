@@ -393,16 +393,12 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 	if err != nil {
 		return nil, err
 	}
-	if incoming != nil && pluginAccountChanged(pluginName, incoming, existing) {
-		// The signing secret belongs to the previous account and would reject
+	if pluginName == "stripe" && stripeAccountChanged(incoming, existing) {
+		// The signing secrets belong to the previous account and would reject
 		// every webhook of the new one.
 		for _, key := range []string{"webhook_secret", "webhook_secret_previous"} {
-			submitted := stringFromConfigMap(incoming, key)
-			if pluginName == "stripe" && submitted == maskedSecretValue {
-				submitted = ""
+			if submitted := stringFromConfigMap(incoming, key); submitted == "" || submitted == maskedSecretValue {
 				delete(incoming, key)
-			}
-			if submitted == "" {
 				delete(existing, key)
 			}
 		}
@@ -410,23 +406,14 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 	return restoreMaskedSecrets(incoming, existing), nil
 }
 
-// pluginAccountChanged reports a save that replaces both the secret and the
-// public key: another provider account, or a move from test to live keys. A
-// rolled secret keeps its public key.
-func pluginAccountChanged(pluginName string, incoming, existing map[string]interface{}) bool {
-	var secretKey, publicKey string
-	switch pluginName {
-	case "stripe":
-		secretKey, publicKey = "secret_key", "publishable_key"
-	case "mercadopago":
-		secretKey, publicKey = "access_token", "public_key"
-	default:
-		return false
-	}
-	secret := stringFromConfigMap(incoming, secretKey)
-	public := stringFromConfigMap(incoming, publicKey)
-	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, secretKey) &&
-		public != "" && public != stringFromConfigMap(existing, publicKey)
+// stripeAccountChanged reports a save that replaces both the secret and the
+// publishable key: another Stripe account, or a move from test to live keys. A
+// rolled secret key keeps its publishable key.
+func stripeAccountChanged(incoming, existing map[string]interface{}) bool {
+	secret := stringFromConfigMap(incoming, "secret_key")
+	publishable := stringFromConfigMap(incoming, "publishable_key")
+	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, "secret_key") &&
+		publishable != "" && publishable != stringFromConfigMap(existing, "publishable_key")
 }
 
 func (ph *PluginHandlers) validatePluginConfiguration(pluginName string, config map[string]interface{}) error {
