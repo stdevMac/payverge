@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@nextui-org/react";
 import { Coffee, ExternalLink, Play, Square } from "lucide-react";
@@ -12,6 +12,7 @@ import { localDateKey } from "@/lib/localDate";
 import type { StaffData } from "@/utils/staffAuth";
 import { resolveStaffTabs } from "@/constants/staffTabAccess";
 import { useStaffPermissions } from "@/hooks/useStaffPermissions";
+import { businessDateKey } from "@/utils/businessTime";
 
 export interface TodayCardLabels {
   title: string;
@@ -43,6 +44,8 @@ export interface TodayCardProps {
   labels: TodayCardLabels;
   /** Display locale for Intl time formatting (not a translated string). */
   locale: string;
+  /** The venue's timezone; the device's when unknown. */
+  timeZone?: string;
 }
 
 // Break presets a server can punch in one tap. Pure minutes — no money.
@@ -69,7 +72,7 @@ function formatHoursMinutes(totalMinutes: number, labels: TodayCardLabels): stri
   return parts.join(" ");
 }
 
-export default function TodayCard({ staff, labels, locale }: TodayCardProps) {
+export default function TodayCard({ staff, labels, locale, timeZone }: TodayCardProps) {
   const businessId = String(staff.business_id);
   const queryClient = useQueryClient();
   const mineKey = queryKeys.timesheet.mine(businessId, staff.id);
@@ -166,24 +169,30 @@ export default function TodayCard({ staff, labels, locale }: TodayCardProps) {
     ? new Intl.DateTimeFormat(intlLocaleFor(locale), {
         hour: "numeric",
         minute: "2-digit",
+        timeZone,
       }).format(new Date(openEntry.clock_in_at))
     : "";
 
-  const todayKey = localDateKey(new Date(now));
+  const dayKey = useCallback(
+    (at: string | number) =>
+      timeZone ? businessDateKey(at, timeZone) : localDateKey(new Date(at)),
+    [timeZone],
+  );
+  const todayKey = dayKey(now);
   const workedTodayMinutes = useMemo(() => {
     return entries.reduce((sum, e) => {
-      if (localDateKey(new Date(e.clock_in_at)) !== todayKey) return sum;
+      if (dayKey(e.clock_in_at) !== todayKey) return sum;
       if (e.status === "open") {
         const liveMinutes = Math.floor((now - new Date(e.clock_in_at).getTime()) / 60000);
         return sum + Math.max(0, liveMinutes - Math.max(0, e.break_minutes || 0));
       }
       return sum + Math.max(0, e.worked_minutes || 0);
     }, 0);
-  }, [entries, now, todayKey]);
+  }, [entries, now, todayKey, dayKey]);
 
   const hasTodayEntry = useMemo(
-    () => entries.some((e) => localDateKey(new Date(e.clock_in_at)) === todayKey),
-    [entries, todayKey],
+    () => entries.some((e) => dayKey(e.clock_in_at) === todayKey),
+    [entries, todayKey, dayKey],
   );
 
   const busy =

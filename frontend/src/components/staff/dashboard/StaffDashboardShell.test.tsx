@@ -230,6 +230,18 @@ describe("StaffDashboardShell deep-link resolution", () => {
     expect(mockRecordDashboardVisit).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves room for the fixed site header and starts every tab at its top", async () => {
+    const scrollTo = jest.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const { container } = wrap(<StaffDashboardShell />);
+    // The header is 56px high, 64px from md on.
+    expect(container.firstElementChild).toHaveClass("pt-20");
+    scrollTo.mockClear();
+    fireEvent.click(screen.getAllByRole("button", { name: /chat/i })[0]);
+    expect(await screen.findByTestId("chat-view")).toBeInTheDocument();
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
+  });
+
   it("renders the schedule tab when ?tab=schedule", () => {
     mockSearchParams = new URLSearchParams({ tab: "schedule" });
     wrap(<StaffDashboardShell />);

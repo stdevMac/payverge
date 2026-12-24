@@ -7,6 +7,7 @@ import { SkeletonList } from "@/components/ui/skeletons";
 import { localDateKey } from "@/lib/localDate";
 import { rejectionReason } from "@/utils/timeEntryNote";
 import StaffLoadError from "./StaffLoadError";
+import { useVenueTimeZone } from "@/hooks/useVenueTimeZone";
 
 interface HoursHistoryLabels {
   title: string;
@@ -46,6 +47,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
     queryFn: () => timeclockApi.listMineRange(businessId, fmt(from), fmt(to)),
   });
   const { data, isLoading } = hoursQuery;
+  const timeZone = useVenueTimeZone(businessId);
 
   const weeks = useMemo(() => {
     const byWeek = new Map<string, { entries: TimeEntry[]; minutes: number }>();
@@ -93,7 +95,9 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
                     className="flex items-start justify-between gap-3 text-sm text-gray-700"
                   >
                     <span className="min-w-0">
-                      {new Date(e.clock_in_at).toLocaleDateString(locale)}
+                      {new Date(e.clock_in_at).toLocaleDateString(locale, {
+                        timeZone,
+                      })}
                       {e.status === "rejected" && rejectionReason(e.note) ? (
                         <span className="block break-words text-xs text-ink-500">
                           {rejectionReason(e.note)}

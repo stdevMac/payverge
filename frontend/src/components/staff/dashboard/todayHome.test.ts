@@ -39,6 +39,13 @@ const atLocal = (y: number, mo: number, d: number, h: number, mi = 0) =>
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe("calendarDayDelta", () => {
+  it("counts the venue's days when its zone is given", () => {
+    const evening = Date.parse("2026-06-30T09:00:00Z"); // 23:00 on Kiritimati
+    const later = Date.parse("2026-06-30T11:00:00Z"); // 01:00 the next day
+    expect(calendarDayDelta(later, evening, "Pacific/Kiritimati")).toBe(1);
+    expect(calendarDayDelta(later, evening, "UTC")).toBe(0);
+  });
+
   it("is 0 for the same local day regardless of clock time", () => {
     expect(calendarDayDelta(atLocal(2026, 5, 29, 23), NOW)).toBe(0);
     expect(calendarDayDelta(atLocal(2026, 5, 29, 0, 5), NOW)).toBe(0);

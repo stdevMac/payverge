@@ -51,6 +51,7 @@ import HoursHistory from "./HoursHistory";
 import { usePushSubscription } from "@/hooks/usePushSubscription";
 import { usePwaInstall } from "@/providers/PwaInstallProvider";
 import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
+import { useVenueTimeZone } from "@/hooks/useVenueTimeZone";
 
 export default function StaffDashboardShell() {
   const router = useRouter();
@@ -81,6 +82,10 @@ export default function StaffDashboardShell() {
     setMoreSection(section);
     setTab("more");
   }, []);
+  // Each tab and section starts at its top, not where the last one was scrolled.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, moreSection]);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -315,7 +320,7 @@ export default function StaffDashboardShell() {
   );
 
   return (
-    <div className="mx-auto min-h-screen max-w-md px-4 pb-24 pt-4 md:max-w-2xl md:pb-8">
+    <div className="mx-auto min-h-screen max-w-md px-4 pb-24 pt-20 md:max-w-2xl md:pb-8">
       <DashboardPwaRecorder
         ready={Boolean(isInitialized && !isLoading && isStaffUser && staffData)}
       />
@@ -771,6 +776,7 @@ function CoverageSection({
   const businessId = String(staff.business_id);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const timeZone = useVenueTimeZone(businessId);
 
   const openKey = queryKeys.coverage.open(businessId);
   const mineKey = queryKeys.coverage.mine(businessId, staff.id);
@@ -861,10 +867,11 @@ function CoverageSection({
         weekday: "short",
         hour: "numeric",
         minute: "2-digit",
+        timeZone,
       });
       return `${fmt.format(new Date(startsAt))} – ${fmt.format(new Date(endsAt))}`;
     },
-    [locale],
+    [locale, timeZone],
   );
 
   // A failed refresh keeps showing the lists already on screen.

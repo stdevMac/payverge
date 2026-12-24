@@ -132,12 +132,13 @@ export default function StaffTodayHome({
     retry: false,
   });
   const weekStartDay = resolveWeekStartDay(settingsQuery.data?.week_start_day);
+  const venueTimeZone = settingsQuery.data?.timezone || undefined;
   // This week + next week cover the "next shift" horizon; a shift further out
   // isn't next-shift urgency. Keys match the operator builder + MyScheduleView
   // exactly so the cache is shared, not duplicated.
   const thisWeekKey = useMemo(
-    () => weekStartKey(new Date(), weekStartDay),
-    [weekStartDay],
+    () => weekStartKey(new Date(), weekStartDay, venueTimeZone),
+    [weekStartDay, venueTimeZone],
   );
   const nextWeekKey = useMemo(() => shiftWeekKey(thisWeekKey, 1), [thisWeekKey]);
   const thisWeekQueryKey = queryKeys.schedule.week(businessId, thisWeekKey);
@@ -258,8 +259,9 @@ export default function StaffTodayHome({
       new Intl.DateTimeFormat(intlLocale, {
         hour: "numeric",
         minute: "2-digit",
+        timeZone: venueTimeZone,
       }).format(new Date(iso)),
-    [intlLocale],
+    [intlLocale, venueTimeZone],
   );
   const formatRange = useCallback(
     (shift: Shift) => `${formatTime(shift.starts_at)} – ${formatTime(shift.ends_at)}`,
@@ -271,8 +273,9 @@ export default function StaffTodayHome({
         weekday: "long",
         month: "short",
         day: "numeric",
+        timeZone: venueTimeZone,
       }).format(new Date(iso)),
-    [intlLocale],
+    [intlLocale, venueTimeZone],
   );
 
   // The single "when" phrase for the next-shift hero: in-progress > minute
@@ -285,7 +288,7 @@ export default function StaffTodayHome({
       if (mins < 60) {
         return labels.startsInMinutes.replace("{minutes}", String(Math.max(0, mins)));
       }
-      const delta = calendarDayDelta(startMs, now);
+      const delta = calendarDayDelta(startMs, now, venueTimeZone);
       if (delta === 0) {
         return labels.startsInHours
           .replace("{hours}", String(Math.floor(mins / 60)))
@@ -296,7 +299,7 @@ export default function StaffTodayHome({
       }
       return formatDay(shift.starts_at);
     },
-    [now, labels, formatTime, formatDay],
+    [now, labels, formatTime, formatDay, venueTimeZone],
   );
 
   const scheduleLoading =
@@ -312,7 +315,6 @@ export default function StaffTodayHome({
   const pending = pendingRequestSummary(mineQuery.data ?? null, timeOffQuery.data ?? []);
   const openShifts = openQuery.data?.open_shifts ?? [];
   const claimedShiftIds = pendingClaimShiftIds(mineQuery.data ?? null);
-  const venueTimeZone = settingsQuery.data?.timezone;
   const todayRuns = todayChecklistRuns(
     runsQuery.data ?? [],
     venueTimeZone
@@ -332,7 +334,12 @@ export default function StaffTodayHome({
           out, take a break") sits above the fold on phones. TodayCard is already
           state-aware: clocked-out surfaces a primary "Clock in"; clocked-in shows
           the running elapsed timer with break / clock-out controls. */}
-      <TodayCard staff={staff} locale={locale} labels={clockLabels} />
+      <TodayCard
+        staff={staff}
+        locale={locale}
+        labels={clockLabels}
+        timeZone={venueTimeZone}
+      />
 
       {/* Next shift — a secondary card now. Answers "when am I next in?" but no
           longer buries the clock-in action below the fold. Always present (with a

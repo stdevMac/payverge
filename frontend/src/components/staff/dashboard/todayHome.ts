@@ -22,11 +22,20 @@ function localMidnight(atMs: number): number {
 }
 
 /**
- * Whole-calendar-day delta between two instants in local time: 0 = same day,
+ * Whole-calendar-day delta between two instants, in the venue's zone when it is
+ * given and in local time otherwise: 0 = same day,
  * 1 = tomorrow, -1 = yesterday. Rounds so a DST hour shift never bleeds into an
  * off-by-one. Drives the "Today / Tomorrow / <weekday>" bucketing.
  */
-export function calendarDayDelta(atMs: number, nowMs: number): number {
+export function calendarDayDelta(
+  atMs: number,
+  nowMs: number,
+  timeZone?: string,
+): number {
+  if (timeZone) {
+    const day = (at: number) => Date.parse(businessDateKey(at, timeZone));
+    return Math.round((day(atMs) - day(nowMs)) / 86_400_000);
+  }
   return Math.round((localMidnight(atMs) - localMidnight(nowMs)) / 86_400_000);
 }
 
