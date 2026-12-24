@@ -33,6 +33,10 @@
 #                                        unset (payverge.caddy)
 {
 	{$CADDY_ACME_EMAIL_OPTION}
+	# Clients send no server name for an IP address (DOMAIN=192.168.1.50), and
+	# Caddy sees its container address, not that one. Without a name to fall
+	# back to it would refuse every TLS handshake.
+	default_sni "{$DOMAIN}"
 
 	servers {
 		timeouts {

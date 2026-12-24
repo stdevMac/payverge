@@ -229,6 +229,18 @@ func TestDeployCaddyHSTSIsOperatorControlled(t *testing.T) {
 	}
 }
 
+// DOMAIN may be an IP address, and clients send no SNI for one: without
+// default_sni Caddy has no certificate for them. Quoted, any DOMAIN value stays
+// one token. The edge harness proves it with a real handshake.
+func TestDeployCaddyAnswersClientsWithoutSNI(t *testing.T) {
+	if !strings.Contains(readRepoFile(t, "deploy", "Caddyfile"), "\n\tdefault_sni \"{$DOMAIN}\"\n") {
+		t.Error("deploy/Caddyfile must set default_sni to DOMAIN")
+	}
+	if !strings.Contains(readRepoFile(t, "scripts", "ci", "deploy-caddy-edge_test.sh"), "DOMAIN=192.0.2.10 must answer a client that sends no SNI") {
+		t.Error("the Caddy edge test must cover DOMAIN as an IP address")
+	}
+}
+
 func TestDeployCaddyEdgeHarnessCoversAntiSpoofing(t *testing.T) {
 	script := readRepoFile(t, "scripts", "ci", "deploy-caddy-edge_test.sh")
 	for _, required := range []string{"CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "cf=[] real=[] fwd=[]", "trusted_proxies_strict", "198.51.100.20", "strict-transport-security: max-age=31536000", "413", "CADDY_IMAGE", "Caddyfile.cloudflare", "caddy validate"} {
