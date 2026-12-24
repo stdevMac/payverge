@@ -1659,6 +1659,8 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 		Select(
 			"id",
 			"business_id",
+			"table_id",
+			"counter_id",
 			"bill_number",
 			"total_amount",
 			"paid_amount",
@@ -1937,7 +1939,7 @@ func guardCryptoTip(c *gin.Context, bill *database.Bill, tipCents int64) bool {
 // no longer accept payment. USDC transfers are irreversible, so no signed
 // quote may be minted for a dead bill: (1) the bill itself is terminal
 // (paid/closed/voided), or (2) the bill belongs to a delivery order that is
-// cancelled/failed, or whose prepay payment window has already lapsed even if
+// cancelled/failed (unless it is a table's or counter's check), or whose prepay payment window has already lapsed even if
 // the expiry sweeper has not cancelled it yet (delivery_lifecycle.go sweep).
 // The delivery check is a single indexed lookup on delivery_orders.bill_id
 // projecting only status + payment_expires_at — never the full aggregate.
@@ -1973,6 +1975,9 @@ func (h *PaymentHandler) guardCryptoQuoteBillPayable(c *gin.Context, bill *datab
 	link := links[0]
 	switch {
 	case link.Status == database.DeliveryStatusCancelled || link.Status == database.DeliveryStatusFailed:
+		if bill.AtTableOrCounter() {
+			return true // the check goes on without the delivery
+		}
 		server.RespondWithError(c, http.StatusConflict, "payment_failed",
 			"This delivery order has been cancelled and can no longer be paid")
 		return false

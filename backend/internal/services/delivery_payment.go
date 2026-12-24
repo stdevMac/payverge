@@ -39,11 +39,13 @@ func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
 		// settlement, not refund review.
 		if delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed {
 			var bill database.Bill
-			if err := tx.Select("id", "bill_number", "business_id", "status", "paid_amount", "total_amount").
+			if err := tx.Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
 				First(&bill, delivery.BillID).Error; err != nil {
 				return err
 			}
-			if bill.PaidAmount > 0 {
+			// A table's check no longer charges the delivery, so paying it is
+			// normal unless more came in than it asks for.
+			if bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount) {
 				refundReviewBill = &bill
 			}
 			return errDeliveryPaymentNoop

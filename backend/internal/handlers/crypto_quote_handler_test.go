@@ -221,6 +221,23 @@ func TestIssueCryptoQuote_RejectsFailedDeliveryOrder(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 }
 
+// A table's check goes on without a delivery that was called off.
+func TestIssueCryptoQuote_AllowsTableCheckWithCancelledDelivery(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "quote-del-table", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 50)
+	require.NoError(t, database.GetDB().Model(bill).Update("table_id", 7).Error)
+	createRegressionDeliveryOrder(t, business.ID, bill.ID, database.DeliveryStatusCancelled, nil)
+
+	w := performPaymentRegressionRequest(t, newCryptoQuoteRegressionRouter(t), http.MethodPost,
+		fmt.Sprintf("/guest/bill/%s/crypto-quote", bill.PublicToken),
+		map[string]any{"amount_paid": 50.0, "tip_amount": 0.0})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
 func TestIssueCryptoQuote_RejectsExpiredDeliveryPaymentWindow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")

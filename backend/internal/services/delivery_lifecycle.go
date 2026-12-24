@@ -262,7 +262,8 @@ var errExpiredButPaid = errors.New("delivery expiry: bill is paid — reconcile 
 
 // cancelDeliveryLinked is the single termination path: delivery terminal
 // (written ONCE — no UnassignDriver resurrection), driver released, order
-// cancelled (inventory restored if it was approved), unpaid bill closed.
+// cancelled (inventory restored if it was approved), unpaid bill closed. The
+// check of a table or counter only loses the delivery's fee and driver tip.
 // kind ∈ {"rejected","cancelled","expired","failed"} — selects the guest email
 // copy and the status-history note. terminalStatus is the final delivery status
 // to write: DeliveryStatusCancelled for cancel/reject/expiry, or
@@ -291,7 +292,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		if pre.BillID != 0 {
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Select("id", "bill_number", "business_id", "status", "paid_amount", "total_amount").
+				Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
+					"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents").
 				First(&bill, pre.BillID).Error
 			if err == nil {
 				haveBill = true
@@ -305,6 +307,10 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		if delivery.Status.IsTerminal() {
 			alreadyTerminal = true
 			return nil // idempotent — exit early, no writes
+		}
+		if delivery.BillID != pre.BillID {
+			// A table merge moved the delivery while this waited for the bill.
+			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
 		}
 
 		// Expiry-specific guard: re-verify under the bill lock that the bill is
@@ -336,6 +342,11 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		if driverID != nil {
 			if err := releaseDriverTx(tx, *driverID, deliveryID); err != nil {
+				return err
+			}
+		}
+		if haveBill && bill.AtTableOrCounter() {
+			if err := database.DropDeliveryChargesTx(tx, &bill, &delivery, actor); err != nil {
 				return err
 			}
 		}
@@ -381,7 +392,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 	// bill is closed; a bill carrying ANY guest money is left alone and flagged
 	// for refund review instead (DEL-PAY-03) — money records are never silently
 	// stranded on a cancelled/failed delivery, and refunds are manual by design.
-	if haveBill && bill.Status == database.BillStatusOpen && bill.PaidAmount == 0 {
+	// The check of a table or counter stays open: its guests still owe their food.
+	if haveBill && !bill.AtTableOrCounter() && bill.Status == database.BillStatusOpen && bill.PaidAmount == 0 {
 		remaining := bill.TotalAmount - bill.PaidAmount
 		var closeErr error
 		if remaining > 0 {

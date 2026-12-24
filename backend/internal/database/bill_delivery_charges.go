@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -41,4 +42,38 @@ func ApplyBillTotals(tx *gorm.DB, bill *Bill, items []BillItem, business *Busine
 	applyBillTotals(bill, items, business)
 	bill.TotalAmount += charges
 	return nil
+}
+
+// DropDeliveryChargesTx takes the fee and driver tip of a delivery off the total
+// of the unpaid bill it was charged on. The delivery must already be saved as
+// cancelled or failed, and the caller must hold the bill's row lock.
+func DropDeliveryChargesTx(tx *gorm.DB, bill *Bill, delivery *DeliveryOrder, actor string) error {
+	if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial {
+		return nil
+	}
+	live, err := BillDeliveryChargesTx(tx, bill)
+	if err != nil {
+		return err
+	}
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	extra := bill.TotalAmount - NetBillTotalCents(gross, bill.LoyaltyDiscountCents)
+	charged := min(delivery.DeliveryFee+delivery.DriverTip, extra-live)
+	if charged <= 0 {
+		return nil
+	}
+	before, now := bill.TotalAmount, time.Now()
+	bill.TotalAmount -= charged
+	if err := tx.Model(&Bill{}).Where("id = ?", bill.ID).
+		Updates(map[string]interface{}{"total_amount": bill.TotalAmount, "updated_at": now}).Error; err != nil {
+		return fmt.Errorf("failed to take delivery charges off bill: %w", err)
+	}
+	return tx.Create(&BillHistoryEvent{
+		BillID: bill.ID, BusinessID: bill.BusinessID, EventType: BillHistoryEventBillUpdated,
+		Actor: actor, Reason: "Delivery called off",
+		Details: map[string]interface{}{
+			"source": "delivery_called_off", "delivery_id": delivery.ID,
+			"total_before": before, "total_after": bill.TotalAmount,
+		},
+		CreatedAt: now,
+	}).Error
 }

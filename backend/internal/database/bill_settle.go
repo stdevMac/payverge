@@ -264,6 +264,12 @@ func billCanBeOfDelivery(bill *Bill) bool {
 	return bill.TableID == 0 && bill.CounterID == nil
 }
 
+// AtTableOrCounter tells a check that guests sit at, which outlives a delivery
+// sent from it, from the bill of a delivery.
+func (b *Bill) AtTableOrCounter() bool {
+	return !billCanBeOfDelivery(b)
+}
+
 // billWithoutOrdersTx returns the bill with the lines and totals it has without
 // those orders, and false when that is the bill as it is. Order 0 stands for
 // the lines of no order. The fee and driver tip of a cancelled or failed
