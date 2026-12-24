@@ -6,6 +6,13 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0](https://github.com/stdevMac/payverge/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* second fix round across payments, invoices, kitchen, floor, staff and self-hosting for 1.2.0 ([#122](https://github.com/stdevMac/payverge/issues/122)) ([e52a437](https://github.com/stdevMac/payverge/commit/e52a437542d852155bbe8173b8d6a10824543f9e))
+
 ## [Unreleased]
 
 This release fixes several hundred problems, big and small, found in a review of the
