@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -837,40 +838,117 @@ func marketingHaystackHitsUnsellable(
 	bundles []database.Bundle,
 	offers []database.Offer,
 ) bool {
-	haystack = strings.TrimSpace(haystack)
+	haystack = norm.NFC.String(strings.TrimSpace(haystack))
 	if haystack == "" || len(hidden) == 0 {
 		return false
 	}
+	var itemNames, bundleNames, offerNames []string
+	var blockedItems, blockedBundles, blockedOffers []string
+	text := marketingUnsellableText{full: haystack}
 	for _, category := range categories {
 		for _, item := range category.Items {
+			itemNames = append(itemNames, item.Name)
 			id := strings.TrimSpace(item.ID)
 			if !hidden[id] {
+				text.addSellable(item.Name)
 				continue
 			}
-			if marketingNameMentioned(haystack, item.Name) || marketingNameMentioned(haystack, id) {
+			if marketingLineIs(haystack, id) {
 				return true
 			}
+			blockedItems = append(blockedItems, item.Name)
 		}
 	}
 	for _, bundle := range bundles {
+		bundleNames = append(bundleNames, bundle.Name)
 		if len(filterBundlesByHiddenItems([]database.Bundle{bundle}, hidden)) != 0 {
+			text.addSellable(bundle.Name)
 			continue
 		}
-		if marketingNameMentioned(haystack, bundle.Name) ||
-			marketingNameMentioned(haystack, fmt.Sprintf("%d", bundle.ID)) {
+		if marketingLineIs(haystack, fmt.Sprintf("%d", bundle.ID)) {
+			return true
+		}
+		blockedBundles = append(blockedBundles, bundle.Name)
+	}
+	for _, offer := range offers {
+		offerNames = append(offerNames, offer.Name)
+		if offerTargetsHiddenMenuItem(offer, hidden) {
+			blockedOffers = append(blockedOffers, offer.Name)
+		}
+	}
+	for _, name := range blockedItems {
+		if text.mentions(name, itemNames) {
 			return true
 		}
 	}
-	for _, offer := range offers {
-		name := strings.TrimSpace(offer.Name)
-		if name == "" || !marketingNameMentioned(haystack, name) {
-			continue
+	for _, name := range blockedBundles {
+		if text.mentions(name, itemNames, bundleNames) {
+			return true
 		}
-		if offerTargetsHiddenMenuItem(offer, hidden) {
+	}
+	for _, name := range blockedOffers {
+		if text.mentions(name, itemNames, offerNames) {
 			return true
 		}
 	}
 	return false
+}
+
+// marketingUnsellableText is a caption (or caption request) with the names of
+// dishes and bundles on sale that it mentions. Those names are never a mention
+// of a sold-out dish that shares words with them.
+type marketingUnsellableText struct {
+	full     string
+	sellable []string
+}
+
+func (t *marketingUnsellableText) addSellable(name string) {
+	name = norm.NFC.String(strings.TrimSpace(name))
+	if key := marketingFoldedAlnum(name); key != "" && strings.Contains(marketingFoldedAlnum(t.full), key) {
+		t.sellable = append(t.sellable, name)
+	}
+}
+
+// without blanks the sellable names that keep accepts, longest first.
+func (t *marketingUnsellableText) without(keep func(key string) bool) string {
+	names := slices.Clone(t.sellable)
+	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
+	text := t.full
+	for _, name := range names {
+		if !keep(marketingFoldedAlnum(name)) {
+			continue
+		}
+		re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(name) + `($|[^\p{L}\p{N}])`)
+		// The 0 keeps the words on both sides from reading as one name.
+		text = re.ReplaceAllString(text, "${1}0${2}")
+	}
+	return text
+}
+
+// mentions reports whether the text names the sold-out dish, bundle or offer.
+// catalogs are the names among which its first word must be unique to count.
+func (t *marketingUnsellableText) mentions(name string, catalogs ...[]string) bool {
+	key := marketingFoldedAlnum(name)
+	if key == "" {
+		return false
+	}
+	// "Caesar Salad" is not mentioned by "Chicken Caesar Salad" when that is on sale.
+	longer := t.without(func(k string) bool { return k != key && strings.Contains(k, key) })
+	if strings.Contains(marketingFoldedAlnum(longer), key) {
+		return true
+	}
+	rest := t.without(func(k string) bool { return k != key })
+	if marketingShortNameMentioned(rest, name) {
+		return true
+	}
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool {
+		return r == '\n' || r == ',' || r == ';'
+	}) {
+		if marketingShortNameMentioned(part, name) {
+			return true
+		}
+	}
+	return marketingFirstWordMentioned(rest, name, catalogs)
 }
 
 func offerTargetsHiddenMenuItem(offer database.Offer, hidden map[string]bool) bool {
@@ -911,49 +989,34 @@ func marketingFoldedAlnum(s string) string {
 	return b.String()
 }
 
-func marketingNameMentioned(haystack, name string) bool {
-	name = strings.TrimSpace(name)
-	haystack = strings.TrimSpace(haystack)
-	if name == "" || haystack == "" {
+// marketingLineIs reports whether one line of the text is exactly this id.
+func marketingLineIs(text, id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
 		return false
 	}
-	if marketingNameMentionedOne(haystack, name) {
-		return true
-	}
-	for _, part := range strings.FieldsFunc(haystack, func(r rune) bool {
-		return r == '\n' || r == ',' || r == ';'
-	}) {
-		if marketingNameMentionedOne(part, name) {
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.EqualFold(strings.TrimSpace(line), id) {
 			return true
 		}
 	}
 	return false
 }
 
-func marketingNameMentionedOne(haystack, name string) bool {
-	haystack = strings.TrimSpace(haystack)
-	name = strings.TrimSpace(name)
-	if name == "" || haystack == "" {
-		return false
-	}
-	if strings.EqualFold(haystack, name) {
-		return true
-	}
-	foldedHay := marketingFoldedAlnum(haystack)
-	foldedName := marketingFoldedAlnum(name)
-	if foldedHay == "" || foldedName == "" {
-		return false
-	}
-	if foldedHay == foldedName || strings.Contains(foldedHay, foldedName) {
-		return true
-	}
-	// "Date Night" refers to "Date Night for Two".
-	if utf8.RuneCountInString(name) >= 8 &&
-		utf8.RuneCountInString(haystack) >= 8 &&
-		(strings.HasPrefix(foldedName, foldedHay) || strings.Contains(foldedName, foldedHay)) {
-		return true
-	}
-	fields := strings.Fields(name)
+// marketingShortNameMentioned: "Date Night" refers to "Date Night for Two".
+func marketingShortNameMentioned(text, name string) bool {
+	text = strings.TrimSpace(text)
+	key := marketingFoldedAlnum(text)
+	return key != "" &&
+		utf8.RuneCountInString(strings.TrimSpace(name)) >= 8 &&
+		utf8.RuneCountInString(text) >= 8 &&
+		strings.Contains(marketingFoldedAlnum(name), key)
+}
+
+// marketingFirstWordMentioned: "steak" refers to "Steak Plate", unless another
+// name in the catalogs has that word too.
+func marketingFirstWordMentioned(text, name string, catalogs [][]string) bool {
+	fields := strings.Fields(norm.NFC.String(name))
 	if len(fields) == 0 {
 		return false
 	}
@@ -962,7 +1025,18 @@ func marketingNameMentionedOne(haystack, name string) bool {
 		return false
 	}
 	pattern := regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_#])` + regexp.QuoteMeta(token) + `(?:$|[^\p{L}\p{N}_])`)
-	return pattern.MatchString(haystack)
+	if !pattern.MatchString(text) {
+		return false
+	}
+	key := marketingFoldedAlnum(name)
+	for _, names := range catalogs {
+		for _, other := range names {
+			if marketingFoldedAlnum(other) != key && pattern.MatchString(norm.NFC.String(other)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // loadMarketingClaimFacts builds the ground-truth snapshot used by the
