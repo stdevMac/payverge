@@ -45,6 +45,9 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
     birthday: "",
   });
   const [preferences, setPreferences] = useState(() => savedPreferences(customer));
+  // What the server holds. Not read from customer when the window opens: that
+  // stays old when the refresh after a save fails.
+  const [stored, setStored] = useState(preferences);
 
   const translate = (key: string): string => {
     return t(`customerProfile.${key}`);
@@ -96,6 +99,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
       birthday: formatBirthdayForInput(customer.birthday),
     });
     setPreferences(savedPreferences(customer));
+    setStored(savedPreferences(customer));
     void loadBusinesses();
   }, [customer, loadBusinesses]);
 
@@ -126,9 +130,16 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
   };
 
   const handleUpdatePreferences = async () => {
+    // Only the switches the guest changed: sending the others could withdraw or
+    // grant consent the guest did not touch.
+    const changes = Object.fromEntries(
+      Object.entries(preferences).filter(
+        ([key, value]) => value !== stored[key as keyof typeof stored],
+      ),
+    );
     const result = await runWithFeedback(
       async () => {
-        await crmAPI.updatePreferences(preferences);
+        await crmAPI.updatePreferences(changes);
         return true;
       },
       {
@@ -138,6 +149,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
       },
     );
     if (result) {
+      setStored(preferences);
       setPreferencesModal(false);
       await refreshCustomer();
       await loadBusinesses();
@@ -244,7 +256,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                     aria-label={translate("preferences")}
                     onPress={() => {
                       // Drop switches changed and then cancelled last time.
-                      setPreferences(savedPreferences(customer));
+                      setPreferences(stored);
                       setPreferencesModal(true);
                     }}
                   >

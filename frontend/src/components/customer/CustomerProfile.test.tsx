@@ -322,4 +322,45 @@ describe("CustomerProfile preferences", () => {
     expect(screen.getByLabelText("shareDataWithBusinesses")).toBeChecked();
     expect(crmAPI.updatePreferences).not.toHaveBeenCalled();
   });
+
+  it("sends only the switches the guest changed", async () => {
+    (crmAPI.updatePreferences as jest.Mock).mockResolvedValue({});
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    fireEvent.click(screen.getByLabelText("shareDataWithBusinesses"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() =>
+      expect(crmAPI.updatePreferences).toHaveBeenCalledWith({
+        share_data_with_businesses: true,
+      }),
+    );
+  });
+
+  // refreshCustomer swallows its error and leaves the old customer in place.
+  it("shows the saved switches when the refresh after saving failed", async () => {
+    mockCustomer.preferences = {
+      receive_promotions: true,
+      receive_newsletters: true,
+    };
+    (crmAPI.updatePreferences as jest.Mock).mockResolvedValue({});
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    fireEvent.click(screen.getByLabelText("receivePromotions"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() => expect(mockRefreshCustomer).toHaveBeenCalled());
+    await screen.findByText("profileInfo");
+
+    openPreferences();
+    expect(screen.getByLabelText("receivePromotions")).not.toBeChecked();
+    expect(screen.getByLabelText("receiveNewsletters")).toBeChecked();
+    fireEvent.click(screen.getByLabelText("shareDataWithBusinesses"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() =>
+      expect(crmAPI.updatePreferences).toHaveBeenLastCalledWith({
+        share_data_with_businesses: true,
+      }),
+    );
+  });
 });
