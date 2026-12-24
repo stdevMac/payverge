@@ -838,3 +838,27 @@ func BenchmarkClockIn(b *testing.B) {
 		require.NoError(b, db.Delete(&TimeEntry{}, e.ID).Error)
 	}
 }
+
+// A rejection without a reason must not leave an earlier, already corrected one
+// looking current: readers take the last "Rejected: " marker of the note.
+func TestRejectAgainWithoutReasonReplacesTheOldOne(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	in := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	out := in.Add(8 * time.Hour)
+	e, err := d.CreateManualEntry(1, staffID, nil, in, &out, 0, "forgot")
+	require.NoError(t, err)
+
+	e, err = d.RejectTimeEntry(1, e.ID, 42, "")
+	require.NoError(t, err)
+	require.Equal(t, "forgot", e.Note)
+	reject := func(reason string) string {
+		_, err := d.EditTimeEntry(1, e.ID, 42, in, &out, 0, "")
+		require.NoError(t, err)
+		got, err := d.RejectTimeEntry(1, e.ID, 42, reason)
+		require.NoError(t, err)
+		return got.Note
+	}
+	require.Equal(t, "forgot\nRejected: clock-out looks wrong", reject("clock-out looks wrong"))
+	require.Equal(t, "forgot\nRejected: clock-out looks wrong\nRejected: ", reject(" "))
+}

@@ -464,7 +464,9 @@ func (d *DB) RejectTimeEntry(businessID, entryID, byStaffID uint, reason string)
 	now := time.Now().UTC()
 	// Preserve any prior note, appending the rejection reason for the staffer.
 	newNote := existing.Note
-	if reason != "" {
+	// Readers show the last marker, so without a reason an earlier one still needs
+	// an empty marker after it.
+	if reason != "" || strings.Contains(newNote, "Rejected: ") {
 		if strings.TrimSpace(newNote) != "" {
 			newNote = newNote + "\n" + "Rejected: " + reason
 		} else {
