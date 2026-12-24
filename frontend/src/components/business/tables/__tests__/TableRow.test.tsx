@@ -76,6 +76,31 @@ describe("TableRow", () => {
     expect(screen.getByText("Alex Server")).toBeInTheDocument();
   });
 
+  it("dates the next booking unless it is today", () => {
+    const at = (time: number) => ({
+      ...baseTable,
+      status: "available" as const,
+      active_bill: null,
+      next_reservation: {
+        id: 5,
+        customer_name: "Ada",
+        party_size: 2,
+        reservation_time: new Date(time).toISOString(),
+      },
+    });
+    const day = 24 * 60 * 60 * 1000;
+    const later = Date.now() + 4 * day;
+    const month = new Intl.DateTimeFormat("en", {
+      month: "short",
+      timeZone: "UTC",
+    }).format(later);
+    const { unmount } = renderRow(at(later) as unknown as typeof baseTable);
+    expect(document.body.textContent).toContain(month);
+    unmount();
+    renderRow(at(Date.now()) as unknown as typeof baseTable);
+    expect(document.body.textContent).not.toContain(month);
+  });
+
   it("formats bill item counts without prepared-units jargon", () => {
     render(<TableRow table={baseTable} onSelect={jest.fn()} currency="USD" />);
     expect(screen.getByText(/2 items/i)).toBeInTheDocument();

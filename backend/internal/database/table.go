@@ -74,6 +74,10 @@ func GetActiveBillsByTableID(tableID uint) ([]Bill, error) {
 	return bills, nil
 }
 
+// reservedTableLead is how long before its time a booking marks its table
+// Reserved: tonight's bookings do, next week's do not.
+const reservedTableLead = 12 * time.Hour
+
 // GetTablesWithStatus retrieves all tables with their current status (active bills and reservations).
 // Uses batch queries to avoid N+1: 1 query for tables, 1 for bills, 1 for reservations.
 //
@@ -288,9 +292,10 @@ func GetTablesWithStatus(businessID uint, includeInactive bool) ([]map[string]in
 	}
 
 	// Assemble results in memory.
-	// Host-stand rule: any upcoming or late-within-grace pending/confirmed
-	// reservation assigned to the table marks it Reserved. Occupied (open
-	// bill) still wins. Past-grace Confirmed no longer holds the table.
+	// Host-stand rule: a pending/confirmed reservation assigned to the table
+	// marks it Reserved from reservedTableLead before its time until the end of
+	// the no-show grace. Occupied (open bill) still wins. A later booking leaves
+	// the table Available and is reported as its next reservation.
 	result := make([]map[string]interface{}, len(tables))
 	for i, table := range tables {
 		activeBills := billsByTable[table.ID]
@@ -304,7 +309,8 @@ func GetTablesWithStatus(businessID uint, includeInactive bool) ([]map[string]in
 			// Closed $0 / abandoned checks must not read Available while expo
 			// is still cooking or a guest send is waiting (#704 T5 / T1).
 			status = "occupied"
-		} else if len(activeReservations) > 0 {
+		} else if len(activeReservations) > 0 &&
+			activeReservations[0].ReservationTime.Before(currentTime.Add(reservedTableLead)) {
 			status = "reserved"
 		}
 

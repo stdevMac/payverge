@@ -15,6 +15,7 @@ import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import {
   TIME_SHORT,
   DATE_TIME_SHORT,
+  isBusinessLocalToday,
   formatBusinessTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
@@ -210,7 +211,10 @@ export default function TableRow({
         table.next_reservation.reservation_time,
         locale,
         tz,
-        TIME_SHORT,
+        // The booking can be days away: a bare time reads as today.
+        isBusinessLocalToday(table.next_reservation.reservation_time, tz)
+          ? TIME_SHORT
+          : DATE_TIME_SHORT,
       )
     : null;
 
