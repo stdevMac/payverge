@@ -639,6 +639,7 @@
   },
   "errors": {
     "caption_item_required": "Agrega el nombre de un plato u oferta antes de generar el texto.",
+    "caption_ai_unavailable": "Este servidor no tiene IA configurada, así que tu texto queda como está.",
     "caption_failed": "No se pudo generar el texto. Inténtalo de nuevo.",
     "caption_unavailable": "Ese plato o combo no se puede vender ahora, así que no escribimos un texto para promocionarlo.",
     "image_failed": "No se pudo generar la foto. Inténtalo de nuevo.",

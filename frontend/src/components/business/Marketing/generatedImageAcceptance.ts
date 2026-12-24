@@ -195,6 +195,17 @@ export function persistGeneratedImageDraft(draft: GeneratedImageDraft): void {
   );
 }
 
+/** Forget the generated photo, so the idea shows its own photo again. */
+export function removeGeneratedImageDraft(
+  businessId: string,
+  suggestionId: string,
+): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(
+    generatedImageDraftKey(businessId, suggestionId),
+  );
+}
+
 export function loadGeneratedImageDraft(
   businessId: string,
   suggestionId: string,

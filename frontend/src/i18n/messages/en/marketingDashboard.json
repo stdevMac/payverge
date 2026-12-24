@@ -639,6 +639,7 @@
   },
   "errors": {
     "caption_item_required": "Add a dish or offer name before generating a caption.",
+    "caption_ai_unavailable": "This server has no AI set up, so your text stays as it is.",
     "caption_failed": "Couldn't generate a caption. Try again.",
     "caption_unavailable": "That dish or combo isn't sellable right now, so we didn't write a caption for it.",
     "image_failed": "Couldn't generate the photo. Try again.",
