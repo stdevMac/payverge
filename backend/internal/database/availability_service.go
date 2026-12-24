@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/logger"
 )
@@ -90,6 +91,10 @@ var ErrTimeOffInvalidRange = errors.New("time-off end must be after start")
 // ErrTimeOffExpired is returned when a still-pending request's ends_at is
 // already in the past. Normal Approve/Deny must fail closed after expiry.
 var ErrTimeOffExpired = errors.New("time-off request has expired")
+
+// ErrTimeOffDuplicate is returned when the same days are already waiting for a
+// decision.
+var ErrTimeOffDuplicate = errors.New("time-off already requested")
 
 // InstantElapsed reports whether endsAt is a real instant strictly before now.
 // A zero endsAt is treated as unknown (not elapsed) so fixtures without times
@@ -233,7 +238,26 @@ func (d *DB) CreateTimeOff(businessID, staffID uint, startsAt, endsAt time.Time,
 		Reason:     reason,
 		Status:     TimeOffStatusPending,
 	}
-	if err := d.GetGorm().Create(req).Error; err != nil {
+	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
+		// The staff row lock makes the same request sent twice at once wait here.
+		var staff Staff
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+			Where("id = ? AND business_id = ?", staffID, businessID).First(&staff).Error; err != nil {
+			return err
+		}
+		var same int64
+		if err := tx.Model(&TimeOffRequest{}).
+			Where("business_id = ? AND staff_id = ? AND status = ? AND starts_at = ? AND ends_at = ?",
+				businessID, staffID, TimeOffStatusPending, startsAt, endsAt).
+			Count(&same).Error; err != nil {
+			return err
+		}
+		if same > 0 {
+			return ErrTimeOffDuplicate
+		}
+		return tx.Create(req).Error
+	})
+	if err != nil {
 		return nil, err
 	}
 	return req, nil

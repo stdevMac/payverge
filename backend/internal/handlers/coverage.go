@@ -88,6 +88,10 @@ func coverageError(c *gin.Context, err error) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "You are not eligible for this position")
 	case errors.Is(err, database.ErrSelfCoverage):
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Cannot cover your own shift")
+	case errors.Is(err, database.ErrNotYourShift):
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "This shift is not yours")
+	case errors.Is(err, database.ErrAlreadyRequested):
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You already asked for this shift to be covered")
 	case errors.Is(err, database.ErrAlreadyClaimed):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You already claimed this shift")
 	case errors.Is(err, database.ErrNotOwner):

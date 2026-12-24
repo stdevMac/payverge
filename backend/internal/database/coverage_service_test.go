@@ -195,6 +195,9 @@ func TestRequestSwapOpensForSwapKind(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, SwapStatusPendingApproval, gi.Status, "giveup skips accept -> straight to manager queue")
 
+	_, err = d.RequestSwap(1, 10, 5, SwapKindGiveup, SwapTargetAllInRole, nil, "staff:5")
+	require.ErrorIs(t, err, ErrAlreadyRequested, "the same request twice is one request")
+
 	var n int64
 	require.NoError(t, db.Model(&RBACAuditLog{}).Where("action = ?", RBACActionCoverageSwapRequested).Count(&n).Error)
 	require.Equal(t, int64(2), n)
@@ -206,7 +209,7 @@ func TestRequestSwapRejectsNonOwnerAndBadKind(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(5), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
 	// staff 7 does not own the shift
 	_, err := d.RequestSwap(1, 10, 7, SwapKindSwap, SwapTargetAllInRole, nil, "staff:7")
-	require.ErrorIs(t, err, ErrSelfCoverage)
+	require.ErrorIs(t, err, ErrNotYourShift)
 }
 
 func TestAcceptSwapAdvancesAndGuards(t *testing.T) {

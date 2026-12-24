@@ -176,6 +176,10 @@ func (h *AvailabilityHandler) CreateMyTimeOff(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "ends_at must be after starts_at")
 			return
 		}
+		if err == database.ErrTimeOffDuplicate {
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You already requested this time off")
+			return
+		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to create time-off request")
 		return
 	}

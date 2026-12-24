@@ -95,6 +95,8 @@ var (
 	ErrShiftNotOpen     = errors.New("shift is not open")
 	ErrNotEligible      = errors.New("staff not eligible for this position")
 	ErrSelfCoverage     = errors.New("cannot cover your own shift")
+	ErrNotYourShift     = errors.New("shift belongs to someone else")
+	ErrAlreadyRequested = errors.New("coverage already requested for this shift")
 	ErrCoverageConflict = errors.New("coverage state changed concurrently") // double-accept/decide/fill, illegal transition
 	ErrAlreadyClaimed   = errors.New("you already have a pending claim on this shift")
 	ErrNotOwner         = errors.New("not the request owner") // only the requester/claimant may cancel their own
@@ -219,15 +221,26 @@ func (d *DB) RequestSwap(businessID, shiftID, staffID uint, kind, target string,
 	}
 	var out ShiftSwapRequest
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
-		shift, err := loadShiftForCoverage(tx, businessID, shiftID)
+		shift, err := loadShiftForCoverage(tx.Clauses(clause.Locking{Strength: "UPDATE"}), businessID, shiftID)
 		if err != nil {
 			return err
 		}
 		if shift.StaffID == nil || *shift.StaffID != staffID {
-			return ErrSelfCoverage // only the assigned owner may give up / swap their shift
+			return ErrNotYourShift // only the assigned owner may give up / swap their shift
 		}
 		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
 			return ErrCoverageExpired
+		}
+		// The shift row lock makes the same request sent twice at once wait here.
+		var live int64
+		if err := tx.Model(&ShiftSwapRequest{}).
+			Where("business_id = ? AND shift_id = ? AND requesting_staff_id = ? AND kind = ? AND status IN ?", businessID, shiftID, staffID, kind,
+				[]string{SwapStatusOpen, SwapStatusAccepted, SwapStatusPendingApproval}).
+			Count(&live).Error; err != nil {
+			return err
+		}
+		if live > 0 {
+			return ErrAlreadyRequested
 		}
 		status := SwapStatusOpen
 		if kind == SwapKindGiveup {
