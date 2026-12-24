@@ -6,7 +6,7 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0](https://github.com/stdevMac/payverge/compare/v1.0.3...v1.1.0) (2026-12-24)
 
 This release is mostly about getting everyday service right: bills, payments,
 kitchen tickets, reservations and delivery.
@@ -436,8 +436,9 @@ There are no new required settings.
 ### Contributors
 
 Thank you to Marcos Maceo, who wrote the changes in this release (including
-[#91](https://github.com/stdevMac/payverge/pull/91) and
-[#93](https://github.com/stdevMac/payverge/pull/93)). Dependabot contributed
+[#91](https://github.com/stdevMac/payverge/pull/91),
+[#93](https://github.com/stdevMac/payverge/pull/93) and
+[#118](https://github.com/stdevMac/payverge/pull/118)). Dependabot contributed
 [#84](https://github.com/stdevMac/payverge/pull/84) and
 [#85](https://github.com/stdevMac/payverge/pull/85).
 
