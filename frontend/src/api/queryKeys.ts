@@ -239,8 +239,7 @@ export const queryKeys = {
   },
   logbook: {
     all: ["logbook"] as const,
-    list: (businessId: string, date: string) =>
-      ["logbook", businessId, date] as const,
+    recent: (businessId: string) => ["logbook", businessId, "recent"] as const,
   },
   engagement: {
     all: ["engagement"] as const,
@@ -260,6 +259,8 @@ export const queryKeys = {
       ["engagement", businessId, "checklists", "templates"] as const,
     documents: (businessId: string) =>
       ["engagement", businessId, "documents"] as const,
+    documentAcks: (businessId: string, documentId: number, version: number) =>
+      ["engagement", businessId, "documents", documentId, "acks", version] as const,
     shoutouts: (businessId: string) =>
       ["engagement", businessId, "shoutouts"] as const,
     polls: (businessId: string) => ["engagement", businessId, "polls"] as const,

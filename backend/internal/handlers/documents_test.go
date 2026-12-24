@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -41,6 +43,7 @@ func newDocumentTestServer(t *testing.T, staffID uint, role database.StaffRole) 
 	r.POST("/b/:id/documents", h.Create)
 	r.PUT("/b/:id/documents/:docId", h.Update)
 	r.POST("/b/:id/documents/:docId/ack", h.Ack)
+	r.GET("/b/:id/documents/:docId/acks", h.Acks)
 	do := func(method, url string, body interface{}) *httptest.ResponseRecorder {
 		var rdr *bytes.Reader
 		if body != nil {
@@ -226,4 +229,103 @@ func documentRouterAs(staffID uint, role database.StaffRole) func(method, url st
 		r.ServeHTTP(w, req)
 		return w
 	}
+}
+
+func TestDocumentLinkIsStoredAsAFullURL(t *testing.T) {
+	do, d, cleanup := newDocumentTestServer(t, 1, database.StaffRoleManager)
+	defer cleanup()
+	require.NoError(t, d.GetGorm().Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	doc := &database.Document{BusinessID: 1, CreatedByStaffID: 1, Title: "Old", URL: "example.com", Version: 1, AudienceFilter: "all", IsActive: true}
+	require.NoError(t, d.GetGorm().Create(doc).Error)
+	update := fmt.Sprintf("/b/1/documents/%d", doc.ID)
+
+	for typed, want := range map[string]string{
+		"example.com/handbook":         "https://example.com/handbook",
+		"example.com:8080/x":           "https://example.com:8080/x",
+		"http://example.com/a?b=c#d":   "http://example.com/a?b=c#d",
+		" HTTPS://Example.com/Policy ": "HTTPS://Example.com/Policy",
+		"":                             "",
+	} {
+		for method, path := range map[string]string{http.MethodPost: "/b/1/documents", http.MethodPut: update} {
+			w := do(method, path, map[string]any{"title": "T", "content": "c", "url": typed})
+			require.Less(t, w.Code, 300, "%s %q: %s", method, typed, w.Body.String())
+			var resp struct {
+				Data database.Document `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			require.Equal(t, want, resp.Data.URL)
+		}
+	}
+	for _, typed := range []string{
+		"javascript:alert(1)", "javascript://example.com/%0aalert(1)", "data:text/html,hi", "mailto:a@example.com",
+		"ftp://example.com/x", "https://", "/files/x.pdf", "see the office",
+		"example.com/" + strings.Repeat("a", 1010), // fits only without the prefix
+	} {
+		require.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/b/1/documents", map[string]any{"title": "T", "url": typed}).Code, typed)
+		require.Equal(t, http.StatusBadRequest, do(http.MethodPut, update, map[string]any{"title": "T", "url": typed}).Code, typed)
+	}
+}
+
+// The list covers the active people the document is for, at its current version.
+func TestDocumentAcksRoster(t *testing.T) {
+	do, d, cleanup := newDocumentTestServer(t, 1, database.StaffRoleManager)
+	defer cleanup()
+	g := d.GetGorm()
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	add := func(id uint, name string, role database.StaffRole, active bool) {
+		require.NoError(t, g.Create(&database.Staff{ID: id, BusinessID: 1, Email: name + "@x.co", Name: name, Role: role, IsActive: true, InvitedBy: "o"}).Error)
+		if !active {
+			require.NoError(t, g.Model(&database.Staff{}).Where("id = ?", id).Update("is_active", false).Error)
+		}
+	}
+	add(1, "Mia", database.StaffRoleManager, true)
+	add(7, "Ana", database.StaffRoleServer, true)
+	add(8, "Bo", database.StaffRoleServer, true)
+	add(9, "Gone", database.StaffRoleServer, false)
+	newDoc := func(audience string, version int) uint {
+		doc := &database.Document{BusinessID: 1, CreatedByStaffID: 1, Title: "Allergens", Content: "x", Version: version, RequireAck: true, AudienceFilter: audience, IsActive: true}
+		require.NoError(t, g.Create(doc).Error)
+		return doc.ID
+	}
+	ack := func(docID, staffID uint, version int) {
+		require.NoError(t, g.Create(&database.DocumentAck{BusinessID: 1, DocumentID: docID, StaffID: staffID, Version: version, AcknowledgedAt: time.Now().UTC()}).Error)
+	}
+	roster := func(docID uint) (acked, pending []string) {
+		w := do(http.MethodGet, fmt.Sprintf("/b/1/documents/%d/acks", docID), nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Data struct {
+				Acked   []struct{ Name string } `json:"acked"`
+				Pending []struct{ Name string } `json:"pending"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		for _, m := range resp.Data.Acked {
+			acked = append(acked, m.Name)
+		}
+		for _, m := range resp.Data.Pending {
+			pending = append(pending, m.Name)
+		}
+		return acked, pending
+	}
+
+	servers := newDoc("role:server", 2)
+	ack(servers, 7, 2)
+	ack(servers, 8, 1) // an older version does not count
+	ack(servers, 9, 2) // no longer works here
+	acked, pending := roster(servers)
+	require.Equal(t, []string{"Ana"}, acked)
+	require.Equal(t, []string{"Bo"}, pending)
+
+	acked, pending = roster(newDoc("all", 1))
+	require.Empty(t, acked)
+	require.Equal(t, []string{"Ana", "Bo", "Mia"}, pending)
+
+	require.NoError(t, g.Create(&database.Position{ID: 5, BusinessID: 1, Name: "Cook", Department: "kitchen", IsActive: true}).Error)
+	require.NoError(t, g.Create(&database.StaffPosition{BusinessID: 1, StaffID: 8, PositionID: 5}).Error)
+	_, pending = roster(newDoc("dept:kitchen", 1))
+	require.Equal(t, []string{"Bo"}, pending)
+
+	require.Equal(t, http.StatusNotFound, do(http.MethodGet, "/b/1/documents/9999/acks", nil).Code)
+	require.Equal(t, http.StatusNotFound, do(http.MethodGet, fmt.Sprintf("/b/2/documents/%d/acks", servers), nil).Code)
 }

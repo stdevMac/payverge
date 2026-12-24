@@ -10,17 +10,11 @@ const mocked = axiosInstance as unknown as { get: jest.Mock; post: jest.Mock };
 describe("logbookApi", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("lists notes for a given date", async () => {
+  it("lists the last week, leaving today's date to the server", async () => {
     mocked.get.mockResolvedValue({ data: { data: [{ id: 1, category: "sales", content: "Busy" }] } });
-    const out = await logbookApi.list("42", "2026-06-30");
-    expect(mocked.get).toHaveBeenCalledWith("/inside/businesses/42/shift-notes?date=2026-06-30");
+    const out = await logbookApi.listRecent("42");
+    expect(mocked.get).toHaveBeenCalledWith("/inside/businesses/42/shift-notes?days=7");
     expect(out[0].content).toBe("Busy");
-  });
-
-  it("lists today's notes when no date is passed", async () => {
-    mocked.get.mockResolvedValue({ data: { data: [] } });
-    await logbookApi.list("42");
-    expect(mocked.get).toHaveBeenCalledWith("/inside/businesses/42/shift-notes");
   });
 
   it("creates a note with the input body", async () => {

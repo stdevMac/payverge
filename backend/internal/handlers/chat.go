@@ -300,7 +300,7 @@ func (h *ChatHandler) CreateAnnouncement(c *gin.Context) {
 	events.GetHub().PublishJSON(businessID, "chat.announcement", gin.H{"announcement_id": ann.ID})
 	audience, _ := h.db.ListAnnouncementAudienceStaffIDs(businessID, ann.ID)
 	notifyStaff(h.db, businessID, excludeStaffID(audience, callerStaffID(c)), "chat.announcement",
-		services.PushKeyAnnouncement, services.PushArgs{Title: ann.Title}, "/staff/home?tab=chat")
+		services.PushKeyAnnouncement, services.PushArgs{Title: ann.Title}, "/staff/home?tab=announcements")
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": ann})
 }
 

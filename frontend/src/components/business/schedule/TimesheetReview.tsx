@@ -43,6 +43,7 @@ import {
 } from "@/utils/businessTime";
 import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
 import { rejectionReason } from "@/utils/timeEntryNote";
+import { getApiErrorCode } from "@/utils/apiError";
 import SegmentedTabs from "../shared/SegmentedTabs";
 
 interface TimesheetReviewProps {
@@ -85,6 +86,16 @@ function formatRange(
     ? formatBusinessDateTime(endIso, locale, timeZone, opts)
     : "—";
   return `${start} – ${end}`;
+}
+
+/** The message for hours the server refused because of another entry. */
+function conflictKey(err: unknown): string | undefined {
+  switch (getApiErrorCode(err)) {
+    case "time_entry_open_punch":
+      return "conflictOpenPunch";
+    case "time_entry_overlap":
+      return "conflictOverlap";
+  }
 }
 
 export default function TimesheetReview({
@@ -266,7 +277,7 @@ export default function TimesheetReview({
       editModal.onClose();
       toast.showSuccess(t("editSuccess"));
     },
-    onError: () => setEditError(t("editError")),
+    onError: (err) => setEditError(t(conflictKey(err) ?? "editError")),
   });
 
   // datetime-local holds a "YYYY-MM-DDTHH:mm" wall time. The list renders
@@ -314,8 +325,18 @@ export default function TimesheetReview({
 
   const submitEdit = useCallback(() => {
     if (!editEntry || !editForm.clockIn || !editForm.clockOut) return;
-    const clockIn = fromLocalInput(editForm.clockIn);
-    const clockOut = fromLocalInput(editForm.clockOut);
+    // The fields hold whole minutes. Untouched punches keep their seconds; when
+    // one time changes, both are sent as shown, so the hours add up on screen.
+    const sameIn = editForm.clockIn === toLocalInput(editEntry.clock_in_at);
+    const sameOut = editForm.clockOut === toLocalInput(editEntry.clock_out_at);
+    const instantOf = (wall: string, original: string | null, same: boolean) => {
+      if (!same || !original) return fromLocalInput(wall);
+      const instant = new Date(original);
+      if (!(sameIn && sameOut)) instant.setUTCSeconds(0, 0);
+      return instant;
+    };
+    const clockIn = instantOf(editForm.clockIn, editEntry.clock_in_at, sameIn);
+    const clockOut = instantOf(editForm.clockOut, editEntry.clock_out_at, sameOut);
     if (!clockIn || !clockOut) {
       setEditError(t("editError"));
       return;
@@ -332,7 +353,7 @@ export default function TimesheetReview({
       break_minutes: Math.max(0, Number(editForm.breakMinutes) || 0),
       note: editForm.note.trim() || undefined,
     });
-  }, [editEntry, editForm, editMutation, fromLocalInput, t]);
+  }, [editEntry, editForm, editMutation, fromLocalInput, toLocalInput, t]);
 
   // --- Manual entry ---
   const emptyForm = {
@@ -360,7 +381,7 @@ export default function TimesheetReview({
       manualModal.onClose();
       toast.showSuccess(t("manualSuccess"));
     },
-    onError: () => setFormError(t("manualError")),
+    onError: (err) => setFormError(t(conflictKey(err) ?? "manualError")),
   });
 
   const submitManual = useCallback(() => {

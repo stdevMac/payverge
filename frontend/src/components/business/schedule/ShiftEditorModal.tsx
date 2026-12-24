@@ -98,6 +98,8 @@ export interface ShiftEditorInitial {
 export interface ShiftEditorModalProps {
   isEdit: boolean;
   dayKey: string;
+  /** Venue IANA timezone the days and times are in; defaults to the device's. */
+  timeZone?: string;
   /** The week's 7 day-keys in display order; enables the repeat-on-days row. */
   weekDays?: string[];
   initial: ShiftEditorInitial;
@@ -168,6 +170,7 @@ function formatDuration(
 export default function ShiftEditorModal({
   isEdit,
   dayKey,
+  timeZone,
   weekDays,
   initial,
   positions,
@@ -326,6 +329,7 @@ export default function ShiftEditorModal({
               dayKey: d,
               startTime,
               endTime,
+              timeZone,
               existingShifts: weekShifts,
               ignoreShiftId: editingShiftId,
             },
@@ -339,6 +343,7 @@ export default function ShiftEditorModal({
       staffId,
       startTime,
       endTime,
+      timeZone,
       weekShifts,
       editingShiftId,
       team,

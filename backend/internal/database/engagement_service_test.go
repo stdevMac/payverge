@@ -360,8 +360,8 @@ func BenchmarkListChecklistRunsForStaff(b *testing.B) {
 	d := GetDBWrapper()
 	tpl := &ChecklistTemplate{BusinessID: 1, Name: "x", Kind: ChecklistKindOpening, CreatedByStaffID: 1, IsActive: true}
 	_ = d.GetGorm().Create(tpl).Error
-	// Seed runs directly (InstantiateChecklistRun is now idempotent on
-	// template+assignee, so it would collapse to a single run here).
+	// Seed runs directly (InstantiateChecklistRun returns the same run for
+	// a repeat on one day, so it would collapse to a single run here).
 	for i := 0; i < 50; i++ {
 		_ = db.Create(&ChecklistRun{BusinessID: 1, TemplateID: tpl.ID, AssignedStaffID: ptrUint(7), ForDate: time.Now(), Status: ChecklistRunPending}).Error
 	}
@@ -1024,3 +1024,139 @@ func TestListChecklistRunsForBusiness(t *testing.T) {
 }
 
 func ptrUint(v uint) *uint { return &v }
+
+// A checklist is a daily job: only a second tap on the same day may return the
+// run that already exists.
+func TestInstantiateChecklistRunStartsAgainForAnotherDay(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	seedStaff(t, 1, 7)
+	tplID, items := seedTemplate(t, d, 1)
+	monday := time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC)
+
+	first, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, monday)
+	require.NoError(t, err)
+	again, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, monday)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, again.ID, "a repeat on the same day is the same run")
+
+	// Unfinished or not, Tuesday gets its own run.
+	tuesday, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, monday.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, tuesday.ID)
+	require.Equal(t, ChecklistRunPending, tuesday.Status)
+	var comps int64
+	require.NoError(t, db.Model(&ChecklistItemCompletion{}).Where("run_id = ?", tuesday.ID).Count(&comps).Error)
+	require.EqualValues(t, len(items), comps)
+
+	// A finished run is not a double tap: assigning again the same day starts over.
+	_, err = d.TickChecklistItem(1, first.ID, items[0], 7, true, "")
+	require.NoError(t, err)
+	third, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, monday)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, third.ID)
+	require.Equal(t, ChecklistRunPending, third.Status)
+}
+
+// A run stored before the date was the venue's day carries a time of day.
+func TestInstantiateChecklistRunFindsTheSameDayRunOfAnOlderVersion(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	seedStaff(t, 1, 7)
+	tplID, _ := seedTemplate(t, d, 1)
+	old := &ChecklistRun{BusinessID: 1, TemplateID: tplID, AssignedStaffID: ptrUint(7), Status: ChecklistRunPending,
+		ForDate: time.Date(2026, 7, 6, 15, 30, 0, 0, time.UTC)}
+	require.NoError(t, db.Create(old).Error)
+
+	run, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.Equal(t, old.ID, run.ID)
+}
+
+func TestInstantiateChecklistRunOnboardingStaysOncePerPerson(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	seedStaff(t, 1, 7)
+	tpl := &ChecklistTemplate{BusinessID: 1, Name: "New hire", Kind: ChecklistKindOnboarding, CreatedByStaffID: 1, IsActive: true}
+	require.NoError(t, db.Create(tpl).Error)
+	monday := time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC)
+	first, err := d.InstantiateChecklistRun(1, tpl.ID, ptrUint(7), nil, monday)
+	require.NoError(t, err)
+	later, err := d.InstantiateChecklistRun(1, tpl.ID, ptrUint(7), nil, monday.AddDate(0, 0, 3))
+	require.NoError(t, err)
+	require.Equal(t, first.ID, later.ID)
+}
+
+// Someone who can no longer sign in cannot do a checklist or read a shout-out.
+func TestInactiveStaffCannotBeAssignedOrThanked(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	seedStaff(t, 1, 7)
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", 7).Update("is_active", false).Error)
+	tplID, _ := seedTemplate(t, d, 1)
+
+	_, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, timeNow())
+	require.ErrorIs(t, err, ErrInvalidChecklistAssignment)
+	err = d.CreateShoutout(&Shoutout{BusinessID: 1, FromStaffID: 8, ToStaffID: 7, Message: "hi", Visibility: ShoutoutVisibilityTeam})
+	require.ErrorIs(t, err, ErrShoutoutRecipient)
+}
+
+// Staff tell their checklists apart by name, also when the template is gone.
+func TestStaffChecklistRunsCarryTheTemplateName(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	seedStaff(t, 1, 7)
+	tplID, _ := seedTemplate(t, d, 1)
+	run, err := d.InstantiateChecklistRun(1, tplID, ptrUint(7), nil, timeNow())
+	require.NoError(t, err)
+	orphan := &ChecklistRun{BusinessID: 1, TemplateID: 999, AssignedStaffID: ptrUint(7), Status: ChecklistRunPending, ForDate: timeNow().AddDate(0, 0, -1)}
+	require.NoError(t, db.Create(orphan).Error)
+
+	list, err := d.ListChecklistRunsForStaff(1, 7, 100)
+	require.NoError(t, err)
+	raw, err := json.Marshal(list)
+	require.NoError(t, err)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &rows))
+	require.Len(t, rows, 2)
+	require.Equal(t, "Open", rows[0]["template_name"])
+	require.Equal(t, ChecklistKindOpening, rows[0]["template_kind"])
+	require.Equal(t, "", rows[1]["template_name"])
+
+	detail, err := d.GetChecklistRunDetail(1, run.ID)
+	require.NoError(t, err)
+	raw, err = json.Marshal(detail.Run)
+	require.NoError(t, err)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.Equal(t, "Open", got["template_name"])
+}
+
+// The polls people can still answer come first; one past its closing time is
+// closed even though its row still says open.
+func TestListPollsPutsOpenPollsFirst(t *testing.T) {
+	d := newEngagementTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	now := time.Now().UTC()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	add := func(question, status string, closesAt *time.Time, age time.Duration) {
+		require.NoError(t, db.Create(&Poll{BusinessID: 1, AuthorStaffID: 1, Question: question, AudienceFilter: "all",
+			Status: status, ClosesAt: closesAt, CreatedAt: now.Add(-age)}).Error)
+	}
+	add("open old", PollStatusOpen, nil, 5*time.Hour)
+	add("open new", PollStatusOpen, &future, 4*time.Hour)
+	add("expired", PollStatusOpen, &past, 3*time.Hour)
+	add("closed", PollStatusClosed, nil, 2*time.Hour)
+
+	order := func(limit int) []string {
+		polls, err := d.ListPolls(1, 0, "", true, limit)
+		require.NoError(t, err)
+		var out []string
+		for _, p := range polls {
+			out = append(out, p.Question)
+		}
+		return out
+	}
+	require.Equal(t, []string{"open new", "open old", "closed", "expired"}, order(100))
+	require.Equal(t, []string{"open new", "open old"}, order(2), "closed polls must not push an open one off the list")
+}

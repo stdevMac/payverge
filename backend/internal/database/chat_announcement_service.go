@@ -402,6 +402,19 @@ func (d *DB) staffInAnnouncementAudience(businessID, staffID uint, audienceFilte
 	return n > 0, nil
 }
 
+// whereStaffInAudience narrows a "staff AS s" query to the people an audience
+// filter addresses ("all" adds nothing).
+func whereStaffInAudience(q *gorm.DB, businessID uint, filter string) *gorm.DB {
+	switch {
+	case strings.HasPrefix(filter, announcementAudienceRolePrefix):
+		return q.Where("s.role = ?", strings.TrimPrefix(filter, announcementAudienceRolePrefix))
+	case strings.HasPrefix(filter, announcementAudienceDeptPrefix):
+		return q.Where("EXISTS (SELECT 1 FROM staff_positions sp JOIN positions p ON p.id = sp.position_id AND p.business_id = sp.business_id WHERE sp.staff_id = s.id AND sp.business_id = ? AND p.is_active = ? AND p.department = ?)",
+			businessID, true, strings.TrimPrefix(filter, announcementAudienceDeptPrefix))
+	}
+	return q
+}
+
 // GetAnnouncementAckStatus computes the "X of Y confirmed" aggregate for an
 // announcement in ONE bounded query set (the announcement fetch, then a single
 // eligible-staff LEFT JOIN announcement_acks) — never an N+1 per staff member.
@@ -427,16 +440,7 @@ func (d *DB) GetAnnouncementAckStatus(businessID, announcementID uint) (*Announc
 		Select("s.id AS staff_id, s.name AS name, (a.staff_id IS NOT NULL) AS acked").
 		Joins("LEFT JOIN announcement_acks a ON a.announcement_id = ? AND a.staff_id = s.id AND a.business_id = ?", announcementID, businessID).
 		Where("s.business_id = ? AND s.is_active = ?", businessID, true)
-	switch {
-	case strings.HasPrefix(ann.AudienceFilter, announcementAudienceRolePrefix):
-		q = q.Where("s.role = ?", strings.TrimPrefix(ann.AudienceFilter, announcementAudienceRolePrefix))
-	case strings.HasPrefix(ann.AudienceFilter, announcementAudienceDeptPrefix):
-		dept := strings.TrimPrefix(ann.AudienceFilter, announcementAudienceDeptPrefix)
-		q = q.Where("EXISTS (SELECT 1 FROM staff_positions sp JOIN positions p ON p.id = sp.position_id AND p.business_id = sp.business_id WHERE sp.staff_id = s.id AND sp.business_id = ? AND p.is_active = ? AND p.department = ?)",
-			businessID, true, dept)
-	default:
-		// "all" — every active staff member is eligible; no extra predicate.
-	}
+	q = whereStaffInAudience(q, businessID, ann.AudienceFilter)
 
 	var rows []memberRow
 	if err := q.Order("s.id ASC").Limit(chatAnnouncementAudienceMax).Scan(&rows).Error; err != nil {

@@ -366,3 +366,41 @@ func TestListTimesheetsPaginationBEFirst(t *testing.T) {
 	require.Len(t, paged.Data, 3)
 	require.Equal(t, int64(3), paged.Total)
 }
+
+// The two reasons a manual entry is refused need different advice.
+func TestTimeEntryConflictsHaveTheirOwnCodes(t *testing.T) {
+	do, cleanup := newTimeclockTestServer(t)
+	defer cleanup()
+	mgrID, serverID := seedTimeclockHandlerBiz(t)
+	manager := tcTestActor{role: "manager", staffID: mgrID}
+	entry := func(from, to int) map[string]interface{} {
+		return map[string]interface{}{
+			"staff_id":     serverID,
+			"clock_in_at":  time.Date(2026, 7, 1, from, 0, 0, 0, time.UTC).Format(time.RFC3339),
+			"clock_out_at": time.Date(2026, 7, 1, to, 0, 0, 0, time.UTC).Format(time.RFC3339),
+		}
+	}
+	code := func(w *httptest.ResponseRecorder) string {
+		var body struct {
+			Code string `json:"code"`
+		}
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body.Code
+	}
+
+	require.Equal(t, http.StatusCreated, do(manager, http.MethodPost, "/b/1/time-entries", entry(9, 13)).Code)
+	require.Equal(t, "time_entry_overlap", code(do(manager, http.MethodPost, "/b/1/time-entries", entry(12, 14))))
+
+	w := do(manager, http.MethodPost, "/b/1/time-entries", entry(14, 18))
+	require.Equal(t, http.StatusCreated, w.Code)
+	var created struct {
+		Data timeEntryDTO `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.Equal(t, "time_entry_overlap",
+		code(do(manager, http.MethodPatch, fmt.Sprintf("/b/1/timesheets/%d", created.Data.ID), entry(12, 18))))
+
+	require.Equal(t, http.StatusCreated, do(tcTestActor{role: "server", staffID: serverID}, http.MethodPost, "/b/1/me/clock-in", nil).Code)
+	require.Equal(t, "time_entry_open_punch", code(do(manager, http.MethodPost, "/b/1/time-entries", entry(19, 20))))
+}

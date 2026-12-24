@@ -212,6 +212,12 @@
       }
     },
     "documents": {
+      "linkError": "Escribe una dirección web, como https://example.com/manual.",
+      "viewAcks": "Ver quién confirmó",
+      "hideAcks": "Ocultar",
+      "ackCount": "{acked} de {total} confirmaron",
+      "ackPending": "Falta: {names}",
+      "ackConfirmedBy": "Confirmaron: {names}",
       "new": "Nuevo documento",
       "docTitle": "Título",
       "titlePlaceholder": "ej. Manual del empleado",

@@ -970,3 +970,73 @@ func BenchmarkGetApprovedWorkedMinutes(b *testing.B) {
 		require.NotEmpty(b, rows)
 	}
 }
+
+// Editing one entry over another would count the shared hours twice.
+func TestEditTimeEntryRejectsOverlap(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	at := func(hour int) time.Time { return time.Date(2026, 7, 1, hour, 0, 0, 0, time.UTC) }
+	add := func(from, to int) *TimeEntry {
+		out := at(to)
+		e, err := d.CreateManualEntry(1, staffID, nil, at(from), &out, 0, "")
+		require.NoError(t, err)
+		return e
+	}
+	morning, afternoon := add(9, 13), add(14, 18)
+	edit := func(id uint, from, to int) error {
+		out := at(to)
+		_, err := d.EditTimeEntry(1, id, 42, at(from), &out, 0, "")
+		return err
+	}
+
+	require.ErrorIs(t, edit(morning.ID, 9, 18), ErrTimeEntryOverlap)
+	kept, err := d.getTimeEntry(1, morning.ID)
+	require.NoError(t, err)
+	require.True(t, kept.ClockOutAt.Equal(at(13)), "a refused edit changes nothing")
+
+	// Its own hours do not count, and touching the next entry is not an overlap.
+	require.NoError(t, edit(morning.ID, 10, 14))
+
+	// A rejected entry returns to review when edited, so it is checked too, but it
+	// does not stand in the way of others while it is rejected.
+	_, err = d.RejectTimeEntry(1, afternoon.ID, 42, "")
+	require.NoError(t, err)
+	require.NoError(t, edit(morning.ID, 10, 16))
+	require.ErrorIs(t, edit(afternoon.ID, 15, 18), ErrTimeEntryOverlap)
+	require.NoError(t, edit(afternoon.ID, 16, 18))
+}
+
+// Punches carry seconds and the edit form whole minutes, so a rounded time may
+// reach a few seconds into the entry next to it.
+func TestTimeEntryOverlapIgnoresLessThanAMinute(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	at := func(hour, min, sec int) time.Time { return time.Date(2026, 7, 1, hour, min, sec, 0, time.UTC) }
+	punch := func(from, to time.Time) *TimeEntry {
+		e := &TimeEntry{BusinessID: 1, StaffID: staffID, ClockInAt: from, ClockOutAt: &to,
+			Source: TimeEntrySourceStaffPunch, Status: TimeEntryStatusPendingReview}
+		require.NoError(t, d.GetGorm().Create(e).Error)
+		return e
+	}
+	edit := func(id uint, from, to time.Time) error {
+		_, err := d.EditTimeEntry(1, id, 42, from, &to, 0, "")
+		return err
+	}
+	morning := punch(at(9, 0, 5), at(13, 0, 20))
+	afternoon := punch(at(13, 0, 45), at(18, 0, 10))
+
+	require.NoError(t, edit(afternoon.ID, at(13, 0, 0), at(18, 0, 0)))
+	require.ErrorIs(t, edit(afternoon.ID, at(12, 59, 0), at(18, 0, 0)), ErrTimeEntryOverlap)
+
+	require.NoError(t, edit(afternoon.ID, at(13, 0, 45), at(18, 0, 10)))
+	require.NoError(t, edit(morning.ID, at(9, 0, 0), at(13, 1, 0)))
+	require.ErrorIs(t, edit(morning.ID, at(9, 0, 0), at(13, 2, 0)), ErrTimeEntryOverlap)
+
+	// A manual entry placed right after a punch, by the minute it shows.
+	out := at(19, 0, 0)
+	_, err := d.CreateManualEntry(1, staffID, nil, at(18, 0, 0), &out, 0, "")
+	require.NoError(t, err)
+
+	// A punch of a few seconds inside other hours still counts.
+	require.ErrorIs(t, edit(afternoon.ID, at(10, 0, 5), at(10, 0, 20)), ErrTimeEntryOverlap)
+}

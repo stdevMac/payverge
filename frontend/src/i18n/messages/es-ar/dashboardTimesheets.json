@@ -10,6 +10,7 @@
   "manualInvalidRange": "La salida tiene que ser posterior a la entrada.",
   "rejectConfirmBody": "Esto devuelve el registro a la atención del empleado. Agregá un motivo para que sepa qué corregir.",
   "editError": "No pudimos guardarlo. Revisá las horas e intentá de nuevo.",
+  "conflictOverlap": "Estas horas se superponen con otro registro de esta persona. Ajustá las horas o corregí el otro registro.",
   "rejectError": "No pudimos rechazarlo. Volvé a intentarlo en un momento.",
   "rejectedHint": "Editá un registro para corregirlo y devolverlo a revisión.",
   "rejectedEmptySubtitle": "Las horas que rechazás quedan acá hasta que las corrijas.",

@@ -47,6 +47,8 @@
   "editSubmit": "Save correction",
   "editSuccess": "Time entry updated",
   "editError": "We couldn't save that. Check the times and try again.",
+  "conflictOpenPunch": "This person is still clocked in. They need to clock out first.",
+  "conflictOverlap": "These hours overlap another entry for this person. Adjust the times or correct the other entry.",
   "pageStatus": "Showing {from}–{to} of {total}",
   "pagePrev": "Previous",
   "pageNext": "Next",

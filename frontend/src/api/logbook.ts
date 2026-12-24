@@ -1,7 +1,7 @@
 import { axiosInstance } from "@/api/tools/instance";
 
 // Logbook — shift-handover notes (Slice 8). Any staff member may log a note for
-// the next shift; the feed is date-scoped (default today), newest-first. NO money
+// the next shift; the feed covers the last days, newest-first. NO money
 // on this wire: handover notes carry operational context, never dollars. Mirrors
 // the backend logbook handler (envelope { success, data }; author taken from the
 // staff session server-side, so it is never sent on create).
@@ -26,16 +26,16 @@ export interface ShiftNote {
 export interface ShiftNoteInput {
   category: ShiftNoteCategory;
   content: string;
-  date?: string; // YYYY-MM-DD; omit for today
+  date?: string; // YYYY-MM-DD; omit for the venue's today
   shift_id?: number;
 }
 
 const base = (businessId: string) => "/inside/businesses/" + businessId;
 
 export const logbookApi = {
-  list: async (businessId: string, date?: string): Promise<ShiftNote[]> => {
-    const qs = date ? "?date=" + encodeURIComponent(date) : "";
-    const res = await axiosInstance.get(base(businessId) + "/shift-notes" + qs);
+  /** Notes of the last week, up to the venue's today. */
+  listRecent: async (businessId: string): Promise<ShiftNote[]> => {
+    const res = await axiosInstance.get(base(businessId) + "/shift-notes?days=7");
     return res.data.data;
   },
 

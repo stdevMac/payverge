@@ -11,7 +11,7 @@
   "contentPlaceholder": "What should the next shift know?",
   "submit": "Log note",
   "emptyTitle": "No notes yet",
-  "emptySubtitle": "Log the first handover note for today.",
+  "emptySubtitle": "Notes from the last few days show up here.",
   "loading": "Loading logbook",
   "categories": {
     "sales": "Sales",

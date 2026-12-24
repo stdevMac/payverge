@@ -14,6 +14,8 @@ export interface ScheduleSettings {
   quiet_hours_end_min: number | null;
   created_at: string;
   updated_at: string;
+  /** The venue's IANA timezone; staff cannot read the venue itself. */
+  timezone?: string;
 }
 
 export type ScheduleSettingsUpdate = Partial<

@@ -299,6 +299,57 @@ describe("detectShiftConflicts", () => {
   });
 });
 
+// The builder may be open on a device far from the venue.
+describe("venue timezone", () => {
+  const zones = [
+    ["Pacific/Auckland", "2024-01-05T11:00:00Z", "2024-01-06T11:00:00Z"],
+    ["America/Los_Angeles", "2024-01-06T08:00:00Z", "2024-01-07T08:00:00Z"],
+  ] as const;
+
+  it.each(zones)("%s: a day off covers that venue day only", (zone, from, to) => {
+    const approved = [timeOff(10, from, to)];
+    const kinds = ["2024-01-05", SAT, "2024-01-07"].map(
+      (day) => cellPosture(10, day, {}, approved, zone).kind,
+    );
+    expect(kinds).toEqual(["none", "timeoff", "none"]);
+  });
+
+  it.each(zones)("%s: warns about time off and double-booking at venue times", (zone, from, to) => {
+    const start = new Date(from).getTime();
+    const existingShifts = [
+      {
+        id: 1,
+        staff_id: 10,
+        starts_at: new Date(start + 9 * 3_600_000).toISOString(), // 09:00 there
+        ends_at: new Date(start + 13 * 3_600_000).toISOString(), // 13:00 there
+      },
+    ] as unknown as Parameters<typeof detectShiftConflicts>[0]["existingShifts"];
+    const check = (dayKey: string, startTime: string, endTime: string) =>
+      detectShiftConflicts(
+        { staffId: 10, dayKey, startTime, endTime, existingShifts, timeZone: zone },
+        {},
+        [timeOff(10, from, to)],
+      ).map((c) => c.kind);
+    expect(check(SAT, "12:00", "16:00")).toEqual(["doublebook", "timeoff"]);
+    expect(check(SAT, "13:00", "16:00")).toEqual(["timeoff"]);
+    expect(check("2024-01-05", "20:00", "23:30")).toEqual([]);
+    expect(check("2024-01-05", "20:00", "00:30")).toEqual(["timeoff"]);
+  });
+
+  it("follows the clocks on an overnight shift and survives a skipped time", () => {
+    // New York springs forward on 2024-03-10: 04:00 there is 08:00 UTC.
+    const kinds = (from: string, startTime: string) =>
+      detectShiftConflicts(
+        { staffId: 10, dayKey: startTime === "02:30" ? "2024-03-10" : "2024-03-09", startTime, endTime: "04:00", timeZone: "America/New_York" },
+        {},
+        [timeOff(10, from, "2024-03-10T20:00:00Z")],
+      ).map((c) => c.kind);
+    expect(kinds("2024-03-10T08:00:00Z", "22:00")).toEqual([]);
+    expect(kinds("2024-03-10T07:30:00Z", "22:00")).toEqual(["timeoff"]);
+    expect(kinds("2024-03-10T07:30:00Z", "02:30")).toEqual([]);
+  });
+});
+
 describe("formatMinuteRange", () => {
   it("formats a minute-of-day range", () => {
     const s = formatMinuteRange(540, 1020, "en-US");

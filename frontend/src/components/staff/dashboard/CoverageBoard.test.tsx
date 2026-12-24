@@ -14,6 +14,7 @@ const labels: CoverageBoardLabels = {
   rowSwap: "Swap request",
   rowGiveup: "Give-up request",
   rowClaim: "Open-shift claim",
+  rowCovering: "Trade you accepted",
   statusPending: "Pending",
   statusAccepted: "Accepted",
   statusPendingApproval: "Awaiting approval",
@@ -48,6 +49,7 @@ test("claims an open shift and shows no dollars", () => {
         pending_approvals: { swaps: [], claims: [] },
       }}
       mine={{ claims: [], swaps: [] }}
+      currentStaffId={7}
       loading={false}
       busyId={null}
       cancelBusyKey={null}
@@ -84,6 +86,7 @@ test("accepts a swap from the inbox", () => {
         pending_approvals: { swaps: [], claims: [] },
       }}
       mine={{ claims: [], swaps: [] }}
+      currentStaffId={7}
       loading={false}
       busyId={null}
       cancelBusyKey={null}
@@ -118,6 +121,7 @@ test("renders my requests with status chips and no dollars", () => {
           },
         ],
       }}
+      currentStaffId={7}
       loading={false}
       busyId={null}
       cancelBusyKey={null}
@@ -165,6 +169,7 @@ test("cancels a live request; a terminal request shows no cancel button", () => 
           },
         ],
       }}
+      currentStaffId={7}
       loading={false}
       busyId={null}
       cancelBusyKey={null}
@@ -191,6 +196,7 @@ test("renders skeleton while loading", () => {
     <CoverageBoard
       open={null}
       mine={null}
+      currentStaffId={7}
       loading
       busyId={null}
       cancelBusyKey={null}
@@ -211,6 +217,7 @@ test("a failed load offers a retry instead of an endless skeleton", () => {
     <CoverageBoard
       open={null}
       mine={null}
+      currentStaffId={7}
       loading={false}
       error
       onRetry={onRetry}
@@ -227,4 +234,78 @@ test("a failed load offers a retry instead of an endless skeleton", () => {
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button"));
   expect(onRetry).toHaveBeenCalled();
+});
+
+test("a shift already asked for waits for the manager instead of offering Claim again", () => {
+  const shift = (shift_id: number) => ({
+    shift_id,
+    position_id: 9,
+    starts_at: "2026-07-01T16:00:00Z",
+    ends_at: "2026-07-01T22:00:00Z",
+    break_minutes: 0,
+  });
+  render(
+    <CoverageBoard
+      open={{
+        open_shifts: [shift(10), shift(11)],
+        swap_inbox: [],
+        pending_approvals: { swaps: [], claims: [] },
+      }}
+      mine={{
+        claims: [
+          { id: 1, shift_id: 10, status: "pending", created_at: "" },
+          // A denied or withdrawn claim can be made again.
+          { id: 2, shift_id: 11, status: "denied", created_at: "" },
+        ],
+        swaps: [],
+      }}
+      currentStaffId={7}
+      loading={false}
+      busyId={null}
+      cancelBusyKey={null}
+      onClaim={jest.fn()}
+      onAccept={jest.fn()}
+      onCancel={jest.fn()}
+      positionName={() => "Server"}
+      formatRange={() => ""}
+      labels={labels}
+    />,
+  );
+  expect(screen.getAllByRole("button", { name: "Claim" })).toHaveLength(1);
+  expect(screen.getByText("Awaiting approval")).toBeInTheDocument();
+});
+
+test("a colleague's trade I accepted is named as such and is not mine to cancel", () => {
+  render(
+    <CoverageBoard
+      open={{ open_shifts: [], swap_inbox: [], pending_approvals: { swaps: [], claims: [] } }}
+      mine={{
+        claims: [],
+        swaps: [
+          {
+            id: 2,
+            shift_id: 11,
+            kind: "swap",
+            status: "pending_approval",
+            requesting_staff_id: 8,
+            accepting_staff_id: 7,
+            created_at: "",
+          },
+        ],
+      }}
+      currentStaffId={7}
+      loading={false}
+      busyId={null}
+      cancelBusyKey={null}
+      onClaim={jest.fn()}
+      onAccept={jest.fn()}
+      onCancel={jest.fn()}
+      positionName={() => "Server"}
+      formatRange={() => ""}
+      labels={labels}
+    />,
+  );
+  expect(screen.getByText("Trade you accepted")).toBeInTheDocument();
+  expect(screen.queryByText("Swap request")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });

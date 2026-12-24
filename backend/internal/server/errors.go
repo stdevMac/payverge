@@ -59,6 +59,10 @@ const (
 	ErrCodeNotFound         = "NOT_FOUND"
 	ErrCodeServerError      = "SERVER_ERROR"
 
+	// Why a manager's time entry was refused (timesheets tell them apart).
+	ErrCodeTimeEntryOpenPunch = "time_entry_open_punch"
+	ErrCodeTimeEntryOverlap   = "time_entry_overlap"
+
 	// Operator inventory / delivery validation codes (Batch E — FE apiErrors.json).
 	ErrCodeInventoryInsufficientStock       = "inventory_insufficient_stock"
 	ErrCodeDeliveryFeeNegative              = "delivery_fee_negative"

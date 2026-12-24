@@ -11,7 +11,7 @@
   "contentPlaceholder": "¿Qué debe saber el próximo turno?",
   "submit": "Registrar nota",
   "emptyTitle": "Aún no hay notas",
-  "emptySubtitle": "Registra la primera nota de relevo de hoy.",
+  "emptySubtitle": "Aquí aparecen las notas de los últimos días.",
   "loading": "Cargando bitácora",
   "categories": {
     "sales": "Ventas",

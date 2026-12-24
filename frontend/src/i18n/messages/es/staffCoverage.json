@@ -33,7 +33,8 @@
   "row": {
     "swap": "Solicitud de cambio",
     "giveup": "Solicitud de devolución",
-    "claim": "Toma de turno abierto"
+    "claim": "Toma de turno abierto",
+    "covering": "Cambio que aceptaste"
   },
   "empty": {
     "openTitle": "No hay turnos abiertos para tomar",

@@ -367,3 +367,33 @@ describe("L5-27 Descanso / break minutes no native English bubble", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+it("warns about time off at the venue's hours, wherever the manager is", () => {
+  render(
+    <ShiftEditorModal
+      isEdit
+      dayKey="2026-07-06"
+      timeZone="Pacific/Auckland"
+      initial={{ ...baseInitial, staffId: staff[0].id }}
+      positions={[soloPosition]}
+      staff={staff}
+      labels={labels}
+      team={{}}
+      approvedTimeOff={[
+        // 6 July in Auckland, until just before noon.
+        {
+          id: 1, business_id: 1, staff_id: staff[0].id, reason: "", status: "approved",
+          starts_at: "2026-07-05T12:00:00Z", ends_at: "2026-07-05T23:59:00Z",
+          decided_by_staff_id: null, decided_at: null, created_at: "", updated_at: "",
+        },
+      ]}
+      conflictLabels={conflictLabels}
+      locale="en"
+      submitting={false}
+      deleting={false}
+      onCancel={jest.fn()}
+      onSubmit={jest.fn()}
+    />,
+  );
+  expect(document.body.textContent).toContain(conflictLabels.timeoff);
+});

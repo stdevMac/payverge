@@ -10,6 +10,8 @@ import { queryKeys } from "@/api/queryKeys";
 import { getTranslation, useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { useToast } from "@/contexts/ToastContext";
 import { EmptyState } from "@/components/ui/EmptyState";
+import StaffLoadError from "@/components/staff/dashboard/StaffLoadError";
+import { normalizeDocumentLink } from "@/utils/documentLink";
 import { AudienceSelect } from "./AudienceSelect";
 
 // Operator document composer (mounted in the EngagementPanel). Publishes a
@@ -32,6 +34,7 @@ export default function DocumentComposer({ businessId }: { businessId: string })
   const [requireAck, setRequireAck] = useState(false);
   const [audience, setAudience] = useState("all");
   const [titleError, setTitleError] = useState(false);
+  const [linkError, setLinkError] = useState(false);
 
   const t = useCallback(
     (key: string): string => {
@@ -78,6 +81,7 @@ export default function DocumentComposer({ businessId }: { businessId: string })
     setRequireAck(false);
     setAudience("all");
     setTitleError(false);
+    setLinkError(false);
   }, []);
 
   const beginEdit = useCallback((doc: DocumentRow) => {
@@ -88,6 +92,7 @@ export default function DocumentComposer({ businessId }: { businessId: string })
     setRequireAck(doc.require_ack);
     setAudience(doc.audience_filter || "all");
     setTitleError(false);
+    setLinkError(false);
   }, []);
 
   const createMutation = useMutation({
@@ -95,7 +100,7 @@ export default function DocumentComposer({ businessId }: { businessId: string })
       documentsApi.create(businessId, {
         title: title.trim(),
         content: body.trim() || undefined,
-        url: link.trim() || undefined,
+        url: normalizeDocumentLink(link) || undefined,
         require_ack: requireAck,
         audience_filter: audience,
       }),
@@ -112,7 +117,7 @@ export default function DocumentComposer({ businessId }: { businessId: string })
       documentsApi.update(businessId, docId, {
         title: title.trim(),
         content: body.trim() || undefined,
-        url: link.trim() || undefined,
+        url: normalizeDocumentLink(link) || undefined,
         require_ack: requireAck,
         audience_filter: audience,
       }),
@@ -132,6 +137,10 @@ export default function DocumentComposer({ businessId }: { businessId: string })
       return;
     }
     setTitleError(false);
+    if (normalizeDocumentLink(link) === null) {
+      setLinkError(true);
+      return;
+    }
     if (editingId != null) updateMutation.mutate(editingId);
     else createMutation.mutate();
   }, [title, body, link, editingId, updateMutation, createMutation]);
@@ -169,7 +178,12 @@ export default function DocumentComposer({ businessId }: { businessId: string })
           label={t("link")}
           placeholder={t("linkPlaceholder")}
           value={link}
-          onValueChange={setLink}
+          onValueChange={(v) => {
+            setLink(v);
+            setLinkError(false);
+          }}
+          isInvalid={linkError}
+          errorMessage={linkError ? t("linkError") : undefined}
         />
         <AudienceSelect
           label={ta("label")}
@@ -229,31 +243,90 @@ export default function DocumentComposer({ businessId }: { businessId: string })
           {docs.map((doc) => (
             <li
               key={doc.id}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-warm-200 bg-white p-3 shadow-sm shadow-warm-900/5"
+              className="rounded-2xl border border-warm-200 bg-white p-3 shadow-sm shadow-warm-900/5"
             >
-              <span className="min-w-0 truncate text-sm font-semibold text-ink-900">{doc.title}</span>
-              <div className="flex shrink-0 items-center gap-2">
-                <Chip
-                  size="sm"
-                  variant="flat"
-                  className="border border-warm-200 bg-warm-100 text-ink-600"
-                >
-                  {t("version").replace("{n}", String(doc.version))}
-                </Chip>
-                <Button
-                  size="sm"
-                  variant="light"
-                  startContent={<Pencil className="h-3.5 w-3.5" />}
-                  onPress={() => beginEdit(doc)}
-                  className="font-semibold text-ink-700 hover:bg-warm-100"
-                >
-                  {t("edit")}
-                </Button>
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-sm font-semibold text-ink-900">{doc.title}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Chip
+                    size="sm"
+                    variant="flat"
+                    className="border border-warm-200 bg-warm-100 text-ink-600"
+                  >
+                    {t("version").replace("{n}", String(doc.version))}
+                  </Chip>
+                  <Button
+                    size="sm"
+                    variant="light"
+                    startContent={<Pencil className="h-3.5 w-3.5" />}
+                    onPress={() => beginEdit(doc)}
+                    className="font-semibold text-ink-700 hover:bg-warm-100"
+                  >
+                    {t("edit")}
+                  </Button>
+                </div>
               </div>
+              {doc.require_ack ? (
+                <DocumentAcks businessId={businessId} doc={doc} t={t} />
+              ) : null}
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+/** Who confirmed the current version. Loaded only when opened. */
+function DocumentAcks({
+  businessId,
+  doc,
+  t,
+}: {
+  businessId: string;
+  doc: DocumentRow;
+  t: (key: string) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const query = useQuery({
+    queryKey: queryKeys.engagement.documentAcks(businessId, doc.id, doc.version),
+    queryFn: () => documentsApi.acks(businessId, doc.id),
+    enabled: open,
+    staleTime: 0,
+  });
+  const names = (members: { name: string }[]) => members.map((m) => m.name).join(", ");
+
+  return (
+    <div className="mt-2 border-t border-warm-100 pt-2 text-xs text-ink-600">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="font-semibold text-brand transition hover:text-brand-dark"
+      >
+        {open ? t("hideAcks") : t("viewAcks")}
+      </button>
+      {!open ? null : query.data ? (
+        <div className="mt-2 space-y-1 break-words">
+          <p className="font-medium text-ink-900">
+            {t("ackCount")
+              .replace("{acked}", String(query.data.acked.length))
+              .replace("{total}", String(query.data.acked.length + query.data.pending.length))}
+          </p>
+          {query.data.pending.length > 0 ? (
+            <p>{t("ackPending").replace("{names}", names(query.data.pending))}</p>
+          ) : null}
+          {query.data.acked.length > 0 ? (
+            <p>{t("ackConfirmedBy").replace("{names}", names(query.data.acked))}</p>
+          ) : null}
+        </div>
+      ) : query.isError ? (
+        <div className="mt-2">
+          <StaffLoadError onRetry={() => void query.refetch()} retrying={query.isFetching} />
+        </div>
+      ) : (
+        <Spinner size="sm" className="mt-2" aria-label={t("viewAcks")} />
+      )}
+    </div>
   );
 }

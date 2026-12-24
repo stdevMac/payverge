@@ -655,3 +655,17 @@ func TestChatOwnerReadMarkerClearsUnread(t *testing.T) {
 	w = do(http.MethodPost, "/b/1/chat/channels/71/read", map[string]interface{}{})
 	require.Equal(t, http.StatusForbidden, w.Code)
 }
+
+// The bell and the push open the tab that shows the announcement: the chat tab
+// lists conversations only.
+func TestAnnouncementNotificationOpensAnnouncements(t *testing.T) {
+	do, g, cleanup := newChatTestServer(t, 1, "manager")
+	defer cleanup()
+	require.NoError(t, g.AutoMigrate(&database.User{}, &database.StaffNotification{}))
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, g.Create(&database.Staff{ID: 7, BusinessID: 1, Email: "s7@x.co", Name: "S", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "o"}).Error)
+	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/b/1/announcements", map[string]interface{}{"title": "T", "content": "C"}).Code)
+	var got database.StaffNotification
+	require.NoError(t, g.Where("staff_id = ?", 7).First(&got).Error)
+	require.Equal(t, "/staff/home?tab=announcements", got.URL)
+}

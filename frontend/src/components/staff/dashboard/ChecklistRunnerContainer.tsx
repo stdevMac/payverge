@@ -5,15 +5,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { checklistsApi } from "@/api/engagement";
 import { queryKeys } from "@/api/queryKeys";
 import { useToast } from "@/contexts/ToastContext";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { formatBusinessDateTime } from "@/utils/businessTime";
 import StaffLoadError from "./StaffLoadError";
 import ChecklistRunner, { type ChecklistRunnerLabels } from "./ChecklistRunner";
 
 // Data container for the staff "More → Checklists" / "Onboarding" surfaces.
 // Mounts only when the staff member opens the section (StaffMore render-prop), so
 // the runs fetch stays dormant until then. The shipped read path returns the
-// caller's ASSIGNED runs only; `onboardingOnly` further narrows to non-shift
-// (onboarding) runs. Selecting a run opens the run-detail ticker (its items); a
+// caller's ASSIGNED runs only; `onboardingOnly` further narrows to onboarding
+// templates. Selecting a run opens the run-detail ticker (its items); a
 // toggle drives the tick endpoint and refetches the detail + the runs list (the
 // run status recomputes server-side). Hands a fully-resolved `labels` object + a
 // locale date formatter to the presentational ChecklistRunner. NO money on this wire.
@@ -44,7 +44,7 @@ export default function ChecklistRunnerContainer({
 
   const runs = useMemo(() => {
     const all = data ?? [];
-    return onboardingOnly ? all.filter((r) => r.shift_id == null) : all;
+    return onboardingOnly ? all.filter((r) => r.template_kind === "onboarding") : all;
   }, [data, onboardingOnly]);
 
   const detailQuery = useQuery({
@@ -70,15 +70,13 @@ export default function ChecklistRunnerContainer({
   });
 
   const formatDate = useCallback(
-    (iso: string): string => {
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return "";
-      return new Intl.DateTimeFormat(intlLocaleFor(locale), {
+    // A run's date is a calendar date stored as UTC midnight: no timezone moves it.
+    (iso: string): string =>
+      formatBusinessDateTime(iso, locale, "UTC", {
         weekday: "short",
         month: "short",
         day: "numeric",
-      }).format(d);
-    },
+      }),
     [locale],
   );
 

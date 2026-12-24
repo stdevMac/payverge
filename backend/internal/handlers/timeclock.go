@@ -401,6 +401,8 @@ func (h *TimeclockHandler) EditTimesheet(c *gin.Context) {
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotEditable):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Time entry is already approved and cannot be edited")
+		case errors.Is(err, database.ErrTimeEntryOverlap):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOverlap, "This time window overlaps an existing entry for this staff member")
 		case errors.Is(err, database.ErrTimeEntryInvalidRange):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_out_at must be after clock_in_at")
 		case errors.Is(err, database.ErrInvalidBreak):
@@ -459,9 +461,9 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 		case errors.Is(err, database.ErrStaffNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
 		case errors.Is(err, database.ErrTimeEntryOpenPunchBlocksManual):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Staff is still clocked in; clock out before filing a manual entry")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOpenPunch, "Staff is still clocked in; clock out before filing a manual entry")
 		case errors.Is(err, database.ErrTimeEntryOverlap):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This time window overlaps an existing entry for this staff member")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOverlap, "This time window overlaps an existing entry for this staff member")
 		default:
 			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to create time entry")
 		}
