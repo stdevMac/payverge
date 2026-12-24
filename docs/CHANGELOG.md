@@ -232,6 +232,9 @@ and it removes Telegram bot tokens from stored error messages.
 
 ### Fixes
 
+**In 1.1.0, guests could not order a dish with a paid extra.** The cart showed an error
+and the order button stayed off. This is fixed. If you use paid extras, upgrade soon.
+
 **Payments and bills**
 
 - Two guests who pay the same split share no longer fill the bill with it, not even for
@@ -249,7 +252,9 @@ and it removes Telegram bot tokens from stored error messages.
   lost answer does not do them twice.
 - Venues that use yen, won and other currencies without cents no longer accept half
   units. A third decimal, as in 1.234 Kuwaiti dinars, is refused instead of rounded. The
-  menu editor and the API name the venue's own currency instead of dollars.
+  menu editor and the API name the venue's own currency instead of dollars. Dishes
+  already saved with such a price can still be sold and edited, and expenses, wages and
+  food cost keep their cents.
 - Pressing Create again after a lost connection finishes the same bill and sends its
   order to the kitchen.
 - Two people who edit a bill at the same moment no longer save a wrong total.
@@ -296,8 +301,8 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Kitchen, printing and menu**
 
-- Dishes with priced options can be ordered again.
-- Guests can no longer order more of a dish than the stock that is left.
+- If your inventory is set to refuse overselling, guests can no longer order more of a
+  dish than is left, also for delivery, and the message names the dish.
 - The kitchen screen no longer says "Live Updates" while it is offline, and a double tap
   on Start no longer shows an error.
 - Food still being prepared stays on the kitchen screen after the guest pays, and
@@ -411,7 +416,8 @@ and it removes Telegram bot tokens from stored error messages.
 **Installer, backups and server**
 
 - The installer no longer suggests deleting your data when it finds an existing install,
-  and works on servers with strict file permissions.
+  and works on servers with strict file permissions. It tries a download again after a
+  short network failure.
 - A backup missed while the server was off is taken when it starts again. Off-site copies
   leave out unfinished backups.
 - Uploaded photos and the business page keep working after you change the domain.

@@ -103,7 +103,7 @@ also carry an English `message` for API clients.
 | 409 | `business_closed` | The venue is closed now by its opening hours or a special date. A service that runs past midnight takes orders until it ends, also on a date marked closed. |
 | 409 | `bill_not_open` | `bill_id` refers to a paid, closed or voided bill. Open and partly paid bills take orders. |
 | 409 | `bill_payment_in_progress` | Guests are paying everything still owed at this moment: split shares held and payments started in the last 5 minutes cover the balance. Retry with the same `X-Request-Id` in a few minutes. |
-| 409 | `item_not_orderable` | One or more items are sold out, hidden, or ordered in a larger quantity than the stock covers (reason `insufficient_stock`). `details.items` lists them. |
+| 409 | `item_not_orderable` | One or more items are sold out, hidden, or ordered in a larger quantity than the stock covers (reason `insufficient_stock`, only when the inventory setting `availability_sync_mode` is `hard_block`; the default is `warn`). `details.items` lists them. |
 | 409 | `idempotency_conflict` | The `X-Request-Id` was already used at another table of the same venue. |
 | 429 | (none) | Rate limited. |
 
