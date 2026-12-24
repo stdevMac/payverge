@@ -152,3 +152,50 @@ func TestManualCreditNote_ReviveKeepsOverCreditGuard(t *testing.T) {
 	require.ErrorIs(t, svc.IssueManualCreditNote(ctx, 4, 40, 1500, "c", "owner"), ErrCreditNoteExceedsReceipt)
 	require.Equal(t, database.FiscalStatusFailedPermanent, creditJobs(t, db)[0].Status)
 }
+
+// The answer to a request that revived a failed credit note may be lost, and the
+// dialog then sends the same request again. That must not credit twice.
+func TestManualCreditNote_RepeatingTheRevivingRequestIsNoOp(t *testing.T) {
+	setAll := func(t *testing.T, db *gorm.DB, status database.FiscalStatus) {
+		t.Helper()
+		require.NoError(t, db.Model(&database.FiscalJob{}).Where("1 = 1").Update("status", status).Error)
+	}
+	for name, enqueue := range map[string]func(*Service) error{
+		"manual": func(svc *Service) error {
+			return svc.IssueManualCreditNote(context.Background(), 4, 40, 1000, "a", "owner")
+		},
+		"deferred refund": func(svc *Service) error {
+			return svc.IssueCreditNoteDeferred(context.Background(), 4, 44, 1000, "payment:9", "refund")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, svc := manualCreditFixture(t)
+			ctx := context.Background()
+			createFiscalSettings(t, db, 4, database.FiscalModeManual)
+			require.NoError(t, enqueue(svc))
+			key := creditJobs(t, db)[0].IdempotencyKey
+			setAll(t, db, database.FiscalStatusFailedPermanent)
+
+			for _, status := range []database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusAuthorized} {
+				require.NoError(t, svc.IssueManualCreditNote(ctx, 4, 40, 1000, "b", "owner"))
+				require.Len(t, creditJobs(t, db), 1)
+				setAll(t, db, status)
+				require.NoError(t, svc.IssueManualCreditNote(ctx, 4, 40, 1000, "b", "owner"), "repeated while %s", status)
+				require.ErrorIs(t, svc.IssueManualCreditNote(ctx, 4, 40, 500, "b", "owner"), ErrCreditNoteAlreadyQueued)
+				jobs := creditJobs(t, db)
+				require.Len(t, jobs, 1)
+				require.Equal(t, status, jobs[0].Status)
+				require.Equal(t, key, jobs[0].IdempotencyKey, "a retried refund finds its job by this key")
+			}
+
+			// It failed again: the same request retries it, still as one job.
+			setAll(t, db, database.FiscalStatusFailedPermanent)
+			require.NoError(t, svc.IssueManualCreditNote(ctx, 4, 40, 1000, "b", "owner"))
+			require.Equal(t, database.FiscalStatusPending, creditJobs(t, db)[0].Status)
+			require.Len(t, creditJobs(t, db), 1)
+
+			require.NoError(t, svc.IssueManualCreditNote(ctx, 4, 40, 1000, "c", "owner"), "another request")
+			require.Len(t, creditJobs(t, db), 2)
+		})
+	}
+}

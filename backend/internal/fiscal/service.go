@@ -612,6 +612,32 @@ func revivedJobColumns(job database.FiscalJob, actor string) map[string]interfac
 	}
 }
 
+// eventCreditNoteRevived records which request put a dead credit note back in
+// the queue. The job keeps its own idempotency key, which a retried refund
+// looks up, so this is the only trace of the request.
+const eventCreditNoteRevived = "credit_note_revived"
+
+// jobsRevivedByRequest returns the ids of the receipt's credit-note jobs that
+// requestID revived.
+func jobsRevivedByRequest(tx *gorm.DB, receiptID uint, requestID string) (map[uint]bool, error) {
+	revived := map[uint]bool{}
+	if requestID == "" {
+		return revived, nil
+	}
+	var events []database.FiscalAuditEvent
+	if err := tx.Select("job_id", "metadata").
+		Where("receipt_id = ? AND event_type = ?", receiptID, eventCreditNoteRevived).
+		Find(&events).Error; err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		if event.JobID != nil && event.Metadata["request_id"] == requestID {
+			revived[*event.JobID] = true
+		}
+	}
+	return revived, nil
+}
+
 // IssueManualCreditNote is the operator's "credit this receipt" action. Unlike
 // IssueCreditNote, whose callers retry one refund, a nil error means a credit
 // note is on its way:
@@ -646,6 +672,10 @@ func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receipt
 		keyOf := func(id string) string {
 			return fmt.Sprintf("business:%d:receipt:%d:action:credit_note:manual:req:%s", businessID, receiptID, id)
 		}
+		revived, err := jobsRevivedByRequest(tx, receipt.ID, requestID)
+		if err != nil {
+			return err
+		}
 		var dead *database.FiscalJob
 		sameAmountQueued := false
 		for i := range jobs {
@@ -654,7 +684,8 @@ func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receipt
 			if job.CreditAmountCents != nil {
 				amount = *job.CreditAmountCents
 			}
-			if requestID != "" && job.IdempotencyKey == keyOf(requestID) && !isDeadJob(*job) {
+			sameRequest := requestID != "" && (job.IdempotencyKey == keyOf(requestID) || revived[job.ID])
+			if sameRequest && !isDeadJob(*job) {
 				if amount != requested {
 					return ErrCreditNoteAlreadyQueued
 				}
@@ -694,10 +725,21 @@ func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receipt
 			updates["receipt_id"] = receipt.ID
 			res := tx.Model(&database.FiscalJob{}).
 				Where("id = ? AND status = ?", dead.ID, dead.Status).Updates(updates)
-			if res.Error == nil && res.RowsAffected == 0 {
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
 				return ErrCreditNoteAlreadyQueued // revived by someone else meanwhile
 			}
-			return res.Error
+			return tx.Create(&database.FiscalAuditEvent{
+				BusinessID: businessID,
+				ReceiptID:  &receipt.ID,
+				JobID:      &dead.ID,
+				Actor:      defaultActor(actor),
+				EventType:  eventCreditNoteRevived,
+				Message:    "operator requeued a failed credit note",
+				Metadata:   map[string]interface{}{"request_id": requestID},
+			}).Error
 		}
 		var creditAmount *int64
 		if amountCents > 0 {
