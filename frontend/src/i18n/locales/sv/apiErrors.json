@@ -75,6 +75,7 @@
   "visit_not_recorded": "Det här besöket har inte registrerats än. Titta igen om en stund.",
   "request_id_required": "Den här begäran saknar en obligatorisk identifierare. Försök igen.",
   "loyalty_discount_already_applied": "Det finns redan en lojalitetsrabatt på den här notan. Ångra den innan du löser in igen.",
+  "loyalty_bill_being_paid": "Denna nota betalas just nu, så poäng kan inte användas än. Försök igen om några minuter.",
   "loyalty_undo_not_owner": "Bara gästen som lade till den här lojalitetsrabatten kan ångra den.",
   "loyalty_not_enabled": "Lojalitetsbelöningar finns inte på den här restaurangen.",
   "loyalty_rate_not_configured": "Inlösen av lojalitetspoäng är inte inställd på den här restaurangen än.",

@@ -10,10 +10,11 @@ export async function redeemPoints(
   tableCode: string,
   points: number,
   billNumber: string,
+  refusedQuoteIds: number[] = [],
 ): Promise<RedemptionResult> {
   const response = await axiosInstance.post(
     `/guest/table/${tableCode}/redeem-points`,
-    { points, bill_number: billNumber },
+    { points, bill_number: billNumber, refused_quote_ids: refusedQuoteIds },
   );
   return response.data as RedemptionResult;
 }

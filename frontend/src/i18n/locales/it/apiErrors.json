@@ -75,6 +75,7 @@
   "visit_not_recorded": "Questa visita non è ancora stata registrata. Ricontrolla tra un momento.",
   "request_id_required": "In questa richiesta manca un identificatore obbligatorio. Riprova.",
   "loyalty_discount_already_applied": "Su questo conto c'è già uno sconto fedeltà. Annullalo prima di riscattare di nuovo.",
+  "loyalty_bill_being_paid": "Questo conto è in fase di pagamento, quindi non puoi ancora usare i punti. Riprova tra qualche minuto.",
   "loyalty_undo_not_owner": "Solo l'ospite che ha applicato questo sconto fedeltà può annullarlo.",
   "loyalty_not_enabled": "I premi fedeltà non sono disponibili in questa attività.",
   "loyalty_rate_not_configured": "Il riscatto fedeltà non è ancora configurato in questa attività.",

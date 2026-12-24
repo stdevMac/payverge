@@ -35,6 +35,7 @@ import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
 import { crmAPI, CustomerBusiness } from "../../api/crm";
 import { redeemPoints, undoRedemption, getLoyaltyRate } from "../../api/loyalty";
+import { readRefusedCryptoQuotes } from "../../lib/cryptoPaymentResume";
 import { checkInCustomerToTable } from "../../api/customerTable";
 import {
   chargesWholeUnits,
@@ -636,7 +637,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
       const pointsNeeded = Math.ceil(remainingOwed * loyaltyRate);
       const pointsToRedeem =
         pointsNeeded > 0 ? Math.min(loyaltyPoints, pointsNeeded) : loyaltyPoints;
-      const result = await redeemPoints(tableCode, pointsToRedeem, bill.bill.bill_number);
+      const result = await redeemPoints(
+        tableCode,
+        pointsToRedeem,
+        bill.bill.bill_number,
+        billRef ? readRefusedCryptoQuotes(billRef) : [],
+      );
       setRedemptionApplied({
         points: result.points_deducted,
         discountCents: result.discount_cents,

@@ -264,6 +264,44 @@ describe("PaymentProcessor (direct USDC)", () => {
     });
   });
 
+  it("remembers a quote only when the guest turned the transfer down", async () => {
+    const key = "payverge_crypto_refused_quotes:B-refused";
+    window.sessionStorage.clear();
+    const pay = async () => {
+      const view = render(
+        <PaymentProcessor
+          isOpen={true}
+          onClose={jest.fn()}
+          billToken="B-refused"
+          totalAmount={55}
+          tipAmount={5}
+          businessName="Cafe"
+          businessAddress="0xbiz"
+          currency="USD"
+        />,
+      );
+      const calls = mockWriteContract.mock.calls.length;
+      fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+      await waitFor(() =>
+        expect(mockWriteContract.mock.calls.length).toBe(calls + 1),
+      );
+      await screen.findByText(/try again/i);
+      view.unmount();
+    };
+
+    mockWriteContract.mockRejectedValueOnce(new Error("wallet timed out"));
+    await pay();
+    expect(window.sessionStorage.getItem(key)).toBeNull();
+
+    mockWriteContract.mockRejectedValueOnce(
+      Object.assign(new Error("failed"), {
+        cause: { name: "UserRejectedRequestError", code: 4001 },
+      }),
+    );
+    await pay();
+    expect(window.sessionStorage.getItem(key)).toBe("[9]");
+  });
+
   it("shows the exact payer-bound USDC amount while the wallet prompt is open", async () => {
     // Hold the wallet prompt open so the processing step stays on screen.
     let approveInWallet: (hash: `0x${string}`) => void = () => undefined;

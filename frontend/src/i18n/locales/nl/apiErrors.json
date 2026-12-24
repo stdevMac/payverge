@@ -75,6 +75,7 @@
   "visit_not_recorded": "Dit bezoek is nog niet vastgelegd. Kijk zo meteen nog eens.",
   "request_id_required": "In dit verzoek ontbreekt een vereiste identificatie. Probeer het opnieuw.",
   "loyalty_discount_already_applied": "Er staat al een loyaliteitskorting op deze rekening. Maak die ongedaan voordat je opnieuw inwisselt.",
+  "loyalty_bill_being_paid": "Deze rekening wordt op dit moment betaald, dus u kunt nog geen punten gebruiken. Probeer het over een paar minuten opnieuw.",
   "loyalty_undo_not_owner": "Alleen de gast die deze loyaliteitskorting heeft toegepast, kan die ongedaan maken.",
   "loyalty_not_enabled": "Loyaliteitsbeloningen zijn niet beschikbaar bij dit bedrijf.",
   "loyalty_rate_not_configured": "Het inwisselen van loyaliteitspunten is bij dit bedrijf nog niet ingesteld.",

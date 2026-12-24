@@ -75,6 +75,7 @@
   "visit_not_recorded": "Dieser Besuch wurde noch nicht erfasst. Schauen Sie gleich noch einmal nach.",
   "request_id_required": "Dieser Anfrage fehlt eine erforderliche Kennung. Bitte versuchen Sie es erneut.",
   "loyalty_discount_already_applied": "Auf dieser Rechnung ist bereits ein Treuerabatt. Machen Sie ihn rückgängig, bevor Sie erneut einlösen.",
+  "loyalty_bill_being_paid": "Diese Rechnung wird gerade bezahlt, daher können noch keine Punkte eingelöst werden. Versuchen Sie es in ein paar Minuten erneut.",
   "loyalty_undo_not_owner": "Nur der Gast, der diesen Treuerabatt angewendet hat, kann ihn rückgängig machen.",
   "loyalty_not_enabled": "Treueprämien sind in diesem Geschäft nicht verfügbar.",
   "loyalty_rate_not_configured": "Die Treueeinlösung ist in diesem Geschäft noch nicht eingerichtet.",

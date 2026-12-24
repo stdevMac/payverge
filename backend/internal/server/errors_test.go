@@ -55,6 +55,7 @@ func TestCanonicalErrorCodeVocabulary(t *testing.T) {
 		"visit_not_recorded":               ErrCodeVisitNotRecorded,
 		"request_id_required":              ErrCodeRequestIDRequired,
 		"loyalty_discount_already_applied": ErrCodeLoyaltyAlreadyApplied,
+		"loyalty_bill_being_paid":          ErrCodeLoyaltyBillBeingPaid,
 		"loyalty_undo_not_owner":           ErrCodeLoyaltyUndoNotOwner,
 		"loyalty_not_enabled":              ErrCodeLoyaltyNotEnabled,
 		"loyalty_rate_not_configured":      ErrCodeLoyaltyRateNotConfigured,

@@ -75,6 +75,7 @@
   "visit_not_recorded": "Lần ghé này chưa được ghi nhận. Vui lòng kiểm tra lại sau giây lát.",
   "request_id_required": "Yêu cầu này thiếu mã định danh bắt buộc. Vui lòng thử lại.",
   "loyalty_discount_already_applied": "Hóa đơn này đã có giảm giá thành viên. Hãy hoàn tác trước khi đổi lại.",
+  "loyalty_bill_being_paid": "Hóa đơn này đang được thanh toán nên chưa thể dùng điểm. Vui lòng thử lại sau vài phút.",
   "loyalty_undo_not_owner": "Chỉ khách đã áp dụng giảm giá thành viên này mới có thể hoàn tác.",
   "loyalty_not_enabled": "Nhà hàng này không có phần thưởng thành viên.",
   "loyalty_rate_not_configured": "Nhà hàng này chưa thiết lập đổi điểm thành viên.",

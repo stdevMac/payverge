@@ -75,6 +75,7 @@
   "visit_not_recorded": "Bu ziyaret henüz kaydedilmedi. Birazdan yeniden bakın.",
   "request_id_required": "Bu istekte zorunlu bir tanımlayıcı eksik. Lütfen tekrar deneyin.",
   "loyalty_discount_already_applied": "Bu hesapta zaten bir sadakat indirimi var. Yeniden kullanmadan önce geri alın.",
+  "loyalty_bill_being_paid": "Bu hesap şu anda ödeniyor, bu yüzden puanlar henüz kullanılamıyor. Birkaç dakika sonra tekrar deneyin.",
   "loyalty_undo_not_owner": "Bu sadakat indirimini yalnızca uygulayan misafir geri alabilir.",
   "loyalty_not_enabled": "Sadakat ödülleri bu işletmede kullanılamıyor.",
   "loyalty_rate_not_configured": "Sadakat puanı kullanımı bu işletmede henüz ayarlanmadı.",

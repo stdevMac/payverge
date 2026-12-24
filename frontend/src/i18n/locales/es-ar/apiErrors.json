@@ -75,6 +75,7 @@
   "visit_not_recorded": "Esta visita todavía no se registró. Volvé a comprobarlo en un momento.",
   "request_id_required": "Falta un identificador obligatorio en esta solicitud. Probá de nuevo.",
   "loyalty_discount_already_applied": "Ya hay un descuento de lealtad en esta cuenta. Anulalo antes de canjear de nuevo.",
+  "loyalty_bill_being_paid": "Esta cuenta se está pagando en este momento, así que todavía no se pueden usar puntos. Probá de nuevo en unos minutos.",
   "loyalty_undo_not_owner": "Solo el invitado que aplicó este descuento de lealtad puede anularlo.",
   "loyalty_not_enabled": "Las recompensas de lealtad no están disponibles en este local.",
   "loyalty_rate_not_configured": "El canje de lealtad todavía no está configurado en este local.",
