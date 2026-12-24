@@ -76,7 +76,9 @@ allowed marketing statuses, changes no row, and runs when the new backend
 starts.
 
 The release after 1.1.0 contains the second one (`000002`), so the same applies
-when going back to 1.1.0: restore the backup taken before the upgrade. It adds
+when going back to 1.1.0: restore the backup taken before the upgrade. Without
+it, the 1.1.0 backend stops at startup with `migration failed: no migration
+found for version 2: read down for version 2 .: file does not exist`. It adds
 empty columns (guest consent dates, fiscal documents, cash movements, assistant
 conversations), replaces two indexes and adds one. It also changes existing rows
 in two cases:
@@ -96,6 +98,34 @@ only the venue's owner can open them.
 Going back across a PostgreSQL major version is a rollback of the same kind:
 you return to the data as it was before the upgrade, and lose what was
 written since. See [Rolling back to PostgreSQL 15](#rolling-back-to-postgresql-15).
+
+### If the upgrade was interrupted
+
+When the server or the database stops while `000002` runs, the backend can
+refuse to start with `database is in dirty state at migration version 2`. The
+whole migration is one transaction, so it was applied completely or not at all.
+Look for one of its columns, in the install directory:
+
+```sh
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT issuer_tax_id FROM fiscal_receipts LIMIT 1"'
+```
+
+- No error (any number of rows): it was applied. Clear the mark:
+
+  ```sh
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET dirty = false WHERE version = 2"'
+  ```
+
+- `column "issuer_tax_id" does not exist`: nothing was applied. Go back one
+  version, and the backend runs it again:
+
+  ```sh
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET version = 1, dirty = false WHERE version = 2"'
+  ```
+
+Then start the backend with `docker compose up -d`. No data is lost either way.
+For any other migration, follow the
+[recovery runbook](../runbooks/migration-dirty-recovery.md).
 
 ## PostgreSQL 18
 

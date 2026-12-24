@@ -66,6 +66,12 @@ ORDER BY ordinal_position;
 Compare what exists against what the migration file expects. This tells you
 how far the migration got before it failed.
 
+A file that starts with `BEGIN` and ends with `COMMIT` ran completely or not at
+all, so there is nothing to repair. If its changes are there, go to step 5 and
+clear the flag as in Option A; if not, as in Option B. Version 2 is such a file:
+[If the upgrade was interrupted](../self-hosting/upgrades.md#if-the-upgrade-was-interrupted)
+has the commands.
+
 ## 4. Make the schema consistent
 
 You have two options depending on whether the migration is idempotent:

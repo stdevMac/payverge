@@ -168,8 +168,11 @@ bash install.sh --domain localhost --admin-email you@example.com --demo
 From a clone, run `./deploy/install.sh` with the same flags (plus `--build`
 to build the images from the checkout, see [Build from source](#build-from-source)).
 
+`DOMAIN` can be a bare IPv4 address, but not an IPv6 one: browsers could not
+connect over HTTPS. Use a host name for an IPv6-only server.
+
 Caddy issues the certificate for `localhost` (and for `*.localhost`, `*.local`,
-`*.internal`, `*.home.arpa` and bare IP addresses) from its own local CA, so
+`*.internal`, `*.home.arpa` and bare IPv4 addresses) from its own local CA, so
 browsers warn until you trust that CA:
 
 ```sh
