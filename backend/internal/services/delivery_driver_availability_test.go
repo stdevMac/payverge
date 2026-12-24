@@ -83,7 +83,7 @@ func TestDriverAssignableWithoutManualOnlineStep(t *testing.T) {
 		Update("status", database.DeliveryStatusReady).Error)
 
 	// And assignment must succeed with no separate online step.
-	require.NoError(t, service.AssignDriverByBusiness(business.ID, checkout.DeliveryOrder.ID, driver.ID))
+	require.NoError(t, service.AssignDriverByBusiness(business.ID, checkout.DeliveryOrder.ID, driver.ID, nil, "staff:1"))
 
 	updatedDelivery, err := service.GetDeliveryOrderByBusiness(business.ID, checkout.DeliveryOrder.ID)
 	require.NoError(t, err)

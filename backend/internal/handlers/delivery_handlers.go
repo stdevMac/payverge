@@ -581,6 +581,8 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 
 	var req struct {
 		DriverID uint `json:"driver_id" binding:"required"`
+		// The driver the order has now, to change it.
+		ReplaceDriverID *uint `json:"replace_driver_id"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -588,7 +590,7 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.AssignDriverByBusiness(businessID, uint(deliveryID), req.DriverID); err != nil {
+	if err := h.deliveryService.AssignDriverByBusiness(businessID, uint(deliveryID), req.DriverID, req.ReplaceDriverID, deliveryActor(c)); err != nil {
 		switch {
 		case errors.Is(err, services.ErrDeliveryAlreadyAssigned):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery already has an assigned driver")

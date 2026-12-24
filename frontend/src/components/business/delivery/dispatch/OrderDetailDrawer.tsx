@@ -40,7 +40,11 @@ export interface OrderDetailDrawerProps {
   onClose: () => void;
   drivers: DeliveryDriver[];
   onAdvance: (orderId: number, nextStatus: DeliveryStatus) => Promise<void>;
-  onAssignDriver: (orderId: number, driverId: number) => Promise<void>;
+  onAssignDriver: (
+    orderId: number,
+    driverId: number,
+    replaceDriverId?: number,
+  ) => Promise<void>;
   onCancel: (order: DeliveryOrder) => void;
   tString: (key: string, vars?: Record<string, string>) => string;
   currency?: string;
@@ -111,11 +115,13 @@ export default function OrderDetailDrawer({
   const [editPhone, setEditPhone] = useState("");
   const [editApartment, setEditApartment] = useState("");
   const [editInstructions, setEditInstructions] = useState("");
+  const [changingDriver, setChangingDriver] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     setEditing(false);
+    setChangingDriver(false);
     setSaveError(null);
     if (!isOpen || orderId == null) {
       setDetail(null);
@@ -172,7 +178,8 @@ export default function OrderDetailDrawer({
 
   const handleAssign = async (driverId: number) => {
     if (!detail) return;
-    await onAssignDriver(detail.id, driverId);
+    await onAssignDriver(detail.id, driverId, detail.driver?.id);
+    setChangingDriver(false);
     onMutated?.();
     const refreshed = await deliveryApi.getDeliveryOrder(businessId, detail.id);
     setDetail(refreshed);
@@ -394,12 +401,24 @@ export default function OrderDetailDrawer({
                       {tString("dispatch.card.awaitingAcceptance")}
                     </p>
                   )}
-                  {canChange && !isIntake && !detail.driver && (
-                    <DriverAssignment
-                      drivers={drivers}
-                      onAssign={handleAssign}
-                      tString={tString}
-                    />
+                  {canChange &&
+                    !isIntake &&
+                    (!detail.driver || changingDriver) && (
+                      <DriverAssignment
+                        drivers={drivers}
+                        onAssign={handleAssign}
+                        tString={tString}
+                      />
+                    )}
+                  {canChange && detail.driver && !changingDriver && (
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      data-testid="delivery-order-detail-change-driver"
+                      onPress={() => setChangingDriver(true)}
+                    >
+                      {tString("dispatch.detail.changeDriver")}
+                    </Button>
                   )}
                 </section>
 

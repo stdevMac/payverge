@@ -625,14 +625,19 @@ export default function DispatchConsole({
   );
 
   const handleAssignDriver = useCallback(
-    async (orderId: number, driverId: number) => {
+    async (orderId: number, driverId: number, replaceDriverId?: number) => {
       try {
         void operationalAlerts?.claimByResource(
           "delivery",
           orderId,
           "delivery_driver_assign",
         );
-        await deliveryApi.assignDriver(businessId, orderId, driverId);
+        await deliveryApi.assignDriver(
+          businessId,
+          orderId,
+          driverId,
+          replaceDriverId,
+        );
         showSuccess(tString("dispatch.toasts.driverAssigned"));
         await load(true);
       } catch (err) {

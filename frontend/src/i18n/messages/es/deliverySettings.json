@@ -331,6 +331,7 @@
       "driver": "Repartidor",
       "driverUnnamed": "Repartidor asignado",
       "noDriver": "Sin repartidor asignado",
+      "changeDriver": "Cambiar repartidor",
       "timeline": "Historial de estado",
       "timelineEmpty": "Aún no hay historial de estado.",
       "edit": "Editar contacto / dirección",

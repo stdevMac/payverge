@@ -487,7 +487,7 @@ func TestDeliveryServiceAssignDriverByBusinessAssignsOnlyScopedOrders(t *testing
 		Where("id = ?", checkout.DeliveryOrder.ID).
 		Update("status", database.DeliveryStatusReady).Error)
 
-	require.NoError(t, service.AssignDriverByBusiness(business.ID, checkout.DeliveryOrder.ID, driver.ID))
+	require.NoError(t, service.AssignDriverByBusiness(business.ID, checkout.DeliveryOrder.ID, driver.ID, nil, "staff:1"))
 
 	updatedDelivery, err := service.GetDeliveryOrderByBusiness(business.ID, checkout.DeliveryOrder.ID)
 	require.NoError(t, err)
@@ -558,7 +558,7 @@ func TestDeliveryServiceAssignDriverByBusinessRejectsCrossBusinessDriver(t *test
 	}
 	require.NoError(t, db.Create(driver).Error)
 
-	err = service.AssignDriverByBusiness(businessOne.ID, checkout.DeliveryOrder.ID, driver.ID)
+	err = service.AssignDriverByBusiness(businessOne.ID, checkout.DeliveryOrder.ID, driver.ID, nil, "staff:1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "driver not found")
 }

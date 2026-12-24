@@ -536,11 +536,15 @@ export const deliveryApi = {
   assignDriver: async (
     businessId: number,
     deliveryId: number,
-    driverId: number
+    driverId: number,
+    /** The driver being replaced. Without it an order that has one is refused. */
+    replaceDriverId?: number
   ): Promise<void> => {
     await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/assign`,
-      { driver_id: driverId }
+      replaceDriverId
+        ? { driver_id: driverId, replace_driver_id: replaceDriverId }
+        : { driver_id: driverId }
     );
   },
 

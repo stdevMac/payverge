@@ -613,8 +613,17 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 // order (delivery, then driver) to prevent concurrent double-assignment and
 // deadlock. Notifications fire only after the transaction commits.
 func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
+	return s.assignDriver(deliveryID, driverID, nil, "system")
+}
+
+// assignDriver gives the order to a driver. An order that has one already only
+// changes hands when replaceDriverID names that driver, so two dispatchers
+// cannot overwrite each other. The order then keeps its status, and its times
+// once the food was picked up.
+func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	var deliveryOrder database.DeliveryOrder
 	var driver database.DeliveryDriver
+	replacing, previousName := false, ""
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&deliveryOrder, deliveryID).Error; err != nil {
@@ -624,24 +633,47 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 			return fmt.Errorf("failed to lock delivery order: %w", err)
 		}
 
-		// Reject re-assignment inside the locked section so a concurrent assign
-		// cannot slip a second driver onto the same delivery.
-		if deliveryOrder.DriverID != nil {
-			return ErrDeliveryAlreadyAssigned
-		}
-
 		// A cancelled/failed/delivered delivery is final — assigning a driver
 		// would flip it back to "assigned" and resurrect a closed delivery.
 		if deliveryOrder.Status.IsTerminal() {
 			return ErrDeliveryStatusTerminal
 		}
 
+		// Reject re-assignment inside the locked section so a concurrent assign
+		// cannot slip a second driver onto the same delivery.
+		if deliveryOrder.DriverID != nil {
+			current := *deliveryOrder.DriverID
+			if replaceDriverID != nil && current == driverID {
+				return errNoopDeliveryStatus // a repeated request
+			}
+			if replaceDriverID == nil || *replaceDriverID != current {
+				return ErrDeliveryAlreadyAssigned
+			}
+			replacing = true
+			// Both rows in id order, so that two swaps cannot deadlock.
+			var locked []database.DeliveryDriver
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "name").
+				Where("id IN ?", []uint{current, driverID}).Order("id").Find(&locked).Error; err != nil {
+				return fmt.Errorf("failed to lock drivers: %w", err)
+			}
+			for _, d := range locked {
+				if d.ID == current {
+					previousName = d.Name
+				}
+			}
+			if err := releaseDriverTx(tx, current, deliveryID); err != nil {
+				return err
+			}
+		}
+
 		// DEL-SM-1 + online-pending gate: assignment IS a status change
 		// (→ assigned) and must pass the same operator fulfillment machine as
 		// UpdateDeliveryStatus. Blocks confirmed (unpaid prepay) and pending +
 		// payment_mode_stored=online (skip-Accept free fulfillment).
-		if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
-			return err
+		if !replacing {
+			if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
+				return err
+			}
 		}
 
 		// A pending delivery whose linked order is still pending has not been
@@ -675,8 +707,12 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 
 		now := time.Now()
 		deliveryOrder.DriverID = &driverID
-		deliveryOrder.AssignedAt = &now
-		deliveryOrder.Status = database.DeliveryStatusAssigned
+		if deliveryOrder.ActualPickupTime == nil {
+			deliveryOrder.AssignedAt = &now
+		}
+		if !replacing {
+			deliveryOrder.Status = database.DeliveryStatusAssigned
+		}
 		if err := tx.Omit(clause.Associations).Save(&deliveryOrder).Error; err != nil {
 			return fmt.Errorf("failed to assign driver: %w", err)
 		}
@@ -688,11 +724,15 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 		}
 
 		// Status history is part of the atomic unit — it must roll back with the rest.
+		note := fmt.Sprintf("Driver %s assigned", driver.Name)
+		if replacing {
+			note = fmt.Sprintf("Driver changed from %s to %s", previousName, driver.Name)
+		}
 		history := database.DeliveryStatusHistory{
 			DeliveryOrderID: deliveryID,
-			Status:          database.DeliveryStatusAssigned,
-			Notes:           fmt.Sprintf("Driver %s assigned", driver.Name),
-			ChangedBy:       "system",
+			Status:          deliveryOrder.Status,
+			Notes:           note,
+			ChangedBy:       changedBy,
 		}
 		if err := tx.Create(&history).Error; err != nil {
 			return fmt.Errorf("failed to record assignment history: %w", err)
@@ -700,13 +740,19 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 
 		return nil
 	})
+	if errors.Is(err, errNoopDeliveryStatus) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 
 	// Notify driver (operational) and customer (lifecycle) only after commit.
+	// For the guest nothing changes when another driver takes over.
 	s.notifyDriverAssignment(&deliveryOrder, &driver)
-	s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
+	if !replacing {
+		s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
+	}
 
 	return nil
 }

@@ -331,6 +331,7 @@
       "driver": "Driver",
       "driverUnnamed": "Assigned driver",
       "noDriver": "No driver assigned",
+      "changeDriver": "Change driver",
       "timeline": "Status timeline",
       "timelineEmpty": "No status history yet.",
       "edit": "Edit contact / address",
