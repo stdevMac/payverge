@@ -245,7 +245,7 @@
     "unknownItem": "Nieznana pozycja",
     "waitingApproval": "Oczekuje zatwierdzenia",
     "activeOrders": "Aktywne zamówienia",
-    "activeOrdersNote": "Te zamówienia są przygotowywane. Zobaczysz je na rachunku, gdy będą gotowe.",
+    "activeOrdersNote": "Te zamówienia są w toku. Zamówienie trafia na rachunek, gdy tylko restauracja je przyjmie.",
     "splitLiveTitle": "Podziel i zapłać swoją część",
     "splitLiveDescription": "Zarezerwuj kwotę, którą chcesz pokryć, a potem zapłać wybraną metodą.",
     "splitChooseMethod": "Wybierz sposób podziału",

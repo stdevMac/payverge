@@ -245,7 +245,7 @@
     "unknownItem": "不明な商品",
     "waitingApproval": "承認待ち",
     "activeOrders": "アクティブな注文",
-    "activeOrdersNote": "これらの注文は準備中です。準備が整い次第、請求書に表示されます。",
+    "activeOrdersNote": "これらの注文は進行中です。注文はお店が承認した時点でお会計に追加されます。",
     "splitLiveTitle": "自分の分を分けて支払う",
     "splitLiveDescription": "支払いたい金額を確保してから、希望の方法で支払います。",
     "splitChooseMethod": "分け方を選択",

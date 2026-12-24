@@ -245,7 +245,7 @@
     "unknownItem": "Unbekannter Artikel",
     "waitingApproval": "Warten auf Genehmigung",
     "activeOrders": "Aktive Bestellungen",
-    "activeOrdersNote": "Diese Bestellungen werden zubereitet. Sie erscheinen auf Ihrer Rechnung, wenn sie fertig sind.",
+    "activeOrdersNote": "Diese Bestellungen sind in Arbeit. Eine Bestellung steht auf Ihrer Rechnung, sobald das Restaurant sie annimmt.",
     "splitLiveTitle": "Teilen und deinen Anteil bezahlen",
     "splitLiveDescription": "Reserviere den Betrag, den du übernehmen möchtest, und bezahle ihn mit deiner bevorzugten Methode.",
     "splitChooseMethod": "Teilungsmethode wählen",

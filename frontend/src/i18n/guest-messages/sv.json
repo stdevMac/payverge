@@ -245,7 +245,7 @@
     "unknownItem": "Okänd artikel",
     "waitingApproval": "Väntar på godkännande",
     "activeOrders": "Aktiva beställningar",
-    "activeOrdersNote": "Dessa beställningar förbereds. Du ser dem på notan när de är klara.",
+    "activeOrdersNote": "Dessa beställningar pågår. En beställning hamnar på notan så snart restaurangen har godkänt den.",
     "splitLiveTitle": "Dela och betala din andel",
     "splitLiveDescription": "Reservera beloppet du vill täcka och betala sedan med din föredragna metod.",
     "splitChooseMethod": "Välj hur ni vill dela",

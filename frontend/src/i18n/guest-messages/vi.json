@@ -245,7 +245,7 @@
     "unknownItem": "Món không xác định",
     "waitingApproval": "Đang chờ phê duyệt",
     "activeOrders": "Đơn đang hoạt động",
-    "activeOrdersNote": "Những đơn này đang được chuẩn bị. Bạn sẽ thấy chúng trên hóa đơn khi sẵn sàng.",
+    "activeOrdersNote": "Những đơn này đang được xử lý. Đơn được thêm vào hóa đơn ngay khi nhà hàng nhận đơn.",
     "splitLiveTitle": "Chia và thanh toán phần của bạn",
     "splitLiveDescription": "Giữ số tiền bạn muốn thanh toán, rồi trả bằng phương thức bạn thích.",
     "splitChooseMethod": "Chọn cách chia",

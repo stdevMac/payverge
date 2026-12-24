@@ -13,14 +13,18 @@
         <td style="padding:6px 0; color:#6b6b6b;">Date</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_date }}</td>
     </tr>
+    {{ if .payment_method }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">Payment method</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_method }}</td>
     </tr>
+    {{ end }}
+    {{ if .transaction_id }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">Transaction ID</td>
         <td style="padding:6px 0; text-align:right;">{{ .transaction_id }}</td>
     </tr>
+    {{ end }}
 </table>
 
 <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0; font-size:15px;">

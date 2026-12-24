@@ -136,3 +136,31 @@ func TestDeliveryUpdateComesFromTheVenue(t *testing.T) {
 		}
 	}
 }
+
+// A bill with several payments has no single method or transaction ID.
+func TestPaymentReceiptLeavesOutEmptyPaymentDetails(t *testing.T) {
+	tm, err := NewTemplateManager(realTemplatesRoot(t))
+	if err != nil {
+		t.Fatalf("new template manager: %v", err)
+	}
+	labels := map[string][]string{
+		"en": {"Payment method", "Transaction ID"}, "es": {"Método de pago", "ID de transacción"}, "es_ar": {"Método de pago", "ID de transacción"},
+	}
+	for lang, words := range labels {
+		data := map[string]interface{}{"business_name": "Cafe Test", "payment_method": "", "transaction_id": "", "total_amount": "$1.00"}
+		for _, filled := range []bool{false, true} {
+			if filled {
+				data["payment_method"], data["transaction_id"] = "Card", "tx_1"
+			}
+			body, err := tm.Render(lang, "payment_receipt", data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, word := range words {
+				if strings.Contains(body, word) != filled {
+					t.Errorf("%s: heading %q shown=%v, want %v", lang, word, !filled, filled)
+				}
+			}
+		}
+	}
+}

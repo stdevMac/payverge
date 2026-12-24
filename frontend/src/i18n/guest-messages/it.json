@@ -245,7 +245,7 @@
     "unknownItem": "Articolo sconosciuto",
     "waitingApproval": "In attesa di approvazione",
     "activeOrders": "Ordini attivi",
-    "activeOrdersNote": "Questi ordini sono in preparazione. Li vedrai sul conto quando saranno pronti.",
+    "activeOrdersNote": "Questi ordini sono in corso. Un ordine viene aggiunto al conto non appena il ristorante lo accetta.",
     "splitLiveTitle": "Dividi e paga la tua quota",
     "splitLiveDescription": "Blocca l’importo che vuoi coprire, poi pagalo con il metodo che preferisci.",
     "splitChooseMethod": "Scegli come dividere",

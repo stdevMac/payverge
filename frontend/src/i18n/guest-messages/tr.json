@@ -245,7 +245,7 @@
     "unknownItem": "Bilinmeyen ürün",
     "waitingApproval": "Onay Bekliyor",
     "activeOrders": "Aktif Siparişler",
-    "activeOrdersNote": "Bu siparişler hazırlanıyor. Hazır olduklarında hesabınızda göreceksiniz.",
+    "activeOrdersNote": "Bu siparişler işleniyor. Sipariş, restoran kabul eder etmez hesabınıza eklenir.",
     "splitLiveTitle": "Payını böl ve öde",
     "splitLiveDescription": "Karşılamak istediğin tutarı ayır, ardından tercih ettiğin yöntemle öde.",
     "splitChooseMethod": "Nasıl bölüneceğini seç",

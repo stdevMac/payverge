@@ -245,7 +245,7 @@
     "unknownItem": "Unknown item",
     "waitingApproval": "Waiting for Approval",
     "activeOrders": "Active Orders",
-    "activeOrdersNote": "These orders are being prepared. You'll see them on your bill when they're ready.",
+    "activeOrdersNote": "These orders are in progress. An order is added to your bill as soon as the restaurant accepts it.",
     "splitLiveTitle": "Split and pay your share",
     "splitLiveDescription": "Hold the amount you want to cover, then pay it with your preferred method.",
     "splitChooseMethod": "Choose how to split",

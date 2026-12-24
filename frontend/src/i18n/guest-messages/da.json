@@ -245,7 +245,7 @@
     "unknownItem": "Ukendt vare",
     "waitingApproval": "Venter på godkendelse",
     "activeOrders": "Aktive ordrer",
-    "activeOrdersNote": "Disse ordrer er under forberedelse. Du ser dem på din regning, når de er klar.",
+    "activeOrdersNote": "Disse ordrer er i gang. En ordre kommer på din regning, så snart restauranten har accepteret den.",
     "splitLiveTitle": "Del og betal din andel",
     "splitLiveDescription": "Reserver det beløb, du vil dække, og betal derefter med din foretrukne metode.",
     "splitChooseMethod": "Vælg hvordan der skal deles",

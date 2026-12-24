@@ -245,7 +245,7 @@
     "unknownItem": "未知菜品",
     "waitingApproval": "等待审批",
     "activeOrders": "进行中的订单",
-    "activeOrdersNote": "这些订单正在准备中。准备好后您将在账单上看到它们。",
+    "activeOrdersNote": "这些订单正在处理中。餐厅接单后，订单会立即计入您的账单。",
     "splitLiveTitle": "拆分并支付你的份额",
     "splitLiveDescription": "先保留你想支付的金额，然后用偏好的方式付款。",
     "splitChooseMethod": "选择拆分方式",
