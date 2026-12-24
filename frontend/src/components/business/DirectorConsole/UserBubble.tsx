@@ -28,7 +28,7 @@ export default function UserBubble({
         <span className="sr-only">{t("chat.speakerYou")}: </span>
         {content}
       </div>
-      <div className="opacity-0 group-hover:opacity-100 flex flex-col gap-1 transition-opacity">
+      <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 flex flex-col gap-1 transition-opacity">
         <button
           type="button"
           aria-label={t("actions.copy")}

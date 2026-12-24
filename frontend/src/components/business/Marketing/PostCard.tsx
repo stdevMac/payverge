@@ -431,7 +431,7 @@ export function PostCard({
           <button
             type="button"
             aria-label={t("card.dismiss")}
-            className={`${btnGhostIcon} opacity-0 transition-opacity group-hover:opacity-100`}
+            className={`${btnGhostIcon} opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`}
             onClick={() => onDismiss(suggestion)}
           >
             <X className="h-4 w-4" />

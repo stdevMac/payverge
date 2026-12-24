@@ -902,3 +902,21 @@ describe("localizedSuggestionTitle", () => {
     ).toBe("Fill Tue 5–7pm with a happy hour");
   });
 });
+
+it("shows the dismiss button on touch screens and on keyboard focus", () => {
+  render(
+    <PostCard
+      suggestion={baseSuggestion}
+      business={business}
+      t={t}
+      onTweak={() => {}}
+      onDismiss={jest.fn()}
+      canEdit
+      captionResource={captionResource()}
+    />,
+  );
+  expect(screen.getByLabelText("card.dismiss")).toHaveClass(
+    "focus-visible:opacity-100",
+    "[@media(hover:none)]:opacity-100",
+  );
+});
