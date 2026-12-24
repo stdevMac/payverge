@@ -33,7 +33,7 @@ func newTimeEntryTestDB(t *testing.T) *DB {
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&Business{}, &Staff{}, &Position{}, &StaffPosition{}, &TimeEntry{}, &RBACAuditLog{}))
+	require.NoError(t, gormDB.AutoMigrate(&Business{}, &Staff{}, &Position{}, &StaffPosition{}, &Shift{}, &TimeEntry{}, &RBACAuditLog{}))
 	// Partial unique: one open punch per (business, staff) — mirrors the genesis baseline index.
 	require.NoError(t, gormDB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_open ON time_entries (business_id, staff_id) WHERE status = 'open'").Error)
 	prev := db
@@ -750,5 +750,91 @@ func BenchmarkListForReviewPaged(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_, _, err := d.ListForReviewPaged(1, TimeEntryStatusPendingReview, time.Time{}, time.Time{}, 0, 50)
 		require.NoError(b, err)
+	}
+}
+
+// A punch without a shift id is linked to the shift the person is on (or about to
+// start), so review only flags punches that really have none.
+func TestClockInLinksScheduledShift(t *testing.T) {
+	now := time.Now().UTC()
+	type shift struct {
+		start, end time.Duration
+		published  bool
+		other      bool
+	}
+	cases := []struct {
+		name   string
+		shifts []shift
+		want   uint // 1-based index into shifts, 0 = none
+	}{
+		{"a little early", []shift{{start: 5 * time.Minute, end: 6 * time.Hour, published: true}}, 1},
+		{"late", []shift{{start: -3 * time.Hour, end: 2 * time.Hour, published: true}}, 1},
+		{"closest start of two", []shift{{start: -5 * time.Hour, end: 10 * time.Minute, published: true}, {start: 10 * time.Minute, end: 5 * time.Hour, published: true}}, 2},
+		{"much too early", []shift{{start: 5 * time.Hour, end: 9 * time.Hour, published: true}}, 0},
+		{"already over", []shift{{start: -9 * time.Hour, end: -time.Hour, published: true}}, 0},
+		{"draft", []shift{{start: 0, end: 6 * time.Hour}}, 0},
+		{"someone else's", []shift{{start: 0, end: 6 * time.Hour, published: true, other: true}}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTimeEntryTestDB(t)
+			staffID := seedTimeEntryBusiness(t, 1)
+			for i, s := range tc.shifts {
+				owner := staffID
+				if s.other {
+					owner = staffID + 1
+				}
+				status := ShiftStatusPrivateDraft
+				if s.published {
+					status = ShiftStatusFilled
+				}
+				require.NoError(t, db.Create(&Shift{ID: uint(i + 1), BusinessID: 1, ScheduleID: 1, PositionID: 1, StaffID: &owner,
+					StartsAt: now.Add(s.start), EndsAt: now.Add(s.end), Status: status, Published: s.published, CreatedByStaffID: 1}).Error)
+			}
+			e, err := d.ClockIn(1, staffID, nil)
+			require.NoError(t, err)
+			if tc.want == 0 {
+				require.Nil(t, e.ShiftID)
+				return
+			}
+			require.NotNil(t, e.ShiftID)
+			require.Equal(t, tc.want, *e.ShiftID)
+		})
+	}
+
+	t.Run("a failed lookup never blocks the punch", func(t *testing.T) {
+		d := newTimeEntryTestDB(t)
+		staffID := seedTimeEntryBusiness(t, 1)
+		require.NoError(t, db.Migrator().DropTable(&Shift{}))
+		_, err := d.ClockIn(1, staffID, nil)
+		require.NoError(t, err)
+	})
+}
+
+// BenchmarkClockIn measures one punch in (and the reset) with a season of shifts.
+func BenchmarkClockIn(b *testing.B) {
+	dsn := fmt.Sprintf("file:bench-clockin-%d?mode=memory&cache=shared", timeEntrySvcBenchSeq.Add(1))
+	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Error)})
+	require.NoError(b, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(b, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(b, gormDB.AutoMigrate(&Business{}, &Staff{}, &Shift{}, &TimeEntry{}))
+	prev := db
+	SetTestDB(gormDB)
+	defer SetTestDB(prev)
+	d := GetDBWrapper()
+	staffID := uint(7)
+	start := time.Now().UTC().AddDate(0, 0, -200)
+	for i := 0; i < 220; i++ {
+		s := start.AddDate(0, 0, i)
+		require.NoError(b, db.Create(&Shift{BusinessID: 1, ScheduleID: 1, PositionID: 1, StaffID: &staffID, StartsAt: s, EndsAt: s.Add(8 * time.Hour), Status: ShiftStatusFilled, Published: true, CreatedByStaffID: 1}).Error)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e, err := d.ClockIn(1, staffID, nil)
+		require.NoError(b, err)
+		require.NoError(b, db.Delete(&TimeEntry{}, e.ID).Error)
 	}
 }

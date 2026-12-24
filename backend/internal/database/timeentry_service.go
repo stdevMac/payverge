@@ -144,9 +144,40 @@ func (d *DB) findOpenEntry(businessID, staffID uint) (*TimeEntry, error) {
 	return &e, nil
 }
 
+// clockInEarlyAllowance is how long before its start a shift still matches a punch.
+const clockInEarlyAllowance = 2 * time.Hour
+
+// shiftForPunch finds the staff member's published shift that a punch at `now`
+// belongs to: running now or starting within the early allowance, closest start
+// first. One narrow query over idx_shifts_biz_staff_starts. Best-effort: a failed
+// lookup leaves the punch unlinked and never blocks it.
+func (d *DB) shiftForPunch(businessID, staffID uint, now time.Time) *uint {
+	var rows []Shift
+	if err := d.GetGorm().
+		Select("id", "starts_at").
+		Where("business_id = ? AND staff_id = ? AND published = ? AND starts_at <= ? AND ends_at > ?",
+			businessID, staffID, true, now.Add(clockInEarlyAllowance), now).
+		Order("starts_at desc, id desc").Limit(4).
+		Find(&rows).Error; err != nil {
+		logger.Logger.Warnf("clock-in shift lookup failed (business %d staff %d): %v", businessID, staffID, err)
+		return nil
+	}
+	var best *Shift
+	for i := range rows {
+		if best == nil || rows[i].StartsAt.Sub(now).Abs() < best.StartsAt.Sub(now).Abs() {
+			best = &rows[i]
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return &best.ID
+}
+
 // ClockIn opens a fresh staff-punch entry for the caller's own staff_id. It
 // rejects with ErrAlreadyClockedIn if an open entry already exists. shiftID is
-// the optional shift the punch is associated with (stored as-is). No money fields.
+// the optional shift the punch is associated with (stored as-is); without one the
+// punch is linked to the shift the person is on, if any. No money fields.
 //
 // Atomicity: the genesis schema has a partial unique index
 // (business_id, staff_id) WHERE status='open'. Create maps unique-violation to
@@ -162,11 +193,15 @@ func (d *DB) ClockIn(businessID, staffID uint, shiftID *uint) (*TimeEntry, error
 	if open > 0 {
 		return nil, ErrAlreadyClockedIn
 	}
+	now := time.Now().UTC()
+	if shiftID == nil {
+		shiftID = d.shiftForPunch(businessID, staffID, now)
+	}
 	e := &TimeEntry{
 		BusinessID: businessID,
 		StaffID:    staffID,
 		ShiftID:    shiftID,
-		ClockInAt:  time.Now().UTC(),
+		ClockInAt:  now,
 		Source:     TimeEntrySourceStaffPunch,
 		Status:     TimeEntryStatusOpen,
 	}
