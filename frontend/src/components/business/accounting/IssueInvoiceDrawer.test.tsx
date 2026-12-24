@@ -277,13 +277,28 @@ describe("IssueInvoiceDrawer", () => {
     expect(detailDrawerProps[detailDrawerProps.length - 1].dirty).toBe(false);
   });
 
-  it("shows error alert when issue mutation fails", async () => {
+  it.each([
+    [undefined, undefined, "issueInvoice.error"],
+    [404, undefined, "issueInvoice.billNotFound"],
+    [400, "fiscal_receiver_invalid", "issueInvoice.receiverInvalid"],
+    [400, "fiscal_receiver_id_required", "issueInvoice.receiverIdRequired"],
+  ])("translates issue failure %s %s", async (status, code, expected) => {
     mockIssueMutate.mockImplementation(
       (
         _args: { billId: number },
         opts?: { onError?: (err: Error) => void },
       ) => {
-        opts?.onError?.(new Error("backend said no"));
+        opts?.onError?.(
+          Object.assign(
+            new Error("backend said no"),
+            status
+              ? {
+                  status,
+                  response: { status, data: { error: "backend said no", code } },
+                }
+              : {},
+          ),
+        );
       },
     );
 
@@ -296,7 +311,7 @@ describe("IssueInvoiceDrawer", () => {
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("backend said no");
+      expect(screen.getByRole("alert")).toHaveTextContent(expected);
     });
     // Receiver form stays open on failure so the operator can correct and retry.
     expect(screen.getByTestId("issue-receiver-form")).toBeInTheDocument();

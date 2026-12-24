@@ -38,6 +38,11 @@
     "amountInvalid": "Enter a valid amount greater than zero.",
     "amountTooHigh": "Amount exceeds the remaining balance.",
     "terminalBusy": "That terminal is busy with another order. Try another terminal or cancel the open charge.",
-    "pendingConflict": "A Mercado Pago charge is already pending for this bill."
+    "pendingConflict": "A Mercado Pago charge is already pending for this bill.",
+    "reconnect": "Payverge cannot reach this Mercado Pago account. Ask the owner to reconnect it in Payments & apps.",
+    "permissionsMissing": "The Mercado Pago connection is missing store permissions. Ask the owner to reconnect it in Payments & apps.",
+    "rejected": "Mercado Pago refused this charge. Check the Mercado Pago account and try again.",
+    "chargeInProgress": "Another charge for this bill is being sent. Wait a few seconds and try again.",
+    "amountTooSmall": "The amount is too small to charge in this currency."
   }
 }

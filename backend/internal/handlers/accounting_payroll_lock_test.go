@@ -190,3 +190,25 @@ func TestCreatePayrollRun_AcceptsCalendarDates(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, post("2026-02-30", "2026-03-01"))
 	require.Equal(t, http.StatusBadRequest, post(20260201, "2026-03-01"))
 }
+
+// The dashboard translates this refusal by its code: a plain CONFLICT would tell
+// the operator to refresh the page, which cannot help.
+func TestCreatePayrollRun_OverlappingPeriodHasOwnCode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xOverlapOwner")
+	body := map[string]any{
+		"period_start": "2026-06-01",
+		"period_end":   "2026-06-07",
+		"line_items": []map[string]any{
+			{"payee_type": "contractor", "payee_name": "Dana", "gross_amount": 100},
+		},
+	}
+	path := fmt.Sprintf("/inside/businesses/%d/accounting/payroll-runs", business.ID)
+
+	first := performAccountingRequest(t, payrollLockRouter(business), http.MethodPost, path, body)
+	require.Equal(t, http.StatusCreated, first.Code, first.Body.String())
+	second := performAccountingRequest(t, payrollLockRouter(business), http.MethodPost, path, body)
+	require.Equal(t, http.StatusConflict, second.Code, second.Body.String())
+	require.Contains(t, second.Body.String(), `"code":"payroll_period_overlap"`)
+}

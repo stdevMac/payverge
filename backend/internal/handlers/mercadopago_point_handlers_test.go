@@ -229,7 +229,30 @@ func TestChargeMercadoPagoPoint_CLPSubUnitRejectsWithoutOrder(t *testing.T) {
 	NewPluginHandlers(nil, nil).ChargeMercadoPagoPoint(c)
 
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"code":"mercadopago_amount_too_small"`)
 	assert.Equal(t, 0, createHits)
+}
+
+// Each failure the operator can act on carries its own code, so the dashboard
+// can translate the advice instead of showing the English sentence.
+func TestRespondMercadoPagoPointAPIError_DistinctCodes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{mercadopago.ErrTerminalBusy, http.StatusConflict, "CONFLICT"},
+		{mercadopago.ErrForbidden, http.StatusForbidden, "mercadopago_rejected"},
+		{mercadopago.ErrUsersMeFailed, http.StatusBadRequest, "mercadopago_reconnect_required"},
+		{mercadopago.ErrInsufficientTokenScope, http.StatusBadRequest, "mercadopago_permissions_missing"},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		respondMercadoPagoPointAPIError(c, fmt.Errorf("wrapped: %w", tc.err))
+		assert.Equal(t, tc.status, w.Code, tc.code)
+		assert.Contains(t, w.Body.String(), `"code":"`+tc.code+`"`)
+	}
 }
 
 func TestChargeMercadoPagoPoint_CreatesOrderAndTracker(t *testing.T) {

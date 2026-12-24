@@ -578,6 +578,7 @@ export default function EntriesTab({
           setDuplicateFrom(null);
         }}
         businessId={businessId}
+        locale={locale}
         currency={currency}
         businessTimezone={businessTimezone}
         initial={duplicateFrom}

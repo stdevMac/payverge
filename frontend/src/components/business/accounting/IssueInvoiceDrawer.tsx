@@ -19,6 +19,7 @@ import {
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import { translatedErrorOr } from "@/utils/localizedError";
 import DetailDrawer from "../shared/DetailDrawer";
 import {
   accountingPrimaryButtonClass,
@@ -71,23 +72,9 @@ const TAX_CONDITIONS = [
 // live fiscal receipt. The picker marks those rows and swaps Issue for "View
 // invoice", but the manual bill-ID field below bypasses the picker entirely.
 const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
-
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
+// Backend codes for a receiver the operator has to correct in this form.
+const FISCAL_RECEIVER_INVALID = "fiscal_receiver_invalid";
+const FISCAL_RECEIVER_ID_REQUIRED = "fiscal_receiver_id_required";
 
 function parsePositiveBillId(value: string): number | null {
   const trimmed = value.trim();
@@ -318,8 +305,14 @@ export default function IssueInvoiceDrawer({
             // #907: this used to come back 202 {"ok":true} and the drawer showed
             // "Invoice issue queued" for a bill that already had a factura.
             setErrorMessage(t("issueInvoice.alreadyIssuedError"));
+          } else if (getApiErrorStatus(err) === 404) {
+            setErrorMessage(t("issueInvoice.billNotFound"));
+          } else if (getApiErrorCode(err) === FISCAL_RECEIVER_INVALID) {
+            setErrorMessage(t("issueInvoice.receiverInvalid"));
+          } else if (getApiErrorCode(err) === FISCAL_RECEIVER_ID_REQUIRED) {
+            setErrorMessage(t("issueInvoice.receiverIdRequired"));
           } else {
-            setErrorMessage(mutationErrorMessage(err, t("issueInvoice.error")));
+            setErrorMessage(translatedErrorOr(err, locale, t("issueInvoice.error")));
           }
           setIssuingBillId(null);
         },
@@ -332,6 +325,7 @@ export default function IssueInvoiceDrawer({
     issueMutation,
     buildReceiver,
     onSuccess,
+    locale,
     t,
   ]);
 

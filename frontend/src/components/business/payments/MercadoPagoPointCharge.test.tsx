@@ -3,6 +3,8 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import toast from "react-hot-toast";
+
 import { MercadoPagoPointCharge } from "./MercadoPagoPointCharge";
 
 jest.mock("react-hot-toast", () => ({
@@ -57,8 +59,17 @@ async function startCharge(queryClient: QueryClient) {
   return view;
 }
 
+/** The plain Error the axiosInstance interceptor rejects with. */
+function sanitizedError(status: number, data: Record<string, unknown>) {
+  return Object.assign(new Error(String(data.error ?? "")), {
+    status,
+    response: { status, data },
+  });
+}
+
 describe("MercadoPagoPointCharge", () => {
   beforeEach(() => {
+    (toast.error as jest.Mock).mockClear();
     mockCharge.mockReset().mockResolvedValue({ order_id: "ORD_1" });
     mockOrderStatus
       .mockReset()
@@ -80,5 +91,54 @@ describe("MercadoPagoPointCharge", () => {
     fireEvent.click(screen.getByTestId("mp-point-charge-open"));
     expect(await screen.findByTestId("mp-point-confirm")).toBeInTheDocument();
     expect(screen.queryByText("ORD_1")).toBeNull();
+  });
+
+  async function failCharge(error: unknown) {
+    mockCharge.mockRejectedValue(error);
+    render(charge(client(), 25));
+    fireEvent.click(await screen.findByTestId("mp-point-charge-open"));
+    const confirm = await screen.findByTestId("mp-point-confirm");
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  }
+
+  it("resumes the charge already pending for the bill", async () => {
+    await failCharge(
+      sanitizedError(409, {
+        error: "A Mercado Pago charge is already pending for this bill",
+        code: "CONFLICT",
+        order_id: "ORD_EXISTING",
+      }),
+    );
+    expect(await screen.findByText("ORD_EXISTING")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith(
+      "mercadoPagoPoint.errors.pendingConflict",
+    );
+  });
+
+  it.each([
+    [502, "SERVER_ERROR", "mercadoPagoPoint.toasts.chargeFailed"],
+    [409, "CONFLICT", "mercadoPagoPoint.errors.terminalBusy"],
+    [
+      409,
+      "mercadopago_charge_in_progress",
+      "mercadoPagoPoint.errors.chargeInProgress",
+    ],
+    [400, "mercadopago_reconnect_required", "mercadoPagoPoint.errors.reconnect"],
+    [
+      400,
+      "mercadopago_permissions_missing",
+      "mercadoPagoPoint.errors.permissionsMissing",
+    ],
+    [403, "mercadopago_rejected", "mercadoPagoPoint.errors.rejected"],
+    [
+      400,
+      "mercadopago_amount_too_small",
+      "mercadoPagoPoint.errors.amountTooSmall",
+    ],
+  ])("translates a %s %s failure", async (status, code, expected) => {
+    await failCharge(sanitizedError(status, { error: "English text", code }));
+    expect(toast.error).toHaveBeenCalledWith(expected);
   });
 });

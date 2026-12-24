@@ -1533,6 +1533,7 @@
       "errors": {
         "linesRequired": "Agregá al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Seleccioná un miembro del personal o ingresá el nombre del contratista en cada línea con pago.",
+        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elegí otras fechas o abrí la nómina existente.",
         "grossRequired": "Ingresá un monto bruto mayor que cero."
       },
       "draftSaved": "La nómina quedó guardada como borrador. Volvé a marcarla como pagada, o cerrá y terminá después."
@@ -1555,7 +1556,10 @@
       "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por ID de cuenta abajo.",
       "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por ID de cuenta.",
       "retryLoad": "Intentá de nuevo",
-      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda."
+      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda.",
+      "billNotFound": "No encontramos una cuenta pagada con ese ID. Abrí la pestaña Cuentas para confirmar el número.",
+      "receiverInvalid": "Revisá los datos del receptor. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
+      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agregalo e intentá de nuevo."
     },
     "periodLock": {
       "dateRequired": "Elegí una fecha de cierre. Una fecha vacía no cierra los libros."

@@ -5090,6 +5090,7 @@
         "periodInvalid": "End date must be on or after the start date.",
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
+        "periodOverlap": "A payroll run already covers some of these dates. Choose other dates or open the existing run.",
         "grossRequired": "Enter a gross amount greater than zero."
       },
       "keepDraft": "Close and keep draft",
@@ -5279,7 +5280,10 @@
       "emptyHint": "Try searching by table or guest name, or issue by bill ID below.",
       "alreadyIssued": "Already invoiced",
       "viewInvoice": "View invoice",
-      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one."
+      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
+      "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
+      "receiverInvalid": "Check the receiver’s details. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
+      "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again."
     },
     "payrollRuns": {
       "title": "Payroll Runs",
