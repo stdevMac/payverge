@@ -294,6 +294,30 @@ func isUniqueConstraintError(err error) bool {
 	return strings.Contains(message, "unique") || strings.Contains(message, "duplicate")
 }
 
+// requireInvitableRole refuses a staff actor who does not hold everything the
+// invited account would. An earlier member of the same venue keeps their denies
+// when they accept, so those count. On refusal it writes the response.
+func requireInvitableRole(c *gin.Context, businessID uint, email string, role database.StaffRole) bool {
+	if _, isStaff := c.Get("staff_role"); !isStaff {
+		return true
+	}
+	var denies []string
+	if err := database.GetDB().Model(&database.StaffPermissionDeny{}).
+		Where("business_id = ? AND staff_id IN (?)", businessID,
+			database.GetDB().Model(&database.Staff{}).Select("id").
+				Where("business_id = ? AND LOWER(TRIM(email)) = ?", businessID, normalizeStaffEmailAddress(email))).
+		Pluck("permission", &denies).Error; err != nil {
+		logger.Logger.Errorf("[StaffInvite] failed to load earlier denies in business %d: %v", businessID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate invitation", "code": "INVITE_VALIDATION_FAILED"})
+		return false
+	}
+	if !ActorMayAssignRole(c, role, denies) {
+		RespondWithError(c, http.StatusForbidden, ErrCodeStaffRoleExceedsAccess, "This role includes permissions you do not have")
+		return false
+	}
+	return true
+}
+
 // InviteStaff handles staff invitation by business owners
 func InviteStaff(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -328,6 +352,9 @@ func InviteStaff(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot invite a staff member at or above your role"})
 			return
 		}
+	}
+	if !requireInvitableRole(c, business.ID, req.Email, req.Role) {
+		return
 	}
 
 	// Get database wrapper
@@ -509,6 +536,9 @@ func ResendInvitation(c *gin.Context) {
 			return
 		}
 	}
+	if !requireInvitableRole(c, business.ID, invitation.Email, invitation.Role) {
+		return
+	}
 
 	// Accepted or revoked invitations cannot be resent.
 	if invitation.Status == database.InvitationStatusAccepted || invitation.Status == database.InvitationStatusRevoked {
@@ -674,6 +704,9 @@ func GetInvitationLink(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot access an invitation at or above your role"})
 			return
 		}
+	}
+	if !requireInvitableRole(c, business.ID, invitation.Email, invitation.Role) {
+		return
 	}
 
 	if invitation.Status != database.InvitationStatusPending && invitation.Status != database.InvitationStatusExpired {

@@ -263,6 +263,15 @@ func (h *RBACHandlers) ChangeStaffRole(c *gin.Context) {
 			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot assign a role at or above your own")
 			return
 		}
+		targetDenies, err := h.rbacService.ListPermissionDenies(uint(staffID))
+		if err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to load permission denies")
+			return
+		}
+		if !server.ActorMayAssignRole(c, newRole, targetDenies) {
+			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeStaffRoleExceedsAccess, "This role includes permissions you do not have")
+			return
+		}
 	}
 
 	// Get the user making the change

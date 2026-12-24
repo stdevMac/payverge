@@ -105,6 +105,13 @@ const (
 	ErrCodeMercadoPagoChargeInProgress   = "mercadopago_charge_in_progress"
 	ErrCodeMercadoPagoAmountTooSmall     = "mercadopago_amount_too_small"
 
+	// A staff actor tried to hand out a role that includes a permission they do
+	// not hold (apiErrors.json).
+	ErrCodeStaffRoleExceedsAccess = "STAFF_ROLE_EXCEEDS_ACCESS"
+
+	// The only platform admin asked to delete their account (account.json).
+	ErrCodeLastPlatformAdmin = "last_platform_admin"
+
 	ErrCodeInternal           = "INTERNAL"
 	ErrCodeNotAuthenticated   = "AUTH_NOT_AUTHENTICATED"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"

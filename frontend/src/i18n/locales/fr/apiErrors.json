@@ -82,5 +82,6 @@
   "no_loyalty_discount": "Il n'y a pas de remise fidélité à annuler sur cette addition.",
   "cash_session_required": "Ouvrez la caisse avant d'encaisser des espèces, puis réessayez.",
   "payment_request_expired": "Cette demande de paiement a expiré et ne peut pas être confirmée.",
-  "image_dimensions_too_large": "Cette image contient trop de pixels. Utilisez une image de {max_side} pixels maximum par côté et {max_megapixels} mégapixels maximum."
+  "image_dimensions_too_large": "Cette image contient trop de pixels. Utilisez une image de {max_side} pixels maximum par côté et {max_megapixels} mégapixels maximum.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Ce rôle comprend des autorisations que vous n'avez pas. Demandez au propriétaire de le faire."
 }

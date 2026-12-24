@@ -82,5 +82,6 @@
   "no_loyalty_discount": "此账单上没有可撤销的会员折扣。",
   "cash_session_required": "请先打开收银机再收取现金，然后重试。",
   "payment_request_expired": "此付款请求已过期，无法确认。",
-  "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。"
+  "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。"
 }
