@@ -282,17 +282,20 @@ export function tryParseLocaleDecimal(
 }
 
 /**
- * An amount that guests are charged. In a currency without decimals only the
- * `saved` amount may have them: an older version stored it, and it must not stop
- * the rest of the dish or bill from being edited or paid.
+ * An amount that guests are charged. Only the `saved` amount may have more
+ * decimals than the currency allows: an older version stored it, and it must not
+ * stop the rest of the dish or bill from being edited or paid.
  */
 export function parseChargedAmount(
   raw: string,
   currency: string,
   saved?: number | null,
 ): number | null {
-  const amount = tryParseLocaleDecimal(raw, { currency });
-  if (amount !== null || saved == null) return amount;
-  const exact = tryParseLocaleDecimal(raw, { currency, allowDecimals: true });
-  return exact === Number(saved.toFixed(2)) ? saved : null;
+  if (saved != null) {
+    // The field shows the saved amount in full or with two decimals.
+    if (raw.trim() === String(saved)) return saved;
+    const shown = tryParseLocaleDecimal(raw, { currency, allowDecimals: true });
+    if (shown === Number(saved.toFixed(2))) return saved;
+  }
+  return tryParseLocaleDecimal(raw, { currency });
 }

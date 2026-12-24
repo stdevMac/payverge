@@ -299,4 +299,12 @@ describe("currencies without decimals", () => {
     expect(parseChargedAmount("12.50", "JPY")).toBeNull();
     expect(parseChargedAmount("13", "JPY", 12.5)).toBe(13);
   });
+
+  it("keeps a saved amount with a third decimal, as shown in full or rounded", () => {
+    expect(parseChargedAmount("1.234", "KWD", 1.234)).toBe(1.234);
+    expect(parseChargedAmount("1.23", "KWD", 1.234)).toBe(1.234);
+    expect(parseChargedAmount("12.345", "USD", 12.345)).toBe(12.345);
+    expect(parseChargedAmount("1.24", "KWD", 1.234)).toBe(1.24);
+    expect(parseChargedAmount("1.500", "CLP", 900)).toBe(1500);
+  });
 });
