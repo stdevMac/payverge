@@ -24,9 +24,15 @@ handlers are in
 | `GET /assistant/threads/:threadId/messages` | `assistant:read` |
 | `POST /assistant/messages/:messageId/feedback` | `assistant:write` |
 
-There is no thread list, archive, restore or delete route. The widget keeps
-the current thread id in `localStorage`; asking with a thread id that no
-longer exists (or belongs to another business) starts a new thread.
+There is no thread list, archive, restore or delete route. A thread is open to
+the person who started it and to the venue's owner. For anyone else, and for
+threads from before 1.2.0 (which have no author) for everyone but the owner, it
+answers like a thread that does not exist: `404` when reading or rating it. The
+widget keeps the current thread id in `sessionStorage`; asking with a thread id
+that does not exist for the caller starts a new thread.
+
+Platform admins can read the transcript of a thread only after it was sent to
+support (`GET /api/v1/admin/ops-threads/:business_id/:thread_id/messages`).
 
 The service is built in [main.go](../../backend/cmd/app/main.go) only when an
 AI provider is configured (search for `NewOpsAssistantService`). Without one,

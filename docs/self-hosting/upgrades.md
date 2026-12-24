@@ -77,8 +77,21 @@ starts.
 
 The release after 1.1.0 contains the second one (`000002`), so the same applies
 when going back to 1.1.0: restore the backup taken before the upgrade. It adds
-empty columns for guest consent dates and fiscal documents, replaces two
-indexes and changes no row.
+empty columns (guest consent dates, fiscal documents, cash movements, assistant
+conversations), replaces two indexes and adds one. It also changes existing rows
+in two cases:
+
+- **Daily briefing.** Someone who had unsubscribed from emails kept getting it.
+  It is turned off for them; they can turn it on again on the account page. Only
+  accounts created with all emails on, such as the first administrator, can be
+  recognised. An account made on the sign-up page kept no sign of an earlier
+  unsubscribe, so that person has to unsubscribe again.
+- **Telegram.** The bot token is removed from old Telegram errors stored in the
+  database. Backups made before the upgrade can still contain it: if one may
+  have been seen by others, replace the token with BotFather.
+
+Assistant conversations from before the upgrade do not say who started them, so
+only the venue's owner can open them.
 
 Going back across a PostgreSQL major version is a rollback of the same kind:
 you return to the data as it was before the upgrade, and lose what was
