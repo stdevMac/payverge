@@ -8,13 +8,6 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [1.2.0](https://github.com/stdevMac/payverge/compare/v1.1.0...v1.2.0) (2026-12-24)
 
-
-### Features
-
-* second fix round across payments, invoices, kitchen, floor, staff and self-hosting for 1.2.0 ([#122](https://github.com/stdevMac/payverge/issues/122)) ([e52a437](https://github.com/stdevMac/payverge/commit/e52a437542d852155bbe8173b8d6a10824543f9e))
-
-## [Unreleased]
-
 This release fixes several hundred problems, big and small, found in a review of the
 whole product, from payments and invoices to the kitchen screen and staff schedules.
 
@@ -481,7 +474,7 @@ and the order button stayed off. This is fixed. If you use paid extras, upgrade 
 - Extra tables that repeated publishing created before are not deleted, because their QR
   codes may be printed. Delete those you do not use.
 - Accounting entries, payroll periods and invoices keep the calendar date, not the service
-  day. Shift times in the staff portal follow the device's timezone.
+  day.
 - The AI waiter tells orders and questions apart with English and Spanish word lists, so
   an unusual sentence can be misread. It is no substitute for asking staff about
   allergies.
