@@ -26,7 +26,7 @@
     "loadError": "No se pudieron cargar las entregas. Comprobá tu conexión e intentá de nuevo.",
     "cancelPaidWarning": "Este pedido puede haber sido pagado en línea. Cancelarlo queda registrado, pero cualquier compensación al cliente es responsabilidad tuya — Payverge no gestiona reembolsos.",
     "columns": {
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "out_for_delivery": "En camino"
     },
     "card": {
@@ -35,7 +35,7 @@
       "awaitingAcceptance": "Esperando aceptación en Cuentas"
     },
     "filters": {
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "out_for_delivery": "En camino"
     },
     "emptyBoard": {

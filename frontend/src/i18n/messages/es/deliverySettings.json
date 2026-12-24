@@ -155,7 +155,7 @@
     "columns": {
       "pending": "Pendiente",
       "confirmed": "Confirmado",
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "preparing": "Preparando",
       "ready": "Listo",
       "assigned": "Asignado",
@@ -180,7 +180,7 @@
       "all": "Todos",
       "pending": "Pendiente",
       "confirmed": "Confirmado",
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "preparing": "Preparando",
       "ready": "Listo",
       "assigned": "Asignado",

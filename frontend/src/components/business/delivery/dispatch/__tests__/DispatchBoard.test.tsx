@@ -29,7 +29,7 @@ const orders = [
 describe("DispatchBoard — logistics columns", () => {
   it("renders intake + logistics columns including awaiting payment", () => {
     render(<DispatchBoard orders={orders} onAdvance={jest.fn()} onCancel={jest.fn()} />);
-    expect(screen.getByText("Awaiting payment")).toBeInTheDocument();
+    expect(screen.getByText("To confirm")).toBeInTheDocument();
     expect(screen.getByText("Preparing")).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
     expect(screen.getByText("Out for delivery")).toBeInTheDocument();
@@ -57,7 +57,7 @@ describe("DispatchBoard — logistics columns", () => {
     render(<DispatchBoard orders={intake} onAdvance={jest.fn()} onCancel={jest.fn()} />);
     expect(screen.getByText("AI-DEL-PENDING")).toBeInTheDocument();
     expect(screen.getByText("AI-DEL-CONFIRMED")).toBeInTheDocument();
-    expect(screen.getByText("Awaiting payment")).toBeInTheDocument();
+    expect(screen.getByText("To confirm")).toBeInTheDocument();
   });
 
   it("maps picked_up into the out_for_delivery column", () => {
