@@ -557,8 +557,6 @@
     "title": "On-chain crypto refund",
     "subtitle": "Noncustodial: you sign from the settlement wallet. Only confirmed on-chain transfers are marked refunded.",
     "manualSupportRequired": "No verified refund destination is on file for this payment. Refund requires manual support — do not invent an address.",
-    "mainnetOffNotice": "In-app signing on mainnet is off on this server. Send the USDC from your settlement wallet, then paste the transaction hash here. To turn in-app signing on, the server administrator sets CRYPTO_REFUND_MAINNET_ENABLED.",
-    "mainnetOffDisabled": "Instant mainnet signing disabled",
     "irreversibleNotice": "Submitting a transaction hash is irreversible once the chain confirms. Double-check the amount and destination.",
     "labels": {
       "destination": "Verified destination",

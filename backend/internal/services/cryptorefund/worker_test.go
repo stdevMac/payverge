@@ -122,7 +122,7 @@ func TestWorker_ConfirmsAndAppliesLedgerOnce(t *testing.T) {
 		creditCalls++
 		require.Equal(t, int64(2500), amountCents)
 		require.Contains(t, disc, "payment:")
-	}, Config{MainnetEnabled: true, WorkerID: "t", LeaseTTL: time.Minute})
+	}, Config{WorkerID: "t", LeaseTTL: time.Minute})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 
@@ -189,7 +189,7 @@ func TestWorker_ConfirmPersistsBlockEvidence(t *testing.T) {
 			ChainID: 84532, Token: "USDC",
 			BlockNumber: 987654, BlockHash: "0xfeedface",
 		},
-	}, nil, Config{MainnetEnabled: true, WorkerID: "t", LeaseTTL: time.Minute})
+	}, nil, Config{WorkerID: "t", LeaseTTL: time.Minute})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 
@@ -229,7 +229,7 @@ func TestWorker_ConfirmationPersistsFiscalCreditJobBeforeCommit(t *testing.T) {
 	w := NewWorker(db, &mockOutbound{ev: blockchain.USDCTransferEvidence{
 		From: biz.SettlementAddr, To: row.VerifiedRecipient, AmountBaseUnits: 5_000_000,
 		Confirmations: 3, TxHash: "0x7cd0e92cff676adde8beb4588e03ac0a86bf15ba84c99d0406457db72e82c901", ChainID: 84532, Token: "USDC",
-	}}, nil, Config{MainnetEnabled: true, WorkerID: "fiscal-test"})
+	}}, nil, Config{WorkerID: "fiscal-test"})
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 
 	var jobs []database.FiscalJob
@@ -266,7 +266,7 @@ func TestWorker_FiscalOutboxFailureRollsBackLedgerAndRetryReconciles(t *testing.
 	w := NewWorker(db, &mockOutbound{ev: blockchain.USDCTransferEvidence{
 		From: biz.SettlementAddr, To: row.VerifiedRecipient, AmountBaseUnits: 5_000_000,
 		Confirmations: 3, TxHash: "0x59df872085cd46ad1a17390100f3d2046fcfa21f3ba0e196d9b214b5aca9464b", ChainID: 84532, Token: "USDC",
-	}}, nil, Config{MainnetEnabled: true, WorkerID: "fiscal-retry-test"})
+	}}, nil, Config{WorkerID: "fiscal-retry-test"})
 	callbackName := "test:block-fiscal-credit-job"
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement != nil && tx.Statement.Table == "fiscal_jobs" {
@@ -325,7 +325,7 @@ func TestWorker_AlreadyFullyCreditedFiscalReceiptDoesNotBlockLedgerReconciliatio
 	w := NewWorker(db, &mockOutbound{ev: blockchain.USDCTransferEvidence{
 		From: biz.SettlementAddr, To: row.VerifiedRecipient, AmountBaseUnits: 5_000_000,
 		Confirmations: 3, TxHash: "0xff1ca578d3f22740bb70debfe8cfc413557ca053bec21aa159b84cc234c2f78c", ChainID: 84532, Token: "USDC",
-	}}, nil, Config{MainnetEnabled: true, WorkerID: "fiscal-overcredit-test"})
+	}}, nil, Config{WorkerID: "fiscal-overcredit-test"})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 	var reloadedPayment database.Payment
@@ -378,7 +378,7 @@ func TestWorker_PartiallyCreditedFiscalReceiptCreditsTheRest(t *testing.T) {
 	w := NewWorker(db, &mockOutbound{ev: blockchain.USDCTransferEvidence{
 		From: biz.SettlementAddr, To: row.VerifiedRecipient, AmountBaseUnits: 5_000_000,
 		Confirmations: 3, TxHash: "0xc04bf7844793a9bf3ebec875c5a1226b53a1995e229a9e4018d7536c3e5c5026", ChainID: 84532, Token: "USDC",
-	}}, nil, Config{MainnetEnabled: true, WorkerID: "fiscal-partial-credit-test"})
+	}}, nil, Config{WorkerID: "fiscal-partial-credit-test"})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 	var reloadedPayment database.Payment
@@ -425,7 +425,7 @@ func TestWorker_AwaitingConfirmationsDoesNotMarkRefunded(t *testing.T) {
 
 	w := NewWorker(db, &mockOutbound{
 		err: fmt.Errorf("%w: 1/3 confirmations", blockchain.ErrAwaitingConfirmations),
-	}, nil, Config{MainnetEnabled: true, WorkerID: "t"})
+	}, nil, Config{WorkerID: "t"})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 
@@ -475,7 +475,7 @@ func TestWorker_WrongFromFailsWithoutLedgerChange(t *testing.T) {
 
 	w := NewWorker(db, &mockOutbound{
 		err: errors.New("no matching USDC transfer found for transaction"),
-	}, nil, Config{MainnetEnabled: true, WorkerID: "t"})
+	}, nil, Config{WorkerID: "t"})
 
 	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 
@@ -486,12 +486,6 @@ func TestWorker_WrongFromFailsWithoutLedgerChange(t *testing.T) {
 	var payReloaded database.Payment
 	require.NoError(t, db.First(&payReloaded, pay.ID).Error)
 	require.Equal(t, database.PaymentStatusConfirmed, payReloaded.Status)
-}
-
-func TestDefaultConfig_MainnetOffByDefault(t *testing.T) {
-	t.Setenv("CRYPTO_REFUND_MAINNET_ENABLED", "")
-	cfg := DefaultConfig()
-	require.False(t, cfg.MainnetEnabled, "mainnet must be OFF by default")
 }
 
 // fromCheckingOutbound only confirms a transfer sent from wantFrom, like the
@@ -586,7 +580,7 @@ func TestWorker_RefundAfterWalletRotationVerifiesAgainstPaymentWallet(t *testing
 
 			// A refund sent from the new (live) wallet does not match the payment.
 			wrong := &fromCheckingOutbound{wantFrom: "0x2222222222222222222222222222222222222222", ev: ev}
-			w := NewWorker(database.GetDB(), wrong, nil, Config{MainnetEnabled: true, WorkerID: "t", LeaseTTL: time.Minute})
+			w := NewWorker(database.GetDB(), wrong, nil, Config{WorkerID: "t", LeaseTTL: time.Minute})
 			require.NoError(t, w.ProcessOneForTest(context.Background(), row))
 			require.Equal(t, "0x1111111111111111111111111111111111111111", wrong.gotFrom)
 			failed, err := database.GetCryptoRefund(row.ID, biz.ID)
@@ -607,7 +601,7 @@ func TestWorker_OldWalletRefundConfirmsAfterRotation(t *testing.T) {
 			ChainID: 84532, Token: "USDC",
 		},
 	}
-	w := NewWorker(database.GetDB(), right, nil, Config{MainnetEnabled: true, WorkerID: "t", LeaseTTL: time.Minute})
+	w := NewWorker(database.GetDB(), right, nil, Config{WorkerID: "t", LeaseTTL: time.Minute})
 	require.NoError(t, w.ProcessOneForTest(context.Background(), row))
 	confirmed, err := database.GetCryptoRefund(row.ID, biz.ID)
 	require.NoError(t, err)
@@ -794,35 +788,28 @@ func TestWorker_ResubmitFailedRefundReportsOtherActiveRefund(t *testing.T) {
 	require.ErrorIs(t, err, database.ErrCryptoRefundActiveExists)
 }
 
-// With mainnet refunds off the worker never looks a hash up, so a mistyped one
-// must stay correctable. A receipt seen while they were on still locks it.
-func TestWorker_MainnetDeferredHashCanBeCorrectedUnlessSeenOnChain(t *testing.T) {
-	for name, seenOnChain := range map[string]bool{"never checked": false, "receipt seen before": true} {
+// Checking a mainnet refund only reads the chain, so it needs no opt-in. A row
+// an earlier release left "confirming" because mainnet checks were off must be
+// picked up after the upgrade.
+func TestWorker_MainnetRefundIsCheckedByDefault(t *testing.T) {
+	for name, deferredBefore := range map[string]bool{"new": false, "deferred by an earlier release": true} {
 		t.Run(name, func(t *testing.T) {
 			setupWorkerDB(t)
-			row, _ := seedSubmittedCryptoRefund(t, "deferred")
+			row, evidence := seedSubmittedCryptoRefund(t, "mainnet")
 			require.NoError(t, database.GetDB().Model(row).Update("chain_id", 8453).Error)
-			verifier := &scriptedOutbound{results: []mockOutbound{
-				{err: fmt.Errorf("%w: 1/3 confirmations", blockchain.ErrAwaitingConfirmations)},
-			}}
-			if seenOnChain {
-				NewWorker(database.GetDB(), verifier, nil, Config{MainnetEnabled: true, WorkerID: "t"}).tick(context.Background())
-				require.Equal(t, 1, verifier.calls)
+			if deferredBefore {
+				require.NoError(t, database.MarkCryptoRefundConfirming(row.ID, refundHashA, 0,
+					"mainnet confirmation deferred (CRYPTO_REFUND_MAINNET_ENABLED=false)"))
 			}
-			calls := verifier.calls
-			off := NewWorker(database.GetDB(), verifier, nil, Config{WorkerID: "t"})
-			off.tick(context.Background())
-			off.tick(context.Background())
-			require.Equal(t, calls, verifier.calls, "mainnet is off")
+			evidence.ChainID = 8453
 
-			corrected, err := database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
-			if seenOnChain {
-				require.ErrorIs(t, err, database.ErrCryptoRefundInvalidTransition)
-				return
-			}
+			w := NewWorker(database.GetDB(), &scriptedOutbound{results: []mockOutbound{{ev: evidence}}}, nil, DefaultConfig())
+			w.tick(context.Background())
+
+			after, err := database.GetCryptoRefund(row.ID, row.BusinessID)
 			require.NoError(t, err)
-			require.Equal(t, refundHashB, *corrected.SubmittedTxHash)
-			require.Equal(t, database.PaymentStatusConfirmed, paymentStatusOf(t, row.PaymentID))
+			require.Equal(t, database.PaymentRefundStatusConfirmed, after.Status)
+			require.Equal(t, database.PaymentStatusRefunded, paymentStatusOf(t, row.PaymentID))
 		})
 	}
 }

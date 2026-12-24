@@ -164,7 +164,6 @@
     "title": "Reembolso crypto en cadena",
     "subtitle": "No custodial: firmás con la billetera de settlement. Solo las transferencias confirmadas en cadena se marcan como reembolsadas.",
     "manualSupportRequired": "No hay destino de reembolso verificado para este pago. El reembolso requiere soporte manual — no inventes una dirección.",
-    "mainnetOffNotice": "La firma desde la app en mainnet está desactivada en este servidor. Enviá los USDC desde tu billetera de cobro y pegá acá el hash de la transacción. Para activar la firma desde la app, el administrador del servidor define CRYPTO_REFUND_MAINNET_ENABLED.",
     "irreversibleNotice": "Enviar un hash de transacción es irreversible una vez que la cadena confirma. Verificá el monto y el destino.",
     "labels": {
       "destination": "Destino verificado",

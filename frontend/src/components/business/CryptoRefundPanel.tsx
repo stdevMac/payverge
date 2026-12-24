@@ -5,7 +5,7 @@
  *
  * NEVER labels requested/submitted/confirming as "refunded".
  * Only status === "confirmed" is presented as refunded.
- * Mainnet signing handoff is OFF by default; UI shows manual tx-hash workflow.
+ * The owner sends the USDC from their own wallet and submits the tx hash.
  */
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -248,11 +248,6 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
     (r) =>
       !["confirmed", "failed", "rejected", "cancelled"].includes(r.status),
   );
-  // Task 8: mainnet=off must surface as an explicit disabled control, not a
-  // silent no-op. Detect from any refund row or the unsigned-request payload.
-  const mainnetOff =
-    refunds.some((r) => r.mainnet_submission_off) ||
-    Object.values(transfers).some((transfer) => transfer?.mainnet_disabled);
 
   if (!isOnChainPayment(payment) || payment.status !== "confirmed") {
     return null;
@@ -406,25 +401,6 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
           role="status"
         >
           {t("manualSupportRequired")}
-        </div>
-      )}
-
-      {mainnetOff && (
-        <div
-          className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2"
-          role="status"
-          data-testid="crypto-refund-mainnet-off"
-        >
-          <p className="text-sm text-amber-900">{t("mainnetOffNotice")}</p>
-          <Button
-            size="sm"
-            variant="flat"
-            isDisabled
-            aria-label={t("mainnetOffDisabled")}
-            className="bg-amber-100/80 font-medium text-amber-900"
-          >
-            {t("mainnetOffDisabled")}
-          </Button>
         </div>
       )}
 

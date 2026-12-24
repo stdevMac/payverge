@@ -59,21 +59,16 @@ var (
 // has no receipt for the submitted hash. CanCorrectCryptoRefundTxHash reads it.
 const cryptoRefundTxNotFoundNote = "transaction not yet mined: no receipt found for the submitted hash"
 
-// cryptoRefundMainnetDeferredNote is the last_error of a mainnet refund whose
-// hash was never looked up because mainnet confirmation is switched off.
-const cryptoRefundMainnetDeferredNote = "mainnet confirmation deferred (CRYPTO_REFUND_MAINNET_ENABLED=false)"
-
 // CanCorrectCryptoRefundTxHash reports whether an in-flight refund's hash may
-// be replaced: only while the latest chain check found no transaction for it, or
-// while no check has run because mainnet confirmation is off. Once a receipt
-// exists the transfer is being confirmed, and swapping the hash could hide a
-// payout that really happened.
+// be replaced: only while the latest chain check found no transaction for it.
+// Once a receipt exists the transfer is being confirmed, and swapping the hash
+// could hide a payout that really happened.
 func CanCorrectCryptoRefundTxHash(row *PaymentRefund) bool {
 	return row != nil &&
 		row.Status == PaymentRefundStatusConfirming &&
 		row.LedgerAppliedAt == nil &&
 		row.LastError != nil &&
-		(*row.LastError == cryptoRefundTxNotFoundNote || *row.LastError == cryptoRefundMainnetDeferredNote)
+		*row.LastError == cryptoRefundTxNotFoundNote
 }
 
 // cryptoRefundTerminalStatuses free the one-active-per-payment slot.
@@ -91,8 +86,7 @@ var cryptoRefundClaimableStatuses = []PaymentRefundStatus{
 }
 
 // IsCryptoRefundChainAllowlisted reports whether chainID/token may be refunded
-// via the noncustodial flow. Mainnet (8453, 1) is allowlisted for *verification*
-// but mainnet *submission* is gated separately by CRYPTO_REFUND_MAINNET_ENABLED.
+// via the noncustodial flow. Mainnet (8453, 1) always is.
 // The testnets (Base Sepolia 84532, Sepolia 11155111) are allowlisted only
 // outside production, matching guest settlement intake: production never
 // accepts free-to-mint testnet USDC, so it never refunds against it either.
@@ -109,11 +103,6 @@ func IsCryptoRefundChainAllowlisted(chainID int, token string) bool {
 	default:
 		return false
 	}
-}
-
-// IsMainnetCryptoRefundChain reports Base mainnet or Ethereum mainnet.
-func IsMainnetCryptoRefundChain(chainID int) bool {
-	return chainID == 8453 || chainID == 1
 }
 
 // MaskRefundAddress returns a short operator-safe form (0x1234…abcd). Empty
@@ -748,21 +737,6 @@ func ClaimDueCryptoRefunds(gormDB *gorm.DB, workerID string, limit int, now time
 // node has no transaction for txHash, which lets the operator correct it.
 func MarkCryptoRefundTxNotFound(refundID uint, txHash string) error {
 	return MarkCryptoRefundConfirming(refundID, txHash, 0, cryptoRefundTxNotFoundNote)
-}
-
-// MarkCryptoRefundMainnetDeferred keeps a mainnet refund confirming while
-// mainnet confirmation is off. The result of an earlier check, made while it was
-// on, is kept: it decides whether the hash may still be corrected.
-func MarkCryptoRefundMainnetDeferred(row *PaymentRefund) error {
-	note := cryptoRefundMainnetDeferredNote
-	if row.LastError != nil && strings.TrimSpace(*row.LastError) != "" {
-		note = *row.LastError
-	}
-	txHash := ""
-	if row.SubmittedTxHash != nil {
-		txHash = strings.TrimSpace(*row.SubmittedTxHash)
-	}
-	return MarkCryptoRefundConfirming(row.ID, txHash, row.Confirmations, note)
 }
 
 // MarkCryptoRefundConfirming records partial confirmation progress for the hash

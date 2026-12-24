@@ -4,13 +4,11 @@ package handlers
 //
 // Noncustodial: the backend builds a canonical UNSIGNED USDC transfer request
 // and verifies submitted tx hashes. It NEVER holds a treasury private key.
-// Mainnet submission is gated by CRYPTO_REFUND_MAINNET_ENABLED (default OFF).
 
 import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -22,14 +20,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
-
-// CryptoRefundMainnetEnabled reports whether mainnet (Base 8453 / ETH 1)
-// unsigned-request handoff is enabled. Default false — operators use manual
-// tx-hash submission / testnet. Env: CRYPTO_REFUND_MAINNET_ENABLED=true.
-func CryptoRefundMainnetEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("CRYPTO_REFUND_MAINNET_ENABLED")))
-	return v == "1" || v == "true" || v == "yes"
-}
 
 // CryptoRefundOperatorView is the operator-safe JSON projection. Status is
 // always the raw state machine value — never rewritten as "refunded" unless
@@ -52,7 +42,6 @@ type CryptoRefundOperatorView struct {
 	SubmittedTxHash      *string `json:"submitted_tx_hash,omitempty"`
 	Confirmations        int     `json:"confirmations"`
 	LastError            *string `json:"last_error,omitempty"`
-	MainnetSubmissionOff bool    `json:"mainnet_submission_off"`
 	ManualTxHashRequired bool    `json:"manual_tx_hash_required"`
 	CanCorrectTxHash     bool    `json:"can_correct_tx_hash"` // no transaction seen on chain for the submitted hash
 	ExplorerURL          string  `json:"explorer_url,omitempty"`
@@ -126,7 +115,6 @@ func toCryptoRefundView(row *database.PaymentRefund) CryptoRefundOperatorView {
 	if row == nil {
 		return CryptoRefundOperatorView{}
 	}
-	mainnetOff := database.IsMainnetCryptoRefundChain(row.ChainID) && !CryptoRefundMainnetEnabled()
 	v := CryptoRefundOperatorView{
 		ID:                   row.ID,
 		BusinessID:           row.BusinessID,
@@ -144,9 +132,7 @@ func toCryptoRefundView(row *database.PaymentRefund) CryptoRefundOperatorView {
 		SubmittedTxHash:      row.SubmittedTxHash,
 		Confirmations:        row.Confirmations,
 		LastError:            row.LastError,
-		MainnetSubmissionOff: mainnetOff,
-		// Manual path whenever mainnet is off OR status awaits external submit.
-		ManualTxHashRequired: mainnetOff || row.Status == database.PaymentRefundStatusAwaitingSignature || row.Status == database.PaymentRefundStatusApproved,
+		ManualTxHashRequired: row.Status == database.PaymentRefundStatusAwaitingSignature || row.Status == database.PaymentRefundStatusApproved,
 		CanCorrectTxHash:     database.CanCorrectCryptoRefundTxHash(row),
 		RequestedBy:          row.RequestedBy,
 		ApprovedBy:           row.ApprovedBy,
@@ -175,8 +161,6 @@ type UnsignedRefundTransferRequest struct {
 	To              string `json:"to"`   // verified recipient
 	AmountBaseUnits int64  `json:"amount_base_units"`
 	RefundID        uint   `json:"refund_id"`
-	// Warning when mainnet signing handoff is disabled.
-	MainnetDisabled bool   `json:"mainnet_disabled"`
 	Message         string `json:"message"`
 }
 
@@ -401,11 +385,7 @@ func (h *PaymentHandler) GetCryptoRefundUnsignedRequest(c *gin.Context) {
 		return
 	}
 
-	mainnetOff := database.IsMainnetCryptoRefundChain(row.ChainID) && !CryptoRefundMainnetEnabled()
 	msg := "Sign and submit this ERC-20 transfer from the business settlement wallet (or Safe). Backend does not custody keys."
-	if mainnetOff {
-		msg = "Mainnet crypto refund signing handoff is OFF (CRYPTO_REFUND_MAINNET_ENABLED=false). Submit a tx hash from external treasury tooling after sending USDC manually on the configured network. Instant refunds are not promised."
-	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"unsigned_request": UnsignedRefundTransferRequest{
@@ -416,7 +396,6 @@ func (h *PaymentHandler) GetCryptoRefundUnsignedRequest(c *gin.Context) {
 			To:              row.VerifiedRecipient,
 			AmountBaseUnits: row.AmountBaseUnits,
 			RefundID:        row.ID,
-			MainnetDisabled: mainnetOff,
 			Message:         msg,
 		},
 	})

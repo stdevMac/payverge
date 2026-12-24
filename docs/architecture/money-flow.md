@@ -240,8 +240,7 @@ switch. Payverge never holds a private key.
   signs and sends it from their own wallet, and submits the hash. The
   [cryptorefund](../../backend/internal/services/cryptorefund/worker.go)
   worker verifies the outbound transfer and applies the refund and the fiscal
-  credit note exactly once. Mainnet refund submission is off unless
-  `CRYPTO_REFUND_MAINNET_ENABLED` is set.
+  credit note exactly once.
 
 ## Known limitations
 

@@ -10,8 +10,6 @@
 //     exact base-unit amount
 //  3. marks confirmed only after min confirmations
 //  4. applies RefundBillPayment ledger + fiscal credit note EXACTLY ONCE
-//
-// Mainnet submission is gated off by default (CRYPTO_REFUND_MAINNET_ENABLED).
 package cryptorefund
 
 import (
@@ -48,21 +46,16 @@ type Config struct {
 	Interval    time.Duration
 	Concurrency int
 	LeaseTTL    time.Duration
-	// MainnetEnabled gates whether mainnet refunds are processed. When false
-	// (default), mainnet submitted rows are left untouched so operators use
-	// the manual workflow without the worker promising instant refunds.
-	MainnetEnabled bool
-	WorkerID       string
+	WorkerID    string
 }
 
-// DefaultConfig reads env with safe defaults. Mainnet is OFF by default.
+// DefaultConfig reads env with safe defaults.
 func DefaultConfig() Config {
 	cfg := Config{
-		Interval:       15 * time.Second,
-		Concurrency:    2,
-		LeaseTTL:       2 * time.Minute,
-		MainnetEnabled: false,
-		WorkerID:       "crypto-refund-worker",
+		Interval:    15 * time.Second,
+		Concurrency: 2,
+		LeaseTTL:    2 * time.Minute,
+		WorkerID:    "crypto-refund-worker",
 	}
 	if v := strings.TrimSpace(os.Getenv("CRYPTO_REFUND_WORKER_INTERVAL_SEC")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -73,9 +66,6 @@ func DefaultConfig() Config {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			cfg.Concurrency = n
 		}
-	}
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("CRYPTO_REFUND_MAINNET_ENABLED"))); v == "1" || v == "true" || v == "yes" {
-		cfg.MainnetEnabled = true
 	}
 	return cfg
 }
@@ -112,8 +102,8 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
-	logger.Logger.Infof("crypto refund worker started interval=%s concurrency=%d mainnet=%v",
-		w.cfg.Interval, w.cfg.Concurrency, w.cfg.MainnetEnabled)
+	logger.Logger.Infof("crypto refund worker started interval=%s concurrency=%d",
+		w.cfg.Interval, w.cfg.Concurrency)
 
 	w.safeTick(ctx)
 	for {
@@ -150,13 +140,6 @@ func (w *Worker) tick(ctx context.Context) {
 	var wg sync.WaitGroup
 	for i := range claimed {
 		row := claimed[i]
-		// Skip mainnet when disabled — leave in submitted/confirming for manual ops.
-		if database.IsMainnetCryptoRefundChain(row.ChainID) && !w.cfg.MainnetEnabled {
-			if err := database.MarkCryptoRefundMainnetDeferred(&row); err != nil {
-				logger.Logger.Warnf("crypto refund %d: mark confirming (mainnet deferred): %v", row.ID, err)
-			}
-			continue
-		}
 		wg.Add(1)
 		sem <- struct{}{}
 		r := row

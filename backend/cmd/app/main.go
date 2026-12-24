@@ -1345,7 +1345,6 @@ func main() {
 
 	// Wave 4 REFUND track: noncustodial crypto refund confirmation worker.
 	// Backend NEVER custodies a treasury key — only verifies submitted hashes.
-	// Mainnet confirmation is OFF by default (CRYPTO_REFUND_MAINNET_ENABLED).
 	{
 		cryptoRefundCfg := cryptorefund.DefaultConfig()
 		hostname, _ := os.Hostname()
@@ -1364,12 +1363,8 @@ func main() {
 			cryptoRefundCfg,
 		)
 		dbWorkers.Go("crypto_refunds", cryptoRefundWorker.Run)
-		mainnetLabel := "mainnet=off"
-		if cryptoRefundCfg.MainnetEnabled {
-			mainnetLabel = "mainnet=on"
-		}
-		logger.Logger.Infof("Crypto refund worker started (interval=%s %s)", cryptoRefundCfg.Interval, mainnetLabel)
-		adminruntime.SetWorker("crypto_refunds", "running", cryptoRefundCfg.Interval.String()+" "+mainnetLabel, true)
+		logger.Logger.Infof("Crypto refund worker started (interval=%s)", cryptoRefundCfg.Interval)
+		adminruntime.SetWorker("crypto_refunds", "running", cryptoRefundCfg.Interval.String()+" interval", true)
 	}
 
 	// Reorg reconciliation sweep (P5 Gap 4). The one-shot confirmation gate never

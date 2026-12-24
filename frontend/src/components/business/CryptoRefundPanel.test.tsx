@@ -43,8 +43,6 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "billManager.cryptoRefund.subtitle": "Noncustodial refunds",
       "billManager.cryptoRefund.manualSupportRequired":
         "Refund requires manual support",
-      "billManager.cryptoRefund.mainnetOffNotice": "Mainnet signing is off",
-      "billManager.cryptoRefund.mainnetOffDisabled": "Instant mainnet signing disabled",
       "billManager.cryptoRefund.errors.detailsFailed": "Details failed",
       "billManager.cryptoRefund.irreversibleNotice": "Irreversible once confirmed",
       "billManager.cryptoRefund.labels.destination": "Verified destination",
@@ -176,7 +174,6 @@ describe("CryptoRefundPanel", () => {
         honest_lifecycle_label: "Transaction submitted — not yet refunded",
         idempotency_key: "x",
         confirmations: 0,
-        mainnet_submission_off: true,
         manual_tx_hash_required: true,
         requested_by: "owner",
         requested_at: new Date().toISOString(),
@@ -203,64 +200,6 @@ describe("CryptoRefundPanel", () => {
     expect(screen.queryByText("Refunded")).not.toBeInTheDocument();
   });
 
-  // Task 8 / finding 5 corrected: mainnet=off must not be a silent no-op —
-  // show an explicit disabled control naming the reason. No link: only the
-  // server administrator can change it.
-  it("renders an explicit mainnet-off disabled state without a settings link", async () => {
-    mockGetDest.mockResolvedValue({
-      payment_id: 7,
-      has_evidence: true,
-      manual_support_required: false,
-      chain_id: 8453,
-      token: "USDC",
-      amount_base_units: 5_000_000,
-      masked_address: "0xdead…beef",
-      refundable_base_units: 5_000_000,
-    });
-    mockList.mockResolvedValue([
-      {
-        id: 1,
-        business_id: 9,
-        bill_id: 3,
-        payment_id: 7,
-        chain_id: 8453,
-        token: "USDC",
-        amount_base_units: 5_000_000,
-        masked_recipient: "0xdead…beef",
-        recipient_override: false,
-        reason: "test",
-        status: "requested",
-        honest_lifecycle_label: "Refund requested — awaiting approval",
-        idempotency_key: "x",
-        confirmations: 0,
-        mainnet_submission_off: true,
-        manual_tx_hash_required: true,
-        requested_by: "owner",
-        requested_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ]);
-
-    render(
-      <CryptoRefundPanel
-        businessId={9}
-        billId={3}
-        payment={payment}
-        onRefresh={jest.fn()}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Mainnet signing is off")).toBeInTheDocument();
-    });
-    const disabled = screen.getByRole("button", {
-      name: /Instant mainnet signing disabled/i,
-    });
-    expect(disabled).toBeDisabled();
-    expect(screen.queryByRole("link")).toBeNull();
-  });
-
   const confirmingRefund = (canCorrect: boolean) => ({
     id: 14,
     business_id: 9,
@@ -277,7 +216,6 @@ describe("CryptoRefundPanel", () => {
     idempotency_key: "k",
     submitted_tx_hash: `0x${"a".repeat(64)}`,
     confirmations: 0,
-    mainnet_submission_off: false,
     manual_tx_hash_required: false,
     can_correct_tx_hash: canCorrect,
     requested_by: "owner",
@@ -357,7 +295,6 @@ describe("CryptoRefundPanel", () => {
         honest_lifecycle_label: "Refunded (on-chain confirmed)",
         idempotency_key: "y",
         confirmations: 3,
-        mainnet_submission_off: false,
         manual_tx_hash_required: false,
         requested_by: "owner",
         requested_at: new Date().toISOString(),
@@ -440,7 +377,6 @@ describe("CryptoRefundPanel", () => {
         from: FROM,
         to: TO,
         amount_base_units: 5_250_000,
-        mainnet_disabled: false,
         message: "Sign and submit",
       });
       render(
