@@ -1,8 +1,14 @@
 /** @jest-environment jsdom */
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import React from "react";
 
+import { useHashTabs } from "@/hooks/useHashTabs";
+import { createAppQueryClient } from "@/lib/createAppQueryClient";
 import { useBusinessPageData, normalizeExternalPartnerLinks } from "@/hooks/useBusinessPageData";
 import { guestDeliveryApi } from "@/api/delivery";
 import { guestReservationAPI } from "@/api/reservations";
@@ -177,6 +183,128 @@ describe("useBusinessPageData — settings request failures", () => {
     expect(result.current.reservationSettingsFailed).toBe(false);
     expect(result.current.deliveryEnabled).toBe(false);
     expect(result.current.reservationsEnabled).toBe(false);
+  });
+});
+
+describe("useBusinessPageData — settings requests while offline", () => {
+  const mockReservations = guestReservationAPI.getSettings as jest.Mock;
+
+  // The app's own query client, and the tabs as the venue page builds them.
+  const renderReservationsLink = () => {
+    window.history.replaceState(null, "", "#reservations");
+    const client = createAppQueryClient();
+    return renderHook(
+      () => {
+        const data = useBusinessPageData(1, "biz", "en", false, "");
+        const validTabs = ["about", "menu"];
+        if (
+          data.deliveryEnabled ||
+          data.deliverySettingsLoading ||
+          data.deliverySettingsFailed
+        )
+          validTabs.push("delivery");
+        if (
+          data.reservationsEnabled ||
+          data.reservationSettingsLoading ||
+          data.reservationSettingsFailed
+        )
+          validTabs.push("reservations");
+        const { activeTab } = useHashTabs({
+          validTabs,
+          tabsReady: data.featureTabsReady,
+        });
+        return { ...data, validTabs, activeTab };
+      },
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) =>
+          React.createElement(QueryClientProvider, { client }, children),
+      },
+    );
+  };
+  type Result = ReturnType<typeof renderReservationsLink>["result"];
+
+  const expectRetryPanels = (result: Result) => {
+    expect(result.current.deliverySettingsFailed).toBe(true);
+    expect(result.current.reservationSettingsFailed).toBe(true);
+    expect(result.current.validTabs).toEqual([
+      "about",
+      "menu",
+      "delivery",
+      "reservations",
+    ]);
+    expect(result.current.activeTab).toBe("reservations");
+    expect(window.location.hash).toBe("#reservations");
+  };
+  const succeed = () => {
+    mockGet.mockResolvedValue({
+      ...baseSettings,
+      delivery_enabled: true,
+      in_house_delivery_enabled: true,
+    });
+    mockReservations.mockResolvedValue({
+      enabled: true,
+      external_partner_links: [],
+    });
+  };
+  const expectRecovered = async (result: Result) => {
+    await waitFor(() => expect(result.current.deliveryEnabled).toBe(true));
+    await waitFor(() => expect(result.current.reservationsEnabled).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+    expect(result.current.activeTab).toBe("reservations");
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGet.mockRejectedValue(new Error("Network Error"));
+    mockReservations.mockRejectedValue(new Error("Network Error"));
+  });
+
+  afterEach(() => {
+    act(() => onlineManager.setOnline(true));
+    mockGet.mockReset();
+    mockReservations
+      .mockReset()
+      .mockResolvedValue({ enabled: false, external_partner_links: [] });
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps the tab when the signal drops during the first load, and recovers by itself", async () => {
+    const { result } = renderReservationsLink();
+    act(() => onlineManager.setOnline(false));
+    // The first attempt fails; the automatic retry waits for a connection.
+    await waitFor(
+      () => expect(result.current.featureTabsReady).toBe(true),
+      { timeout: 4000 },
+    );
+    expect(mockReservations).toHaveBeenCalledTimes(1);
+    expectRetryPanels(result);
+
+    succeed();
+    act(() => onlineManager.setOnline(true));
+    await expectRecovered(result);
+  });
+
+  it("keeps the Try again panel when it is tapped offline", async () => {
+    const { result } = renderReservationsLink();
+    await waitFor(
+      () => expect(result.current.featureTabsReady).toBe(true),
+      { timeout: 4000 },
+    );
+    expectRetryPanels(result);
+
+    act(() => onlineManager.setOnline(false));
+    await act(async () => {
+      result.current.retryDeliverySettings();
+      result.current.retryReservationSettings();
+      // React Query tells its observers in a later timer.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expectRetryPanels(result);
+
+    succeed();
+    act(() => onlineManager.setOnline(true));
+    await expectRecovered(result);
   });
 });
 

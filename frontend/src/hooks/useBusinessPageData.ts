@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type FetchStatus } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { MenuCategory, MenuItem, Offer, Bundle } from "@/api/business";
 import type { Orderability } from "@/api/orders";
@@ -115,6 +115,18 @@ const isFeatureAbsent = (error: unknown): boolean => {
   const status = getApiErrorStatus(error);
   return status === 403 || status === 404;
 };
+
+/**
+ * The settings are still unknown and no request is running. React Query pauses
+ * a request (first load, automatic retry or Try again) while the phone is
+ * offline; it is then neither loading nor failed, and resumes by itself.
+ */
+const isSettingsLoadStuck = (query: {
+  isLoadingError: boolean;
+  isPending: boolean;
+  fetchStatus: FetchStatus;
+}): boolean =>
+  query.isLoadingError || (query.isPending && query.fetchStatus === "paused");
 
 interface BusinessPageData {
   menu: MenuCategory[];
@@ -258,12 +270,7 @@ export function useBusinessPageData(
   });
 
   // Delivery settings query
-  const {
-    data: deliveryData,
-    isLoading: deliverySettingsLoading,
-    isLoadingError: deliverySettingsFailed,
-    refetch: refetchDeliverySettings,
-  } = useQuery({
+  const deliveryQuery = useQuery({
     queryKey: queryKeys.business.deliverySettings(String(businessId)),
     queryFn: async (): Promise<{
       settings: DeliverySettingsDto | null;
@@ -293,17 +300,15 @@ export function useBusinessPageData(
     staleTime: 10 * 60 * 1000, // 10 minutes
   });
 
+  const deliveryData = deliveryQuery.data;
+  const deliverySettingsLoading = deliveryQuery.isLoading;
+  const deliverySettingsFailed = isSettingsLoadStuck(deliveryQuery);
   const deliverySettings: DeliverySettingsDto | null = deliveryData?.settings ?? null;
   const deliveryEnabled: boolean = deliveryData?.deliveryEnabled ?? false;
   const deliveryPartnerLinks: ExternalPartnerLink[] = deliveryData?.deliveryPartnerLinks ?? [];
 
   // Reservation settings query
-  const {
-    data: reservationData,
-    isLoading: reservationSettingsLoading,
-    isLoadingError: reservationSettingsFailed,
-    refetch: refetchReservationSettings,
-  } = useQuery({
+  const reservationQuery = useQuery({
     queryKey: [...queryKeys.business.reservationSettings(String(businessId)), customUrl],
     queryFn: async (): Promise<{
       settings: ReservationSettingsDto | null;
@@ -331,6 +336,9 @@ export function useBusinessPageData(
     staleTime: 10 * 60 * 1000, // 10 minutes
   });
 
+  const reservationData = reservationQuery.data;
+  const reservationSettingsLoading = reservationQuery.isLoading;
+  const reservationSettingsFailed = isSettingsLoadStuck(reservationQuery);
   const reservationSettings: ReservationSettingsDto | null = reservationData?.settings ?? null;
   const reservationsEnabled: boolean = reservationData?.reservationsEnabled ?? false;
   const reservationPartnerLinks: ExternalPartnerLink[] = reservationData?.reservationPartnerLinks ?? [];
@@ -349,13 +357,13 @@ export function useBusinessPageData(
     deliverySettings,
     deliverySettingsLoading,
     deliverySettingsFailed,
-    retryDeliverySettings: () => void refetchDeliverySettings(),
+    retryDeliverySettings: () => void deliveryQuery.refetch(),
     reservationsEnabled,
     reservationPartnerLinks,
     reservationSettings,
     reservationSettingsLoading,
     reservationSettingsFailed,
-    retryReservationSettings: () => void refetchReservationSettings(),
+    retryReservationSettings: () => void reservationQuery.refetch(),
     featureTabsReady: !deliverySettingsLoading && !reservationSettingsLoading,
   };
 }
