@@ -60,6 +60,8 @@ func TestReconcilePaymentReportsCapturedMoneyOnly(t *testing.T) {
 			require.True(t, response.Success)
 			require.Equal(t, tc.wantID, response.PaymentID)
 			require.Equal(t, tc.wantStatus, response.Status)
+			require.Equal(t, name == "partially refunded", response.RefundNeedsReview)
+			require.Nil(t, response.RefundedCumulativeCents, "the capture does not say how much was refunded")
 			if tc.wantStatus == "completed" {
 				require.Equal(t, int64(2800), response.Amount)
 				require.Equal(t, "USD", response.Currency)

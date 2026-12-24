@@ -1006,7 +1006,7 @@ func (pp *PayPalPlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 		if captureErr != nil {
 			return nil, captureErr
 		}
-		return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, ""))
+		return paypalStoredCaptureResponse(capture, "")
 	}
 	if err != nil {
 		return nil, err
@@ -1276,6 +1276,17 @@ func buildPayPalCallbackURL(baseURL, callbackPath string, billID uint) (string, 
 	return parsed.String(), nil
 }
 
+// paypalStoredCaptureResponse maps a capture read back from PayPal. The capture
+// says that part of it was refunded, but not how much, so the response asks for
+// a review instead of an amount.
+func paypalStoredCaptureResponse(capture map[string]interface{}, orderStatus string) (*plugins.WebhookResponse, error) {
+	response, err := paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, orderStatus))
+	if err == nil && response.Success && strings.EqualFold(stringFromPayPalAny(capture["status"]), "PARTIALLY_REFUNDED") {
+		response.RefundNeedsReview = true
+	}
+	return response, err
+}
+
 func paypalOrderCaptureResponse(captureResponse map[string]interface{}) (*plugins.WebhookResponse, error) {
 	purchaseUnits, _ := captureResponse["purchase_units"].([]interface{})
 	for _, unitValue := range purchaseUnits {
@@ -1300,7 +1311,7 @@ func paypalOrderCaptureResponse(captureResponse map[string]interface{}) (*plugin
 					capture["invoice_id"] = invoiceID
 				}
 			}
-			return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, stringFromPayPalAny(captureResponse["status"])))
+			return paypalStoredCaptureResponse(capture, stringFromPayPalAny(captureResponse["status"]))
 		}
 	}
 	return &plugins.WebhookResponse{

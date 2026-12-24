@@ -4838,7 +4838,28 @@ func (ph *PluginHandlers) settleReturnCapture(
 		}
 		return returnCaptureDeferred
 	}
+	if response.RefundNeedsReview {
+		alertUnknownProviderRefund(bill, response, source)
+	}
 	return returnCaptureSettled
+}
+
+// alertUnknownProviderRefund asks staff to check a capture that was already partly
+// refunded at the provider when it was booked in full. The amount is not known
+// here, and the provider's own refund notice may still arrive and be booked, so
+// the ledger is left alone.
+func alertUnknownProviderRefund(bill *database.Bill, response *plugins.WebhookResponse, source string) {
+	txHash := "plugin_" + response.PaymentID
+	if payment, err := database.GetPaymentByTxHash(txHash); err == nil && payment.ProviderRefundedCents > 0 {
+		return // the refund notice was booked first
+	}
+	createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
+		"provider_payment_id": response.PaymentID,
+		"provider_status":     response.Status,
+		"settlement_source":   source,
+		"ledger_applied":      false,
+		"reconciliation_note": "the provider had already refunded part of this payment when it was recorded; check the refund in the provider dashboard",
+	})
 }
 
 func respondWithPluginSettlementError(c *gin.Context, err error) bool {
