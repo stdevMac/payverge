@@ -182,8 +182,13 @@ sum by (channel) (increase(payverge_fiscal_delivery_dead_letters_total[1h])) > 0
 ```
 
 ```promql
-sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
+sum by (template, reason) (payverge_email_outbox_failed_total unless payverge_email_outbox_failed_total offset 1h) > 0
+or sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
 ```
+
+A template and reason appear in the metrics only from their first failed email
+on, and `increase()` misses that first one, so the first line counts series
+that did not exist an hour ago.
 
 ```promql
 sum by (plugin, reason) (increase(payverge_plugin_notification_failed_total[1h])) > 5
