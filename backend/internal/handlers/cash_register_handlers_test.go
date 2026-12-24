@@ -436,7 +436,7 @@ func TestCashRegisterHandlersCloseRejectsDoubleClose(t *testing.T) {
 	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 
 	second := performCashRegisterRequest(t, router, http.MethodPost, fmt.Sprintf("/inside/businesses/%d/cash-register/sessions/%d/close", business.ID, session.ID), map[string]any{
-		"counted_cash": 10,
+		"counted_cash": 9,
 	})
 	require.Equal(t, http.StatusConflict, second.Code, second.Body.String())
 }

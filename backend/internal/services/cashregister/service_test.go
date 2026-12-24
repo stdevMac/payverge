@@ -262,12 +262,22 @@ func TestServiceCloseSessionRejectsDoubleClose(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = svc.CloseSession(context.Background(), cashregister.CloseSessionInput{
-		BusinessID:       business.ID,
-		SessionID:        session.ID,
-		CountedCashCents: 10000,
-		Actor:            database.CashRegisterActor{Label: "manager"},
-	})
+	repeat := func(counted int64, label string) (*database.CashRegisterSession, error) {
+		return svc.CloseSession(context.Background(), cashregister.CloseSessionInput{
+			BusinessID:       business.ID,
+			SessionID:        session.ID,
+			CountedCashCents: counted,
+			Actor:            database.CashRegisterActor{Label: label},
+		})
+	}
+	// The same close again: the first answer was lost, so give it once more.
+	closed, err := repeat(10000, "manager")
+	require.NoError(t, err)
+	require.Equal(t, database.CashRegisterSessionStatusClosed, closed.Status)
+
+	_, err = repeat(9000, "manager")
+	require.ErrorIs(t, err, cashregister.ErrSessionClosed)
+	_, err = repeat(10000, "other")
 	require.ErrorIs(t, err, cashregister.ErrSessionClosed)
 }
 
@@ -687,4 +697,31 @@ func failLastDeclaredOpeningFloatLookup(t *testing.T, db *gorm.DB, fail error) {
 		}
 	}))
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callback) })
+}
+
+func TestServiceRefusesHalfUnitsInCurrenciesWithoutDecimals(t *testing.T) {
+	db := openCashRegisterServiceTestDB(t)
+	svc := cashregister.NewServiceWithClock(db, fixedCashRegisterNow)
+	business := createCashRegisterBusiness(t, db, "biz-yen")
+	require.NoError(t, db.Model(&business).Update("default_currency", "JPY").Error)
+	ctx, actor := context.Background(), database.CashRegisterActor{Label: "manager"}
+
+	_, err := svc.OpenSession(ctx, cashregister.OpenSessionInput{BusinessID: business.ID, OpeningFloatCents: 50, Actor: actor})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+	session, err := svc.OpenSession(ctx, cashregister.OpenSessionInput{BusinessID: business.ID, OpeningFloatCents: 10000, Actor: actor})
+	require.NoError(t, err)
+	_, _, err = svc.CreateManualMovement(ctx, cashregister.ManualMovementInput{
+		BusinessID: business.ID, SessionID: session.ID, MovementType: database.CashRegisterMovementTypeCashIn, AmountCents: 50, Reason: "coins", Actor: actor,
+	})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+	_, err = svc.CloseSession(ctx, cashregister.CloseSessionInput{BusinessID: business.ID, SessionID: session.ID, CountedCashCents: 10050, Actor: actor})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+
+	// A float an older version saved with half a yen is suggested without it.
+	require.NoError(t, db.Model(&database.CashRegisterSession{}).Where("id = ?", session.ID).Update("opening_float_cents", 10050).Error)
+	_, err = svc.CloseSession(ctx, cashregister.CloseSessionInput{BusinessID: business.ID, SessionID: session.ID, CountedCashCents: 10000, Actor: actor})
+	require.NoError(t, err)
+	snapshot, err := svc.Current(ctx, business.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 10000, *snapshot.SuggestedOpeningFloatCents)
 }

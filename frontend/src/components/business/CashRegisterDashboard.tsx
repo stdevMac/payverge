@@ -563,7 +563,11 @@ export default function CashRegisterDashboard({
 
   // The totals behind the variance preview may be old: read them again before
   // an irreversible close.
+  // The session being closed. After a lost answer the current one may be gone, but
+  // sending the same close again still returns its result.
+  const closingSessionRef = useRef<number | null>(null);
   const startClose = async () => {
+    closingSessionRef.current = currentQuery.data?.session?.id ?? null;
     setCloseModalOpen(true);
     const { data, isSuccess } = await currentQuery.refetch();
     if (isSuccess && data.session?.status !== "open") {
@@ -652,9 +656,9 @@ export default function CashRegisterDashboard({
   const closeMutation = useMutation({
     mutationFn: () => {
       const amount = parseMoneyInput(countedCash, businessCurrency);
-      const session = currentQuery.data?.session;
-      if (amount === null || !session) throw new Error("invalid_close");
-      return cashRegisterApi.closeSession(businessId, session.id, {
+      const closingId = closingSessionRef.current;
+      if (amount === null || closingId === null) throw new Error("invalid_close");
+      return cashRegisterApi.closeSession(businessId, closingId, {
         counted_cash: amount,
         closing_note: closingNote.trim(),
       });

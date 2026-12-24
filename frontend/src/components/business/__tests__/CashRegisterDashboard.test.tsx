@@ -1,8 +1,8 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import CashRegisterDashboard from "../CashRegisterDashboard";
 import { cashRegisterApi } from "@/api/cashRegister";
 import { queryKeys } from "@/api/queryKeys";
@@ -624,6 +624,36 @@ describe("CashRegisterDashboard", () => {
     expect(within(preview).getByText("$355.00")).toBeInTheDocument();
     expect(within(preview).getByText("Counted cash")).toBeInTheDocument();
     expect(within(preview).getByText("Over / Short")).toBeInTheDocument();
+  });
+
+  it("sends a close again for the same session after its answer was lost", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.closeSession.mockRejectedValueOnce(new Error("Network Error"));
+    mockedApi.closeSession.mockResolvedValueOnce(closedSession);
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Current session" });
+    await userEvent.click(screen.getByRole("button", { name: "Close session" }));
+    await userEvent.type(screen.getByLabelText("Drawer count"), "360");
+    const submit = screen.getByRole("button", { name: "Submit close" });
+    await userEvent.click(submit);
+    await waitFor(() => expect(submit).toBeEnabled());
+    // It was closed, so reading the register again finds no session.
+    const open = await mockedApi.getCurrent("1");
+    mockedApi.getCurrent.mockResolvedValue({ ...open, session: null });
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    act(() => focusManager.setFocused(true));
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    act(() => focusManager.setFocused(undefined));
+    await userEvent.click(submit);
+    await waitFor(() => expect(mockedApi.closeSession).toHaveBeenCalledTimes(2));
+    expect(mockedApi.closeSession.mock.calls[1]).toEqual(
+      mockedApi.closeSession.mock.calls[0],
+    );
+    expect(
+      await screen.findByTestId("cash-register-close-result"),
+    ).toBeInTheDocument();
   });
 
   it("shows expected cash and variance after close succeeds", async () => {

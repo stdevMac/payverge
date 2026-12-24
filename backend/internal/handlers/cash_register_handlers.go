@@ -327,6 +327,7 @@ func isCashRegisterBusinessNotFound(err error) bool {
 func (h *CashRegisterHandler) respondServiceError(c *gin.Context, operation string, err error) {
 	switch {
 	case errors.Is(err, cashregister.ErrInvalidAmount),
+		errors.Is(err, database.ErrAmountHasDecimals),
 		errors.Is(err, cashregister.ErrInvalidMovementType),
 		errors.Is(err, cashregister.ErrMissingReason),
 		errors.Is(err, cashregister.ErrReasonTooLong),

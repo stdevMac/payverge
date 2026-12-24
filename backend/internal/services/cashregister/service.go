@@ -109,6 +109,10 @@ func (s *Service) Current(ctx context.Context, businessID uint) (CurrentSnapshot
 		logger.Logger.Warnf("cash register suggested opening float lookup failed: %v", hintErr)
 		return snapshot, nil
 	}
+	// A half unit declared before such amounts were refused could not be opened with.
+	if suggested != nil && errors.Is(database.RequireChargeableCentsTx(s.db.WithContext(ctx), businessID, *suggested), database.ErrAmountHasDecimals) {
+		*suggested -= *suggested % 100
+	}
 	snapshot.SuggestedOpeningFloatCents = suggested
 	return snapshot, nil
 }
@@ -120,6 +124,9 @@ func (s *Service) OpenSession(ctx context.Context, input OpenSessionInput) (*dat
 
 	var session database.CashRegisterSession
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := database.RequireChargeableCentsTx(tx, input.BusinessID, input.OpeningFloatCents); err != nil {
+			return err
+		}
 		open, err := database.FindOpenCashRegisterSessionForBusinessTx(tx, input.BusinessID)
 		if err != nil {
 			return err
@@ -204,6 +211,9 @@ func (s *Service) CreateManualMovement(ctx context.Context, input ManualMovement
 		if session.Status != database.CashRegisterSessionStatusOpen {
 			return ErrSessionClosed
 		}
+		if err := database.RequireChargeableCentsTx(tx, input.BusinessID, input.AmountCents); err != nil {
+			return err
+		}
 
 		movement = database.CashRegisterMovement{
 			BusinessID:     input.BusinessID,
@@ -253,7 +263,15 @@ func (s *Service) CloseSession(ctx context.Context, input CloseSessionInput) (*d
 			return err
 		}
 		if session.Status != database.CashRegisterSessionStatusOpen {
+			// The same close sent again: its answer was lost on the way.
+			if session.CountedCashCents == input.CountedCashCents &&
+				session.ClosingNote == input.ClosingNote && session.ClosedByLabel == input.Actor.Label {
+				return nil
+			}
 			return ErrSessionClosed
+		}
+		if err := database.RequireChargeableCentsTx(tx, input.BusinessID, input.CountedCashCents); err != nil {
+			return err
 		}
 
 		totals, err := database.RecalculateCashRegisterSessionTotalsTx(tx, session.ID)

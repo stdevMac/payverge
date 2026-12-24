@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
   ModalContent,
@@ -36,7 +36,12 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { formatBusinessDateTime } from "@/utils/businessTime";
-import { getApiErrorCode, getSafeApiErrorMessage } from "@/utils/apiError";
+import {
+  getApiErrorCode,
+  getApiErrorMessage,
+  getApiErrorStatus,
+  getSafeApiErrorMessage,
+} from "@/utils/apiError";
 
 // IMP-15: void + refund actions live in a single component embedded inside
 // BillDetailsModal. Two distinct dialogs (void / refund) share a single
@@ -62,6 +67,17 @@ interface BillVoidRefundActionsProps {
 }
 
 const REASON_MIN_LENGTH = 3;
+
+/** No answer, or only a gateway's: the void or refund may have been done. */
+function outcomeUnknown(err: unknown): boolean {
+  if (err instanceof Error && err.message === "PIN entry cancelled") return false;
+  const status = getApiErrorStatus(err);
+  return (
+    status === undefined ||
+    status === 504 ||
+    (status === 502 && getApiErrorMessage(err) === undefined)
+  );
+}
 
 /**
  * Void rejections that carry a stable backend code get operator-tier copy the
@@ -137,6 +153,16 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [voidSubmitting, setVoidSubmitting] = useState(false);
+
+  // A request whose answer never came keeps its key: pressing again repeats it
+  // and gets the first answer instead of a second refund or a refusal.
+  const attemptRef = useRef<{ request: string; key: string } | null>(null);
+  const attemptKey = (request: string): string => {
+    if (attemptRef.current?.request !== request) {
+      attemptRef.current = { request, key: randomUUID() };
+    }
+    return attemptRef.current.key;
+  };
 
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState("");
@@ -221,7 +247,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       toast.error(t("voidRefund.errors.reasonTooShort"));
       return;
     }
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = attemptKey(`void:${billRow.id}:${reason}`);
     setVoidSubmitting(true);
     try {
       await withManagerPin(
@@ -239,6 +265,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           ),
         },
       );
+      attemptRef.current = null;
       toast.success(t("voidRefund.toasts.voided"));
       setVoidOpen(false);
       onRefresh();
@@ -248,6 +275,11 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       onVoided?.();
       onCloseParent();
     } catch (error) {
+      if (outcomeUnknown(error)) {
+        toast.error(t("voidRefund.errors.outcomeUnknown"), { duration: 10_000 });
+        return;
+      }
+      attemptRef.current = null;
       const message = error instanceof Error ? error.message : "";
       if (message === "PIN entry cancelled") {
         return;
@@ -274,7 +306,9 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       toast.error(t("voidRefund.errors.selectPayment"));
       return;
     }
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = attemptKey(
+      `refund:${billRow.id}:${refundPaymentId}:${reason}`,
+    );
     setRefundSubmitting(true);
     try {
       await withManagerPin(
@@ -294,11 +328,17 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           ),
         },
       );
+      attemptRef.current = null;
       toast.success(t("voidRefund.toasts.refunded"));
       setRefundOpen(false);
       onRefresh();
       void loadAudit();
     } catch (error) {
+      if (outcomeUnknown(error)) {
+        toast.error(t("voidRefund.errors.outcomeUnknown"), { duration: 10_000 });
+        return;
+      }
+      attemptRef.current = null;
       const message = error instanceof Error ? error.message : "";
       if (message === "PIN entry cancelled") {
         return;

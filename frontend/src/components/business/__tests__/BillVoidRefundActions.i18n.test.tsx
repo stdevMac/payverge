@@ -294,3 +294,47 @@ it("hides void and refund from staff without bills:refund", async () => {
   mockStaff.isStaff = false;
   mockStaff.permissions = [];
 });
+
+it("repeats a refund whose answer was lost with the same key", async () => {
+  const refund = refundBillPayment as jest.Mock;
+  refund.mockReset();
+  const bill = {
+    bill: {
+      id: 99,
+      bill_number: "B-1",
+      status: "partial",
+      paid_amount: 12,
+      payments: [],
+      alternative_payments: [
+        { id: 7, bill_id: 99, amount: 12, payment_method: "cash", status: "confirmed" },
+      ],
+    },
+  } as unknown as Parameters<typeof BillVoidRefundActions>[0]["bill"];
+  render(
+    <BillVoidRefundActions bill={bill} onRefresh={() => {}} onCloseParent={() => {}} currency="USD" />,
+  );
+  fireEvent.click(await screen.findByText("Reembolsar pago"));
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "wrong dish" } });
+  const press = async (times: number) => {
+    const buttons = screen.getAllByText("Reembolsar pago");
+    fireEvent.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(refund).toHaveBeenCalledTimes(times));
+    if (times < 3) {
+      await waitFor(() =>
+        expect(
+          buttons[buttons.length - 1].closest("button"),
+        ).not.toHaveAttribute("data-loading", "true"),
+      );
+    }
+    return refund.mock.calls[times - 1][2].idempotencyKey;
+  };
+  refund.mockRejectedValueOnce(new Error("Network Error"));
+  const lost = await press(1);
+  // Refused for good: the next press is a new request.
+  refund.mockRejectedValueOnce(
+    Object.assign(new Error("no"), { response: { status: 409, data: { error: "no" } } }),
+  );
+  expect(await press(2)).toBe(lost);
+  refund.mockResolvedValueOnce({ bill: {} });
+  expect(await press(3)).not.toBe(lost);
+});
