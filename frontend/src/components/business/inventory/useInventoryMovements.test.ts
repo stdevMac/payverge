@@ -133,24 +133,56 @@ describe("useItemMovementHistory", () => {
     expect(result.current.total).toBe(25);
   });
 
-  it("grows the window on loadMore", async () => {
-    mockPage.mockResolvedValue({
-      movements: Array.from({ length: 10 }, (_, i) => ({ id: i })),
-      total: 25,
-      offset: 0,
-      limit: 10,
-    });
-    const { result } = renderHook(() => useItemMovementHistory(7, 3));
-    await waitFor(() => expect(mockPage).toHaveBeenCalled());
-
-    act(() => result.current.loadMore());
-
-    await waitFor(() =>
-      expect(mockPage).toHaveBeenLastCalledWith(7, {
-        itemId: 3,
-        limit: 20,
-        offset: 0,
+  it("pages through more than 200 movements and drops repeated rows", async () => {
+    let recorded = 230;
+    mockPage.mockImplementation((_id, { limit, offset }) =>
+      Promise.resolve({
+        // Newest first, so the ids count down.
+        movements: Array.from({ length: recorded }, (_, i) => ({
+          id: recorded - i,
+        })).slice(offset, offset + limit),
+        total: recorded,
+        offset,
+        limit,
       }),
+    );
+    const { result } = renderHook(() => useItemMovementHistory(7, 3));
+    await waitFor(() => expect(result.current.movements).toHaveLength(10));
+    recorded = 231;
+    for (let page = 0; page < 30 && result.current.hasMore; page++) {
+      await act(async () => result.current.loadMore());
+    }
+    expect(result.current.hasMore).toBe(false);
+    const ids = result.current.movements.map(({ id }) => id);
+    expect(ids).toHaveLength(230);
+    expect(new Set(ids).size).toBe(230);
+    expect(ids).toContain(1);
+
+    // Reloading shows the new one without folding the list.
+    await act(async () => result.current.reload());
+    expect(result.current.movements[0].id).toBe(231);
+    expect(result.current.movements).toHaveLength(200);
+    expect(result.current.hasMore).toBe(true);
+  });
+
+  it("starts over when another item is opened", async () => {
+    mockPage.mockImplementation((_id, { itemId, limit, offset }) =>
+      Promise.resolve({
+        movements: [{ id: itemId * 100 + offset }],
+        total: 5,
+        offset,
+        limit,
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ item }) => useItemMovementHistory(7, item),
+      { initialProps: { item: 3 } },
+    );
+    await waitFor(() => expect(result.current.movements).toHaveLength(1));
+    await act(async () => result.current.loadMore());
+    rerender({ item: 4 });
+    await waitFor(() =>
+      expect(result.current.movements).toEqual([{ id: 400 }]),
     );
   });
 });
