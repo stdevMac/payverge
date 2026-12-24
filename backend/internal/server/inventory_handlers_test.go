@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -252,4 +253,44 @@ func TestCreateInventoryAdjustment_QuantityChangePresenceAndZeroValidation(t *te
 			}
 		})
 	}
+}
+
+// A refusal for lack of stock was stored under the idempotency key and replayed
+// after the stock had been corrected.
+func TestCreateInventoryAdjustment_SameKeyWorksOnceStockIsCorrected(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupInventoryHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(&middleware.IdempotencyKey{}))
+	business := createInventoryHandlerTestBusiness(t)
+	item := &database.InventoryItem{BusinessID: business.ID, Name: "Tomatoes", Unit: "kg", CurrentQuantity: 2, IsActive: true}
+	require.NoError(t, db.Create(item).Error)
+
+	router := gin.New()
+	router.POST("/businesses/:id/inventory/adjustments",
+		func(c *gin.Context) { c.Set("address", "0xowner") },
+		middleware.Idempotency(db, "adjust"),
+		CreateInventoryAdjustment)
+	waste := func() *httptest.ResponseRecorder {
+		body := `{"inventory_item_id":` + strconv.Itoa(int(item.ID)) + `,"movement_type":"waste","quantity_change":-5}`
+		req := httptest.NewRequest(http.MethodPost, "/businesses/"+strconv.Itoa(int(business.ID))+"/inventory/adjustments", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(middleware.IdempotencyHeaderName, "same-key")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	refused := waste()
+	require.Equal(t, http.StatusConflict, refused.Code, refused.Body.String())
+	require.Contains(t, refused.Body.String(), "below zero")
+
+	require.NoError(t, db.Model(item).Update("current_quantity", 22).Error)
+	saved := waste()
+	require.Equal(t, http.StatusCreated, saved.Code, saved.Body.String())
+	require.Equal(t, http.StatusCreated, waste().Code)
+
+	var refreshed database.InventoryItem
+	require.NoError(t, db.First(&refreshed, item.ID).Error)
+	require.Equal(t, 17.0, refreshed.CurrentQuantity, "the waste is booked once")
 }
