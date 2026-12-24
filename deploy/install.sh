@@ -675,11 +675,16 @@ no_release_hint() {
 	fi
 }
 
+# github_curl ARGS: a request to the releases page that survives a short drop.
+github_curl() {
+	curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused --proto '=https' --tlsv1.2 "$@"
+}
+
 # latest_release: print the newest published version. Exits 1 when the
 # releases page cannot be reached and 2 when it has no published release.
 latest_release() {
 	local url
-	url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES_URL/latest") || return 1
+	url=$(github_curl -I -o /dev/null -w '%{url_effective}' "$RELEASES_URL/latest") || return 1
 	case $url in
 	*/releases/tag/v*) printf '%s' "${url##*/tag/v}" ;;
 	*) return 2 ;;
@@ -725,7 +730,7 @@ verify_release_signature() {
 			SHA256SUMS
 		return 0
 	fi
-	curl -fsSL --proto '=https' --tlsv1.2 -o SHA256SUMS.sigstore.json "$base/SHA256SUMS.sigstore.json" ||
+	github_curl -o SHA256SUMS.sigstore.json "$base/SHA256SUMS.sigstore.json" ||
 		die "download failed: $base/SHA256SUMS.sigstore.json"
 	cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 		--certificate-identity "$RELEASE_SIGNER" \
@@ -754,9 +759,9 @@ fetch_release() { # fetch_release VERSION
 	trap "rm -rf '$tmp'" EXIT
 	(
 		cd "$tmp"
-		curl -fsSL --proto '=https' --tlsv1.2 -o "$tarball" "$base/$tarball" ||
+		github_curl -o "$tarball" "$base/$tarball" ||
 			die "download failed: $base/$tarball"
-		curl -fsSL --proto '=https' --tlsv1.2 -o SHA256SUMS "$base/SHA256SUMS" ||
+		github_curl -o SHA256SUMS "$base/SHA256SUMS" ||
 			die "download failed: $base/SHA256SUMS"
 		verify_release_signature "$base"
 		awk -v f="$tarball" '$2 == f || $2 == "*" f' SHA256SUMS >one.sum

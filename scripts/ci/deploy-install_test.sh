@@ -1047,6 +1047,9 @@ expect_contains "signature ok: certificate identity" "$calls" "--certificate-ide
 expect_contains "signature ok: bundle" "$calls" "--bundle SHA256SUMS.sigstore.json"
 expect_contains "signature ok: stack started" "$calls" "up -d"
 expect_contains "signature ok: noted" "$out" "signature verified (cosign)"
+downloads=$(grep -E '^curl .*/releases/download/' <<<"$calls")
+[[ $(wc -l <<<"$downloads") -eq 3 ]] && ! grep -qv -- '--retry 5 .*--retry-connrefused' <<<"$downloads" &&
+	pass "release downloads survive a short network drop" || fail "release downloads are not retried: $downloads"
 
 dir=$(new_installed sig-bad)
 STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --version 9.8.7
