@@ -702,6 +702,7 @@ func TestMercadoPagoOAuthCallback_SameUserIDPreservesStorePOS(t *testing.T) {
 	assert.Equal(t, "555", cfg["mp_user_id"])
 	assert.Equal(t, "store-keep", cfg["mp_store_id"])
 	assert.Equal(t, "pos-keep", cfg["mp_external_pos_id"])
+	assert.Equal(t, "MLA", cfg["mp_site_id"], "the account's country fixes its currency")
 }
 
 // Q1: /users/me failure must not poison mp_user_id to "0" and must not wipe
@@ -720,6 +721,7 @@ func TestMercadoPagoOAuthCallback_UsersMeFailureKeepsTokenUserID(t *testing.T) {
 		"access_token":       "APP_USR-old-access-token-1234567890",
 		"mp_user_id":         "777001",
 		"mp_store_id":        "store-keep-usersme-fail",
+		"mp_site_id":         "MLB",
 		"mp_external_pos_id": "pos-keep-usersme-fail",
 	}))
 
@@ -767,6 +769,7 @@ func TestMercadoPagoOAuthCallback_UsersMeFailureKeepsTokenUserID(t *testing.T) {
 	assert.Equal(t, "777001", cfg["mp_user_id"], "must keep token-seeded user id when /users/me fails")
 	assert.Equal(t, "store-keep-usersme-fail", cfg["mp_store_id"])
 	assert.Equal(t, "pos-keep-usersme-fail", cfg["mp_external_pos_id"])
+	assert.NotContains(t, cfg, "mp_site_id", "read again at the next charge")
 
 	// Same-account reconnect with another /users/me failure must still preserve store/POS.
 	runCallback("state-usersme-fail-2")

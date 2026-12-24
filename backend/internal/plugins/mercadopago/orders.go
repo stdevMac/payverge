@@ -29,6 +29,9 @@ var (
 	// ErrInsufficientTokenScope is returned when store/POS provisioning fails
 	// because the access token lacks the required offline/in-store scopes.
 	ErrInsufficientTokenScope = errors.New("mercadopago: insufficient token scope for store/POS provisioning")
+	// ErrStoreAddress is returned when the store for QR charges cannot be
+	// registered because the venue's address is incomplete or was refused.
+	ErrStoreAddress = errors.New("mercadopago: venue address missing or not accepted")
 )
 
 // mpOrderRequest is the body for POST /v1/orders (Point or QR).

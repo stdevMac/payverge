@@ -415,6 +415,9 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 	if err != nil {
 		return nil, err
 	}
+	if pluginName == mpPointPluginName {
+		restoreMercadoPagoAccountFields(incoming, existing)
+	}
 	if providerAccountChanged(pluginName, incoming, existing) {
 		// The signing secrets belong to the previous account and would reject
 		// every webhook of the new one.
@@ -426,6 +429,55 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 		}
 	}
 	return restoreMaskedSecrets(incoming, existing), nil
+}
+
+// restoreMercadoPagoAccountFields keeps what the server learned about the
+// connected account, which the settings form does not send back, and drops all of
+// it when an access token was pasted over the old one. The pasted token also ends
+// an OAuth connection: its refresh would overwrite the token the venue just gave.
+func restoreMercadoPagoAccountFields(incoming, existing map[string]interface{}) {
+	if incoming == nil || existing == nil {
+		return
+	}
+	token := stringFromConfigMap(incoming, "access_token")
+	pasted := token != "" && token != maskedSecretValue && token != stringFromConfigMap(existing, "access_token")
+	wasOAuth := strings.EqualFold(stringFromConfigMap(existing, "connection_mode"), "oauth")
+	toManual := strings.EqualFold(stringFromConfigMap(incoming, "connection_mode"), "manual")
+	if wasOAuth && (pasted || toManual) {
+		incoming["connection_mode"] = "manual"
+		for _, key := range []string{"refresh_token", "token_expires_at", "oauth_status"} {
+			delete(incoming, key)
+			delete(existing, key) // or a blank refresh token is filled in again
+		}
+	}
+
+	storedPOS := stringFromConfigMap(existing, "mp_external_pos_id")
+	if _, submitted := incoming["mp_external_pos_id"]; !submitted && storedPOS != "" {
+		incoming["mp_external_pos_id"] = storedPOS
+	}
+	samePOS := stringFromConfigMap(incoming, "mp_external_pos_id") == storedPOS
+	if pasted {
+		for _, key := range []string{"mp_user_id", "mp_site_id", "mp_store_id"} {
+			delete(incoming, key)
+		}
+		// A POS registered by Payverge belongs to the old account; one the
+		// owner typed was not stored with a store.
+		if samePOS && stringFromConfigMap(existing, "mp_store_id") != "" {
+			delete(incoming, "mp_external_pos_id")
+		}
+		return
+	}
+	keys := []string{"mp_user_id", "mp_site_id"}
+	if samePOS {
+		keys = append(keys, "mp_store_id")
+	} else {
+		delete(incoming, "mp_store_id")
+	}
+	for _, key := range keys {
+		if value, ok := existing[key]; ok && stringFromConfigMap(incoming, key) == "" {
+			incoming[key] = value
+		}
+	}
 }
 
 // providerAccountKeys are the secret and the public key a venue pastes for its own

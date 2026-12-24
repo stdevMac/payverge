@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,7 +23,60 @@ const (
 	configKeyMPUserID        = "mp_user_id"
 	configKeyMPStoreID       = "mp_store_id"
 	configKeyMPExternalPOSID = "mp_external_pos_id"
+	configKeyMPSiteID        = "mp_site_id"
 )
+
+// siteCurrencies maps the country site of an account to the only currency its
+// Point and QR charges can use.
+var siteCurrencies = map[string]string{
+	"MLA": "ARS",
+	"MLB": "BRL",
+	"MLC": "CLP",
+	"MCO": "COP",
+	"MLM": "MXN",
+	"MPE": "PEN",
+	"MLU": "UYU",
+}
+
+// siteLookupTimeout keeps a charge from waiting on an answer it can do without.
+const siteLookupTimeout = 5 * time.Second
+
+// AccountCurrency returns the currency of the connected Mercado Pago account, or
+// "" when it is not known. The account's site is read once and kept in the
+// plugin config; saving another access token drops it.
+func (m *MercadoPagoPlugin) AccountCurrency(businessID uint) string {
+	if m == nil || m.pluginService == nil {
+		return ""
+	}
+	rawConfig, err := m.pluginService.GetPluginConfig(businessID, m.GetName())
+	if err != nil {
+		return ""
+	}
+	siteID := strings.ToUpper(strings.TrimSpace(configString(rawConfig, configKeyMPSiteID)))
+	if siteID == "" {
+		config, err := m.configFromMap(rawConfig)
+		if err != nil {
+			return ""
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), siteLookupTimeout)
+		defer cancel()
+		result, err := m.makeMercadoPagoAPICall(ctx, http.MethodGet, "/users/me", nil, config)
+		if err != nil {
+			log.Printf("mercadopago: cannot read the account country of business %d: %v", businessID, err)
+			return ""
+		}
+		siteID = strings.ToUpper(stringFromMercadoPagoAny(result["site_id"]))
+		if siteID == "" {
+			return ""
+		}
+		if err := m.pluginService.MergePluginConfigFields(businessID, m.GetName(),
+			database.MergeBusinessPluginConfigField{Key: configKeyMPSiteID, Value: siteID},
+		); err != nil {
+			log.Printf("mercadopago: cannot keep the account country of business %d: %v", businessID, err)
+		}
+	}
+	return siteCurrencies[siteID]
+}
 
 // EnsureStoreAndPOS is the exported wrapper for handlers (QR charge flow).
 func (m *MercadoPagoPlugin) EnsureStoreAndPOS(businessID uint) (externalPOSID string, err error) {
@@ -73,7 +129,9 @@ func (m *MercadoPagoPlugin) ensureStoreAndPOS(businessID uint) (externalPOSID st
 	// The MP store is named after the business; this instance's
 	// PRODUCT_NAME is only the fallback for a nameless business.
 	storeName := appconfig.ProductName()
+	var location map[string]interface{}
 	if biz, bizErr := database.GetBusinessByID(businessID); bizErr == nil && biz != nil {
+		location = storeLocation(biz)
 		if n := strings.TrimSpace(biz.Name); n != "" {
 			storeName = n
 		}
@@ -82,7 +140,7 @@ func (m *MercadoPagoPlugin) ensureStoreAndPOS(businessID uint) (externalPOSID st
 	// Prefer a previously persisted store id (partial progress) so we only create POS.
 	storeID := strings.TrimSpace(configString(rawConfig, configKeyMPStoreID))
 	if storeID == "" {
-		storeID, err = m.createOrResolveStore(businessID, config, mpUserID, storeName, storeExternalID)
+		storeID, err = m.createOrResolveStore(config, mpUserID, storeName, storeExternalID, location)
 		if err != nil {
 			return "", err
 		}
@@ -137,26 +195,70 @@ func (m *MercadoPagoPlugin) resolveAndPersistMPUserID(businessID uint, config *M
 	return userID, nil
 }
 
+// Street lines as people write them: "Av. Corrientes 1234" and "123 Main St".
+var (
+	streetNumberLast  = regexp.MustCompile(`^(.+?)[\s,]+(?:#|[Nn][°ºo.]*\s*)?(\d+[A-Za-z]?)$`)
+	streetNumberFirst = regexp.MustCompile(`^(\d+[A-Za-z]?)[\s,]+(.+)$`)
+)
+
+// splitStreet separates the number Mercado Pago wants in its own field, "0" for
+// a street without one. What follows it ("1234, piso 2") is left out.
+func splitStreet(street string) (name, number string) {
+	parts := strings.SplitN(street, ",", 3)
+	for i := range min(len(parts), 2) {
+		if match := streetNumberLast.FindStringSubmatch(strings.TrimSpace(strings.Join(parts[:i+1], ","))); match != nil {
+			return match[1], match[2]
+		}
+	}
+	if match := streetNumberFirst.FindStringSubmatch(street); match != nil {
+		return match[2], match[1]
+	}
+	return street, "0"
+}
+
+// storeLocation is the venue's own address in the shape Mercado Pago asks for,
+// or nil when the street, the city or the state is missing.
+func storeLocation(biz *database.Business) map[string]interface{} {
+	street := strings.TrimSpace(biz.Address.Street)
+	city := strings.TrimSpace(biz.Address.City)
+	state := strings.TrimSpace(biz.Address.State)
+	if street == "" || city == "" || state == "" {
+		return nil
+	}
+	name, number := splitStreet(street)
+	location := map[string]interface{}{
+		"street_number": number,
+		"street_name":   name,
+		"city_name":     city,
+		"state_name":    state,
+	}
+	if biz.Latitude != nil && biz.Longitude != nil && (*biz.Latitude != 0 || *biz.Longitude != 0) {
+		location["latitude"] = *biz.Latitude
+		location["longitude"] = *biz.Longitude
+	}
+	return location
+}
+
+// createOrResolveStore registers the venue's store at its own address. A store
+// registered earlier is used as it is, so a venue that already charges by QR
+// needs no address. ErrStoreAddress means the owner has to complete or correct
+// the address: Mercado Pago only accepts the city and state names it knows.
 func (m *MercadoPagoPlugin) createOrResolveStore(
-	businessID uint,
 	config *MercadoPagoConfig,
 	mpUserID, storeName, storeExternalID string,
+	location map[string]interface{},
 ) (string, error) {
+	if location == nil {
+		storeID, err := m.lookupStoreIDByExternalID(config, mpUserID, storeExternalID, true)
+		if err != nil {
+			return "", fmt.Errorf("%w: the venue has no complete address (%v)", ErrStoreAddress, err)
+		}
+		return storeID, nil
+	}
 	body := map[string]interface{}{
 		"name":        storeName,
 		"external_id": storeExternalID,
-		// Minimal AR-friendly location; MP requires location on many sites.
-		// city_name is validated against MP's fixed AR city list, which covers
-		// Buenos Aires *province* localities but not the city "Buenos Aires"
-		// itself — use La Plata (the provincial capital) with its coordinates.
-		"location": map[string]interface{}{
-			"street_number": "0",
-			"street_name":   "Payverge",
-			"city_name":     "La Plata",
-			"state_name":    "Buenos Aires",
-			"latitude":      -34.9215,
-			"longitude":     -57.9545,
-		},
+		"location":    location,
 	}
 	path := "/users/" + url.PathEscape(mpUserID) + "/stores"
 	result, err := m.makeMercadoPagoAPICallWithIdempotencyKey(
@@ -173,7 +275,7 @@ func (m *MercadoPagoPlugin) createOrResolveStore(
 			// store id for POS create; resolve via POS lookup later if needed.
 			// Try GET /users/{id}/stores/search?external_id=... when available,
 			// otherwise surface a clear error — POS path can still use external_store_id.
-			storeID, resolveErr := m.lookupStoreIDByExternalID(config, mpUserID, storeExternalID)
+			storeID, resolveErr := m.lookupStoreIDByExternalID(config, mpUserID, storeExternalID, false)
 			if resolveErr != nil {
 				return "", fmt.Errorf("mercadopago: store already exists but lookup failed: %w", resolveErr)
 			}
@@ -182,13 +284,20 @@ func (m *MercadoPagoPlugin) createOrResolveStore(
 		if status, ok := mercadoPagoAPIErrorStatus(err); ok && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
 			return "", fmt.Errorf("%w: create store: %v", ErrInsufficientTokenScope, err)
 		}
+		if status, ok := mercadoPagoAPIErrorStatus(err); ok && status == http.StatusBadRequest {
+			// Everything in the request but the location is ours. The address
+			// may be refused before an existing store is noticed.
+			if storeID, lookupErr := m.lookupStoreIDByExternalID(config, mpUserID, storeExternalID, true); lookupErr == nil {
+				return storeID, nil
+			}
+			return "", fmt.Errorf("%w: create store: %v", ErrStoreAddress, err)
+		}
 		return "", fmt.Errorf("mercadopago: create store: %w", err)
 	}
 	storeID := stringFromMercadoPagoAny(result["id"])
 	if storeID == "" {
 		return "", errors.New("mercadopago: create store response missing id")
 	}
-	_ = businessID // reserved for future logging / metrics
 	return storeID, nil
 }
 
@@ -262,7 +371,10 @@ func (m *MercadoPagoPlugin) lookupPOSByExternalID(config *MercadoPagoConfig, ext
 	return nil, fmt.Errorf("mercadopago: POS not found for external_id %q", externalID)
 }
 
-func (m *MercadoPagoPlugin) lookupStoreIDByExternalID(config *MercadoPagoConfig, mpUserID, storeExternalID string) (string, error) {
+// lookupStoreIDByExternalID finds a store of the account. exact refuses a row
+// that does not carry the id: without proof that ours exists it may be another
+// store of the venue.
+func (m *MercadoPagoPlugin) lookupStoreIDByExternalID(config *MercadoPagoConfig, mpUserID, storeExternalID string, exact bool) (string, error) {
 	// MP search endpoint for stores by external_id.
 	q := url.Values{}
 	q.Set("external_id", storeExternalID)
@@ -278,7 +390,7 @@ func (m *MercadoPagoPlugin) lookupStoreIDByExternalID(config *MercadoPagoConfig,
 	if err != nil {
 		return "", err
 	}
-	if id := stringFromMercadoPagoAny(result["id"]); id != "" {
+	if id := stringFromMercadoPagoAny(result["id"]); id != "" && (!exact || stringFromMercadoPagoAny(result["external_id"]) == storeExternalID) {
 		return id, nil
 	}
 	if results, ok := result["results"].([]interface{}); ok {
@@ -291,6 +403,9 @@ func (m *MercadoPagoPlugin) lookupStoreIDByExternalID(config *MercadoPagoConfig,
 				if id := stringFromMercadoPagoAny(row["id"]); id != "" {
 					return id, nil
 				}
+			}
+			if exact {
+				continue
 			}
 			// Some responses put the match first without filtering client-side.
 			if id := stringFromMercadoPagoAny(row["id"]); id != "" {

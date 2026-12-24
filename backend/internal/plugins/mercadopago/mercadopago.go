@@ -128,6 +128,11 @@ func (mp *MercadoPagoPlugin) GetConfigSchema() string {
 				"title": "Refresh Token",
 				"format": "password"
 			},
+			"mp_external_pos_id": {
+				"type": "string",
+				"title": "External POS ID",
+				"description": "External id of an existing Mercado Pago POS for in-person QR charges; empty registers one at the venue's address"
+			},
 			"country": {
 				"type": "string",
 				"title": "Country",

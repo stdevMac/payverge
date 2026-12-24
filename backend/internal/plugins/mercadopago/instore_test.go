@@ -318,3 +318,91 @@ func TestEnsureStoreAndPOS_NamelessBusinessUsesProductName(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Acme POS", gotStore["name"])
 }
+
+func setupStoreAddressTest(t *testing.T, address database.BusinessAddress, handler http.HandlerFunc) *MercadoPagoPlugin {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	setupMercadoPagoInStoreTestDB(t, server.URL, map[string]interface{}{
+		"access_token":   "APP_USR-refund-access-token-1234567890",
+		"public_key":     "APP_USR-refund-public-key-1234567890",
+		"environment":    "sandbox",
+		"base_url":       "https://api.staging.example",
+		"webhook_secret": "mp-webhook-secret",
+		"mp_user_id":     "999001",
+	})
+	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", 42).Updates(map[string]interface{}{
+		"street": address.Street, "city": address.City, "state": address.State,
+	}).Error)
+	return NewMercadoPagoPlugin(services.NewPluginService(database.GetDBWrapper()))
+}
+
+func TestStoreIsRegisteredAtTheVenueAddress(t *testing.T) {
+	var gotStore map[string]interface{}
+	plugin := setupStoreAddressTest(t, database.BusinessAddress{Street: "Av. Reforma 222", City: "Cuauhtémoc", State: "Ciudad de México"},
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/users/999001/stores" {
+				if err := json.NewDecoder(r.Body).Decode(&gotStore); err != nil {
+					t.Error(err)
+				}
+			}
+			_, _ = w.Write([]byte(`{"id":1}`))
+		})
+	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", 42).
+		Updates(map[string]interface{}{"latitude": 19.42, "longitude": -99.16}).Error)
+	_, err := plugin.ensureStoreAndPOS(42)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{
+		"street_number": "222", "street_name": "Av. Reforma",
+		"city_name": "Cuauhtémoc", "state_name": "Ciudad de México",
+		"latitude": 19.42, "longitude": -99.16,
+	}, gotStore["location"])
+}
+
+func TestStoreAddressMissingOrRefusedIsActionable(t *testing.T) {
+	complete := database.BusinessAddress{Street: "Main 1", City: "Nowhere", State: "Nowhere"}
+	for name, address := range map[string]database.BusinessAddress{"missing": {Street: "Main 1"}, "refused": complete} {
+		for _, exists := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				plugin := setupStoreAddressTest(t, address, func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.Method == http.MethodPost && r.URL.Path == "/users/999001/stores":
+						http.Error(w, `{"message":"location.city_name is invalid"}`, http.StatusBadRequest)
+					case r.URL.Path == "/users/999001/stores/search" && exists:
+						_, _ = w.Write([]byte(`{"results":[{"id":9,"external_id":"other"},{"id":7,"external_id":"payverge-store-42"}]}`))
+					case r.URL.Path == "/users/999001/stores/search":
+						_, _ = w.Write([]byte(`{"results":[{"id":9,"external_id":"other"}]}`))
+					default:
+						_, _ = w.Write([]byte(`{"id":1}`))
+					}
+				})
+				_, err := plugin.ensureStoreAndPOS(42)
+				if !exists {
+					require.ErrorIs(t, err, ErrStoreAddress)
+					return
+				}
+				// Registered before: the venue keeps charging without an address.
+				require.NoError(t, err)
+				cfg, err := plugin.pluginService.GetPluginConfig(42, "mercadopago")
+				require.NoError(t, err)
+				require.Equal(t, "7", configString(cfg, configKeyMPStoreID))
+			})
+		}
+	}
+}
+
+func TestStoreLocationStreetNumber(t *testing.T) {
+	for street, want := range map[string][2]string{
+		"Av. Corrientes 1234":         {"Av. Corrientes", "1234"},
+		"Av. Corrientes 1234, piso 2": {"Av. Corrientes", "1234"},
+		"Calle 7 N° 776":              {"Calle 7", "776"},
+		"Rua Augusta, 1500":           {"Rua Augusta", "1500"},
+		"123 Main St":                 {"Main St", "123"},
+		"9 de Julio 450":              {"9 de Julio", "450"},
+		"Ruta sin número":             {"Ruta sin número", "0"},
+	} {
+		biz := &database.Business{Address: database.BusinessAddress{Street: street, City: "C", State: "S"}}
+		location := storeLocation(biz)
+		require.Equal(t, want, [2]string{location["street_name"].(string), location["street_number"].(string)}, street)
+	}
+}

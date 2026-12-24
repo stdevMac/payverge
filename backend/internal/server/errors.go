@@ -104,6 +104,9 @@ const (
 	ErrCodeMercadoPagoRejected           = "mercadopago_rejected"
 	ErrCodeMercadoPagoChargeInProgress   = "mercadopago_charge_in_progress"
 	ErrCodeMercadoPagoAmountTooSmall     = "mercadopago_amount_too_small"
+	ErrCodeMercadoPagoBalanceChanged     = "mercadopago_balance_changed"
+	ErrCodeMercadoPagoCurrencyMismatch   = "mercadopago_currency_mismatch"
+	ErrCodeMercadoPagoStoreAddress       = "mercadopago_store_address"
 
 	ErrCodeInternal           = "INTERNAL"
 	ErrCodeNotAuthenticated   = "AUTH_NOT_AUTHENTICATED"
