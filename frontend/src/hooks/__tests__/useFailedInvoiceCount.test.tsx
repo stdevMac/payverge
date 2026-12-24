@@ -38,6 +38,21 @@ describe("useFailedInvoiceCount", () => {
     });
   });
 
+  it("counts invoices that failed for good and left no receipt", async () => {
+    (fiscalApi.listReceiptsPage as jest.Mock).mockResolvedValue({
+      receipts: [],
+      total: 1,
+      page: 1,
+      page_size: 1,
+      total_pages: 1,
+      failed_jobs_total: 2,
+    });
+    const { result } = renderHook(() => useFailedInvoiceCount(42, true), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current).toBe(3));
+  });
+
   it("returns 0 on fetch failure instead of throwing", async () => {
     (fiscalApi.listReceiptsPage as jest.Mock).mockRejectedValue(
       new Error("boom"),

@@ -19,7 +19,7 @@
     "lastIssued": "Última factura",
     "refresh": "Actualizar",
     "editSetup": "Editar configuración",
-    "sandboxBanner": "Las facturas emitidas aquí son simuladas — no son válidas legalmente. Cambia a Producción desde Editar configuración después de validar las credenciales AFIP/ARCA.",
+    "sandboxBanner": "Las facturas emitidas aquí son simuladas — no son válidas legalmente. Cuando las credenciales AFIP/ARCA estén validadas, cambia a Producción desde Editar configuración, sube tu certificado de producción y vuelve a validar.",
     "sandboxBannerPrefix": "Sandbox",
     "demoBannerPrefix": "Demo",
     "demoBanner": "Estas facturas son solo de práctica — no son facturas fiscales válidas. Cambiar el Entorno a Producción aquí no las hace oficiales."

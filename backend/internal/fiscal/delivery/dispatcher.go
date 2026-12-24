@@ -69,7 +69,7 @@ func deferIfBudgetExceeded(err error) error {
 	return err
 }
 
-// EnqueueReceiptPrint best-effort enqueues a receipt print job. When no print
+// EnqueueReceiptPrint best-effort enqueues a print job for the invoice. When no print
 // service is wired this is a no-op; when no printer is configured the print
 // service leaves the job pending (no error).
 func (d *Dispatcher) EnqueueReceiptPrint(ctx context.Context, businessID, billID uint, language string) error {
@@ -79,7 +79,7 @@ func (d *Dispatcher) EnqueueReceiptPrint(ctx context.Context, businessID, billID
 	_, err := d.print.Enqueue(ctx, printsvc.EnqueueParams{
 		BusinessID: businessID,
 		Kind:       database.PrintJobKindReceipt,
-		SourceType: "bill",
+		SourceType: database.PrintSourceFiscalReceipt,
 		SourceID:   billID,
 		Language:   language,
 		CreatedBy:  "fiscal-delivery",

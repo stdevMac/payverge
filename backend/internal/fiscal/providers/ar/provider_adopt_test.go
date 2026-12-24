@@ -125,8 +125,9 @@ func TestProviderIssueReceipt_AttemptedVoucherClaimedByOtherJobAllocatesNext(t *
 	provider := NewProvider(client, 20123456789)
 	input := validProviderIssueInput()
 	input.AttemptedProviderReceiptID = "11-1-42"
-	input.VoucherClaimed = func(id string) (bool, error) {
+	input.VoucherClaimed = func(id, authCode string) (bool, error) {
 		require.Equal(t, "11-1-42", id)
+		require.Equal(t, consultCAE, authCode)
 		return true, nil
 	}
 
@@ -153,7 +154,7 @@ func TestProviderIssueReceipt_AttemptedVoucherClaimedByOtherJobDifferentTotalNot
 	provider := NewProvider(client, 20123456789)
 	input := validProviderIssueInput()
 	input.AttemptedProviderReceiptID = "11-1-42"
-	input.VoucherClaimed = func(string) (bool, error) { return true, nil }
+	input.VoucherClaimed = func(string, string) (bool, error) { return true, nil }
 
 	result, err := provider.IssueReceipt(context.Background(), input)
 	require.NoError(t, err)
@@ -174,7 +175,7 @@ func TestProviderIssueReceipt_AttemptedVoucherClaimCheckErrorIsRetryable(t *test
 	provider := NewProvider(client, 20123456789)
 	input := validProviderIssueInput()
 	input.AttemptedProviderReceiptID = "11-1-42"
-	input.VoucherClaimed = func(string) (bool, error) {
+	input.VoucherClaimed = func(string, string) (bool, error) {
 		return false, fmt.Errorf("db down: %w", fiscal.ErrPermanent)
 	}
 
@@ -198,7 +199,7 @@ func TestProviderIssueReceipt_AttemptedVoucherOwnedByThisJobIsAdopted(t *testing
 	provider := NewProvider(client, 20123456789)
 	input := validProviderIssueInput()
 	input.AttemptedProviderReceiptID = "11-1-42"
-	input.VoucherClaimed = func(string) (bool, error) { return false, nil }
+	input.VoucherClaimed = func(string, string) (bool, error) { return false, nil }
 
 	result, err := provider.IssueReceipt(context.Background(), input)
 	require.NoError(t, err)

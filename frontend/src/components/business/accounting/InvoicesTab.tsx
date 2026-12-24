@@ -18,8 +18,11 @@ import { RECEIPTS_CSV_COLUMNS } from "@/utils/csvColumnManifests/receipts";
 import {
   useReceipts,
   useResendReceipt,
+  useResolveFailedJob,
+  useRetryFailedJob,
   useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
+import { attentionTotal } from "@/lib/fiscalAttention";
 import { useDebouncedValue } from "@/components/admin/primitives";
 import { formatMoney } from "@/components/business/accounting/format";
 import {
@@ -38,8 +41,10 @@ import {
   receiptTypeFilterOptions,
   receiptTypeLabelKey,
 } from "../fiscal/receiptTypes";
+import FailedInvoicesList from "./FailedInvoicesList";
 import IssueInvoiceDrawer from "./IssueInvoiceDrawer";
 import ReceiptDetailDrawer from "./ReceiptDetailDrawer";
+import { getApiErrorCode } from "@/utils/apiError";
 import { accountingActionError } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
@@ -294,6 +299,7 @@ export default function InvoicesTab({
   const [selectedReceiptCache, setSelectedReceiptCache] =
     useState<ReceiptRow | null>(null);
   const [issueDrawerOpen, setIssueDrawerOpen] = useState(false);
+  const [issueSearch, setIssueSearch] = useState("");
   const [fiscalCountry, setFiscalCountry] = useState<string>("");
   // True only when the settings loaded and say that no invoice can be issued.
   const [setupRequired, setSetupRequired] = useState(false);
@@ -390,17 +396,21 @@ export default function InvoicesTab({
     page: 1,
     page_size: 1,
   });
-  const attentionCount = attentionProbe.data?.total ?? 0;
+  const attentionCount = attentionTotal(attentionProbe.data);
 
   const resendMutation = useResendReceipt(businessId);
   const retryMutation = useRetryReceipt(businessId);
+  const retryJobMutation = useRetryFailedJob(businessId);
+  const resolveJobMutation = useResolveFailedJob(businessId);
   const pdf = useReceiptPdf(businessId, {
     downloadFailed: t("invoices.feedback.pdfFailed"),
     printFailed: t("invoices.feedback.printFailed"),
   });
 
   const receipts = useMemo(() => data?.receipts ?? [], [data?.receipts]);
-  const total = data?.total ?? 0;
+  const failedJobs = data?.failed_jobs ?? [];
+  // Both lists follow the same page number.
+  const total = Math.max(data?.total ?? 0, data?.failed_jobs_total ?? 0);
 
   const [exporting, setExporting] = useState(false);
 
@@ -790,7 +800,10 @@ export default function InvoicesTab({
               <button
                 type="button"
                 className={accountingPrimaryButtonClass}
-                onClick={() => setIssueDrawerOpen(true)}
+                onClick={() => {
+                  setIssueSearch("");
+                  setIssueDrawerOpen(true);
+                }}
                 data-testid="invoices-issue-open"
               >
                 <Plus className="h-4 w-4" aria-hidden />
@@ -876,6 +889,64 @@ export default function InvoicesTab({
               </button>
             </div>
           ) : null}
+          {failedJobs.length > 0 ? (
+            <FailedInvoicesList
+              jobs={failedJobs}
+              locale={locale}
+              currency={currency}
+              businessTimezone={businessTimezone}
+              retrying={
+                retryJobMutation.isPending || resolveJobMutation.isPending
+              }
+              onRetry={
+                canRetry
+                  ? (job) =>
+                      retryJobMutation.mutate(job.id, {
+                        onSuccess: () =>
+                          toast.success(t("invoices.feedback.retryQueued")),
+                        onError: (err) =>
+                          toast.error(
+                            getApiErrorCode(err) === "fiscal_bill_not_paid"
+                              ? t("issueInvoice.notPaidError")
+                              : accountingActionError(
+                                  err,
+                                  locale,
+                                  t,
+                                  t("invoices.feedback.retryFailed"),
+                                ),
+                          ),
+                      })
+                  : undefined
+              }
+              onResolve={
+                canRetry
+                  ? (job) =>
+                      resolveJobMutation.mutate(job.id, {
+                        onSuccess: () =>
+                          toast.success(t("invoices.failed.resolved")),
+                        onError: (err) =>
+                          toast.error(
+                            accountingActionError(
+                              err,
+                              locale,
+                              t,
+                              t("invoices.failed.resolveFailed"),
+                            ),
+                          ),
+                      })
+                  : undefined
+              }
+              onReview={
+                canIssue && !setupRequired
+                  ? (job) => {
+                      setIssueSearch(job.bill_number || String(job.bill_id));
+                      setIssueDrawerOpen(true);
+                    }
+                  : undefined
+              }
+              t={t}
+            />
+          ) : null}
           <DataTable<ReceiptRow>
             aria-label={t("invoices.title")}
             columns={columns}
@@ -893,8 +964,14 @@ export default function InvoicesTab({
                   }
                 : {
                     icon: FileText,
-                    title: t("invoices.empty.title"),
-                    subtitle: t("invoices.empty.subtitle"),
+                    title:
+                      failedJobs.length > 0
+                        ? t("invoices.failed.nothingElse")
+                        : t("invoices.empty.title"),
+                    subtitle:
+                      failedJobs.length > 0
+                        ? undefined
+                        : t("invoices.empty.subtitle"),
                   }
             }
             pagination={{
@@ -940,6 +1017,7 @@ export default function InvoicesTab({
 
       <IssueInvoiceDrawer
         open={issueDrawerOpen}
+        initialSearch={issueSearch}
         onClose={() => setIssueDrawerOpen(false)}
         businessId={businessId}
         locale={locale}
@@ -980,7 +1058,7 @@ export default function InvoicesTab({
             total_amount_cents: Math.round((Number(bill.total_amount) || 0) * 100),
             tip_amount_cents: 0,
             currency: bill.currency || currency,
-            status: "authorized",
+            status: bill.reissuable ? "credited" : "authorized",
             error_code: null,
             error_message: null,
             issued_at: bill.closed_at || null,

@@ -60,7 +60,7 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 	if settings.Mode == database.FiscalModeManual {
 		return nil
 	}
-	_, err = repo.CreateJobIfNotExists(CreateJobInput{
+	job, err := repo.CreateJobIfNotExists(CreateJobInput{
 		BusinessID:           bill.BusinessID,
 		SettingsID:           settings.ID,
 		BillID:               bill.ID,
@@ -76,7 +76,10 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 		// fiscal backstop must never kill a payment settlement.
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return reviveRepaidIssueJob(tx, job, actor)
 }
 
 // EnqueueRefundCreditNoteInTx writes the credit-note intent on the caller's
@@ -103,11 +106,20 @@ func EnqueueRefundCreditNoteInTx(tx *gorm.DB, bill *database.Bill, payment *data
 	err := tx.Select("id", "business_id", "bill_id", "status", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			bill.ID, bill.BusinessID, ActionIssueReceipt,
-			[]database.FiscalStatus{database.FiscalStatusAuthorized, database.FiscalStatusCredited}).
-		Order("created_at DESC, id DESC").
+			InvoiceStatuses).
+		Order(NewestInvoiceOrder).
 		First(&receipt).Error
 	svc := NewService(tx, NewProviderRegistry())
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	awaited := errors.Is(err, gorm.ErrRecordNotFound)
+	if err == nil && receipt.Status == database.FiscalStatusCredited {
+		// A corrected invoice may be on its way.
+		done, err := svc.NothingLeftToCredit(context.Background(), bill.BusinessID, bill.ID)
+		if err != nil {
+			return fmt.Errorf("look up fiscal invoice of refund: %w", err)
+		}
+		awaited = !done
+	}
+	if awaited {
 		return svc.IssueCreditNoteDeferred(context.Background(), bill.BusinessID, bill.ID, payment.Amount, discriminator, actor)
 	}
 	if err != nil {

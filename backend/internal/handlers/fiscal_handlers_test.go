@@ -941,6 +941,15 @@ func (s *credentialsErrStub) IssueReceipt(ctx context.Context, businessID, billI
 func (s *credentialsErrStub) IssueReceiptWithReceiver(ctx context.Context, businessID, billID uint, actor string, override *fiscal.ReceiverOverride) error {
 	return nil
 }
+func (s *credentialsErrStub) ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *fiscal.ReceiverOverride) error {
+	return nil
+}
+func (s *credentialsErrStub) ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	return nil
+}
+func (s *credentialsErrStub) RetryFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	return nil
+}
 func (s *credentialsErrStub) RetryReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	return nil
 }

@@ -274,27 +274,38 @@ func (w *DeliveryWorker) execEmail(ctx context.Context, receipt *database.Fiscal
 }
 
 func (w *DeliveryWorker) execPrint(ctx context.Context, receipt *database.FiscalReceipt, jobCtx *JobContext, task database.FiscalDeliveryTask) error {
+	if receipt.Action == ActionCreditNote {
+		return nil // the ticket is the bill's paid receipt; a credit note has none
+	}
 	lang := receiptEmailLanguage(jobCtx.Settings)
 	if task.Locale != nil && strings.TrimSpace(*task.Locale) != "" {
 		lang = *task.Locale
 	}
-	// Idempotency: the print service does NOT dedup receipt-kind jobs, so a
-	// retry / lease-expiry re-run would enqueue a SECOND print job → duplicate
-	// physical receipt. Guard with a read-check for an existing (non-cancelled)
-	// receipt-kind print job for this bill CREATED BY THE FISCAL CHANNEL
-	// (created_by = 'fiscal-delivery', stamped by dispatcher.EnqueueReceiptPrint).
+	// Idempotency: the print service queues every fiscal ticket it is asked for,
+	// so a retry / lease-expiry re-run would enqueue a SECOND print job →
+	// duplicate physical receipt. Guard with a read-check for a (non-cancelled)
+	// print job that the fiscal channel created since this delivery was asked
+	// for: since the invoice was stored, or since an operator sent it again.
 	// Courtesy receipt jobs from payment flows must NOT count: their HTML is
 	// rendered at enqueue time, before the CAE exists, so they carry no fiscal
 	// block — deduping on them would silently drop the legal comprobante.
 	// Accepted trade-off: a courtesy ticket and a fiscal ticket may both print
 	// for one bill. The task lease serializes execution, so check-then-enqueue
 	// is not racy across workers.
-	var existing int64
-	if err := w.db.WithContext(ctx).Model(&database.PrintJob{}).
-		Where("business_id = ? AND source_type = ? AND source_id = ? AND kind = ? AND created_by = ? AND status <> ?",
-			jobCtx.Bill.BusinessID, "bill", jobCtx.Bill.ID,
+	since := receipt.CreatedAt
+	if at := requeuedAt(task.IdempotencyKey); at.After(since) {
+		since = at
+	}
+	var printed []database.PrintJob
+	if err := w.db.WithContext(ctx).Select("id", "created_at").
+		// Earlier versions queued it with source_type "bill".
+		Where("business_id = ? AND source_type IN ? AND source_id = ? AND kind = ? AND created_by = ? AND status <> ?",
+			jobCtx.Bill.BusinessID, []string{database.PrintSourceFiscalReceipt, "bill"}, jobCtx.Bill.ID,
 			database.PrintJobKindReceipt, "fiscal-delivery", database.PrintJobStatusCancelled).
-		Count(&existing).Error; err == nil && existing > 0 {
+		Order("id DESC").Limit(1).Find(&printed).Error; err != nil {
+		return fmt.Errorf("look up fiscal print job: %w", err)
+	}
+	if len(printed) > 0 && !printed[0].CreatedAt.Before(since) {
 		return nil
 	}
 	return w.dispatcher.EnqueueReceiptPrint(ctx, jobCtx.Bill.BusinessID, jobCtx.Bill.ID, lang)

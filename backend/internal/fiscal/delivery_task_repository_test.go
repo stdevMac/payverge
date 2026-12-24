@@ -37,6 +37,7 @@ func newDeliveryTaskTestDB(t *testing.T) *gorm.DB {
 		&database.FiscalAuditEvent{},
 		&database.FiscalDeliveryTask{},
 		&runtimecontrol.Control{},
+		&database.PrintJob{},
 	))
 	require.NoError(t, db.Create(&runtimecontrol.Control{
 		Key: runtimecontrol.ControlFiscal, Enabled: true, Owner: "test",

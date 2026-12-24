@@ -71,7 +71,7 @@ func renderReceiptPDFWithCompression(receipt database.FiscalReceipt, business da
 
 	// --- Emitter identity block ---
 	pdf.SetFont("Helvetica", "", 10)
-	writeLabeled(pdf, tr, contentWidth, "CUIT", emitterCUIT(settings))
+	writeLabeled(pdf, tr, contentWidth, "CUIT", emitterCUIT(receipt, settings))
 	if tc := strings.TrimSpace(settings.TaxCondition); tc != "" {
 		writeLabeled(pdf, tr, contentWidth, "Condición frente al IVA", humanTaxCondition(tc))
 	}
@@ -142,8 +142,12 @@ func emitterName(business database.Business) string {
 	return "Emisor"
 }
 
-// emitterCUIT returns the emitter's CUIT from the fiscal settings TaxID.
-func emitterCUIT(settings database.BusinessFiscalSettings) string {
+// emitterCUIT returns the CUIT that issued the receipt. Receipts stored before it
+// was kept use the one in the fiscal settings.
+func emitterCUIT(receipt database.FiscalReceipt, settings database.BusinessFiscalSettings) string {
+	if issued := strings.TrimSpace(deref(receipt.IssuerTaxID)); issued != "" && issued != NormalizeTaxID(settings.TaxID) {
+		return issued
+	}
 	return strings.TrimSpace(settings.TaxID)
 }
 

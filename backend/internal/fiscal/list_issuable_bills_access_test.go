@@ -73,7 +73,7 @@ func TestListIssuableBillsAccessShape(t *testing.T) {
 	require.Len(t, got, 3)
 
 	require.GreaterOrEqual(t, len(sqls), 1)
-	require.LessOrEqual(t, len(sqls), 2, "picker is two bounded scans, not a per-row receipt lookup")
+	require.LessOrEqual(t, len(sqls), 4, "two bounded scans, each with one lookup of the listed bills' jobs; never one per row")
 	joined := strings.ToLower(strings.Join(sqls, "\n"))
 	require.NotContains(t, joined, "select *", "must project issuable columns")
 	require.Contains(t, joined, "limit", "picker must stay bounded")
@@ -88,8 +88,13 @@ func TestListIssuableBillsAccessShape(t *testing.T) {
 		require.Contains(t, joined, string(status),
 			"blocking statuses must be inlined literals, in sync with blockingIssueReceiptStatuses")
 	}
-	require.NotRegexp(t, `(?i)status in \(\?`, joined, "GORM IN ? inside the receipt subquery 500'd the picker")
 	for _, sql := range sqls {
+		if strings.Contains(sql, "`fiscal_jobs`") {
+			require.Regexp(t, `(?i)bill_id in \(`, sql, "only the jobs of the listed bills")
+			require.NotContains(t, strings.ToLower(sql), "select *")
+			continue
+		}
+		require.NotRegexp(t, `(?i)status in \(\?`, sql, "GORM IN ? inside the receipt subquery 500'd the picker")
 		require.Contains(t, strings.ToLower(sql), "limit")
 		require.NotContains(t, strings.ToLower(sql), "select *")
 	}

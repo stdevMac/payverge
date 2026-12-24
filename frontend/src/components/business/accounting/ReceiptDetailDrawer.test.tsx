@@ -475,6 +475,23 @@ describe("ReceiptDetailDrawer", () => {
     expect(ids()[1]).toBe(ids()[0]);
   });
 
+  it.each([
+    ["fiscal_test_invoice", "receiptDetail.creditTestInvoice"],
+    ["fiscal_invoice_other_issuer", "receiptDetail.creditOtherIssuer"],
+  ])("explains the refusal %s", async (code, message) => {
+    mockCredit.mockImplementation(
+      (_vars: unknown, opts?: { onError?: (err: unknown) => void }) =>
+        opts?.onError?.({ response: { status: 409, data: { error: "x", code } } }),
+    );
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+    fireEvent.change(await screen.findByTestId("credit-reason"), {
+      target: { value: "test" },
+    });
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+    expect(await screen.findByTestId("credit-error")).toHaveTextContent(message);
+  });
+
   it.each(["9999", "1.500"])("explains the credit amount %p instead of guessing", async (typed) => {
     renderDrawer();
     fireEvent.click(screen.getByTestId("receipt-detail-credit"));

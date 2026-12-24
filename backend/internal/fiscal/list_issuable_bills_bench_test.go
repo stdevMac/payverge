@@ -35,6 +35,7 @@ func setupListIssuableBillsBenchDB(b *testing.B, n int) *Repository {
 		&database.Bill{},
 		&database.BusinessFiscalSettings{},
 		&database.FiscalReceipt{},
+		&database.FiscalJob{},
 	); err != nil {
 		b.Fatalf("auto-migrate: %v", err)
 	}
@@ -103,6 +104,15 @@ func setupListIssuableBillsBenchDB(b *testing.B, n int) *Repository {
 		if err := db.CreateInBatches(&receipts, 200).Error; err != nil {
 			b.Fatalf("seed receipts: %v", err)
 		}
+	}
+
+	jobs := make([]database.FiscalJob, 0, len(invoiced)+1)
+	for _, bill := range invoiced {
+		jobs = append(jobs, database.FiscalJob{BusinessID: 1, SettingsID: 1, BillID: bill.ID, Action: ActionIssueReceipt,
+			IdempotencyKey: fmt.Sprintf("bench:%d", bill.ID), Status: database.FiscalStatusAuthorized})
+	}
+	if err := db.CreateInBatches(&jobs, 200).Error; err != nil {
+		b.Fatalf("seed jobs: %v", err)
 	}
 
 	return NewRepository(db)

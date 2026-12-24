@@ -142,3 +142,40 @@ func BenchmarkCachingFactoryBuild(b *testing.B) {
 		_, _ = cf.Build(context.Background(), s)
 	}
 }
+
+// The provider keeps the endpoint and tax id it was built with, so a change of
+// either needs a new one also when the certificate stays the same.
+func TestCachingFactoryRebuildsOnIssuerChange(t *testing.T) {
+	pos1, pos2 := 1, 2
+	base := database.BusinessFiscalSettings{
+		ID: 7, CredentialsFingerprint: "fp", Environment: "sandbox", TaxID: "20-12345678-9",
+		Country: "AR", Provider: "arca", PointOfSale: &pos1,
+	}
+	for name, tc := range map[string]struct {
+		change func(*database.BusinessFiscalSettings)
+		builds int
+	}{
+		"environment":            {func(s *database.BusinessFiscalSettings) { s.Environment = "production" }, 2},
+		"tax id":                 {func(s *database.BusinessFiscalSettings) { s.TaxID = "30-71111111-4" }, 2},
+		"country":                {func(s *database.BusinessFiscalSettings) { s.Country = "AE" }, 2},
+		"provider":               {func(s *database.BusinessFiscalSettings) { s.Provider = "edicom" }, 2},
+		"same tax id, no dashes": {func(s *database.BusinessFiscalSettings) { s.TaxID = "20123456789" }, 1},
+		"point of sale":          {func(s *database.BusinessFiscalSettings) { s.PointOfSale = &pos2 }, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inner := &countingFactory{}
+			cf := NewCachingFactory(inner)
+			settings := base
+			_, _ = cf.Build(context.Background(), &settings)
+			tc.change(&settings)
+			_, _ = cf.Build(context.Background(), &settings)
+			_, _ = cf.Build(context.Background(), &settings)
+			if inner.Builds() != tc.builds {
+				t.Fatalf("got %d builds, want %d", inner.Builds(), tc.builds)
+			}
+			if len(cf.cache) != 1 {
+				t.Fatalf("one entry per settings id, got %d", len(cf.cache))
+			}
+		})
+	}
+}

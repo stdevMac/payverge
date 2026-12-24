@@ -73,13 +73,18 @@ func consultedSplit(recon *CompConsultarResponse, totalCents int64) (split displ
 // one stored on the receipt, or AFIP's copy of the voucher for receipts issued
 // before it was stored. It never falls back to today's rate, because a refused
 // credit note can be repeated and a wrong one is a legal document.
+//
+// A receipt without its environment and issuer is always looked up: after a
+// change of setup the same number can be another voucher, so the CAE must match.
 func (p *Provider) originalSplit(ctx context.Context, input fiscal.CreditNoteInput) (*display.DeclaredSplit, error) {
 	original := input.OriginalReceipt
-	if stored := display.StoredDeclaredSplit(original.RawRequest, original.TotalAmountCents); stored != nil {
-		return stored, nil
+	known := display.StoredDeclaredSplit(original.RawRequest, original.TotalAmountCents)
+	if known == nil && strings.EqualFold(strings.TrimSpace(original.ReceiptType), "factura_c") {
+		known = &display.DeclaredSplit{NetCents: original.TotalAmountCents}
 	}
-	if strings.EqualFold(strings.TrimSpace(original.ReceiptType), "factura_c") {
-		return &display.DeclaredSplit{NetCents: original.TotalAmountCents}, nil
+	issuerKnown := original.Environment != nil && original.IssuerTaxID != nil
+	if known != nil && issuerKnown {
+		return known, nil
 	}
 	cuit, err := parseFixedDigits(input.Settings.TaxID, 11)
 	if err != nil {
@@ -98,6 +103,13 @@ func (p *Provider) originalSplit(ctx context.Context, input fiscal.CreditNoteInp
 	}
 	if strings.ToUpper(strings.TrimSpace(recon.Resultado)) != "A" {
 		return nil, fmt.Errorf("AFIP did not return original voucher %d, so its tax rate is unknown", number)
+	}
+	if stored := strings.TrimSpace(derefString(original.AuthCode)); !issuerKnown && (stored == "" || stored != strings.TrimSpace(recon.CAE)) {
+		return nil, fmt.Errorf("voucher %d at AFIP has another CAE than the stored invoice, so the invoice was issued under an earlier setup; issue the credit note by hand: %w",
+			number, fiscal.ErrPermanent)
+	}
+	if known != nil {
+		return known, nil
 	}
 	split, ok := consultedSplit(recon, original.TotalAmountCents)
 	if !ok {

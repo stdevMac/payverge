@@ -16,7 +16,8 @@ import (
 )
 
 // latestGuestFiscalReceipt resolves the bill behind the guest capability token
-// and returns its newest AUTHORIZED fiscal receipt. hasAny reports whether ANY
+// and returns its AUTHORIZED invoice, or else its newest authorized credit
+// note. hasAny reports whether ANY
 // fiscal receipt row exists for the bill (authorized or not) so callers can
 // distinguish "pending" from "none". Demo seed rows, fiscal_disabled, and
 // non-production tenants never surface as authorized (#544).
@@ -35,7 +36,9 @@ func latestGuestFiscalReceipt(ctx context.Context, token string) (*database.Bill
 			"issued_at", "created_at", "qr_payload", "pdf_path", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND status = ?",
 			bill.ID, bill.BusinessID, database.FiscalStatusAuthorized).
-		Order("id DESC").
+		// A partial credit note leaves the invoice valid. After a full one only
+		// the credit note is still authorized.
+		Order("CASE WHEN action = 'credit_note' THEN 1 ELSE 0 END, id DESC").
 		First(&receipt).Error
 	if dbErr == nil {
 		if fiscal.IsDemoPlaceholderFiscalReceipt(&receipt) {

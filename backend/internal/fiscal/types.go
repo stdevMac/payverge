@@ -62,6 +62,16 @@ type IssueLine struct {
 	TaxRate     float64
 }
 
+// UnverifiedAttempt describes a recorded voucher number of unknown environment
+// and issuer. The voucher the authority holds under that number may be another.
+type UnverifiedAttempt struct {
+	// Since is when the job was created; its voucher cannot be older.
+	Since time.Time
+	// SetupChanged is true when the invoice setup was saved after that, so "not
+	// found" does not prove that the number was never authorized.
+	SetupChanged bool
+}
+
 type IssueInput struct {
 	Business             database.Business
 	Settings             Settings
@@ -92,8 +102,14 @@ type IssueInput struct {
 	// LockSeries, when set, serializes voucher-number allocation for one
 	// provider series across workers/replicas. It returns a release func.
 	LockSeries func(ctx context.Context, seriesKey string) (release func(), err error)
-	// VoucherClaimed reports whether an authorized receipt stored for another job already holds providerReceiptID in this series. Nil means unknown (no check).
-	VoucherClaimed func(providerReceiptID string) (bool, error)
+	// VoucherClaimed reports whether an invoice stored for another job is the
+	// voucher that the authority holds as providerReceiptID with authCode. An
+	// ErrVoucherOwnerUnknown error is final; others are retried. Nil means unknown
+	// (no check).
+	VoucherClaimed func(providerReceiptID, authCode string) (bool, error)
+	// UnverifiedAttempt is set when AttemptedProviderReceiptID was recorded
+	// without the environment and issuer it was sent under.
+	UnverifiedAttempt *UnverifiedAttempt
 }
 
 type CreditNoteInput struct {
@@ -117,8 +133,14 @@ type CreditNoteInput struct {
 	// LockSeries, when set, serializes voucher-number allocation for one
 	// provider series across workers/replicas. It returns a release func.
 	LockSeries func(ctx context.Context, seriesKey string) (release func(), err error)
-	// VoucherClaimed reports whether an authorized receipt stored for another job already holds providerReceiptID in this series. Nil means unknown (no check).
-	VoucherClaimed func(providerReceiptID string) (bool, error)
+	// VoucherClaimed reports whether an invoice stored for another job is the
+	// voucher that the authority holds as providerReceiptID with authCode. An
+	// ErrVoucherOwnerUnknown error is final; others are retried. Nil means unknown
+	// (no check).
+	VoucherClaimed func(providerReceiptID, authCode string) (bool, error)
+	// UnverifiedAttempt is set when AttemptedProviderReceiptID was recorded
+	// without the environment and issuer it was sent under.
+	UnverifiedAttempt *UnverifiedAttempt
 }
 
 type ProviderError struct {
@@ -162,6 +184,8 @@ type ReceiptStatus struct {
 	ReceiptNumber string     // authorized receipt number, as a decimal string
 	AuthExpiresAt *time.Time // CAE expiry
 	QRPayload     string     // rebuilt AFIP QR URL ("" when it cannot be built)
+	// Declared is the split the authority holds, as in ReceiptResult.
+	Declared *display.DeclaredSplit
 }
 
 type BillPaidInput struct {
@@ -208,6 +232,11 @@ type ReceiptsPage struct {
 	Page       int          `json:"page"`
 	PageSize   int          `json:"page_size"`
 	TotalPages int          `json:"total_pages"`
+	// FailedJobs are the invoices and credit notes that failed for good, which
+	// have no receipt. Filled when the filters ask for failed documents, and not
+	// counted in Total.
+	FailedJobs      []FailedJob `json:"failed_jobs,omitempty"`
+	FailedJobsTotal int64       `json:"failed_jobs_total"`
 }
 
 // IssuableBill is a recent paid bill for the invoice picker.
@@ -229,4 +258,10 @@ type IssuableBill struct {
 	CustomerName         string `json:"customer_name,omitempty"`
 	// ExistingReceiptID is set when a blocking issue_receipt already exists.
 	ExistingReceiptID *uint `json:"existing_receipt_id,omitempty"`
+	// Reissuable says that ExistingReceiptID is credited in full while the bill is
+	// still paid, so an operator may issue a corrected invoice in its place.
+	Reissuable bool `json:"reissuable,omitempty"`
+	// LastErrorCode and LastErrorMessage tell why the bill's invoice failed for good.
+	LastErrorCode    string `json:"last_error_code,omitempty"`
+	LastErrorMessage string `json:"last_error_message,omitempty"`
 }

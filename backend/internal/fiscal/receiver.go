@@ -54,8 +54,8 @@ func ValidateReceiverOverride(o *ReceiverOverride) error {
 	return nil
 }
 
-// applyReceiverOverride validates and writes non-empty override fields onto the
-// bill so the worker's bill-based snapshot path picks them up.
+// applyReceiverOverride validates the override and writes the fields it carries
+// onto the bill so the worker's bill-based snapshot path picks them up.
 func applyReceiverOverride(db *gorm.DB, bill *database.Bill, o *ReceiverOverride) error {
 	if err := ValidateReceiverOverride(o); err != nil {
 		return err
@@ -87,10 +87,12 @@ func applyReceiverOverride(db *gorm.DB, bill *database.Bill, o *ReceiverOverride
 		updates["fiscal_customer_tax_condition"] = cond
 		bill.FiscalCustomerTaxCondition = &cond
 	}
-	if strings.TrimSpace(o.CustomerName) != "" {
-		name := strings.TrimSpace(o.CustomerName)
-		updates["fiscal_customer_name"] = name
-		bill.FiscalCustomerName = &name
+	if o.CustomerName != nil {
+		bill.FiscalCustomerName = nil
+		if name := strings.TrimSpace(*o.CustomerName); name != "" {
+			bill.FiscalCustomerName = &name
+		}
+		updates["fiscal_customer_name"] = bill.FiscalCustomerName
 	}
 	if len(updates) == 0 {
 		return nil

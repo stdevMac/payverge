@@ -199,3 +199,30 @@ func TestManualCreditNote_RepeatingTheRevivingRequestIsNoOp(t *testing.T) {
 		})
 	}
 }
+
+// The worker refuses to credit an invoice of an earlier setup, so the operator
+// must not be told that the credit note is on its way.
+func TestManualCreditNote_InvoiceOfAnEarlierSetup(t *testing.T) {
+	const issuer = "20123456789" // of seedReadySettings
+	for name, tc := range map[string]struct {
+		environment, taxID string
+		want               error
+	}{
+		"test invoice":         {"sandbox", issuer, ErrTestInvoice},
+		"test, other tax id":   {"sandbox", "30111111118", ErrTestInvoice},
+		"other tax id":         {"production", "30111111118", ErrInvoiceOfOtherIssuer},
+		"of the current setup": {"production", issuer, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, svc := manualCreditFixture(t)
+			seedReadySettings(t, db, 4)
+			require.NoError(t, db.Model(&database.BusinessFiscalSettings{}).Where("business_id = 4").Update("environment", "production").Error)
+			require.NoError(t, db.Model(&database.FiscalReceipt{}).Where("id = 40").
+				Updates(map[string]interface{}{"environment": tc.environment, "issuer_tax_id": tc.taxID}).Error)
+			require.ErrorIs(t, svc.IssueManualCreditNote(context.Background(), 4, 40, 0, "dialog", "owner"), tc.want)
+			if tc.want != nil {
+				require.Empty(t, creditJobs(t, db))
+			}
+		})
+	}
+}

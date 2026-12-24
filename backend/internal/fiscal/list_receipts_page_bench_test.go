@@ -176,3 +176,33 @@ func BenchmarkListReceiptsPage(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkListReceiptsPageFailedCount is the probe behind the sidebar badge:
+// no failed receipts, 500 authorized jobs and 20 that failed for good.
+func BenchmarkListReceiptsPageFailedCount(b *testing.B) {
+	const seedN = 500
+	repo, db := setupListReceiptsPageBenchDB(b, seedN)
+	jobs := make([]database.FiscalJob, 0, seedN+20)
+	for i := 1; i <= seedN+20; i++ {
+		status := database.FiscalStatusAuthorized
+		if i > seedN {
+			status = database.FiscalStatusFailedPermanent
+		}
+		jobs = append(jobs, database.FiscalJob{BusinessID: 1, SettingsID: 1, BillID: uint(i), Action: ActionIssueReceipt,
+			IdempotencyKey: fmt.Sprintf("bench:%d", i), Status: status})
+	}
+	if err := db.AutoMigrate(&database.Table{}); err != nil {
+		b.Fatal(err)
+	}
+	if err := db.CreateInBatches(&jobs, 200).Error; err != nil {
+		b.Fatal(err)
+	}
+	params := ListReceiptsParams{BusinessID: 1, Status: "failed_retryable,failed_permanent", Page: 1, PageSize: 1}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := repo.ListReceiptsPage(params); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

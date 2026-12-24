@@ -2323,6 +2323,11 @@ type FiscalReceipt struct {
 	RawRequest  map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	RawResponse map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	IssuedAt    *time.Time             `json:"issued_at"`
+	// Environment and IssuerTaxID are the setup the voucher was issued under. The
+	// authority numbers vouchers separately for each. Nil on rows written before
+	// they were kept, which must not be guessed.
+	Environment *string `gorm:"size:16" json:"environment"`
+	IssuerTaxID *string `gorm:"size:64" json:"issuer_tax_id"`
 	// DeliveredAt records when the authorized receipt was delivered to the
 	// customer (PDF emailed / queued for print). Nil means not-yet-delivered, so a
 	// later sweep can retry; once set it is the idempotency guard against
@@ -2360,6 +2365,13 @@ type FiscalJob struct {
 	// for a credit_note job. Nil credits the full original receipt total. Only
 	// meaningful when Action == credit_note.
 	CreditAmountCents *int64 `json:"credit_amount_cents"`
+	// AttemptedEnvironment and AttemptedIssuerTaxID are the setup that
+	// attempted_provider_receipt_id was sent under. Nil when it was recorded before they were kept.
+	AttemptedEnvironment *string `gorm:"size:16" json:"attempted_environment,omitempty"`
+	AttemptedIssuerTaxID *string `gorm:"size:64" json:"attempted_issuer_tax_id,omitempty"`
+	// ReissueOfReceiptID is the credited invoice that this issue job replaces. Only
+	// an operator can ask for one; nil for the bill's first invoice.
+	ReissueOfReceiptID *uint `json:"reissue_of_receipt_id,omitempty"`
 	// AttemptedProviderReceiptID is the encoded "<type>-<pos>-<number>" tuple last
 	// sent (or about to be sent) to the fiscal provider for this job. A retry
 	// reconciles this number before allocating LastAuthorized+1, so a lost
@@ -2490,6 +2502,10 @@ func (k PrintJobKind) IsValid() bool {
 	}
 	return false
 }
+
+// PrintSourceFiscalReceipt marks a receipt job that prints the bill's authorized
+// invoice. SourceID is the bill, as for "bill" and "reprint" jobs.
+const PrintSourceFiscalReceipt = "fiscal_receipt"
 
 // PrintJob represents one queued or completed print job.
 //

@@ -253,3 +253,16 @@ func TestReceiptAmountsPrintDeclaredSplit(t *testing.T) {
 	net, vat, exempt, _ = receiptAmounts(receipt)
 	require.Equal(t, []int64{10372, 2178, 0}, []int64{net, vat, exempt})
 }
+
+// The PDF names the tax id that issued the invoice, also after the venue changed it.
+func TestRenderReceiptPDFKeepsTheIssuingTaxID(t *testing.T) {
+	receipt, business, settings := authorizedFacturaCFixture()
+	receipt.IssuerTaxID = strptr("20123456789")
+	out, err := renderReceiptPDFWithCompression(receipt, business, settings, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := string(out); !strings.Contains(body, "20123456789") || strings.Contains(body, "30712345678") {
+		t.Error("the PDF must name the issuing CUIT, not the current one")
+	}
+}

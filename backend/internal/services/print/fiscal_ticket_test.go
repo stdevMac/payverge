@@ -140,11 +140,11 @@ func TestFiscalTicketMonotributoLegendAndIssuingPointOfSale(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	num, providerID, condition := "00000042", "1-3-42", "monotributo"
+	num, providerID, condition, issuer := "00000042", "1-3-42", "monotributo", "20111111112"
 	if err := db.Create(&database.FiscalReceipt{
 		BusinessID: business.ID, SettingsID: 1, BillID: bill.ID, Country: "AR", Provider: "arca",
 		Action: "issue", ReceiptType: "factura_a", ReceiptNumber: &num, ProviderReceiptID: &providerID,
-		CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
+		IssuerTaxID: &issuer, CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
 		Status: database.FiscalStatusAuthorized,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -159,6 +159,9 @@ func TestFiscalTicketMonotributoLegendAndIssuingPointOfSale(t *testing.T) {
 	}
 	if in.Fiscal.ReceiptNumber != "0003-00000042" {
 		t.Errorf("ReceiptNumber = %q, want the issuing point of sale", in.Fiscal.ReceiptNumber)
+	}
+	if in.Fiscal.EmitterCUIT != issuer {
+		t.Errorf("EmitterCUIT = %q, want the issuing tax id", in.Fiscal.EmitterCUIT)
 	}
 	html, err := formatters.Receipt(in, 80)
 	if err != nil {

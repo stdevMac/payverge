@@ -5225,7 +5225,19 @@
         "printFailed": "No se pudo imprimir la factura. Descarga el PDF e imprímelo desde ahí.",
         "exportFailed": "No se pudieron exportar las facturas."
       },
-      "setupRequired": "Para emitir facturas, configura la facturación electrónica arriba y elige Manual o Automático."
+      "setupRequired": "Para emitir facturas, configura la facturación electrónica arriba y elige Manual o Automático.",
+      "failed": {
+        "title": "No emitidas",
+        "hint": "La autoridad fiscal no emitió estos documentos. Corrige la causa y reintenta. Si ya resolviste alguno ante la autoridad fiscal, márcalo como resuelto.",
+        "credentialsExpired": "El certificado de la autoridad fiscal venció. Sube uno nuevo en Facturación electrónica y reintenta.",
+        "changeCustomer": "Cambiar datos del cliente",
+        "nothingElse": "No hay otras facturas que requieran atención",
+        "resolve": "Marcar como resuelto",
+        "resolveTitle": "¿Marcar como resuelto?",
+        "resolveBody": "Hazlo solo si ya resolviste este documento de la cuenta {bill} ante la autoridad fiscal, o si no hace falta. No se emitirá nada y saldrá de esta lista.",
+        "resolved": "Marcado como resuelto.",
+        "resolveFailed": "No se pudo marcar como resuelto."
+      }
     },
     "receiptDetail": {
       "title": "Detalle de factura",
@@ -5261,7 +5273,9 @@
         "deliveryQueued": "Entrega en cola otra vez.",
         "deliveryFailed": "No se pudo reintentar la entrega."
       },
-      "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Espera a que se autorice y revisa la factura."
+      "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Espera a que se autorice y revisa la factura.",
+      "creditTestInvoice": "Esta factura se emitió en el entorno de prueba, así que no tiene validez legal y no necesita nota de crédito.",
+      "creditOtherIssuer": "Esta factura se emitió con una configuración de facturación anterior. Emite su nota de crédito directamente ante la autoridad fiscal."
     },
     "issueInvoice": {
       "title": "Emitir factura",
@@ -5314,7 +5328,13 @@
       "notPaidError": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo.",
       "billNotFound": "No encontramos una cuenta pagada con ese ID. Abre la pestaña Cuentas para confirmar el número.",
       "receiverInvalid": "Revisa que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
-      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agrégalo e intenta de nuevo."
+      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agrégalo e intenta de nuevo.",
+      "billReceiverUsed": "Se usarán los datos del cliente guardados en la cuenta. Si cambias un campo, se reemplazan todos.",
+      "reissue": "Emitir factura corregida",
+      "creditedInFull": "Acreditada por completo",
+      "lastAttemptFailed": "El último intento falló:",
+      "receiverNameRequired": "La Factura A necesita el nombre del cliente. Agrégalo e intenta de nuevo.",
+      "reissueNotAllowed": "Esta factura todavía no se puede reemplazar. Tiene que estar acreditada por completo y la cuenta no puede tener nada en proceso."
     },
     "payrollRuns": {
       "title": "Nóminas",

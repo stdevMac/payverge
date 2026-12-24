@@ -2,6 +2,7 @@ package fiscal
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -318,6 +319,8 @@ func (r *Repository) MarkDeliveryDead(taskID uint, workerID string, errMsg strin
 // task back to pending for operator retry. Bumps idempotency_key with a salt so
 // provider-side dedup keys are unique for the new attempt cycle. Only dead
 // tasks (and optionally pending with last_error) are requeued; succeeded is a no-op.
+// The dispatch marker is cleared: it stops a lease-expiry re-run from sending the
+// same email twice, not an operator who asks for it again.
 func (r *Repository) RequeueDeliveryTask(taskID, businessID uint, actor string, now time.Time) (*database.FiscalDeliveryTask, error) {
 	now = now.UTC()
 	var task database.FiscalDeliveryTask
@@ -338,12 +341,8 @@ func (r *Repository) RequeueDeliveryTask(taskID, businessID uint, actor string, 
 		if task.Status == database.FiscalDeliveryStatusPending && task.LastError == "" {
 			return nil
 		}
-		salt := fmt.Sprintf("retry:%d:%s", now.UnixNano(), strings.TrimSpace(actor))
-		newKey := task.IdempotencyKey
-		if idx := strings.Index(newKey, "|retry:"); idx >= 0 {
-			newKey = newKey[:idx]
-		}
-		newKey = newKey + "|" + salt
+		newKey, _, _ := strings.Cut(task.IdempotencyKey, retrySalt)
+		newKey += fmt.Sprintf("%s%d:%s", retrySalt, now.UnixNano(), strings.TrimSpace(actor))
 		if len(newKey) > 200 {
 			newKey = newKey[:200]
 		}
@@ -358,11 +357,17 @@ func (r *Repository) RequeueDeliveryTask(taskID, businessID uint, actor string, 
 			"attempts":         0,
 			"idempotency_key":  newKey,
 			"updated_at":       now,
+
+			"provider_message_id": nil,
 		}
-		if err := tx.Model(&database.FiscalDeliveryTask{}).
-			Where("id = ? AND business_id = ?", taskID, businessID).
-			Updates(updates).Error; err != nil {
-			return err
+		res := tx.Model(&database.FiscalDeliveryTask{}).
+			Where("id = ? AND business_id = ? AND status = ?", taskID, businessID, task.Status).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return fmt.Errorf("task %d changed while it was requeued", taskID)
 		}
 		return tx.Where("id = ?", taskID).First(&task).Error
 	})
@@ -370,6 +375,22 @@ func (r *Repository) RequeueDeliveryTask(taskID, businessID uint, actor string, 
 		return nil, err
 	}
 	return &task, nil
+}
+
+// retrySalt separates a task's own idempotency key from the time and actor of
+// its last requeue.
+const retrySalt = "|retry:"
+
+// requeuedAt returns when an operator last requeued the task with this key, or
+// the zero time.
+func requeuedAt(idempotencyKey string) time.Time {
+	_, salt, _ := strings.Cut(idempotencyKey, retrySalt)
+	nanos, _, _ := strings.Cut(salt, ":")
+	at, err := strconv.ParseInt(nanos, 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(0, at)
 }
 
 // ListDeliveryTasksForReceipt returns all channel tasks for a receipt, scoped
