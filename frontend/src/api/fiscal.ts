@@ -350,15 +350,28 @@ export async function validateFiscalSettings(
   return response.data.settings;
 }
 
+// Codes of a refused manual invoice or credit note (backend server/errors.go).
+export const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
+export const FISCAL_NOT_CONFIGURED = "fiscal_not_configured";
+export const FISCAL_BILL_NOT_PAID = "fiscal_bill_not_paid";
+export const FISCAL_CREDIT_NOTE_ALREADY_QUEUED =
+  "fiscal_credit_note_already_queued";
+
 // creditFiscalReceipt enqueues a nota de crédito (credit note) for an authorized
 // receipt. Reason is required. amountCents optional (omit/0 = full original total).
+// requestId names one confirmation by the operator: repeating it cannot issue a
+// second credit note, and a new one can credit the same amount again.
 export async function creditFiscalReceipt(
   businessID: number | string,
   receiptID: number,
   reason: string,
   amountCents?: number,
+  requestId?: string,
 ): Promise<FiscalActionResponse> {
   const body: Record<string, unknown> = { reason: reason.trim() };
+  if (requestId) {
+    body.request_id = requestId;
+  }
   if (amountCents != null && amountCents > 0) {
     body.amount_cents = amountCents;
   }

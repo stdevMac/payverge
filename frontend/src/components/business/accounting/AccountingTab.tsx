@@ -57,6 +57,7 @@ import DashboardTabShell from "../shared/DashboardTabShell";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import {
   formatDateInput,
+  LoadErrorBanner,
   type AccountingDashboardProps,
   type AccountingDashboardTab,
 } from "./accountingShared";
@@ -70,6 +71,13 @@ import OutstandingTab from "./OutstandingTab";
 /** Recent-activity window — full tables are server-paginated in sub-tabs. */
 const ACTIVITY_PAGE_SIZE = 10;
 
+/** Longest range the accounting endpoints accept (maxAccountingRangeDays). */
+const MAX_RANGE_DAYS = 400;
+
+function daysBetween(start: string, end: string): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
+}
+
 export function AccountingTab({
   businessId,
   initialTab = "overview",
@@ -81,6 +89,8 @@ export function AccountingTab({
   canRetryInvoices = canManagePayroll,
   businessTimezone = null,
   country = null,
+  currency = null,
+  businessName = null,
   fiscalEntry = false,
 }: AccountingDashboardProps) {
   const { locale } = useSimpleLocale();
@@ -162,6 +172,27 @@ export function AccountingTab({
 
   const [startDate, setStartDate] = useState(defaultStart);
   const [endDate, setEndDate] = useState(defaultEnd);
+  // Range problems the server would refuse. Both values are YYYY-MM-DD, so the
+  // string comparison is chronological.
+  const rangeErrorKey =
+    !startDate || !endDate
+      ? null
+      : endDate < startDate
+        ? "errors.reportingDateRangeInvalid"
+        : daysBetween(startDate, endDate) > MAX_RANGE_DAYS
+          ? "errors.reportingDateRangeTooLong"
+          : null;
+  // Everything below reads the last usable range, so while the pickers hold an
+  // unusable one nothing is fetched for it and the numbers on screen stay.
+  const [range, setRange] = useState({ start: defaultStart, end: defaultEnd });
+  if (
+    startDate &&
+    endDate &&
+    !rangeErrorKey &&
+    (range.start !== startDate || range.end !== endDate)
+  ) {
+    setRange({ start: startDate, end: endDate });
+  }
   const requestedRangeRef = useRef(`${defaultStart}:${defaultEnd}`);
   /** Overview recent-activity only (page 1, small page_size). */
   const [recentEntries, setRecentEntries] = useState<ManualLedgerEntry[]>([]);
@@ -180,34 +211,27 @@ export function AccountingTab({
 
   // Single owner of accounting/summary for a business+range (shared RQ cache
   // with OverviewTab / NeedsAttentionStrip). Parent no longer raw-getSummary.
-  const summaryRange = useMemo(
-    () => ({ start: startDate, end: endDate }),
-    [startDate, endDate],
-  );
-  const summaryEnabled =
-    !accessLoading && hasAccess && !isSuspended && !(endDate < startDate);
-  const summaryQuery = useSummary(
-    summaryEnabled ? businessId : 0,
-    summaryRange,
-  );
+  const summaryEnabled = !accessLoading && hasAccess && !isSuspended;
+  const summaryQuery = useSummary(summaryEnabled ? businessId : 0, range);
   const summary = summaryQuery.data ?? null;
   const queryClient = useQueryClient();
 
-  const reportingCurrency = summary?.currency || "USD";
+  // The venue's own currency, also while the summary is loading or failed.
+  // Empty when neither is known: guessing one would mislabel what is typed in.
+  const reportingCurrency =
+    currency?.trim().toUpperCase() || summary?.currency || "";
 
-  const startDateRef = useRef(startDate);
-  const endDateRef = useRef(endDate);
+  const currencyUnknown = !reportingCurrency && !summaryQuery.isLoading;
+
+  const rangeRef = useRef(range);
   // Guards the core summary/entries/payroll/receipts writes against out-of-order
   // resolution: rapid range changes (Today then YTD) can run two loadData calls
   // concurrently, and if the stale one resolves last it would paint the wrong
   // range's numbers. Only the newest loadData applies its results.
   const loadRequestIdRef = useRef(0);
   useEffect(() => {
-    startDateRef.current = startDate;
-  }, [startDate]);
-  useEffect(() => {
-    endDateRef.current = endDate;
-  }, [endDate]);
+    rangeRef.current = range;
+  }, [range]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -215,18 +239,7 @@ export function AccountingTab({
 
   const loadData = useCallback(
     async (isRefresh = false) => {
-      const start = startDateRef.current;
-      const end = endDateRef.current;
-      // Never fetch a backwards reporting window — it returns confident zeros.
-      // Mirrors the payroll date validation (endDate < startDate); surface the
-      // inline error and bail before touching loading/refreshing state so the
-      // dashboard keeps its last-good numbers. The reporting-range inputs also
-      // block their own refetch triggers, but this is the source-of-truth guard
-      // that also covers post-mutation refetches.
-      if (start && end && end < start) {
-        setError(t("errors.reportingDateRangeInvalid"));
-        return;
-      }
+      const { start, end } = rangeRef.current;
       const loadRequestId = (loadRequestIdRef.current += 1);
       if (isRefresh) {
         setRefreshing(true);
@@ -365,27 +378,12 @@ export function AccountingTab({
   }, [loadData, accessLoading, hasAccess, isSuspended]);
 
   useEffect(() => {
-    // Skip the refetch when the range is inverted (endDate < startDate) — the
-    // inline error on the inputs tells the operator to fix it, and fetching a
-    // backwards window would paint confident-but-wrong zeros.
-    const rangeKey = `${startDate}:${endDate}`;
+    const rangeKey = `${range.start}:${range.end}`;
     if (requestedRangeRef.current === rangeKey) return;
-    if (startDate && endDate && endDate < startDate) {
-      requestedRangeRef.current = rangeKey;
-      return;
-    }
     if (accessLoading || !hasAccess || isSuspended || loading) return;
     requestedRangeRef.current = rangeKey;
     void loadData(true);
-  }, [
-    endDate,
-    hasAccess,
-    isSuspended,
-    loadData,
-    loading,
-    startDate,
-    accessLoading,
-  ]);
+  }, [range, hasAccess, isSuspended, loadData, loading, accessLoading]);
 
   // Every ledger, payroll and invoice mutation invalidates the accounting root,
   // which refetches the summary. Reload the badges and the activity feed with
@@ -396,13 +394,13 @@ export function AccountingTab({
   );
   useEffect(() => {
     if (!summaryUpdatedAt) return;
-    const range = `${businessId}:${startDate}:${endDate}`;
+    const rangeKey = `${businessId}:${range.start}:${range.end}`;
     const baseline = activityBaselineRef.current;
-    activityBaselineRef.current = { range, at: summaryUpdatedAt };
-    if (!baseline || baseline.range !== range) return;
+    activityBaselineRef.current = { range: rangeKey, at: summaryUpdatedAt };
+    if (!baseline || baseline.range !== rangeKey) return;
     if (baseline.at === summaryUpdatedAt) return;
     void loadData(true);
-  }, [summaryUpdatedAt, businessId, startDate, endDate, loadData]);
+  }, [summaryUpdatedAt, businessId, range, loadData]);
 
   const presetLabels = useMemo(
     () => ({
@@ -418,16 +416,6 @@ export function AccountingTab({
 
   const activePreset: RangePreset = useMemo(
     () => detectPreset(startDate, endDate),
-    [startDate, endDate],
-  );
-
-  // Reporting-range order guard — mirrors the payroll date validation
-  // (endDate < startDate). Both values are YYYY-MM-DD strings, so the
-  // lexicographic comparison is chronological. When inverted we surface an
-  // inline error on the inputs and SKIP the refetch below so the dashboard
-  // never renders confident zeros for a backwards window.
-  const reportingRangeInvalid = useMemo(
-    () => Boolean(startDate && endDate && endDate < startDate),
     [startDate, endDate],
   );
 
@@ -617,7 +605,7 @@ export function AccountingTab({
             onChange={(value) => setEndDate(value?.toString() ?? "")}
             granularity="day"
             size="sm"
-            isInvalid={reportingRangeInvalid}
+            isInvalid={rangeErrorKey !== null}
             className="min-w-0"
             classNames={{
               label:
@@ -627,20 +615,17 @@ export function AccountingTab({
           <button
             type="button"
             onClick={() => {
-              if (reportingRangeInvalid) return;
+              if (rangeErrorKey) return;
               // loadData runs below; the summary refetch must not repeat it.
               activityBaselineRef.current = null;
               // Explicit refresh: revalidate the shared useSummary cache so
               // KPIs/warnings/currency stay in lockstep with activity probes.
               void queryClient.invalidateQueries({
-                queryKey: accountingKeys.summary(businessId, {
-                  start: startDate,
-                  end: endDate,
-                }),
+                queryKey: accountingKeys.summary(businessId, range),
               });
               void loadData(true);
             }}
-            disabled={refreshing || reportingRangeInvalid}
+            disabled={refreshing || rangeErrorKey !== null}
             aria-label={t("header.refresh")}
             title={t("header.refresh")}
             className={`${btnGhostIcon} self-end disabled:opacity-50`}
@@ -649,12 +634,12 @@ export function AccountingTab({
               className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
             />
           </button>
-          {reportingRangeInvalid && (
+          {rangeErrorKey && (
             <p
               className="col-span-full text-xs font-medium text-rose-600"
               role="alert"
             >
-              {t("errors.reportingDateRangeInvalid")}
+              {t(rangeErrorKey)}
             </p>
           )}
         </div>
@@ -666,6 +651,24 @@ export function AccountingTab({
             {error}
           </div>
         )}
+
+        {/* Overview shows this one itself, together with its other statement. */}
+        {summaryQuery.isError && activeTab !== "overview" ? (
+          <LoadErrorBanner
+            message={t("errors.loadSummary")}
+            retryLabel={t("errors.retry")}
+            onRetry={() => void summaryQuery.refetch()}
+          />
+        ) : null}
+
+        {currencyUnknown && (canWriteEntries || canManagePayroll) ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            {t("errors.currencyUnknown")}
+          </div>
+        ) : null}
 
         {summary?.warnings?.length ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -746,12 +749,13 @@ export function AccountingTab({
           {activeTab === "overview" && (
             <OverviewTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               t={t}
               tWith={tWith}
               fmtMoney={fmtMoney}
+              currency={reportingCurrency}
               activityItems={activityItems}
               formatOccurredAt={formatActivityTimestamp}
               onSubTabChange={(tab) => {
@@ -764,12 +768,12 @@ export function AccountingTab({
           {activeTab === "entries" && (
             <EntriesTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               currency={reportingCurrency}
               businessTimezone={businessTimezone}
-              canWrite={canWriteEntries}
+              canWrite={canWriteEntries && reportingCurrency !== ""}
               t={t}
               tWith={tWith}
             />
@@ -778,11 +782,11 @@ export function AccountingTab({
           {activeTab === "payroll" && (
             <PayrollTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               currency={reportingCurrency}
-              canWrite={canManagePayroll}
+              canWrite={canManagePayroll && reportingCurrency !== ""}
               initialStatusFilter={payrollInitialStatus}
               t={t}
               tWith={tWith}
@@ -792,8 +796,8 @@ export function AccountingTab({
           {activeTab === "invoices" && (
             <InvoicesTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               currency={reportingCurrency}
               canIssue={canIssueInvoices}
@@ -810,10 +814,11 @@ export function AccountingTab({
           {activeTab === "reports" && (
             <ReportsTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               currency={reportingCurrency}
+              businessName={businessName}
               canOwn={canManagePayroll}
               t={t}
             />
@@ -822,8 +827,8 @@ export function AccountingTab({
           {activeTab === "outstanding" && (
             <OutstandingTab
               businessId={businessId}
-              start={startDate}
-              end={endDate}
+              start={range.start}
+              end={range.end}
               locale={locale}
               currency={reportingCurrency}
               businessTimezone={businessTimezone}

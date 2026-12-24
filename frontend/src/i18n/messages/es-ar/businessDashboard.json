@@ -1449,11 +1449,12 @@
     "overview": {
       "kpi": {
         "collectionGapHint": "Saldo pendiente de cuentas creadas en este rango de fechas (abiertas, parciales, abandonadas o cerradas) — facturado menos cobrado",
-        "collectionGapScope": "Pendientes de cobro es al cierre del {end} y lista saldos pendientes, incluidas cuentas anteriores al {start}."
+        "collectionGapScope": "No incluye cuentas anteriores al {start}. Pendientes de cobro muestra su total al cierre del {end}."
       }
     },
     "outstanding": {
-      "asOf": "Al cierre del {end} — saldos pendientes, incluidas cuentas anteriores a este rango."
+      "carriedOver": "Cuentas sin pagar anteriores al {start}: {count}, {amount} en total. Para verlas en la lista, elegí una fecha de inicio anterior.",
+      "asOf": "Al cierre del {end}: cuentas sin pagar creadas en este rango. Las cuentas anteriores a este rango solo se suman, no se listan."
     },
     "discardConfirm": {
       "entry": {
@@ -1550,14 +1551,16 @@
       "feedback": {
         "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo.",
         "printFailed": "No se pudo imprimir la factura. Descargá el PDF e imprimilo desde ahí."
-      }
+      },
+      "setupRequired": "Para emitir facturas, configurá la facturación electrónica arriba y elegí Manual o Automático."
     },
     "issueInvoice": {
       "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el ID interno desde la pestaña Cuentas.",
       "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por ID de cuenta abajo.",
       "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por ID de cuenta.",
       "retryLoad": "Intentá de nuevo",
-      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda."
+      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda.",
+      "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura."
     },
     "periodLock": {
       "dateRequired": "Elegí una fecha de cierre. Una fecha vacía no cierra los libros."
@@ -1566,7 +1569,15 @@
       "confirmMarkPaidBody": "Confirmá que la nómina de {period} ha sido pagada. Esto actualiza el libro contable."
     },
     "receiptDetail": {
-      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}."
+      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}.",
+      "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Esperá a que se autorice y revisá la factura."
+    },
+    "errors": {
+      "reportingDateRangeTooLong": "Elegí un rango de 400 días o menos.",
+      "currencyUnknown": "No se pudo cargar la moneda de este local, así que no se pueden crear entradas ni nóminas. Recargá la página para intentarlo de nuevo."
+    },
+    "reports": {
+      "printFailed": "No se pudo abrir el diálogo de impresión. Intentá de nuevo."
     }
   },
   "menuBuilder": {

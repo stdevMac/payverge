@@ -29,6 +29,8 @@ export type EntryDetailDrawerProps = {
   businessId: string;
   locale: Locale;
   currency: string;
+  /** Name of the entry's category. Defaults to the built-in translation. */
+  categoryLabel?: string;
   /** When false, hide Void / Void & duplicate. Duplicate remains available. */
   canWrite?: boolean;
   onClose: () => void;
@@ -73,6 +75,7 @@ export default function EntryDetailDrawer({
   businessId,
   locale,
   currency,
+  categoryLabel,
   canWrite = true,
   onClose,
   onDuplicate,
@@ -206,7 +209,7 @@ export default function EntryDetailDrawer({
             {/* Definition list */}
             <dl className="space-y-3 rounded-2xl border border-warm-200/80 bg-white px-4 py-4 shadow-sm shadow-warm-900/5">
               <DefinitionRow label={t("entryDetail.category")}>
-                {formatCategoryLabel(entry.category, t)}
+                {categoryLabel ?? formatCategoryLabel(entry.category, t)}
               </DefinitionRow>
               <DefinitionRow label={t("entryDetail.type")}>
                 {entry.entry_type === "income"

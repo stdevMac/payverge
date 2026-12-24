@@ -904,7 +904,7 @@ func (s *credentialsErrStub) RetryReceipt(ctx context.Context, businessID, recei
 func (s *credentialsErrStub) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	return nil
 }
-func (s *credentialsErrStub) IssueCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, discriminator, reason, actor string) error {
+func (s *credentialsErrStub) IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error {
 	return nil
 }
 func (s *credentialsErrStub) SetCredentials(ctx context.Context, businessID uint, certPEM, keyPEM string) error {

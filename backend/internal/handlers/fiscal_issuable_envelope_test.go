@@ -48,8 +48,8 @@ func (m *listIssuableMock) RetryReceipt(ctx context.Context, businessID, receipt
 func (m *listIssuableMock) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	panic("unexpected ResendReceipt")
 }
-func (m *listIssuableMock) IssueCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, discriminator, reason, actor string) error {
-	panic("unexpected IssueCreditNote")
+func (m *listIssuableMock) IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error {
+	panic("unexpected IssueManualCreditNote")
 }
 func (m *listIssuableMock) SetCredentials(ctx context.Context, businessID uint, certPEM, keyPEM string) error {
 	panic("unexpected SetCredentials")

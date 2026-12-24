@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 )
 
 type Mode = database.FiscalMode
@@ -106,12 +107,6 @@ type CreditNoteInput struct {
 	// (the operator-dashboard "credit this receipt" action); a positive value
 	// credits exactly that amount (a partial refund). Always int64 cents.
 	AmountCents int64
-	// Bill and BusinessTaxRate are the inputs the original factura's IVA split
-	// was derived from (net, IVA, ImpOpEx at the business alícuota). The AR
-	// mapper re-derives that split so a nota de crédito credits the same IVA
-	// the factura declared, scaled to AmountCents for a partial credit.
-	Bill            database.Bill
-	BusinessTaxRate float64
 	// AttemptedProviderReceiptID is the encoded "<type>-<pos>-<number>" tuple a
 	// previous attempt of this job sent to the provider. Empty if none.
 	AttemptedProviderReceiptID string
@@ -142,7 +137,10 @@ type ReceiptResult struct {
 	Status            Status
 	RawRequest        json.RawMessage
 	RawResponse       json.RawMessage
-	ProviderErrors    []ProviderError
+	// Declared is how the total was declared to the authority, kept on the
+	// receipt for its credit notes and printouts. Nil when unknown.
+	Declared       *display.DeclaredSplit
+	ProviderErrors []ProviderError
 	// IssuedAt, when set, is the authority's issue date for a voucher adopted
 	// on retry (for example AFIP CbteFch). The stored receipt must use it so
 	// the row and its QR match the authorized voucher, not the retry's clock.

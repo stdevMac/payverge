@@ -496,8 +496,6 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 		IssuedAt:                   s.now(),
 		IdempotencyKey:             job.IdempotencyKey,
 		AmountCents:                amountCents,
-		Bill:                       jobCtx.Bill,
-		BusinessTaxRate:            jobCtx.Business.TaxRate,
 		AttemptedProviderReceiptID: attemptedProviderReceiptID(job),
 		OnAttempt:                  func(id string) error { return s.repo.RecordJobAttempt(job.ID, jobLockOwner(job), id) },
 		VoucherClaimed:             func(id string) (bool, error) { return s.repo.ProviderReceiptClaimedByOtherJob(job, id) },
@@ -750,6 +748,9 @@ func (s *Service) buildAuthorizedReceipt(job database.FiscalJob, jobCtx *JobCont
 	}
 	if result.PDFPath != "" {
 		receipt.PDFPath = strPtr(result.PDFPath)
+	}
+	if result.Declared != nil {
+		receipt.RawRequest = result.Declared.RawRequest()
 	}
 	return receipt
 }

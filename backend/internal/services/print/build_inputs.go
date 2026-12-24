@@ -122,7 +122,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID uint) *formatters.FiscalTicketInfo {
 	var receipt database.FiscalReceipt
 	if err := db.WithContext(ctx).
-		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition").
+		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
 		Order("id DESC").
 		First(&receipt).Error; err != nil {
@@ -156,6 +156,9 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 	}
 	if display.IsTransparencyLegendType(receipt.ReceiptType) {
 		_, vat := display.SplitInclusiveVAT(receipt.TotalAmountCents, display.DefaultArgentinaVATRate)
+		if split := display.StoredDeclaredSplit(receipt.RawRequest, receipt.TotalAmountCents); split != nil {
+			vat = split.VATCents
+		}
 		info.IVAContained = display.FormatARS(vat)
 		info.OtherTaxes = display.FormatARS(0)
 	}

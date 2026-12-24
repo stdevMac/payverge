@@ -161,7 +161,9 @@
       "error": "No se pudo emitir la factura.",
       "hint": "Usa el número de cuenta de la pestaña Cuentas. La cuenta debe estar pagada.",
       "billNotFound": "No encontramos una cuenta pagada con ese ID. Revisa la pestaña Cuentas para confirmar el número.",
-      "alreadyIssued": "Esta cuenta ya tiene una factura. Ábrela desde la lista de Facturas en lugar de emitir una segunda."
+      "alreadyIssued": "Esta cuenta ya tiene una factura. Ábrela desde la lista de Facturas en lugar de emitir una segunda.",
+      "notConfigured": "La facturación electrónica no está configurada o está apagada. Configúrala en Facturación electrónica, en la pestaña Facturas, y después emite la factura.",
+      "notPaid": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo."
     },
     "retry": {
       "button": "Reintentar",
@@ -203,7 +205,8 @@
       "reasonLabel": "Motivo (opcional)",
       "reasonPlaceholder": "ej. Pedido cancelado por el cliente",
       "confirm": "Emitir nota de crédito",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "alreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Espera a que se autorice y revisa la factura."
     },
     "cae": "CAE",
     "viewQr": "Ver QR de AFIP",

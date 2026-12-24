@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@nextui-org/react";
 import type { Locale } from "@/i18n/localeRegistry";
 import {
+  FISCAL_CREDIT_NOTE_ALREADY_QUEUED,
   listReceiptDelivery,
   type FiscalDeliveryTask,
   type FiscalStatus,
@@ -30,6 +31,8 @@ import {
   DATE_TIME_SHORT,
   formatBusinessDateTime,
 } from "@/utils/businessTime";
+import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode } from "@/utils/apiError";
 import { AnimatedNumberText } from "../premium";
 import { useReceiptPdf } from "../fiscal/useReceiptPdf";
 import DetailDrawer from "../shared/DetailDrawer";
@@ -168,6 +171,7 @@ export default function ReceiptDetailDrawer({
     null,
   );
   const [creditError, setCreditError] = useState<string | null>(null);
+  const creditRequestId = useRef("");
   const [retryingTaskId, setRetryingTaskId] = useState<number | null>(null);
 
   const interpolate = useCallback(
@@ -290,7 +294,12 @@ export default function ReceiptDetailDrawer({
     // The dialog stays open until the server accepts the credit note, so a
     // refusal is shown next to the reason and amount that caused it.
     creditMutation.mutate(
-      { receiptId: receipt.id, reason, amountCents },
+      {
+        receiptId: receipt.id,
+        reason,
+        amountCents,
+        requestId: creditRequestId.current,
+      },
       {
         onSuccess: () => {
           toast.success(t("receiptDetail.feedback.creditQueued"));
@@ -299,12 +308,14 @@ export default function ReceiptDetailDrawer({
         },
         onError: (err) =>
           setCreditError(
-            accountingActionError(
-              err,
-              locale,
-              t,
-              t("receiptDetail.feedback.creditFailed"),
-            ),
+            getApiErrorCode(err) === FISCAL_CREDIT_NOTE_ALREADY_QUEUED
+              ? t("receiptDetail.creditAlreadyQueued")
+              : accountingActionError(
+                  err,
+                  locale,
+                  t,
+                  t("receiptDetail.feedback.creditFailed"),
+                ),
           ),
       },
     );
@@ -392,7 +403,10 @@ export default function ReceiptDetailDrawer({
           <button
             type="button"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 text-sm font-medium text-rose-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => setConfirmCredit(true)}
+            onClick={() => {
+              creditRequestId.current = randomUUID();
+              setConfirmCredit(true);
+            }}
             disabled={isActionPending}
             data-testid="receipt-detail-credit"
           >

@@ -32,7 +32,7 @@ type fiscalService interface {
 	IssueReceiptWithReceiver(ctx context.Context, businessID, billID uint, actor string, override *fiscal.ReceiverOverride) error
 	RetryReceipt(ctx context.Context, businessID, receiptID uint, actor string) error
 	ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error
-	IssueCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, discriminator, reason, actor string) error
+	IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error
 	SetCredentials(ctx context.Context, businessID uint, certPEM, keyPEM string) error
 	ValidateSettings(ctx context.Context, businessID uint) (*database.BusinessFiscalSettings, error)
 	ListReceiptDeliveryTasks(ctx context.Context, businessID, receiptID uint) ([]fiscal.DeliveryTaskView, error)
@@ -296,6 +296,18 @@ func (h *FiscalHandlers) IssueReceipt(c *gin.Context) {
 				"This bill already has an invoice.")
 			return
 		}
+		if errors.Is(err, fiscal.ErrFiscalNotConfigured) {
+			server.RespondWithError(c, http.StatusConflict,
+				server.ErrCodeFiscalNotConfigured,
+				"E-invoicing is not set up for this venue.")
+			return
+		}
+		if errors.Is(err, fiscal.ErrBillNotPaid) {
+			server.RespondWithError(c, http.StatusBadRequest,
+				server.ErrCodeFiscalBillNotPaid,
+				"Only fully paid bills can be invoiced.")
+			return
+		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not issue fiscal receipt")
 		return
 	}
@@ -366,6 +378,9 @@ func (h *FiscalHandlers) RetryReceipt(c *gin.Context) {
 type creditNoteRequest struct {
 	Reason      string `json:"reason"`
 	AmountCents *int64 `json:"amount_cents"` // optional; omitted → full original total; present must be > 0
+	// RequestID identifies one confirmation of the credit dialog, so that a
+	// repeated request is not a second credit note. Optional.
+	RequestID string `json:"request_id" binding:"max=64"`
 }
 
 // CreditNote handles POST /businesses/:id/fiscal/receipts/:receiptId/credit. It
@@ -404,19 +419,19 @@ func (h *FiscalHandlers) CreditNote(c *gin.Context) {
 		amountCents = *req.AmountCents
 	}
 
-	// Operator-dashboard credit: optional partial amount; empty discriminator →
-	// one full NC key when amount is 0, or a distinct partial key when set.
-	discriminator := ""
-	if amountCents > 0 {
-		discriminator = fmt.Sprintf("manual:%d", amountCents)
-	}
-	if err := h.svc.IssueCreditNote(c.Request.Context(), businessID, uint(receiptID), amountCents, discriminator, req.Reason, actorFromCtx(c)); err != nil {
+	if err := h.svc.IssueManualCreditNote(c.Request.Context(), businessID, uint(receiptID), amountCents, strings.TrimSpace(req.RequestID), actorFromCtx(c)); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "receipt not found"})
 			return
 		}
 		if errors.Is(err, fiscal.ErrCreditNoteAmountInvalid) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, fiscal.ErrCreditNoteAlreadyQueued) {
+			server.RespondWithError(c, http.StatusConflict,
+				server.ErrCodeFiscalCreditNoteAlreadyQueued,
+				"A credit note for this invoice is already being processed.")
 			return
 		}
 		if errors.Is(err, fiscal.ErrReceiptNotCreditable) || errors.Is(err, fiscal.ErrCreditNoteExceedsReceipt) {

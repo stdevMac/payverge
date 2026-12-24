@@ -20,6 +20,7 @@ import {
   toIsoDate,
 } from "./accountingShared";
 import { expenseCategories, incomeCategories } from "./categories";
+import { customCategoryNames } from "./useCategoryLabels";
 import { isPeriodLockedError, periodLockedMessage } from "./periodLockErrors";
 
 export type EntryFormDrawerProps = {
@@ -123,6 +124,7 @@ export default function EntryFormDrawer({
     useState<RecurringTemplateInput | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
+  const [customNames, setCustomNames] = useState<Record<string, string>>({});
 
   // Load defaults + business custom categories for the picker.
   useEffect(() => {
@@ -137,6 +139,7 @@ export default function EntryFormDrawer({
           ...res.custom.map((c) => c.key),
         ];
         setCategoryOptions(Array.from(new Set(keys)));
+        setCustomNames(customCategoryNames(res, entryType));
       })
       .catch(() => {
         if (cancelled) return;
@@ -168,7 +171,13 @@ export default function EntryFormDrawer({
       );
       setDescription(initial.description || "");
       setNotes(initial.notes ?? "");
-      setReference(initial.reference ?? "");
+      // A scheduled entry's reference marks that one posting and must not be
+      // used twice.
+      setReference(
+        initial.reference?.startsWith("recurring:")
+          ? ""
+          : (initial.reference ?? ""),
+      );
       setOccurredAt(day);
     } else {
       const blank = emptyForm(day);
@@ -253,7 +262,6 @@ export default function EntryFormDrawer({
         entry_type: entryType,
         category: category.trim(),
         amount: asDollars(n),
-        currency,
         occurred_at: toIsoDate(
           occurredAt || formatDateInput(new Date()),
           businessTimezone,
@@ -280,7 +288,6 @@ export default function EntryFormDrawer({
             entry_type: entryType,
             category: category.trim(),
             amount: n,
-            currency,
             description: description.trim(),
             notes: notes.trim() || undefined,
             reference: reference.trim() || undefined,
@@ -308,7 +315,6 @@ export default function EntryFormDrawer({
     createMutation,
     entryType,
     category,
-    currency,
     occurredAt,
     businessTimezone,
     description,
@@ -487,7 +493,7 @@ export default function EntryFormDrawer({
               classNames={selectClassNames}
               items={categories.map((cat) => ({
                 key: cat,
-                label: formatCategoryLabel(cat, t),
+                label: customNames[cat] || formatCategoryLabel(cat, t),
               }))}
             >
               {(item) => (

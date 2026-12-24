@@ -18,6 +18,27 @@ jest.mock("./PeriodLockCard", () => ({
   default: () => <div data-testid="period-lock" />,
 }));
 
+const mockPrint = jest.fn((_html: string) => Promise.resolve());
+jest.mock("../printers/useIframePrint", () => ({
+  useIframePrint: () => ({ print: mockPrint }),
+}));
+
+jest.mock("@/api/accounting", () => ({
+  accountingApi: {
+    listAccountingCategories: jest.fn().mockResolvedValue({
+      defaults: [],
+      custom: [
+        {
+          key: "ins",
+          label: "Insurance <b>",
+          entry_type: "expense",
+          source: "custom",
+        },
+      ],
+    }),
+  },
+}));
+
 const t = (key: string) => key;
 
 const pnlPayload = {
@@ -116,5 +137,67 @@ describe("ReportsTab P&L CSV (L6-25)", () => {
     expect(revenue!.current).toBe("1000.00");
     expect(revenue!.previous).toBe("");
     expect(revenue!.delta).toBe("");
+  });
+});
+
+describe("ReportsTab print", () => {
+  it("prints the statement alone, headed by venue and period", async () => {
+    mockPrint.mockClear();
+    const windowPrint = jest.spyOn(window, "print").mockImplementation(() => {});
+    mockUseProfitLoss.mockReturnValue({
+      data: {
+        ...pnlPayload,
+        current: {
+          ...pnlPayload.current,
+          opex_by_category: [{ category: "ins", amount: 100 }],
+        },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+    });
+    render(
+      <ReportsTab
+        businessId="42"
+        businessName={'Bar "A & B"'}
+        start="2026-05-01"
+        end="2026-05-31"
+        locale="en"
+        currency="USD"
+        t={t}
+      />,
+    );
+    await screen.findByText(/Insurance <b>/);
+    fireEvent.click(screen.getByTestId("pnl-print"));
+
+    expect(windowPrint).not.toHaveBeenCalled();
+    const html = mockPrint.mock.calls[0][0];
+    expect(html).toContain("Bar &quot;A &amp; B&quot;");
+    expect(html).toContain("May 1, 2026 → May 31, 2026");
+    expect(html).toContain("Insurance &lt;b&gt;");
+    expect(html).toContain("$1,000.00");
+    expect(html).toContain("$800.00");
+    expect(html).not.toContain("<button");
+    windowPrint.mockRestore();
+  });
+
+  it("has nothing to print before the statement loads", () => {
+    mockUseProfitLoss.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isFetching: true,
+      isError: false,
+    });
+    render(
+      <ReportsTab
+        businessId="42"
+        start="2026-05-01"
+        end="2026-05-31"
+        locale="en"
+        currency="USD"
+        t={t}
+      />,
+    );
+    expect(screen.getByTestId("pnl-print")).toBeDisabled();
   });
 });

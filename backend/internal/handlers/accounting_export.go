@@ -67,6 +67,8 @@ func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
 		)
 	}
 
+	categoryLabel := h.customCategoryLabels(businessID)
+
 	filename := fmt.Sprintf("entries-%s-%s.csv", startStr, endStr)
 	writeCSVHeaders(c, filename)
 
@@ -90,7 +92,7 @@ func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
 				if err := writer.Write([]string{
 					e.OccurredAt.UTC().Format(time.RFC3339),
 					string(e.EntryType),
-					utils.SanitizeCSVField(e.Category),
+					utils.SanitizeCSVField(categoryLabel(e.EntryType, e.Category)),
 					utils.SanitizeCSVField(e.Description),
 					utils.SanitizeCSVField(e.Reference),
 					statusLabel,
@@ -245,7 +247,8 @@ func payrollRunsCSVHeaders(lang string) []string {
 
 // profitLossCSVHeaders returns localized column headers for the P&L export
 // (#930). Section and category VALUES stay stable machine keys ("revenue",
-// "net_profit_loss") — downstream consumers key off them.
+// "net_profit_loss") — downstream consumers key off them. Only the business's
+// own categories are written with the name it gave them.
 func profitLossCSVHeaders(lang string) []string {
 	if lang == "es" {
 		return []string{"sección", "categoría", "monto", "moneda"}

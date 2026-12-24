@@ -11,10 +11,8 @@ import { useCostHealth } from "@/hooks/accounting/useCostHealth";
 import { combineCostHealthCoverage } from "./dishRecipeCoverage";
 import { useDishRecipeCoverage } from "./useDishRecipeCoverage";
 import { PremiumPanel } from "../premium";
-import {
-  formatCategoryLabel,
-  type AccountingDashboardTab,
-} from "./accountingShared";
+import { LoadErrorBanner, type AccountingDashboardTab } from "./accountingShared";
+import { useCategoryLabels } from "./useCategoryLabels";
 import CategoryBreakdown from "./CategoryBreakdown";
 import NeedsAttentionStrip from "./NeedsAttentionStrip";
 import RecentActivity, { type ActivityItem } from "./RecentActivity";
@@ -29,10 +27,18 @@ export type OverviewTabProps = {
   t: (key: string, params?: Record<string, string | number>) => string;
   tWith: (key: string, replacements: Record<string, string | number>) => string;
   fmtMoney: (value: number, currency: string) => string;
+  /** The venue's currency, for when no statement has loaded. */
+  currency?: string;
   activityItems: ActivityItem[];
   formatOccurredAt: (iso: string) => string;
   onSubTabChange?: (tab: AccountingDashboardTab) => void;
 };
+
+function moneyState(value: number | undefined) {
+  return value === undefined
+    ? ({ state: "empty" } as const)
+    : ({ state: "ok", value } as const);
+}
 
 function OverviewKpiTile({
   label,
@@ -42,7 +48,8 @@ function OverviewKpiTile({
   series,
 }: {
   label: string;
-  value: number;
+  /** Undefined while the figure is unknown: shown as a dash, never as zero. */
+  value: number | undefined;
   currency: string;
   formatMoney: (value: number, currency: string) => string;
   series?: number[];
@@ -55,8 +62,7 @@ function OverviewKpiTile({
     <PremiumPanel className="px-4 py-3" withTexture={false}>
       <Metric
         label={label}
-        value={value}
-        state="ok"
+        {...moneyState(value)}
         format={(n) => formatMoney(n, currency)}
         series={liveSeries}
         size="md"
@@ -81,20 +87,28 @@ export default function OverviewTab({
   t,
   tWith,
   fmtMoney,
+  currency = "",
   activityItems,
   formatOccurredAt,
   onSubTabChange,
 }: OverviewTabProps) {
 
   const range = useMemo(() => ({ start, end }), [start, end]);
-  const { data: summary } = useSummary(businessId, range);
+  const summaryQuery = useSummary(businessId, range);
+  const summary = summaryQuery.data;
   const { data: timeseries } = useTimeseries(businessId, range);
   // Net P/L + estimated COGS come from the P&L statement (single definition with
   // Reports). Summary keeps component totals only — no second derived net.
-  const { data: profitLoss } = useProfitLoss(businessId, range, false);
-  const pl = profitLoss?.current;
+  const profitLossQuery = useProfitLoss(businessId, range, false);
+  const pl = profitLossQuery.data?.current;
+  const loadFailed = summaryQuery.isError || profitLossQuery.isError;
 
-  const reportingCurrency = summary?.currency || pl?.currency || "USD";
+  const reportingCurrency = summary?.currency || pl?.currency || currency;
+  const money = (value: number | undefined) =>
+    value === undefined ? "—" : fmtMoney(value, reportingCurrency);
+  const statementOr = (line?: number, total?: number) =>
+    Number(line) || (total ?? (pl ? 0 : undefined));
+  const { labelFor } = useCategoryLabels(businessId, t);
   const incomeSeries = useMemo(
     () => (timeseries?.series ?? []).map((p) => p.income),
     [timeseries],
@@ -108,10 +122,10 @@ export default function OverviewTab({
     [timeseries],
   );
 
-  const netPnl = Number(pl?.net) || 0;
-  const estimatedCogs = Number(pl?.cogs) || 0;
-  const collectionGap = summary?.collection_gap ?? 0;
-  const netTone = netPnl < 0 ? "danger" : "accent";
+  const netPnl = pl ? Number(pl.net) || 0 : undefined;
+  const estimatedCogs = pl ? Number(pl.cogs) || 0 : undefined;
+  const collectionGap = summary?.collection_gap;
+  const netTone = (netPnl ?? 0) < 0 ? "danger" : "accent";
 
   // Collection-gap deep-link: pending fiscal receipts are the closest
   // Invoices filter to "open / uncollected work" (billed−collected has no
@@ -119,8 +133,6 @@ export default function OverviewTab({
   const collectionGapHref =
     "?tab=accounting&sub=outstanding";
   const analyticsHref = "?tab=analytics";
-  const formatCategory = (category: string) =>
-    formatCategoryLabel(category, t);
 
   // Compact Cost health strip — one server response with shared-denominator
   // food/labor/prime + status (never invent prime from food alone; never green 329%).
@@ -167,35 +179,48 @@ export default function OverviewTab({
         fmtMoney={fmtMoney}
       />
 
-      <p className="text-xs font-medium text-ink-500">
-        {tWith("overview.currencyNote", { currency: reportingCurrency })}
-      </p>
+      {loadFailed ? (
+        <LoadErrorBanner
+          message={t("errors.loadSummary")}
+          retryLabel={t("errors.retry")}
+          onRetry={() => {
+            if (summaryQuery.isError) void summaryQuery.refetch();
+            if (profitLossQuery.isError) void profitLossQuery.refetch();
+          }}
+        />
+      ) : null}
+
+      {reportingCurrency ? (
+        <p className="text-xs font-medium text-ink-500">
+          {tWith("overview.currencyNote", { currency: reportingCurrency })}
+        </p>
+      ) : null}
 
       {/* 4 KPI tiles — Bill income · Other income · Expenses · Payroll */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <OverviewKpiTile
           label={t("overview.kpi.billIncome")}
-          value={summary?.auto_income_total ?? 0}
+          value={summary?.auto_income_total}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
           series={incomeSeries}
         />
         <OverviewKpiTile
           label={t("overview.kpi.otherIncome")}
-          value={summary?.manual_income_total ?? 0}
+          value={summary?.manual_income_total}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
         />
         <OverviewKpiTile
           label={t("overview.kpi.expenses")}
-          value={summary?.expense_total ?? 0}
+          value={summary?.expense_total}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
           series={expenseSeries}
         />
         <OverviewKpiTile
           label={t("overview.kpi.payroll")}
-          value={summary?.payroll_total ?? 0}
+          value={summary?.payroll_total}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
           series={payrollSeries}
@@ -213,8 +238,7 @@ export default function OverviewTab({
         >
           <Metric
             label={t("overview.kpi.netProfitLoss")}
-            value={netPnl}
-            state="ok"
+            {...moneyState(netPnl)}
             format={(n) => fmtMoney(n, reportingCurrency)}
             size="lg"
           />
@@ -253,8 +277,7 @@ export default function OverviewTab({
         >
           <Metric
             label={t("overview.kpi.collectionGap")}
-            value={collectionGap}
-            state="ok"
+            {...moneyState(collectionGap)}
             format={(n) => fmtMoney(n, reportingCurrency)}
             size="lg"
           />
@@ -363,8 +386,8 @@ export default function OverviewTab({
           items={summary?.income_breakdown ?? []}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
-          formatCategory={formatCategory}
-          emptyLabel={t("overview.breakdown.empty")}
+          formatCategory={(category) => labelFor(category, "income")}
+          emptyLabel={summary ? t("overview.breakdown.empty") : "—"}
           viewAllLabel={t("overview.viewAll")}
           onViewAll={
             onSubTabChange ? () => onSubTabChange("entries") : undefined
@@ -375,8 +398,8 @@ export default function OverviewTab({
           items={summary?.expense_breakdown ?? []}
           currency={reportingCurrency}
           formatMoney={fmtMoney}
-          formatCategory={formatCategory}
-          emptyLabel={t("overview.breakdown.empty")}
+          formatCategory={(category) => labelFor(category, "expense")}
+          emptyLabel={summary ? t("overview.breakdown.empty") : "—"}
           viewAllLabel={t("overview.viewAll")}
           onViewAll={
             onSubTabChange ? () => onSubTabChange("entries") : undefined
@@ -401,10 +424,7 @@ export default function OverviewTab({
               className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-revenue"
             >
-              {fmtMoney(
-                Number(pl?.revenue) || summary?.auto_income_total || 0,
-                reportingCurrency,
-              )}
+              {money(statementOr(pl?.revenue, summary?.auto_income_total))}
             </p>
           </div>
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
@@ -415,10 +435,7 @@ export default function OverviewTab({
               className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-other-income"
             >
-              {fmtMoney(
-                Number(pl?.other_income) || summary?.manual_income_total || 0,
-                reportingCurrency,
-              )}
+              {money(statementOr(pl?.other_income, summary?.manual_income_total))}
             </p>
           </div>
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
@@ -429,7 +446,7 @@ export default function OverviewTab({
               className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-cogs"
             >
-              {fmtMoney(estimatedCogs, reportingCurrency)}
+              {money(estimatedCogs)}
             </p>
             <p
               className={`mt-1 text-[11px] leading-tight ${
@@ -457,10 +474,7 @@ export default function OverviewTab({
               className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-labor"
             >
-              {fmtMoney(
-                Number(pl?.labor) || summary?.payroll_total || 0,
-                reportingCurrency,
-              )}
+              {money(statementOr(pl?.labor, summary?.payroll_total))}
             </p>
           </div>
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
@@ -471,10 +485,7 @@ export default function OverviewTab({
               className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-opex"
             >
-              {fmtMoney(
-                Number(pl?.opex) || summary?.expense_total || 0,
-                reportingCurrency,
-              )}
+              {money(statementOr(pl?.opex, summary?.expense_total))}
             </p>
           </div>
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
@@ -482,15 +493,15 @@ export default function OverviewTab({
               {t("overview.reconciliation.billed")}
             </p>
             <p className="mt-2 text-xl font-semibold tabular-nums text-ink-950">
-              {fmtMoney(summary?.billed_total || 0, reportingCurrency)}
+              {money(summary?.billed_total)}
             </p>
             <p className="mt-1 text-[11px] text-ink-500">
               {t("overview.reconciliation.collected")}:{" "}
-              {fmtMoney(summary?.collected_total || 0, reportingCurrency)}
+              {money(summary?.collected_total)}
             </p>
             <p className="mt-0.5 text-[11px] text-ink-500">
               {t("overview.reconciliation.paidRuns")}:{" "}
-              {summary?.payroll_summary?.paid_runs || 0}
+              {summary ? summary.payroll_summary?.paid_runs || 0 : "—"}
             </p>
           </div>
         </div>

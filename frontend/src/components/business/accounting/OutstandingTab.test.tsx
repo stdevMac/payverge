@@ -127,6 +127,25 @@ describe("OutstandingTab L6-23 drilldown", () => {
     expect(screen.getByText("outstanding.empty")).toBeInTheDocument();
   });
 
+  it("says how much older debt there is, also when the range has none", () => {
+    mockUseUnpaid.mockReturnValue({
+      ...unpaidQuery([], 0),
+      data: {
+        bills: [],
+        total: 0,
+        currency: "ARS",
+        carried_over: 4,
+        carried_over_amount: 1250.5,
+      },
+    });
+    renderTab({ start: "2026-07-16", end: "2026-08-14" });
+    const line = screen.getByTestId("outstanding-carried-over");
+    expect(line).toHaveTextContent("outstanding.carriedOver 4 ARS");
+    expect(line).toHaveTextContent("1,250.50");
+    expect(screen.getByText("outstanding.emptyInRange")).toBeInTheDocument();
+    expect(screen.queryByText("outstanding.empty")).toBeNull();
+  });
+
   it("opens operator BillDetailsModal when a row is activated", async () => {
     mockUseUnpaid.mockReturnValue(
       unpaidQuery([

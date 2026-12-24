@@ -260,6 +260,22 @@ describe("InvoicesTab", () => {
     ]);
   });
 
+  it.each([[null], [{ country: "AR", provider: "arca", mode: "off" }]])(
+    "asks for setup instead of offering to issue when settings are %j",
+    async (settings) => {
+      mockGetSettings.mockResolvedValue(settings);
+      await renderTab();
+      expect(screen.getByTestId("invoices-setup-required")).toBeInTheDocument();
+      expect(screen.queryByTestId("invoices-issue-open")).toBeNull();
+    },
+  );
+
+  it("still offers to issue when the settings did not load", async () => {
+    mockGetSettings.mockRejectedValue(new Error("offline"));
+    await renderTab();
+    expect(screen.getByTestId("invoices-issue-open")).toBeInTheDocument();
+  });
+
   it("renders FiscalDashboard in setup-only variant", async () => {
     await renderTab();
     const dash = screen.getByTestId("fiscal-dashboard");

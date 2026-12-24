@@ -2287,11 +2287,11 @@ type FiscalReceipt struct {
 	Status               FiscalStatus `gorm:"size:32;not null;default:'pending'" json:"status"`
 	ErrorCode            *string      `gorm:"size:64" json:"error_code"`
 	ErrorMessage         *string      `json:"error_message"`
-	// RawRequest/RawResponse persist the raw provider SOAP payloads for debugging.
-	// They are json:"-" so they never leak to a client through ListReceipts — the
-	// request can carry the WSAA token and other sensitive provider detail
-	// (F-RAWCOLS). The gorm jsonb directive is retained so AutoMigrate leaves the
-	// existing jsonb columns alone.
+	// RawRequest holds the split declared to the authority (fiscal
+	// display.DeclaredSplit); it is empty on receipts issued before that was kept.
+	// RawResponse is unused. Both are json:"-" so provider detail never reaches a
+	// client (F-RAWCOLS). The gorm jsonb directive is retained so AutoMigrate
+	// leaves the existing jsonb columns alone.
 	RawRequest  map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	RawResponse map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	IssuedAt    *time.Time             `json:"issued_at"`

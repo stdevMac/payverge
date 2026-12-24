@@ -57,7 +57,12 @@ import {
   type FiscalSettings as FiscalSettingsRecord,
   type FiscalStatus,
   type UpdateFiscalSettingsPayload,
+  FISCAL_BILL_NOT_PAID,
+  FISCAL_CREDIT_NOTE_ALREADY_QUEUED,
+  FISCAL_NOT_CONFIGURED,
+  FISCAL_RECEIPT_ALREADY_ISSUED,
 } from "@/api/fiscal";
+import { randomUUID } from "@/lib/randomUUID";
 import {
   getTranslation,
   useSimpleLocale,
@@ -83,7 +88,11 @@ import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability
 
 // Backend code (server.ErrCodeFiscalReceiptAlreadyIssued): this bill already has
 // a live fiscal receipt, so a second issue would be a duplicate factura.
-const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
+const issueErrorKeys: Record<string, string> = {
+  [FISCAL_RECEIPT_ALREADY_ISSUED]: "fiscal.history.issue.alreadyIssued",
+  [FISCAL_NOT_CONFIGURED]: "fiscal.history.issue.notConfigured",
+  [FISCAL_BILL_NOT_PAID]: "fiscal.history.issue.notPaid",
+};
 // A runtime control (fiscal_enabled, or maintenance / read-only mode) blocked the write.
 const RUNTIME_CONTROL_DISABLED = "RUNTIME_CONTROL_DISABLED";
 
@@ -468,6 +477,7 @@ export default function FiscalDashboard({
   const [billSearch, setBillSearch] = useState("");
   const [editing, setEditing] = useState(false);
   const loadRequestRef = useRef(0);
+  const creditRequestId = useRef("");
 
   // Credentials (T26)
   const [certFile, setCertFile] = useState<File | null>(null);
@@ -748,15 +758,11 @@ export default function FiscalDashboard({
     } catch (issueError) {
       const status = (issueError as { status?: number } | null)?.status;
       const rawMessage = issueError instanceof Error ? issueError.message : "";
-      if (
-        getApiErrorCode(issueError) === FISCAL_RECEIPT_ALREADY_ISSUED ||
-        getApiErrorStatus(issueError) === 409
-      ) {
-        // The bill already carries a live factura. Manual issue by bill ID
-        // bypasses the picker (which marks these rows), and the backend used to
-        // swallow the duplicate and answer 202 — so the host was told an invoice
-        // was queued that never was (#907). Say what actually happened.
-        setActionError(t("fiscal.history.issue.alreadyIssued"));
+      const refusal = issueErrorKeys[getApiErrorCode(issueError) ?? ""];
+      if (refusal) {
+        // Nothing was queued (#907): the bill already carries a live factura,
+        // is not fully paid, or invoicing is off. Say which.
+        setActionError(t(refusal));
       } else if (status === 404 || /not found/i.test(rawMessage)) {
         setActionError(t("fiscal.history.issue.billNotFound"));
       } else {
@@ -888,18 +894,26 @@ export default function FiscalDashboard({
     setActionMessage(null);
 
     try {
-      await creditFiscalReceipt(businessId, receiptID, creditReason);
+      await creditFiscalReceipt(
+        businessId,
+        receiptID,
+        creditReason,
+        undefined,
+        creditRequestId.current,
+      );
       setCreditTarget(null);
       setCreditReason("");
       setActionMessage(t("fiscal.history.creditNote.success"));
       await loadFiscalData(false);
     } catch (creditError) {
       setActionError(
-        fiscalActionErrorMessage(
-          creditError,
-          t("fiscal.history.creditNote.error"),
-          t,
-        ),
+        getApiErrorCode(creditError) === FISCAL_CREDIT_NOTE_ALREADY_QUEUED
+          ? t("fiscal.history.creditNote.alreadyQueued")
+          : fiscalActionErrorMessage(
+              creditError,
+              t("fiscal.history.creditNote.error"),
+              t,
+            ),
       );
     } finally {
       setCrediting(false);
@@ -1094,6 +1108,7 @@ export default function FiscalDashboard({
           onCredit={
             canManageSensitive
               ? (receipt) => {
+                  creditRequestId.current = randomUUID();
                   setCreditTarget(receipt);
                   setCreditReason("");
                   setActionError(null);

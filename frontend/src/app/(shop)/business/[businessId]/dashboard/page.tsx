@@ -1725,6 +1725,8 @@ export default function BusinessDashboardPage({
             businessId={numericBusinessId.toString()}
             businessTimezone={finalBusiness.timezone ?? null}
             country={finalBusiness.address?.country}
+            currency={finalBusiness.default_currency}
+            businessName={finalBusiness.name}
             initialTab={
               accountingSubTab as
                 | "overview"

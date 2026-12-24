@@ -36,9 +36,7 @@ func RenderAFIPQRPNG(qrPayload string) ([]byte, error) {
 // cents, QR payload).
 //
 // Money on the receipt is int64 CENTS; it is divided by 100 only for display and
-// the stored values are never mutated. Neto/IVA are derived from the
-// VAT-inclusive total using the same SplitInclusiveVAT logic the WSFE mapper
-// uses (factura_c / nota de crédito C are IVA-exento → full amount as Neto).
+// the stored values are never mutated. Neto/IVA come from receiptAmounts.
 func RenderReceiptPDF(receipt database.FiscalReceipt, business database.Business, settings database.BusinessFiscalSettings) ([]byte, error) {
 	return renderReceiptPDFWithCompression(receipt, business, settings, true)
 }
@@ -89,12 +87,15 @@ func renderReceiptPDFWithCompression(receipt database.FiscalReceipt, business da
 	pdf.Ln(2)
 
 	// --- Amounts block ---
-	net, vat, total := receiptAmounts(receipt)
+	net, vat, exempt, total := receiptAmounts(receipt)
 	pdf.SetFont("Helvetica", "B", 11)
 	pdf.CellFormat(contentWidth, 7, tr("Importes"), "", 1, "L", false, 0, "")
 	pdf.SetFont("Helvetica", "", 10)
 	writeMoneyRow(pdf, tr, contentWidth, "Neto", net)
 	writeMoneyRow(pdf, tr, contentWidth, "IVA", vat)
+	if exempt > 0 {
+		writeMoneyRow(pdf, tr, contentWidth, "Exento", exempt)
+	}
 	pdf.SetFont("Helvetica", "B", 11)
 	writeMoneyRow(pdf, tr, contentWidth, "Total", total)
 	if display.IsTransparencyLegendType(receipt.ReceiptType) {
@@ -173,13 +174,14 @@ func receiptNumberDisplay(receipt database.FiscalReceipt, settings database.Busi
 }
 
 // issueDateDisplay formats the receipt issue date (DD/MM/YYYY). Falls back to the
-// created timestamp when IssuedAt is nil.
+// created timestamp when IssuedAt is nil. Both are UTC instants; an Argentine
+// document carries the Argentine civil date, like its QR.
 func issueDateDisplay(receipt database.FiscalReceipt) string {
 	if receipt.IssuedAt != nil && !receipt.IssuedAt.IsZero() {
-		return receipt.IssuedAt.Format("02/01/2006")
+		return receipt.IssuedAt.In(display.ArgentinaLocation).Format("02/01/2006")
 	}
 	if !receipt.CreatedAt.IsZero() {
-		return receipt.CreatedAt.Format("02/01/2006")
+		return receipt.CreatedAt.In(display.ArgentinaLocation).Format("02/01/2006")
 	}
 	return "—"
 }
@@ -192,14 +194,18 @@ func caeExpiryDisplay(receipt database.FiscalReceipt) string {
 	return "—"
 }
 
-// receiptAmounts derives Neto, IVA and Total (in cents) from the stored
-// VAT-inclusive total. factura_c and nota de crédito C are IVA-exento (0% rate →
-// full amount is Neto). The stored cents value is never mutated.
-func receiptAmounts(receipt database.FiscalReceipt) (netCents, vatCents, totalCents int64) {
+// receiptAmounts returns the split declared to the tax authority. Receipts
+// issued before it was stored derive Neto and IVA from the VAT-inclusive total;
+// factura_c and nota de crédito C are IVA-exento (0% rate → full amount is
+// Neto). The stored cents value is never mutated.
+func receiptAmounts(receipt database.FiscalReceipt) (netCents, vatCents, exemptCents, totalCents int64) {
 	totalCents = receipt.TotalAmountCents
+	if split := display.StoredDeclaredSplit(receipt.RawRequest, totalCents); split != nil {
+		return split.NetCents, split.VATCents, split.ExemptCents, totalCents
+	}
 	rate := vatRateForReceiptType(receipt.ReceiptType)
 	netCents, vatCents = SplitInclusiveVAT(totalCents, rate)
-	return netCents, vatCents, totalCents
+	return netCents, vatCents, 0, totalCents
 }
 
 // vatRateForReceiptType delegates to the shared display package.

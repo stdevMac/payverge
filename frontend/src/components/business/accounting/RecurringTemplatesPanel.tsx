@@ -8,6 +8,8 @@ import {
   type RecurringTemplate,
   type RecurringTemplateInput,
 } from "@/api/accounting";
+import type { Locale } from "@/i18n/localeRegistry";
+import { formatDay } from "./format";
 import {
   accountingPrimaryButtonClass,
   accountingSecondaryButtonClass,
@@ -29,12 +31,15 @@ const blankFields = (): LedgerEntryFieldValues => ({
 export default function RecurringTemplatesPanel({
   businessId,
   t,
-  currency = "USD",
+  currency,
+  locale,
   canWrite = true,
 }: {
   businessId: string;
   t: (key: string, params?: Record<string, string | number>) => string;
-  currency?: string;
+  /** Shown next to the amount. The server books in the venue's currency. */
+  currency: string;
+  locale: Locale;
   /** financial:write. When false the list is read-only. */
   canWrite?: boolean;
 }) {
@@ -86,7 +91,6 @@ export default function RecurringTemplatesPanel({
         entry_type: fields.entryType,
         category: fields.category.trim(),
         amount: n,
-        currency,
         description: fields.description.trim(),
         notes: fields.notes.trim() || undefined,
         reference: fields.reference.trim() || undefined,
@@ -262,7 +266,13 @@ export default function RecurringTemplatesPanel({
                       {r.description}
                     </span>
                     <span className="ml-2 text-ink-500">
-                      {r.cadence} · next {r.next_run_on}
+                      {r.cadence === "weekly"
+                        ? t("entryForm.cadenceWeekly")
+                        : t("entryForm.cadenceMonthly")}
+                      {" · "}
+                      {t("recurring.nextOn", {
+                        date: formatDay(r.next_run_on, locale),
+                      })}
                     </span>
                     {r.needs_attention ? (
                       <span className="ml-2 text-amber-700">

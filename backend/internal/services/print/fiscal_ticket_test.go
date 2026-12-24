@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 )
 
@@ -79,6 +80,19 @@ func TestBuildReceiptInputAttachesAuthorizedFiscalReceipt(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(in.Fiscal.QRDataURI), "data:image/png;base64,") {
 		t.Errorf("QRDataURI = %q", in.Fiscal.QRDataURI)
+	}
+
+	// A receipt that stored what it declared prints that tax, not 21%.
+	if err := db.Model(&database.FiscalReceipt{BusinessID: business.ID}).Where("bill_id = ?", bill.ID).
+		Updates(&database.FiscalReceipt{RawRequest: display.DeclaredSplit{VATRate: 10.5, NetCents: 100000, VATCents: 10500, ExemptCents: 10500}.RawRequest()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	in, err = buildReceiptInputFromBill(context.Background(), db, bill.ID, business.ID, "es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Fiscal.IVAContained != "ARS 105,00" {
+		t.Errorf("IVAContained = %q, want the declared tax", in.Fiscal.IVAContained)
 	}
 }
 

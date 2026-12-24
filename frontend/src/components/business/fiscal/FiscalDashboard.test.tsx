@@ -827,6 +827,26 @@ describe("FiscalDashboard", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("says that a bill is not fully paid when that is why nothing was queued", async () => {
+    const user = userEvent.setup();
+    (fiscalApi.getSettings as jest.Mock).mockResolvedValue(settings());
+    (fiscalApi.listReceipts as jest.Mock).mockResolvedValue([]);
+    (fiscalApi.issueReceipt as jest.Mock).mockRejectedValueOnce(
+      sanitizedApiError(400, {
+        error: "Only fully paid bills can be invoiced.",
+        code: "fiscal_bill_not_paid",
+      }),
+    );
+
+    render(<FiscalDashboard businessId={42} />);
+
+    await user.type(await screen.findByLabelText("Bill ID to issue"), "1704");
+    await user.click(screen.getByRole("button", { name: "Issue invoice" }));
+    expect(
+      await screen.findByText("fiscal.history.issue.notPaid"),
+    ).toBeInTheDocument();
+  });
+
   it("hides the manual issue form when mode is off", async () => {
     (fiscalApi.getSettings as jest.Mock).mockResolvedValue(
       settings({ mode: "off" }),
@@ -1100,6 +1120,8 @@ describe("FiscalDashboard", () => {
         42,
         5,
         "Order cancelled",
+        undefined,
+        expect.stringMatching(/^[0-9a-f-]{36}$/),
       );
     });
     expect(screen.getByText("Credit note queued")).toBeInTheDocument();

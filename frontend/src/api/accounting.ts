@@ -174,6 +174,9 @@ export interface UnpaidBillsPage {
   page: number;
   page_size: number;
   total_pages: number;
+  /** Unpaid bills created before the range: counted here, not listed. */
+  carried_over?: number;
+  carried_over_amount?: number;
 }
 
 /** Nested staff actor when the backend preloads created_by_staff / voided_by_staff. */
@@ -520,6 +523,8 @@ export const accountingApi = {
       page: data.page ?? 1,
       page_size: data.page_size ?? params.page_size ?? 20,
       total_pages: data.total_pages ?? 0,
+      carried_over: data.carried_over ?? 0,
+      carried_over_amount: data.carried_over_amount ?? 0,
     };
   },
 
