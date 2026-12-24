@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Schedule is a per-business weekly schedule. Exactly one row per
@@ -316,7 +317,10 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		// Get-or-create the destination draft inside the tx so the copy is atomic.
-		found, derr := findScheduleForWeek(tx, businessID, toWeek, false)
+		// The row lock makes a publish or a second copy of the same week wait, so
+		// neither its status nor its filled days can change under this copy.
+		locked := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Session(&gorm.Session{})
+		found, derr := findScheduleForWeek(locked, businessID, toWeek, false)
 		if derr != nil {
 			return derr
 		}
