@@ -27,6 +27,7 @@ export type OperationalAlertResourceType =
   | "delivery"
   | "payment"
   | "alternative_payment"
+  | "payment_refund"
   | "table"
   | "ai_conversation"
   | "report_delivery"
