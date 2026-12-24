@@ -127,7 +127,8 @@ Media URLs are written into database rows as a relative `/media/<key>`, so
 photos keep working when the install moves to another domain. Releases up to
 1.1.0 stored `${PUBLIC_URL}/media/<key>` instead. On every start the backend
 looks for such URLs, on any host, and makes them relative when the file exists
-in its own public store. It never changes other URLs. If photos still point at
+in its own public store. It never changes other URLs, nor any URL under the
+configured `S3_PUBLIC_BASE_URL`. If photos still point at
 an old domain after an upgrade, check that the uploads were moved too, then
 restart the backend and look for `Storage:` lines in its log.
 

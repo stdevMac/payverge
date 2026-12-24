@@ -37,8 +37,25 @@ func TestRelativizeMediaURLs(t *testing.T) {
 		`{"text":"see https://old.test` + own + `"}`: `{"text":"see https://old.test` + own + `"}`,
 		"": "",
 	} {
-		require.Equal(t, want, relativizeMediaURLs(in, isOwned), in)
+		require.Equal(t, want, relativizeMediaURLs(in, "", isOwned), in)
 	}
+}
+
+// S3_PUBLIC_BASE_URL may end in "/media" (path-style bucket named media, or a
+// CDN path). Its URLs are current and must keep bypassing the backend.
+func TestRelativizeOwnMediaURLsKeepsTheConfiguredCDN(t *testing.T) {
+	gdb := openOwnMediaSQLite(t)
+	const cdn = "https://minio.test/media/" + ownMediaTestKey
+	const old = "https://old.test/media/" + ownMediaTestKey
+	require.NoError(t, gdb.Exec("INSERT INTO businesses (id, logo, banner_images) VALUES (1, ?, ?)", cdn, `["`+cdn+`","`+old+`"]`).Error)
+
+	changed, err := RelativizeOwnMediaURLs(context.Background(), gdb, "https://minio.test/media/", ownMediaTestLookup)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, changed)
+	var row struct{ Logo, BannerImages string }
+	require.NoError(t, gdb.Table("businesses").Where("id = 1").Scan(&row).Error)
+	require.Equal(t, cdn, row.Logo)
+	require.Equal(t, `["`+cdn+`","/media/`+ownMediaTestKey+`"]`, row.BannerImages)
 }
 
 // assertRelativizesEveryColumn runs the repair over one row per column. newRow
@@ -50,7 +67,7 @@ func assertRelativizesEveryColumn(t *testing.T, gdb *gorm.DB, newRow func(col ow
 		value := fmt.Sprintf(`["https://old.test/media/%s", "https://cdn.other.com/media/photo.png"]`, ownMediaTestKey)
 		ids[col.table+"."+col.column] = newRow(col, value)
 	}
-	changed, err := RelativizeOwnMediaURLs(context.Background(), gdb, ownMediaTestLookup)
+	changed, err := RelativizeOwnMediaURLs(context.Background(), gdb, "", ownMediaTestLookup)
 	require.NoError(t, err)
 	require.EqualValues(t, len(ownMediaColumns), changed)
 	for _, col := range ownMediaColumns {
@@ -59,7 +76,7 @@ func assertRelativizesEveryColumn(t *testing.T, gdb *gorm.DB, newRow func(col ow
 			Where("id = ?", ids[col.table+"."+col.column]).Scan(&got).Error)
 		require.JSONEq(t, fmt.Sprintf(`["/media/%s", "https://cdn.other.com/media/photo.png"]`, ownMediaTestKey), got, "%s.%s", col.table, col.column)
 	}
-	changed, err = RelativizeOwnMediaURLs(context.Background(), gdb, ownMediaTestLookup)
+	changed, err = RelativizeOwnMediaURLs(context.Background(), gdb, "", ownMediaTestLookup)
 	require.NoError(t, err)
 	require.Zero(t, changed, "a second run finds nothing")
 }
@@ -101,7 +118,7 @@ func TestRelativizeOwnMediaURLsPagesAndSkipsUnknownKeys(t *testing.T) {
 	require.NoError(t, gdb.Exec("INSERT INTO bundles (id, image) VALUES (1, ?)", missing).Error)
 
 	lookupErr := errors.New("bucket unreachable")
-	changed, err := RelativizeOwnMediaURLs(context.Background(), gdb, func(ctx context.Context, key string) (bool, error) {
+	changed, err := RelativizeOwnMediaURLs(context.Background(), gdb, "", func(ctx context.Context, key string) (bool, error) {
 		if key != ownMediaTestKey {
 			return true, lookupErr
 		}

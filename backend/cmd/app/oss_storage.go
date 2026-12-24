@@ -63,13 +63,14 @@ func ownMediaKeyExists(ctx context.Context, key string) (bool, error) {
 // startOwnMediaURLRepair makes image URLs stored with an earlier domain
 // relative again, in the background. It runs on every start: a domain change or
 // a restored backup always comes with one, and with nothing to do it is a few
-// filtered scans of small tables. It must be called after initObjectStorage.
-func startOwnMediaURLRepair() {
+// filtered scans of small tables. URLs under cdnBase (S3_PUBLIC_BASE_URL) are
+// current and stay. It must be called after initObjectStorage.
+func startOwnMediaURLRepair(cdnBase string) {
 	if s3.PublicStore() == nil {
 		return
 	}
 	logger.SafeGo(func() {
-		changed, err := database.RelativizeOwnMediaURLs(context.Background(), database.GetDB(), ownMediaKeyExists)
+		changed, err := database.RelativizeOwnMediaURLs(context.Background(), database.GetDB(), cdnBase, ownMediaKeyExists)
 		if err != nil {
 			logger.Logger.Warnf("Storage: some stored image URLs could not be checked for an old domain; the next start tries again: %v", err)
 		}

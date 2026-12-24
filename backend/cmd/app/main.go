@@ -1447,7 +1447,7 @@ func main() {
 	// Object storage (STORAGE_DRIVER=local|s3, default local; see oss_storage.go).
 	// Env-resolved values: compose does not pass secrets on argv (SEC-1).
 	initObjectStorage(productionMode, s3.S3Settings{Bucket: s3BucketResolved, AccessKey: awsAccessKeyResolved, SecretKey: awsSecretKeyResolved, Region: *awsRegion, Endpoint: s3EndpointResolved, PublicBaseURL: s3PublicBaseURLResolved, ProtectedBucket: s3ProtectedBucketResolved, ProtectedAccessKey: awsProtectedAccessKeyResolved, ProtectedSecretKey: awsProtectedSecretKeyResolved, ProtectedEndpoint: s3ProtectedEndpointResolved, ProtectedBaseURL: *s3ProtectedBaseURL})
-	startOwnMediaURLRepair()
+	startOwnMediaURLRepair(s3PublicBaseURLResolved)
 	startDemoStartupEnsure(adminDemoService, demoPlan, bootstrapAdminID)
 	// Initialize the metrics
 	metrics.Init()
