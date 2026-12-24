@@ -30,6 +30,13 @@ type menuPerfDish struct {
 type menuPerformanceSnapshot struct {
 	Dishes       []menuPerfDish
 	SiblingNotes []string
+	// Currency is the ISO code of every amount above.
+	Currency string
+}
+
+// money labels an amount in the venue's own currency (#870).
+func (s menuPerformanceSnapshot) money(amount float64) string {
+	return director_tools.MoneyLabel(s.Currency, amount)
 }
 
 func (s menuPerformanceSnapshot) usable() bool {
@@ -171,13 +178,21 @@ func directorWantsMarginPreview(question string) bool {
 	return false
 }
 
+// An amount counts only with its currency: "$", "€", "eur", "c$"…
+const directorMoneyMarkRe = `\s+(?:[a-z]{0,2}\p{Sc}|[a-z]{3}\b)\s?-?\d`
+
+var (
+	directorCurrentMarginAmountRe = regexp.MustCompile(`(?:current margin|margen actual)` + directorMoneyMarkRe)
+	directorNewMarginAmountRe     = regexp.MustCompile(`(?:new margin|margen nuevo)` + directorMoneyMarkRe)
+)
+
 func directorHasNewMarginDollars(resp DirectorStructuredResponse, question string) bool {
 	if directorLooksLikeInsufficientData(resp) {
 		return false
 	}
 	blob := strings.ToLower(directorProseBlob(resp))
-	hasCurrent := strings.Contains(blob, "current margin $") || strings.Contains(blob, "margen actual $")
-	hasNew := strings.Contains(blob, "new margin $") || strings.Contains(blob, "margen nuevo $")
+	hasCurrent := directorCurrentMarginAmountRe.MatchString(blob)
+	hasNew := directorNewMarginAmountRe.MatchString(blob)
 	hasFood := (strings.Contains(blob, "food cost") || strings.Contains(blob, "costo de insumos")) && strings.Contains(blob, "%")
 	if hasCurrent && hasNew && hasFood {
 		return true
@@ -335,6 +350,8 @@ func (s *DirectorConsoleService) collectMenuPerformance(ctx context.Context, bus
 		}
 		if biz, err := s.db.GetBusinessByID(businessID); err == nil {
 			env.Location = database.ResolveBusinessLocation(biz)
+			env.Currency = database.BusinessBillingCurrency(biz)
+			snap.Currency = env.Currency
 		}
 		mergeToolItems := func(items []map[string]any, sold bool, costed bool) {
 			for _, row := range items {
@@ -430,6 +447,7 @@ func (s menuPerformanceSnapshot) hasSales() bool {
 }
 
 func (s menuPerformanceSnapshot) operatorProse(locale string) string {
+	money := s.money
 	var b strings.Builder
 	if directorUsesSpanishCopy(locale) {
 		b.WriteString("Carta (precio vs costo de plato): ")
@@ -440,14 +458,14 @@ func (s menuPerformanceSnapshot) operatorProse(locale string) string {
 	for _, d := range s.Dishes {
 		if !d.HasCost {
 			if d.Price > 0 {
-				parts = append(parts, fmt.Sprintf("%s $%.2f", d.Name, d.Price))
+				parts = append(parts, fmt.Sprintf("%s %s", d.Name, money(d.Price)))
 			} else {
 				parts = append(parts, d.Name)
 			}
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s $%.2f price, $%.2f plate cost, $%.2f margin",
-			d.Name, d.Price, d.PlateCost, d.MarginDollars))
+		parts = append(parts, fmt.Sprintf("%s %s price, %s plate cost, %s margin",
+			d.Name, money(d.Price), money(d.PlateCost), money(d.MarginDollars)))
 	}
 	b.WriteString(strings.Join(parts, "; "))
 	if s.hasSales() {
@@ -455,7 +473,7 @@ func (s menuPerformanceSnapshot) operatorProse(locale string) string {
 		sold := make([]string, 0)
 		for _, d := range s.Dishes {
 			if d.HasSales && d.Units > 0 {
-				sold = append(sold, fmt.Sprintf("%s %d sold, $%.2f", d.Name, d.Units, d.Revenue))
+				sold = append(sold, fmt.Sprintf("%s %d sold, %s", d.Name, d.Units, money(d.Revenue)))
 			}
 		}
 		b.WriteString(strings.Join(sold, "; "))
@@ -554,6 +572,7 @@ func (s *DirectorConsoleService) groundMenuPerformanceIfNeeded(question, locale 
 }
 
 func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, locale string, question string, snap menuPerformanceSnapshot) DirectorStructuredResponse {
+	money := snap.money
 	intent := directorMenuPerformanceIntent(question)
 	link := buildTabDeepLink(fmt.Sprintf("%d", businessID), "menu")
 
@@ -590,25 +609,25 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 	}
 	previewDishes := selectMenuPerfPreviewDishes(snap)
 	previewBump := directorPreviewBump(question)
-	previewSummary, previewEvidence := marginPreviewLines(previewDishes, previewBump, directorUsesSpanishCopy(locale))
+	previewSummary, previewEvidence := marginPreviewLines(money, previewDishes, previewBump, directorUsesSpanishCopy(locale))
 	if intent == "margin_preview" && len(previewEvidence) > 0 {
 		evidence = append(evidence, previewEvidence...)
 	} else {
 		for _, d := range costed {
 			if directorUsesSpanishCopy(locale) {
-				evidence = append(evidence, fmt.Sprintf("%s: precio $%.2f, costo de plato $%.2f, margen $%.2f.",
-					d.Name, d.Price, d.PlateCost, d.MarginDollars))
+				evidence = append(evidence, fmt.Sprintf("%s: precio %s, costo de plato %s, margen %s.",
+					d.Name, money(d.Price), money(d.PlateCost), money(d.MarginDollars)))
 			} else {
-				evidence = append(evidence, fmt.Sprintf("%s: $%.2f price, $%.2f plate cost, $%.2f margin.",
-					d.Name, d.Price, d.PlateCost, d.MarginDollars))
+				evidence = append(evidence, fmt.Sprintf("%s: %s price, %s plate cost, %s margin.",
+					d.Name, money(d.Price), money(d.PlateCost), money(d.MarginDollars)))
 			}
 		}
 	}
 	for _, d := range sold {
 		if directorUsesSpanishCopy(locale) {
-			evidence = append(evidence, fmt.Sprintf("%s: %d vendidos, $%.2f.", d.Name, d.Units, d.Revenue))
+			evidence = append(evidence, fmt.Sprintf("%s: %d vendidos, %s.", d.Name, d.Units, money(d.Revenue)))
 		} else {
-			evidence = append(evidence, fmt.Sprintf("%s: %d sold, $%.2f.", d.Name, d.Units, d.Revenue))
+			evidence = append(evidence, fmt.Sprintf("%s: %d sold, %s.", d.Name, d.Units, money(d.Revenue)))
 		}
 	}
 	if len(evidence) == 0 {
@@ -655,8 +674,8 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 		case "margin":
 			if thinName != "" && len(costed) > 0 {
 				d := costed[0]
-				summary = fmt.Sprintf("El margen más delgado en la carta es %s: $%.2f de margen sobre un precio de $%.2f (costo de plato $%.2f).",
-					d.Name, d.MarginDollars, d.Price, d.PlateCost)
+				summary = fmt.Sprintf("El margen más delgado en la carta es %s: %s de margen sobre un precio de %s (costo de plato %s).",
+					d.Name, money(d.MarginDollars), money(d.Price), money(d.PlateCost))
 			} else {
 				summary = "Puedo comparar márgenes con el precio y el costo de plato de la carta, sin inventar unidades vendidas."
 			}
@@ -664,7 +683,7 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 		case "slow":
 			summary = "No voy a tratar una semana sin mezcla de ventas como que la carta está parada."
 			if len(costed) > 0 {
-				summary += " " + formatLiveCardClause(costed, true)
+				summary += " " + formatLiveCardClause(money, costed, true)
 			}
 			diagnosis = "Si la mezcla de esta semana aún no está, eso no significa que esos platos no se vendan. La carta sigue en vivo."
 		default:
@@ -673,7 +692,7 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 			} else {
 				summary = "Hay platos en la carta para analizar; no voy a decir que no hay más vendidos."
 			}
-			diagnosis = "Una conversación previa o la carta ya nombran platos. No trato una semana en $0 como 'no hay datos'."
+			diagnosis = "Una conversación previa o la carta ya nombran platos. No trato una semana sin ventas como 'no hay datos'."
 		}
 		if impact == "" {
 			impact = "Con precio y costo de plato se puede decidir qué proteger, subir de precio o empujar hoy."
@@ -698,8 +717,8 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 		case "margin":
 			if thinName != "" && len(costed) > 0 {
 				d := costed[0]
-				summary = fmt.Sprintf("The thinnest menu-card margin is %s: $%.2f margin on a $%.2f price ($%.2f plate cost).",
-					d.Name, d.MarginDollars, d.Price, d.PlateCost)
+				summary = fmt.Sprintf("The thinnest menu-card margin is %s: %s margin on a %s price (%s plate cost).",
+					d.Name, money(d.MarginDollars), money(d.Price), money(d.PlateCost))
 			} else {
 				summary = "I can compare margins from menu price versus plate cost without inventing units sold."
 			}
@@ -707,7 +726,7 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 		case "slow":
 			summary = "I will not treat a missing weekly mix as proof live dishes are not selling."
 			if len(costed) > 0 {
-				summary += " " + formatLiveCardClause(costed, false)
+				summary += " " + formatLiveCardClause(money, costed, false)
 			}
 			diagnosis = "A missing weekly mix is not proof those dishes are not selling. The menu is live."
 		default:
@@ -716,7 +735,7 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 			} else {
 				summary = "The menu has dishes I can analyze; I will not say there are no best sellers."
 			}
-			diagnosis = "A prior conversation or the menu card already names dishes. I am not treating a $0 week as 'no data'."
+			diagnosis = "A prior conversation or the menu card already names dishes. I am not treating a week without sales as 'no data'."
 		}
 		if impact == "" {
 			impact = "Price and plate cost are enough to decide what to protect, reprice, or push tonight."
@@ -784,7 +803,7 @@ func selectMenuPerfPreviewDishes(snap menuPerformanceSnapshot) []menuPerfDish {
 	return out
 }
 
-func marginPreviewLines(costed []menuPerfDish, bump float64, spanish bool) (summary string, evidence []string) {
+func marginPreviewLines(money func(float64) string, costed []menuPerfDish, bump float64, spanish bool) (summary string, evidence []string) {
 	n := len(costed)
 	if n > 2 {
 		n = 2
@@ -806,15 +825,15 @@ func marginPreviewLines(costed []menuPerfDish, bump float64, spanish bool) (summ
 			newFood = (d.PlateCost / newPrice) * 100
 		}
 		if spanish {
-			parts = append(parts, fmt.Sprintf("%s margen actual $%.2f (costo de insumos %.1f%%), margen nuevo $%.2f (costo de insumos %.1f%%) en una vista previa de $%.2f a $%.2f — solo vista previa, no se encoló nada",
-				d.Name, d.MarginDollars, curFood, newM, newFood, bump, newPrice))
-			evidence = append(evidence, fmt.Sprintf("%s: precio $%.2f, costo de plato $%.2f, margen actual $%.2f, costo de insumos %.1f%%, precio de vista previa $%.2f, margen nuevo $%.2f, costo de insumos %.1f%%. Solo vista previa, no se encoló nada.",
-				d.Name, d.Price, d.PlateCost, d.MarginDollars, curFood, newPrice, newM, newFood))
+			parts = append(parts, fmt.Sprintf("%s margen actual %s (costo de insumos %.1f%%), margen nuevo %s (costo de insumos %.1f%%) en una vista previa de %s a %s — solo vista previa, no se encoló nada",
+				d.Name, money(d.MarginDollars), curFood, money(newM), newFood, money(bump), money(newPrice)))
+			evidence = append(evidence, fmt.Sprintf("%s: precio %s, costo de plato %s, margen actual %s, costo de insumos %.1f%%, precio de vista previa %s, margen nuevo %s, costo de insumos %.1f%%. Solo vista previa, no se encoló nada.",
+				d.Name, money(d.Price), money(d.PlateCost), money(d.MarginDollars), curFood, money(newPrice), money(newM), newFood))
 		} else {
-			parts = append(parts, fmt.Sprintf("%s current margin $%.2f (food cost %.1f%%), new margin $%.2f (food cost %.1f%%) in a $%.2f preview to $%.2f — preview only, nothing is queued",
-				d.Name, d.MarginDollars, curFood, newM, newFood, bump, newPrice))
-			evidence = append(evidence, fmt.Sprintf("%s: $%.2f price, $%.2f plate cost, current margin $%.2f, food cost %.1f%%, preview price $%.2f, new margin $%.2f, food cost %.1f%%. Preview only, nothing is queued.",
-				d.Name, d.Price, d.PlateCost, d.MarginDollars, curFood, newPrice, newM, newFood))
+			parts = append(parts, fmt.Sprintf("%s current margin %s (food cost %.1f%%), new margin %s (food cost %.1f%%) in a %s preview to %s — preview only, nothing is queued",
+				d.Name, money(d.MarginDollars), curFood, money(newM), newFood, money(bump), money(newPrice)))
+			evidence = append(evidence, fmt.Sprintf("%s: %s price, %s plate cost, current margin %s, food cost %.1f%%, preview price %s, new margin %s, food cost %.1f%%. Preview only, nothing is queued.",
+				d.Name, money(d.Price), money(d.PlateCost), money(d.MarginDollars), curFood, money(newPrice), money(newM), newFood))
 		}
 	}
 	if spanish {
@@ -831,16 +850,16 @@ func marginPreviewLines(costed []menuPerfDish, bump float64, spanish bool) (summ
 		costed[0].Name, costed[1].Name, strings.Join(parts, ". ")), evidence
 }
 
-func formatLiveCardClause(costed []menuPerfDish, spanish bool) string {
+func formatLiveCardClause(money func(float64) string, costed []menuPerfDish, spanish bool) string {
 	parts := make([]string, 0, len(costed))
 	for i, d := range costed {
 		if i >= 3 {
 			break
 		}
 		if spanish {
-			parts = append(parts, fmt.Sprintf("%s ($%.2f, costo $%.2f)", d.Name, d.Price, d.PlateCost))
+			parts = append(parts, fmt.Sprintf("%s (%s, costo %s)", d.Name, money(d.Price), money(d.PlateCost)))
 		} else {
-			parts = append(parts, fmt.Sprintf("%s ($%.2f, plate cost $%.2f)", d.Name, d.Price, d.PlateCost))
+			parts = append(parts, fmt.Sprintf("%s (%s, plate cost %s)", d.Name, money(d.Price), money(d.PlateCost)))
 		}
 	}
 	if spanish {

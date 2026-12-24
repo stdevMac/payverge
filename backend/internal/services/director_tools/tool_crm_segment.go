@@ -148,8 +148,8 @@ func (t *CRMSegmentTool) Run(_ context.Context, args map[string]any, env ToolEnv
 			data["last_visit_median_days_ago"] = medianDaysAgo
 		}
 		summary = fmt.Sprintf(
-			"%s segment: %d customers, avg spend $%s",
-			humanLabelForFilter(filter), size, humanizeMoney(avgSpend),
+			"%s segment: %d customers, avg spend %s",
+			humanLabelForFilter(filter), size, env.money(avgSpend),
 		)
 	} else {
 		data["no_data_reason"] = fmt.Sprintf(

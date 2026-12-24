@@ -964,7 +964,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 	payload.Business.ID = req.BusinessID
 	payload.Business.Name = business.Name
 	payload.Business.Timezone = business.Timezone
-	payload.Business.Currency = deliveryDisplayCurrency(business)
+	payload.Business.Currency = database.BusinessBillingCurrency(business)
 	payload.Business.AssistantName = SanitizePromptField(business.AiSettings.AiName, 40)
 	if payload.Business.AssistantName == "" {
 		payload.Business.AssistantName = "Sage"
@@ -1037,7 +1037,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		deliveryDB = s.db.GetGorm()
 	}
 	payload.Delivery = loadDirectorDeliveryConfig(deliveryDB, req.BusinessID)
-	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, deliveryDisplayCurrency(business))
+	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, database.BusinessBillingCurrency(business))
 
 	// #902: the venue clock. Today's rows only — one indexed read on
 	// (business_id, day_of_week), not the whole week — and the weekday is taken
@@ -1081,6 +1081,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		DB:         s.db,
 		Analytics:  s.analytics,
 		Location:   loc,
+		Currency:   payload.Business.Currency,
 	}
 	if floor, ferr := (&director_tools.LiveFloorTool{}).Run(context.Background(), nil, toolEnv); ferr == nil {
 		payload.LiveOps = floor.Data
@@ -1522,6 +1523,7 @@ func (s *DirectorConsoleService) regenerateForLanguage(ctx context.Context, req 
 			BusinessID: req.BusinessID, ThreadID: thread.ID, Locale: req.Locale,
 			DB: s.db, Analytics: s.analytics, Location: database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
+			Currency:     database.BusinessBillingCurrency(business),
 		},
 		Model:               s.aiService.DirectorModel(),
 		MaxIterations:       defaultDirectorLoopMaxIterations,
@@ -1677,6 +1679,7 @@ func (s *DirectorConsoleService) runLoopOrFallback(ctx context.Context, req Dire
 			Analytics:    s.analytics,
 			Location:     database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
+			Currency:     database.BusinessBillingCurrency(business),
 		},
 		Model:               s.aiService.DirectorModel(),
 		MaxIterations:       defaultDirectorLoopMaxIterations,
@@ -1855,13 +1858,15 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 			openTotal = directorAsFloat(payload.LiveOps["open_checks_total"])
 		}
 	}
+	weeklyMoney := director_tools.MoneyLabel(directorPayloadCurrency(payload), weekly)
+	openMoney := director_tools.MoneyLabel(directorPayloadCurrency(payload), openTotal)
 	if directorUsesSpanishCopy(locale) {
 		response := DirectorStructuredResponse{
 			Summary:   "Aquí tienes un plan práctico para impulsar crecimiento y estabilidad operativa.",
-			Diagnosis: fmt.Sprintf("Esta semana hay $%.2f en %d transacciones. Cuentas abiertas: %d por $%.2f.", weekly, tx, openChecks, openTotal),
+			Diagnosis: fmt.Sprintf("Esta semana hay %s en %d transacciones. Cuentas abiertas: %d por %s.", weeklyMoney, tx, openChecks, openMoney),
 			Evidence: []string{
-				fmt.Sprintf("Ingresos de la semana: $%.2f en %d transacciones.", weekly, tx),
-				fmt.Sprintf("Cuentas abiertas ahora: %d por $%.2f.", openChecks, openTotal),
+				fmt.Sprintf("Ingresos de la semana: %s en %d transacciones.", weeklyMoney, tx),
+				fmt.Sprintf("Cuentas abiertas ahora: %d por %s.", openChecks, openMoney),
 			},
 			ActionPlan: []DirectorAction{
 				{
@@ -1895,10 +1900,10 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 
 	return DirectorStructuredResponse{
 		Summary:   "Here is a practical plan to improve growth and operational consistency.",
-		Diagnosis: fmt.Sprintf("This week: $%.2f across %d transactions. Open checks: %d totaling $%.2f.", weekly, tx, openChecks, openTotal),
+		Diagnosis: fmt.Sprintf("This week: %s across %d transactions. Open checks: %d totaling %s.", weeklyMoney, tx, openChecks, openMoney),
 		Evidence: []string{
-			fmt.Sprintf("This week's recognized revenue is $%.2f across %d transactions.", weekly, tx),
-			fmt.Sprintf("Open checks right now: %d totaling $%.2f.", openChecks, openTotal),
+			fmt.Sprintf("This week's recognized revenue is %s across %d transactions.", weeklyMoney, tx),
+			fmt.Sprintf("Open checks right now: %d totaling %s.", openChecks, openMoney),
 		},
 		ActionPlan: []DirectorAction{
 			{

@@ -24,6 +24,9 @@ type ToolEnv struct {
 	// analytics align to the business's local calendar instead of the server
 	// clock. Nil is treated as UTC by the analytics service.
 	Location *time.Location
+	// Currency is the ISO code the venue's stored amounts are in. Empty reads as
+	// USD.
+	Currency string
 	// FreezeWrites is set when the operator explicitly said not to change
 	// anything (preview only / "no cambies nada" / "do not apply"). Proposal
 	// tools still return a dry-run diff but must not persist a queued apply.

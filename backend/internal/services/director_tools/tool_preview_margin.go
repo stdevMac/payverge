@@ -114,11 +114,11 @@ func (t *PreviewMarginChangeTool) Run(ctx context.Context, args map[string]any, 
 		row := marginPreviewRow(d, bump)
 		rows = append(rows, row)
 		if known, _ := row["unit_cost_known"].(bool); known {
-			parts = append(parts, fmt.Sprintf("%s current margin $%s, new margin $%s",
-				d.Name, humanizeMoney(anyFloat(row["current_margin"])), humanizeMoney(anyFloat(row["new_margin"]))))
+			parts = append(parts, fmt.Sprintf("%s current margin %s, new margin %s",
+				d.Name, env.money(anyFloat(row["current_margin"])), env.money(anyFloat(row["new_margin"]))))
 		} else {
-			parts = append(parts, fmt.Sprintf("%s $%s → $%s (plate cost not on file)",
-				d.Name, humanizeMoney(d.Price), humanizeMoney(d.Price+bump)))
+			parts = append(parts, fmt.Sprintf("%s %s → %s (plate cost not on file)",
+				d.Name, env.money(d.Price), env.money(d.Price+bump)))
 		}
 	}
 

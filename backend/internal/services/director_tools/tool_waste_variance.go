@@ -145,7 +145,7 @@ func (t *WasteVarianceTool) Run(_ context.Context, args map[string]any, env Tool
 	}
 
 	return ToolResult{
-		Summary: fmt.Sprintf("$%.2f tracked loss; %d ingredients with variance", report.TrackedLossCost, len(report.Ingredients)),
+		Summary: fmt.Sprintf("%s tracked loss; %d ingredients with variance", env.money(report.TrackedLossCost), len(report.Ingredients)),
 		Data: map[string]any{
 			"period":                 period,
 			"tracked_loss_cost":      report.TrackedLossCost,

@@ -87,7 +87,7 @@ func (t *ProposePriceChangeTool) Run(_ context.Context, args map[string]any, env
 	desc := director_actions.PriceChangeDescription(preview)
 	margin := priceChangeMarginData(env, params.Scope, preview)
 	if m, ok := margin["proposed_margin"].(float64); ok {
-		title = title + fmt.Sprintf(". New margin $%s", humanizeMoney(m))
+		title = title + ". New margin " + MoneyLabel(currency, m)
 	}
 	data := map[string]any{
 		"kind":               string(director_actions.KindAdjustPrices),
