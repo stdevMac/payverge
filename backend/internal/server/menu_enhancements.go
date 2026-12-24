@@ -373,6 +373,23 @@ func validateBundleItemsWithTotal(businessID uint, refs []database.BundleItemRef
 	return normalized, regularTotal, nil
 }
 
+// sameBundleItems reports whether the stored lines are the same dishes and
+// quantities as refs. The stored lines are normalized first: replacing the
+// outdated id of a recreated dish is not a change the operator made.
+func sameBundleItems(businessID uint, stored string, refs []database.BundleItemRef) bool {
+	storedRefs, err := parseBundleItems(json.RawMessage(stored))
+	if err != nil {
+		return false
+	}
+	storedRefs, _, err = validateBundleItemsWithTotal(businessID, storedRefs)
+	if err != nil {
+		return false
+	}
+	return slices.EqualFunc(storedRefs, refs, func(a, b database.BundleItemRef) bool {
+		return a.MenuItemID == b.MenuItemID && a.Quantity == b.Quantity
+	})
+}
+
 // invalidBundleItemError names a bundle component that is no longer on the menu.
 type invalidBundleItemError struct{ name string }
 
@@ -916,7 +933,7 @@ func UpdateBundle(c *gin.Context) {
 	// L3-18 / M5: reject anti-deals only when price or items change — description-only
 	// edits of legacy at/above-sum bundles must still save.
 	priceChanged := req.Price != existing.Price
-	itemsChanged := string(refsJSON) != existing.Items
+	itemsChanged := string(refsJSON) != existing.Items && !sameBundleItems(businessID, existing.Items, normalizedRefs)
 	if priceChanged || itemsChanged {
 		if err := rejectAntiDealBundlePrice(req.Price, regularTotal); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_anti_deal"})

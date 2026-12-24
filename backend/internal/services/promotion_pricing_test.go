@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -213,6 +214,54 @@ func TestApplyPromotionsToOrder_BundleFindsRecreatedDishByName(t *testing.T) {
 	}
 	if _, err := order(""); err == nil {
 		t.Fatal("an unknown id without a name must still be refused")
+	}
+}
+
+func TestResolveBundleDishIDs(t *testing.T) {
+	categories := []database.MenuCategory{{ID: "c", Items: []database.MenuItem{
+		{ID: "fries-new", Name: "Fries"}, {ID: "soup", Name: "Soup"},
+	}}}
+	bundles := []database.Bundle{
+		{ID: 1, Items: `[{"menu_item_id":"soup","name":"Fries","quantity":2}]`}, // a known id wins over the name
+		{ID: 2, Items: `[{"menu_item_id":"fries-old","name":" fries ","quantity":2}]`},
+		{ID: 3, Items: `[{"menu_item_id":"gone","name":"Gone","quantity":1}]`},
+		{ID: 4, Items: `["fries-old"]`},
+		{ID: 5, Items: `not json`},
+	}
+	before := append([]database.Bundle(nil), bundles...)
+	got := ResolveBundleDishIDs(categories, bundles)
+	for i := range bundles {
+		if bundles[i].Items != before[i].Items {
+			t.Fatalf("input bundle %d was changed", bundles[i].ID)
+		}
+		want := before[i].Items
+		if bundles[i].ID == 2 {
+			want = `[{"menu_item_id":"fries-new","name":" fries ","quantity":2}]`
+		}
+		if got[i].Items != want {
+			t.Fatalf("bundle %d: got %s, want %s", bundles[i].ID, got[i].Items, want)
+		}
+	}
+}
+
+// Runs once per pricing-cache miss and once per AI waiter message.
+func BenchmarkResolveBundleDishIDs(b *testing.B) {
+	items := make([]database.MenuItem, 150)
+	for i := range items {
+		items[i] = database.MenuItem{ID: fmt.Sprintf("dish-%d", i), Name: fmt.Sprintf("Dish %d", i)}
+	}
+	categories := []database.MenuCategory{{ID: "c", Items: items}}
+	for _, prefix := range []string{"dish", "old"} {
+		bundles := make([]database.Bundle, 10)
+		for i := range bundles {
+			bundles[i].Items = fmt.Sprintf(`[{"menu_item_id":"%s-%d","name":"Dish %d","quantity":1},{"menu_item_id":"dish-0","name":"Dish 0","quantity":1}]`, prefix, i, i)
+		}
+		b.Run(prefix, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				ResolveBundleDishIDs(categories, bundles)
+			}
+		})
 	}
 }
 

@@ -240,6 +240,69 @@ func TestBundleWrite_StoresTheNewIDOfARecreatedDish(t *testing.T) {
 	require.InDelta(t, 30, total, 0.001)
 }
 
+// A bundle priced at or above its dishes can still be switched off or renamed.
+// Storing the new id of a recreated dish does not count as changing its lines.
+func TestUpdateBundle_SwitchesOffWithARecreatedDish(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-off-recreated")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	line := func(id string, quantity int) map[string]any {
+		return map[string]any{"menu_item_id": id, "name": "Original Item", "quantity": quantity}
+	}
+
+	for _, tc := range []struct {
+		name             string
+		stored           string
+		price            float64
+		sent             []map[string]any
+		status, savedQty int
+	}{
+		{"old id", `[{"menu_item_id":"item-old","name":"Original Item","quantity":1}]`, 11,
+			[]map[string]any{line("item-old", 1)}, http.StatusOK, 1},
+		{"old and new line of one dish", `[{"menu_item_id":"item-old","name":"Original Item","quantity":1},{"menu_item_id":"item-new","name":"Original Item","quantity":1}]`, 21,
+			[]map[string]any{line("item-old", 1), line("item-new", 1)}, http.StatusOK, 2},
+		{"a changed quantity is still checked", `[{"menu_item_id":"item-old","name":"Original Item","quantity":3}]`, 21,
+			[]map[string]any{line("item-old", 2)}, http.StatusBadRequest, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bundle := database.Bundle{BusinessID: biz.ID, Name: "Combo", Price: tc.price, Currency: "USD", IsActive: true, Items: tc.stored}
+			require.NoError(t, database.CreateBundle(&bundle))
+			params := gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}, {Key: "bundleId", Value: fmt.Sprintf("%d", bundle.ID)}}
+			w := doJSON(t, http.MethodPut, "/bundles", params,
+				map[string]any{"name": "Combo", "price": tc.price, "items": tc.sent, "is_active": false}, UpdateBundle)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+			saved, err := database.GetBundleByID(bundle.ID)
+			require.NoError(t, err)
+			if tc.status != http.StatusOK {
+				require.True(t, saved.IsActive)
+				return
+			}
+			require.False(t, saved.IsActive)
+			require.JSONEq(t, fmt.Sprintf(`[{"menu_item_id":"item-new","name":"Original Item","quantity":%d}]`, tc.savedQty), saved.Items)
+		})
+	}
+}
+
+// A bundle saved before its dish was recreated reaches the venue page with the
+// current dish id, which is what the page and the cart look dishes up by.
+func TestGuestMenu_BundleCarriesTheCurrentDishID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	services.ResetPricingCache()
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-guest-recreated")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	require.NoError(t, database.CreateBundle(&database.Bundle{BusinessID: biz.ID, Name: "Combo", Price: 8, Currency: "USD", IsActive: true,
+		Items: `[{"menu_item_id":"item-old","name":"Original Item","quantity":1}]`}))
+
+	_, _, _, bundles, err := menuDataForBusiness(biz.ID)
+	require.NoError(t, err)
+	require.Len(t, bundles, 1)
+	require.JSONEq(t, `[{"menu_item_id":"item-new","name":"Original Item","quantity":1}]`, bundles[0].Items)
+}
+
 // "Active" off in the New bundle form keeps the bundle off sale.
 func TestCreateBundle_InactiveStaysOffSale(t *testing.T) {
 	gin.SetMode(gin.TestMode)

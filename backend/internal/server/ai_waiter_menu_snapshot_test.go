@@ -758,3 +758,22 @@ func TestBuildWaiterMenuSnapshot_KeepsMenuArrayOrder(t *testing.T) {
 	require.Equal(t, "First", snapshot.Categories[0].DisplayName)
 	require.Equal(t, "b", snapshot.Categories[0].EntityKeys[0].ID)
 }
+
+// The bundle holds the old id of a dish that was deleted and added again. The
+// waiter finds it by the untranslated name, also on a translated menu.
+func TestBuildWaiterMenuSnapshot_BundleWithARecreatedDish(t *testing.T) {
+	menu := func(name string) []database.MenuCategory {
+		return []database.MenuCategory{{ID: "sides", Name: "Sides", Items: []database.MenuItem{
+			{ID: "fries-new", Name: name, Price: 4, IsAvailable: true},
+		}}}
+	}
+	snapshot, err := BuildWaiterMenuSnapshot(WaiterMenuSnapshotInput{
+		Business: &database.Business{ID: 5, DefaultLanguage: "en"}, Locale: "es", Mode: "ordering", BusinessOpen: true,
+		Categories: menu("Papas fritas"), SourceCategories: menu("Fries"),
+		Bundles: []database.Bundle{{ID: 7, BusinessID: 5, Name: "Snack", Price: 3, IsActive: true,
+			Items: `[{"menu_item_id":"fries-old","name":"Fries","quantity":1}]`}},
+	})
+	require.NoError(t, err)
+	require.True(t, snapshot.ByKey[WaiterMenuEntityKey{Type: "bundle", ID: "7"}].Available)
+	require.Contains(t, snapshot.PromptBundlesJSON(), `"menu_item_id":"fries-new","name":"Papas fritas"`)
+}

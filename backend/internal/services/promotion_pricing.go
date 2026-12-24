@@ -192,6 +192,58 @@ func bundleMapByIDAndName(bundles []database.Bundle) (map[uint]database.Bundle, 
 	return byID, byName
 }
 
+// ResolveBundleDishIDs replaces outdated dish ids in bundle lines with the
+// current id of the dish that has the line's name: a dish that was deleted and
+// added again gets a new id. Lines that match nothing stay as they are. Pass
+// the untranslated menu, because bundles store the dish names in that language.
+// The input is not changed.
+func ResolveBundleDishIDs(categories []database.MenuCategory, bundles []database.Bundle) []database.Bundle {
+	if len(categories) == 0 || len(bundles) == 0 {
+		return bundles
+	}
+	ids := map[string]struct{}{}
+	for _, category := range categories {
+		for i := range category.Items {
+			ids[strings.TrimSpace(category.Items[i].ID)] = struct{}{}
+		}
+	}
+	delete(ids, "")
+
+	var byName map[string]menuItemLookup
+	out := bundles
+	for i := range bundles {
+		refs, err := normalizeBundleRefs(bundles[i].Items)
+		if err != nil {
+			continue
+		}
+		changed := false
+		for r := range refs {
+			if _, known := ids[strings.TrimSpace(refs[r].MenuItemID)]; known {
+				continue
+			}
+			if byName == nil {
+				_, byName = buildMenuLookups(categories)
+			}
+			if dish := byName[strings.ToLower(strings.TrimSpace(refs[r].Name))]; dish.ID != "" {
+				refs[r].MenuItemID = dish.ID
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		raw, err := json.Marshal(refs)
+		if err != nil {
+			continue
+		}
+		if &out[0] == &bundles[0] {
+			out = append([]database.Bundle(nil), bundles...)
+		}
+		out[i].Items = string(raw)
+	}
+	return out
+}
+
 // LoadActivePromotionsForBusiness loads the active offers and bundles that
 // should participate in server-side order pricing.
 func LoadActivePromotionsForBusiness(business *database.Business) ([]database.Offer, []database.Bundle) {
