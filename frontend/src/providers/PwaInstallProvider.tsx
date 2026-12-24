@@ -10,7 +10,9 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { usePathname } from "next/navigation";
 import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
+import { resolveCookieConsentLocale } from "@/i18n/cookieConsentCopy";
 import {
   clearLastDashboardPath,
   derivePwaIdentity,
@@ -141,6 +143,7 @@ export function PwaInstallProvider({
 }) {
   const auth = useAuth();
   const { locale } = useSimpleLocale();
+  const pathname = usePathname();
   const identity = useMemo(
     () =>
       auth.isInitialized
@@ -242,7 +245,12 @@ export function PwaInstallProvider({
     const sendLocale = () => {
       container.ready
         .then((registration) => {
-          if (!cancelled) postOfflineLocale(registration, locale);
+          if (cancelled) return;
+          // Guest pages have their own language, apart from the dashboard's.
+          postOfflineLocale(
+            registration,
+            resolveCookieConsentLocale(locale, pathname ?? undefined),
+          );
         })
         .catch(() => undefined);
     };
@@ -250,11 +258,13 @@ export function PwaInstallProvider({
 
     sendLocale();
     container.addEventListener("controllerchange", handleControllerChange);
+    window.addEventListener("guestLanguageChange", sendLocale);
     return () => {
       cancelled = true;
+      window.removeEventListener("guestLanguageChange", sendLocale);
       container.removeEventListener("controllerchange", handleControllerChange);
     };
-  }, [locale]);
+  }, [locale, pathname]);
 
   useEffect(() => {
     const previousIdentityKey = previousIdentityKeyRef.current;

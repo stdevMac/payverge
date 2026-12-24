@@ -14,6 +14,9 @@ jest.mock("@/i18n/OperatorLocaleProvider", () => ({
   useSimpleLocale: () => ({ locale: mockLocale }),
 }));
 
+let mockPathname = "/";
+jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));
+
 const authenticatedOwner = {
   isInitialized: true,
   isStaffUser: false,
@@ -244,6 +247,32 @@ describe("PwaInstallProvider", () => {
       expect.any(Function),
     );
     expect(mockRequestNotificationPermission).not.toHaveBeenCalled();
+  });
+
+  it("sends the guest's language on guest pages and follows its changes", async () => {
+    mockPathname = "/t/ABC/bill";
+    document.cookie = "payverge_guest_locale=de; path=/";
+    try {
+      renderProvider();
+      await waitFor(() =>
+        expect(mockActivePostMessage).toHaveBeenLastCalledWith({
+          type: "SET_OFFLINE_LOCALE",
+          locale: "de",
+        }),
+      );
+
+      document.cookie = "payverge_guest_locale=fr; path=/";
+      window.dispatchEvent(new CustomEvent("guestLanguageChange"));
+      await waitFor(() =>
+        expect(mockActivePostMessage).toHaveBeenLastCalledWith({
+          type: "SET_OFFLINE_LOCALE",
+          locale: "fr",
+        }),
+      );
+    } finally {
+      document.cookie = "payverge_guest_locale=; path=/; max-age=0";
+      mockPathname = "/";
+    }
   });
 
   it("resends locale to a replacement worker and cleans up its listener", async () => {
