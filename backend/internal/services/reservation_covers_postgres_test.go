@@ -393,3 +393,89 @@ func reservationCreateRefusedForCapacity(err error) bool {
 		strings.Contains(msg, "no availability") ||
 		strings.Contains(msg, "no tables are available")
 }
+
+// TestReservationConcurrentBookingsUseEveryFreeTable: bookings made at the same
+// moment all aim at the same table first; the losers must get the other tables.
+func TestReservationConcurrentBookingsUseEveryFreeTable(t *testing.T) {
+	ctx := context.Background()
+	pg, err := genesisdb.Start(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pg.Terminate(ctx) })
+
+	previous := database.GetDB()
+	database.SetTestDB(pg.DB)
+	t.Cleanup(func() { database.SetTestDB(previous) })
+
+	sqlDB, err := pg.DB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(20)
+
+	business := &database.Business{
+		BusinessId:     "reservation-tables-pg",
+		OwnerAddress:   "0x1111111111111111111111111111111111111111",
+		Name:           "Table Race",
+		SettlementAddr: "0x2222222222222222222222222222222222222222",
+		TippingAddr:    "0x3333333333333333333333333333333333333333",
+		Timezone:       "UTC",
+		IsActive:       true,
+	}
+	require.NoError(t, pg.DB.Create(business).Error)
+	for day := 0; day < 7; day++ {
+		require.NoError(t, pg.DB.Create(&database.BusinessOperatingHours{
+			BusinessID: business.ID, DayOfWeek: day, OpenTime: "11:00", CloseTime: "23:00",
+		}).Error)
+	}
+	const tables = 5
+	for i := 0; i < tables; i++ {
+		require.NoError(t, pg.DB.Create(&database.Table{
+			BusinessID: business.ID, TableCode: fmt.Sprintf("race-pg-%d", i),
+			Name: fmt.Sprintf("T%d", i), Capacity: 4, IsActive: true,
+		}).Error)
+	}
+	settings := &database.ReservationSettings{
+		BusinessID: business.ID, Enabled: true, MaxAdvanceDays: 30, MinPartySize: 1, MaxPartySize: 20,
+		DefaultDuration: 90, SlotIntervalMinutes: 30, AutoAssignTables: true,
+		ApprovalMode:         database.ReservationApprovalAuto,
+		ExternalPartnerLinks: database.JSONRawMessage("[]"),
+	}
+	require.NoError(t, pg.DB.Create(settings).Error)
+	require.NoError(t, pg.DB.Model(settings).UpdateColumns(map[string]any{
+		"allow_waitlist": false, "min_advance_minutes": 0,
+	}).Error)
+
+	tomorrow := time.Now().UTC().Add(24 * time.Hour)
+	slot := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, time.UTC)
+	service := NewReservationService(pg.DB)
+	const racers = tables + 2
+	start := make(chan struct{})
+	results := make([]*database.TableReservation, racers)
+	errs := make([]error, racers)
+	var wg sync.WaitGroup
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], errs[i] = service.CreateReservation(business.ID, CreateReservationInput{
+				CustomerName:    fmt.Sprintf("Guest %d", i),
+				CustomerPhone:   "5550000000",
+				CustomerEmail:   fmt.Sprintf("guest%d@example.test", i),
+				PartySize:       2,
+				ReservationTime: slot.Format(time.RFC3339),
+			}, "customer", true)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	booked := map[uint]bool{}
+	for i, err := range errs {
+		if err != nil {
+			require.Truef(t, reservationCreateRefusedForCapacity(err), "racer %d: %v", i, err)
+			continue
+		}
+		require.NotNil(t, results[i].TableID)
+		booked[*results[i].TableID] = true
+	}
+	require.Len(t, booked, tables, "every free table is booked: %v", errs)
+}

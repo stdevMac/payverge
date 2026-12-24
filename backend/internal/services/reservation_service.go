@@ -667,17 +667,39 @@ func findRepeatedGuestBooking(db *gorm.DB, businessID uint, reservationTime time
 	return nil, nil
 }
 
+// createReservation picks the table before it takes the business lock, so a
+// booking made at the same moment can take that table first. Unless the caller
+// asked for that very table, it then tries again with the tables still free.
+// Each lost race means one table less, so the first count bounds the tries.
 func (s *ReservationService) createReservation(businessID uint, input CreateReservationInput, actor string, isGuest bool) (*database.TableReservation, bool, error) {
+	retries := -1
+	for {
+		reservation, repeated, candidates, err := s.tryCreateReservation(businessID, input, actor, isGuest)
+		if !errors.Is(err, database.ErrReservationSlotUnavailable) {
+			return reservation, repeated, err
+		}
+		if retries < 0 {
+			retries = candidates
+		}
+		if input.TableID != nil || retries == 0 {
+			return nil, false, fmt.Errorf("the selected time is no longer available")
+		}
+		retries--
+	}
+}
+
+// tryCreateReservation also returns how many tables the booking could have used.
+func (s *ReservationService) tryCreateReservation(businessID uint, input CreateReservationInput, actor string, isGuest bool) (*database.TableReservation, bool, int, error) {
 	if err := validateCreateReservationFields(
 		strings.TrimSpace(input.CustomerName),
 		strings.TrimSpace(input.CustomerPhone),
 		strings.TrimSpace(input.SpecialRequests),
 	); err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	ctx, err := s.loadAvailabilityContext(businessID)
 	if err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	if isGuest {
 		input.TableID = nil
@@ -685,22 +707,22 @@ func (s *ReservationService) createReservation(businessID uint, input CreateRese
 		input.Source = "customer"
 		input.AllowOccupiedTableOverride = false
 		if input.Duration != nil {
-			return nil, false, ErrGuestDurationNotAllowed
+			return nil, false, 0, ErrGuestDurationNotAllowed
 		}
 	}
 	reservationTime, err := ParseReservationDateTime(input.ReservationTime, ctx.location)
 	if err != nil {
-		return nil, false, fmt.Errorf("invalid reservation_time")
+		return nil, false, 0, fmt.Errorf("invalid reservation_time")
 	}
 	reservationTime = reservationTime.In(ctx.location)
 	if isGuest {
 		// Before the capacity check: the first request may hold the last table.
 		saved, err := findRepeatedGuestBooking(s.db, businessID, reservationTime, input)
 		if err != nil {
-			return nil, false, err
+			return nil, false, 0, err
 		}
 		if saved != nil {
-			return saved, true, nil
+			return saved, true, 0, nil
 		}
 	}
 	duration := ctx.settings.DefaultDuration
@@ -710,12 +732,12 @@ func (s *ReservationService) createReservation(businessID uint, input CreateRese
 
 	candidateTables, err := s.validateReservationRequest(ctx, input.TableID, 0, reservationTime, duration, input.PartySize, isGuest)
 	if err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	if input.TableID == nil {
 		candidateTables, err = s.filterAutoAssignmentCandidates(businessID, reservationTime, candidateTables)
 		if err != nil {
-			return nil, false, err
+			return nil, false, 0, err
 		}
 	}
 
@@ -740,7 +762,7 @@ func (s *ReservationService) createReservation(businessID uint, input CreateRese
 	var assignedTableID *uint
 	if input.TableID != nil {
 		if !tableFitsParty(candidateTables, *input.TableID, input.PartySize) {
-			return nil, false, fmt.Errorf("selected table is too small for this party")
+			return nil, false, 0, fmt.Errorf("selected table is too small for this party")
 		}
 		assignedTableID = input.TableID
 	} else if ctx.settings.AutoAssignTables {
@@ -753,13 +775,13 @@ func (s *ReservationService) createReservation(businessID uint, input CreateRese
 		if ctx.settings.AllowWaitlist {
 			status = "waitlist"
 		} else {
-			return nil, false, fmt.Errorf("no availability for the requested slot")
+			return nil, false, 0, fmt.Errorf("no availability for the requested slot")
 		}
 	}
 
 	confirmationCode, err := uniqueReservationCode()
 	if err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 
 	reservation := &database.TableReservation{
@@ -846,20 +868,17 @@ func (s *ReservationService) createReservation(businessID uint, input CreateRese
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, database.ErrReservationSlotUnavailable) {
-			return nil, false, fmt.Errorf("the selected time is no longer available")
-		}
-		return nil, false, err
+		return nil, false, len(candidateTables), err
 	}
 
 	if repeated {
-		return created, true, nil
+		return created, true, 0, nil
 	}
 
 	// External side effect stays outside the transaction: it is queue-based
 	// and failure-tolerant, and must only fire once the row is committed.
 	enqueueTelegramReservationCreated(created, isGuest)
-	return created, false, nil
+	return created, false, 0, nil
 }
 
 // UpdateReservation applies the input and returns the updated row plus a
