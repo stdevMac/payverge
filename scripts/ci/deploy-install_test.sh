@@ -153,7 +153,8 @@ cat >"$STUBS/curl" <<'EOF'
 # Logs every call. Prints the newest-release URL when an argument contains
 # url_effective (STUB_NO_RELEASE=1: no published release). Exits 22 when an argument matches the glob in STUB_CURL_FAIL
 # (default: none). With STUB_CURL_DIR, `curl -o FILE URL` copies
-# DIR/$(basename URL) onto FILE (skipped for -o /dev/null).
+# DIR/$(basename URL) onto FILE (skipped for -o /dev/null). While the file
+# STUB_CURL_DROP exists, one call removes it and exits 18 (a cut transfer).
 echo "curl $*" >>"$STUB_LOG"
 url=
 out=
@@ -175,6 +176,10 @@ for arg in "$@"; do
 	http://* | https://*) url=$arg ;;
 	esac
 done
+if [ -n "${STUB_CURL_DROP:-}" ] && [ -f "$STUB_CURL_DROP" ]; then
+	rm -f "$STUB_CURL_DROP"
+	exit 18
+fi
 if [ -n "${STUB_CURL_FAIL:-}" ]; then
 	for arg in "$@"; do
 		# The variable is a glob on purpose (STUB_CURL_FAIL='https://host:443/').
@@ -1047,9 +1052,23 @@ expect_contains "signature ok: certificate identity" "$calls" "--certificate-ide
 expect_contains "signature ok: bundle" "$calls" "--bundle SHA256SUMS.sigstore.json"
 expect_contains "signature ok: stack started" "$calls" "up -d"
 expect_contains "signature ok: noted" "$out" "signature verified (cosign)"
-downloads=$(grep -E '^curl .*/releases/download/' <<<"$calls")
-[[ $(wc -l <<<"$downloads") -eq 3 ]] && ! grep -qv -- '--retry 5 .*--retry-connrefused' <<<"$downloads" &&
-	pass "release downloads survive a short network drop" || fail "release downloads are not retried: $downloads"
+[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 3 ]] &&
+	pass "signature ok: each file downloaded once" || fail "signature ok: unexpected downloads"
+
+dir=$(new_installed download-drop)
+: >"$WORK/curl-drop"
+STUB_CURL_DROP=$WORK/curl-drop STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=0 STUB_BACKEND_LOG=/dev/null \
+	install "$dir" "${FRESH[@]}" --version 9.8.7
+[[ $status -eq 0 ]] && pass "download drop: installed after another try" || { fail "download drop: exit $status"; printf '%s\n' "$out" >&2; }
+[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 4 ]] &&
+	pass "download drop: only the cut download repeated" || fail "download drop: unexpected downloads"
+
+dir=$(new_installed download-missing)
+STUB_CURL_FAIL='*/releases/download/*' STUB_COSIGN_STATUS=0 STUB_BACKEND_LOG=/dev/null \
+	install "$dir" "${FRESH[@]}" --version 9.8.7
+[[ $status -ne 0 ]] && pass "download missing: non-zero exit ($status)" || fail "download missing: exit 0"
+expect_contains "download missing: says what failed" "$out" "download failed: "
+expect_absent "download missing: nothing started" "$calls" "up -d"
 
 dir=$(new_installed sig-bad)
 STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --version 9.8.7

@@ -676,8 +676,17 @@ no_release_hint() {
 }
 
 # github_curl ARGS: a request to the releases page that survives a short drop.
+# The loop is here because curl's own --retry skips cut transfers and, in
+# 8.14.0 and 8.14.1, reports a failed download as a success.
 github_curl() {
-	curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused --proto '=https' --tlsv1.2 "$@"
+	local try status
+	for try in 1 2 3 4 5; do
+		status=0
+		curl -fsSL --proto '=https' --tlsv1.2 "$@" || status=$?
+		((status == 0)) && return 0
+		((try == 5)) || sleep 2
+	done
+	return "$status"
 }
 
 # latest_release: print the newest published version. Exits 1 when the
