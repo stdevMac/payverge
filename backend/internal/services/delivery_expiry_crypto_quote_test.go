@@ -85,13 +85,17 @@ func TestExpiredEmailStatesWhatTheGuestPaid(t *testing.T) {
 	for _, tc := range []struct {
 		locale string
 		paid   int64
+		table  uint
 		want   string
-		never  string
+		never  []string
 	}{
-		{"en", 0, "Nothing was charged", "We received"},
-		{"en", 50000, "We received JPY 500 from you", "Nothing was charged"},
-		{"es", 0, "No se realizó ningún cargo", "Recibimos"},
-		{"es", 50000, "Recibimos JPY 500", "ningún cargo"},
+		{"en", 0, 0, "Nothing was charged", []string{"We received"}},
+		{"en", 50000, 0, "We received JPY 500 from you", []string{"Nothing was charged"}},
+		{"es", 0, 0, "No se realizó ningún cargo", []string{"Recibimos"}},
+		{"es", 50000, 0, "Recibimos JPY 500", []string{"ningún cargo"}},
+		// The payments of a table's check are not the delivery guest's money.
+		{"en", 50000, 7, "cancelled", []string{"We received", "Nothing was charged"}},
+		{"en", 0, 7, "Nothing was charged", []string{"We received"}},
 	} {
 		db := setupHospitalityServiceTestDB(t)
 		mails := &mockNotificationDispatcher{}
@@ -103,11 +107,13 @@ func TestExpiredEmailStatesWhatTheGuestPaid(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, db.Model(&delivery).UpdateColumns(map[string]any{
 			"payment_expires_at": time.Now().UTC().Add(-time.Minute), "customer_locale": tc.locale}).Error)
-		require.NoError(t, db.Model(&bill).UpdateColumn("paid_amount", tc.paid).Error)
+		require.NoError(t, db.Model(&bill).UpdateColumns(map[string]any{"paid_amount": tc.paid, "table_id": tc.table}).Error)
 
 		require.NoError(t, svc.ExpireUnpaidDeliveries())
 		body := mails.notifications[len(mails.notifications)-1].Description
 		require.Contains(t, body, tc.want)
-		require.False(t, strings.Contains(body, tc.never), body)
+		for _, never := range tc.never {
+			require.False(t, strings.Contains(body, never), body)
+		}
 	}
 }
