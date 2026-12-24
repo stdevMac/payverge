@@ -466,6 +466,12 @@ func (h *ScheduleHandler) respondShiftServiceErr(c *gin.Context, err error) {
 	switch err {
 	case database.ErrShiftInvalidRange:
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "ends_at must be after starts_at")
+	case database.ErrShiftTooLong:
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "A shift can be at most 24 hours long")
+	case database.ErrBreakExceedsElapsed:
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "The break cannot be longer than the shift")
+	case database.ErrShiftOutsideWeek:
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "The shift must start in the week of its schedule")
 	case database.ErrShiftNotFound:
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Shift not found")
 	case database.ErrPositionNotFound:

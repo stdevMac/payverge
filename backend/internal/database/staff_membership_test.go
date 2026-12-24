@@ -22,7 +22,7 @@ func setupStaffMembershipTestDB(t *testing.T) *gorm.DB {
 	sqlDB.SetMaxOpenConns(8)
 	require.NoError(t, g.AutoMigrate(
 		&Business{}, &Staff{}, &StaffIdentity{}, &StaffMembership{},
-		&StaffInvitation{}, &RBACAuditLog{},
+		&StaffInvitation{}, &RBACAuditLog{}, &Shift{},
 	))
 	require.NoError(t, g.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_business_email_lower
 		ON staff (business_id, LOWER(TRIM(email)))`).Error)
@@ -67,7 +67,30 @@ func TestStaffService_DualWritesOneIdentityWithBusinessScopedMemberships(t *test
 	assert.Equal(t, two.ID, memberships[1].LegacyStaffID)
 	assert.Equal(t, StaffRoleManager, memberships[1].Role)
 
+	now := time.Now().UTC()
+	shift := func(staffID uint, start time.Time, published bool, status string) *Shift {
+		s := &Shift{BusinessID: b1.ID, ScheduleID: 1, PositionID: 1, StaffID: &staffID, StartsAt: start,
+			EndsAt: start.Add(time.Hour), Published: published, Status: status, CreatedByStaffID: 1}
+		require.NoError(t, g.Create(s).Error)
+		return s
+	}
+	past := shift(one.ID, now.Add(-48*time.Hour), true, ShiftStatusFilled)
+	next := shift(one.ID, now.Add(48*time.Hour), true, ShiftStatusFilled)
+	draft := shift(one.ID, now.Add(72*time.Hour), false, ShiftStatusPrivateDraft)
+	others := shift(two.ID, now.Add(48*time.Hour), true, ShiftStatusFilled)
+
 	require.NoError(t, svc.SoftDelete(one.ID))
+	// The shifts still to come go back to the team; the rest is history.
+	for _, want := range []struct {
+		shift  *Shift
+		held   bool
+		status string
+	}{{past, true, ShiftStatusFilled}, {next, false, ShiftStatusOpen}, {draft, false, ShiftStatusPrivateDraft}, {others, true, ShiftStatusFilled}} {
+		var got Shift
+		require.NoError(t, g.First(&got, want.shift.ID).Error)
+		assert.Equal(t, want.held, got.StaffID != nil)
+		assert.Equal(t, want.status, got.Status)
+	}
 	var firstMembership StaffMembership
 	require.NoError(t, g.Where("legacy_staff_id = ?", one.ID).First(&firstMembership).Error)
 	assert.False(t, firstMembership.IsActive)

@@ -98,6 +98,13 @@ var ErrTimeEntryNotPendingReview = errors.New("time entry is not pending review"
 // or not strictly after its clock-in.
 var ErrTimeEntryInvalidRange = errors.New("clock_out must be after clock_in")
 
+// ErrTimeEntryInFuture is returned when a manager files hours that have not been
+// worked yet.
+var ErrTimeEntryInFuture = errors.New("clock_out is in the future")
+
+// timeEntryClockSkew is how far ahead of the server a manager's clock may be.
+const timeEntryClockSkew = 5 * time.Minute
+
 // ErrTimeEntryOverlap is returned when a manual entry window collides with an
 // existing non-rejected entry (open, pending_review, or approved) for the same
 // staff — preventing double-counted labor actuals.
@@ -525,6 +532,9 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	if clockOut == nil || !clockOut.After(clockIn) {
 		return nil, ErrTimeEntryInvalidRange
 	}
+	if clockOut.After(time.Now().Add(timeEntryClockSkew)) {
+		return nil, ErrTimeEntryInFuture
+	}
 	if breakMinutes < 0 {
 		return nil, ErrInvalidBreak
 	}
@@ -612,6 +622,9 @@ func timeEntryOverlaps(tx *gorm.DB, businessID, staffID, exceptEntryID uint, clo
 func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn time.Time, clockOut *time.Time, breakMinutes int, note string) (*TimeEntry, error) {
 	if clockOut == nil || !clockOut.After(clockIn) {
 		return nil, ErrTimeEntryInvalidRange
+	}
+	if clockOut.After(time.Now().Add(timeEntryClockSkew)) {
+		return nil, ErrTimeEntryInFuture
 	}
 	if breakMinutes < 0 {
 		return nil, ErrInvalidBreak

@@ -46,6 +46,7 @@ func setupRBACLimitDBWithLogger(t testing.TB, gormLogger logger.Interface) *data
 
 	database.SetTestDB(gormDB)
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.Shift{},
 		&database.Business{},
 		&database.Staff{},
 		&database.StaffMembership{},

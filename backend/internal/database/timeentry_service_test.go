@@ -639,8 +639,13 @@ func TestEditTimeEntry(t *testing.T) {
 	require.NoError(t, err)
 	origIn := closed.ClockInAt
 
-	newIn := origIn.Add(-30 * time.Minute)
-	newOut := origIn.Add(8 * time.Hour)
+	newIn := origIn.Add(-8 * time.Hour)
+	newOut := origIn.Add(-30 * time.Minute)
+	future := time.Now().Add(time.Hour)
+	_, err = d.EditTimeEntry(1, closed.ID, manager, newIn, &future, 0, "")
+	require.ErrorIs(t, err, ErrTimeEntryInFuture)
+	_, err = d.CreateManualEntry(1, staffID, nil, newIn, &future, 0, "")
+	require.ErrorIs(t, err, ErrTimeEntryInFuture)
 	edited, err := d.EditTimeEntry(1, closed.ID, manager, newIn, &newOut, 15, "adjusted for early start")
 	require.NoError(t, err)
 	require.Equal(t, newIn.UTC(), edited.ClockInAt.UTC())
@@ -659,7 +664,7 @@ func TestEditTimeEntry(t *testing.T) {
 	require.Contains(t, audit.Reason, origIn.UTC().Format(time.RFC3339))
 
 	// An invalid range (out <= in) is rejected before persist.
-	bad := origIn.Add(-time.Hour)
+	bad := newIn.Add(-time.Hour)
 	_, err = d.EditTimeEntry(1, closed.ID, manager, newIn, &bad, 0, "")
 	require.ErrorIs(t, err, ErrTimeEntryInvalidRange)
 

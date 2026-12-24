@@ -405,6 +405,8 @@ func (h *TimeclockHandler) EditTimesheet(c *gin.Context) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOverlap, "This time window overlaps an existing entry for this staff member")
 		case errors.Is(err, database.ErrTimeEntryInvalidRange):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_out_at must be after clock_in_at")
+		case errors.Is(err, database.ErrTimeEntryInFuture):
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Hours that have not been worked yet cannot be filed")
 		case errors.Is(err, database.ErrInvalidBreak):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break minutes must be 0 or more")
 		case errors.Is(err, database.ErrBreakExceedsElapsed):
@@ -454,6 +456,8 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrTimeEntryInvalidRange):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_out_at must be after clock_in_at")
+		case errors.Is(err, database.ErrTimeEntryInFuture):
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Hours that have not been worked yet cannot be filed")
 		case errors.Is(err, database.ErrInvalidBreak):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break minutes must be 0 or more")
 		case errors.Is(err, database.ErrBreakExceedsElapsed):

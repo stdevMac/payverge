@@ -484,6 +484,9 @@ func (s *StaffService) SoftDelete(id uint) error {
 				return fmt.Errorf("failed to deactivate staff membership: %w", err)
 			}
 		}
+		if err := ReleaseFutureShiftsTx(tx, id); err != nil {
+			return fmt.Errorf("failed to release the future shifts: %w", err)
+		}
 		return nil
 	})
 }

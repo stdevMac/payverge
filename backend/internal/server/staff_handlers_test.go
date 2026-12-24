@@ -37,6 +37,7 @@ func setupStaffHandlerTestDB(t *testing.T) *gorm.DB {
 	database.SetTestDB(gormDB)
 	structs.SecretKey = []byte("test-secret-key-for-testing-purposes")
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.Shift{},
 		&database.Business{},
 		&database.Staff{},
 		&database.StaffIdentity{},

@@ -109,7 +109,9 @@ func TestEditingPublishedShiftTellsThePeopleAffected(t *testing.T) {
 	require.Equal(t, 1, countEvents(ch, "shift.updated"))
 
 	// Tidying up a shift that is over tells nobody.
-	past := mkShift(-14)
+	past := mkShift(2)
+	over := time.Now().UTC().AddDate(0, 0, -14)
+	require.NoError(t, g.Model(&past).Updates(map[string]interface{}{"starts_at": over, "ends_at": over.Add(8 * time.Hour)}).Error)
 	require.Equal(t, http.StatusOK, do(mgr, http.MethodDelete, fmt.Sprintf("/b/1/shifts/%d", past.ID), nil).Code)
 	require.Empty(t, takeNotices(t, ana))
 }

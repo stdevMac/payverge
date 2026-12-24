@@ -164,6 +164,25 @@ func TestCreateShiftValidation(t *testing.T) {
 	require.NoError(t, d.CreateShift(ok))
 	require.NotZero(t, ok.ID)
 	require.Equal(t, ShiftStatusPrivateDraft, ok.Status)
+
+	// Impossible shifts: too long, a break longer than the shift, another week.
+	for name, tc := range map[string]struct {
+		start, end time.Duration
+		breakMin   int
+		want       error
+	}{
+		"49 hours":   {9 * time.Hour, 58 * time.Hour, 0, ErrShiftTooLong},
+		"long break": {9 * time.Hour, 10 * time.Hour, 600, ErrBreakExceedsElapsed},
+		"week later": {(7*24 + 9) * time.Hour, (7*24 + 10) * time.Hour, 0, ErrShiftOutsideWeek},
+		"day before": {-2 * time.Hour, 2 * time.Hour, 0, ErrShiftOutsideWeek},
+	} {
+		sh := &Shift{BusinessID: 1, ScheduleID: sched.ID, PositionID: posID, CreatedByStaffID: staffID,
+			StartsAt: weekStart.Add(tc.start), EndsAt: weekStart.Add(tc.end), BreakMinutes: tc.breakMin}
+		require.ErrorIs(t, d.CreateShift(sh), tc.want, name)
+		require.ErrorIs(t, d.UpdateShiftFields(1, ok.ID, map[string]interface{}{
+			"starts_at": sh.StartsAt, "ends_at": sh.EndsAt, "break_minutes": sh.BreakMinutes,
+		}), tc.want, name)
+	}
 }
 
 func TestUpdateShiftFieldsAllowListAndTenant(t *testing.T) {
