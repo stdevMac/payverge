@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -687,6 +688,54 @@ func BenchmarkRequireTrustedOriginForMutations(b *testing.B) {
 				if w.Code != 200 {
 					b.Fatalf("got %d", w.Code)
 				}
+			}
+		})
+	}
+}
+
+// busyRateLimiter returns a limiter whose one client has spent all but one of
+// its requests in the current window, like a venue's shared address at service.
+func busyRateLimiter(requestsPerMinute int) *SimpleRateLimiter {
+	rl := NewSimpleRateLimiter(context.Background(), requestsPerMinute)
+	for i := 0; i < requestsPerMinute-1; i++ {
+		rl.isAllowed("203.0.113.7")
+	}
+	return rl
+}
+
+// Every API request runs this limiter, so it must not copy the client's whole
+// window each time.
+func TestSimpleRateLimiterBusyClientDoesNotAllocate(t *testing.T) {
+	rl := busyRateLimiter(1200)
+	defer rl.Stop()
+	if allocs := testing.AllocsPerRun(200, func() { rl.isAllowed("203.0.113.7") }); allocs > 0 {
+		t.Fatalf("isAllowed allocates %.0f times per request for a busy client, want 0", allocs)
+	}
+}
+
+func TestSimpleRateLimiterForgetsOnlyExpiredRequests(t *testing.T) {
+	rl := NewSimpleRateLimiter(context.Background(), 3)
+	defer rl.Stop()
+	now := time.Now()
+	rl.visitors["203.0.113.7"] = &Visitor{requests: []time.Time{
+		now.Add(-2 * time.Minute), now.Add(-61 * time.Second), now.Add(-30 * time.Second),
+	}}
+	for i, want := range []bool{true, true, false} {
+		if got := rl.isAllowed("203.0.113.7"); got != want {
+			t.Fatalf("request %d allowed = %v, want %v", i+1, got, want)
+		}
+	}
+}
+
+func BenchmarkSimpleRateLimiterBusyClient(b *testing.B) {
+	for _, perMinute := range []int{300, 1200} {
+		b.Run(fmt.Sprintf("limit=%d", perMinute), func(b *testing.B) {
+			rl := busyRateLimiter(perMinute)
+			defer rl.Stop()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				rl.isAllowed("203.0.113.7")
 			}
 		})
 	}

@@ -346,15 +346,18 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 ## Rate limits and quotas
 
 Per client IP, so they rely on the proxy trust in
-[reverse-proxies.md](reverse-proxies.md).
+[reverse-proxies.md](reverse-proxies.md). Everyone on the restaurant's Wi-Fi
+usually reaches the server from one public address, so guests, staff and
+dashboards there share these limits. If staff see "Rate limit exceeded" during a
+busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `300` | | yes | All API requests. |
+| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1200` | | yes | All API requests. |
 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login and token routes. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
-| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Staff invitations, login codes and sign-in links. |
-| `STAFF_AUTH_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
+| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
+| `STAFF_AUTH_RATE_LIMIT_BURST` | `10` | | yes | Burst for the above. |
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
 | `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | | no | Guest order writes. |
@@ -408,7 +411,7 @@ All off by default; nothing leaves the server. See
 |---|---|---|---|---|
 | `PAYVERGE_ADMIN_MCP_TOKEN_SHA256` | none | | yes | SHA-256 of the admin MCP bearer token. Turns on the admin MCP API. |
 | `PAYVERGE_ADMIN_MCP_TOKEN` | none | | yes | The token in clear text. Prefer the hash. |
-| `PAYVERGE_ADMIN_MCP_ALLOWED_IPS` | none (any) | | yes | Comma-separated IPs or CIDRs allowed to call the admin MCP API. |
+| `PAYVERGE_ADMIN_MCP_ALLOWED_IPS` | loopback only (`127.0.0.1/32,::1/128`) | | yes | Comma-separated IPs or CIDRs allowed to call the admin MCP API; others get 403. On the deploy stack calls arrive through Caddy, so list the public address you call from. |
 | `PPROF_TOKEN` | none (off) | | no | Enables a token-protected pprof snapshot route. Leave unset. |
 | `CLIENT_IP_DEBUG` | `false` | | yes | `true` logs how the client IP of each sign-up attempt (`POST /api/v1/auth/register`) was resolved. Only that route logs it. For proxy setup only; see [reverse-proxies.md](reverse-proxies.md#checking-it). |
 | `PORT` | `8080` | | set (`8080`) | Backend listen port. |

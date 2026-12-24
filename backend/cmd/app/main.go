@@ -1479,20 +1479,12 @@ func main() {
 		defer metrics.ClosePostHogClient()
 	}
 
-	// Create rate limiter with different limits for production vs development.
+	// Per-IP limiter over the whole API.
 	// Use context.Background() — limiter lives for the process lifetime.
-	var rateLimiter *middleware.SimpleRateLimiter
-	if productionMode {
-		rateLimiter = middleware.NewSimpleRateLimiter(
-			context.Background(),
-			intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 300),
-		) // production default: 300/min (5/s)
-	} else {
-		rateLimiter = middleware.NewSimpleRateLimiter(
-			context.Background(),
-			intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 1200),
-		) // development default: 1200/min (20/s)
-	}
+	rateLimiter := middleware.NewSimpleRateLimiter(
+		context.Background(),
+		intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute),
+	)
 
 	// Parse allowed CORS origins from environment
 	allowedOrigins := resolveAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
@@ -1845,8 +1837,8 @@ func main() {
 
 		// Staff Authentication routes (public - no auth required)
 		staffAuthLimiter := middleware.AuthRateLimiter(
-			intEnv("STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 5),
-			intEnv("STAFF_AUTH_RATE_LIMIT_BURST", 2),
+			intEnv("STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.StaffAuthRequestsPerMinute),
+			intEnv("STAFF_AUTH_RATE_LIMIT_BURST", middleware.StaffAuthBurst),
 		)
 		publicRoutes.GET("/staff/invitation-preview", staffAuthLimiter, server.GetStaffInvitationPreview)
 		registerStaffSignInRoutes(publicRoutes, allowedOrigins, staffAuthLimiter)

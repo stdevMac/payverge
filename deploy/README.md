@@ -690,7 +690,10 @@ refuse to click through the local-CA certificate warning.
 
 ### Rate limiting
 
-The backend limits API requests per client address. Caddy here is the stock
+The backend limits API requests per client address, 1200 a minute by default.
+Guests and staff on the restaurant's Wi-Fi share one address; if they are
+refused during a busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` in
+`.env`. Caddy here is the stock
 image and adds no limits of its own, so page requests to the frontend are not
 rate limited. Put a CDN or WAF with rate limiting (Cloudflare, for example) in
 front of an instance that is exposed to heavy or abusive traffic.
