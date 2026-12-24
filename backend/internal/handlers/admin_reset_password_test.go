@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -31,7 +32,7 @@ func (p *resetMailStub) Send(context.Context, emails.EmailMessage) error {
 type resetSuppressAll struct{}
 
 func (resetSuppressAll) Lookup(context.Context, string) (*emails.EmailSuppression, error) {
-	return &emails.EmailSuppression{}, nil
+	return &emails.EmailSuppression{LastEventAt: time.Now()}, nil
 }
 
 func TestAdminResetPasswordReportsWhetherTheEmailWasSent(t *testing.T) {

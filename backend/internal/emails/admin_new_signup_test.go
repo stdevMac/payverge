@@ -43,12 +43,16 @@ func TestSendAdminNewSignupEmail(t *testing.T) {
 		t.Fatalf("SendAdminNewSignupEmail returned error: %v", err)
 	}
 
-	if len(provider.sent) != 1 {
-		t.Fatalf("expected exactly 1 email sent, got %d", len(provider.sent))
+	// One message each, so one blocked address cannot cost the others the alert.
+	if len(provider.sent) != 2 {
+		t.Fatalf("expected one email per admin, got %d", len(provider.sent))
+	}
+	if to := provider.sent[1].To; len(to) != 1 || to[0] != "admin2@payverge.io" {
+		t.Errorf("expected the second alert for admin2, got %v", to)
 	}
 
 	msg := provider.sent[0]
-	if len(msg.To) != 2 || msg.To[0] != "admin1@payverge.io" || msg.To[1] != "admin2@payverge.io" {
+	if len(msg.To) != 1 || msg.To[0] != "admin1@payverge.io" {
 		t.Errorf("expected admin recipients, got %v", msg.To)
 	}
 	if !strings.Contains(msg.Subject, "Test Taqueria") {

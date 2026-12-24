@@ -176,7 +176,8 @@ func (e *EmailServer) dispatch(msg EmailMessage) error {
 }
 
 // checkSuppressed returns ErrRecipientSuppressed when any recipient is on the
-// application-owned suppression list.
+// application-owned suppression list. Account mail is tried again a day after the
+// last bounce or complaint (EmailSuppression.blocks).
 func (e *EmailServer) checkSuppressed(ctx context.Context, msg EmailMessage) error {
 	if e.suppressionStore == nil {
 		return nil
@@ -186,7 +187,7 @@ func (e *EmailServer) checkSuppressed(ctx context.Context, msg EmailMessage) err
 		if err != nil {
 			return fmt.Errorf("email suppression lookup failed: %w", err)
 		}
-		if suppression != nil {
+		if suppression != nil && suppression.blocks(msg.TemplateName, time.Now()) {
 			return ErrRecipientSuppressed
 		}
 	}
@@ -514,6 +515,16 @@ func (e *EmailServer) SendUpdatesEmail(to []string, templateName string, templat
 // The non-200 error path here was buggy in the previous implementation
 // (returned nil); the provider now correctly returns a wrapped error.
 func (e *EmailServer) SendCustomEmail(to []string, subject, htmlBody, textBody string) error {
+	return e.sendCustomEmail(to, subject, htmlBody, textBody, "")
+}
+
+// SendCustomPasswordResetEmail is SendCustomEmail for a reset link: it counts as
+// account mail for the suppression list.
+func (e *EmailServer) SendCustomPasswordResetEmail(to []string, subject, htmlBody, textBody string) error {
+	return e.sendCustomEmail(to, subject, htmlBody, textBody, "password_reset")
+}
+
+func (e *EmailServer) sendCustomEmail(to []string, subject, htmlBody, textBody, templateName string) error {
 	msg := EmailMessage{
 		From:        e.FromTransactional,
 		To:          to,
@@ -523,6 +534,8 @@ func (e *EmailServer) SendCustomEmail(to []string, subject, htmlBody, textBody s
 		ReplyTo:     replyToAddress(),
 		Tag:         "tools",
 		MessageType: MessageTypeTransactional,
+		// TemplateName is empty unless the message stands in for a template.
+		TemplateName: templateName,
 	}
 	return e.dispatch(msg)
 }

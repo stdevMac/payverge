@@ -291,12 +291,22 @@ Payverge keeps its own suppression list in the `email_suppressions` table. It
 is checked before **every** send, whatever the provider. A suppressed address
 is skipped without contacting the provider.
 
+The block is not final for the mail a person needs to sign in. A login code, a
+password reset, an email confirmation or a staff invitation is tried again once a
+day has passed since the last bounce or complaint. When the provider reports that
+a message reached the mailbox, a block after a bounce is lifted for all mail. A
+complaint keeps blocking everything else, and an address you suppressed by hand
+gets no mail at all until you delete the row.
+
 | Provider | How addresses reach the list |
 |---|---|
-| `resend` | Hard bounces, complaints and provider suppressions, delivered by the webhook at `POST /api/v1/webhooks/email/resend`. Set `RESEND_WEBHOOK_SECRET` to the signing secret from the Resend dashboard. |
+| `resend` | Permanent bounces, complaints and provider suppressions, delivered by the webhook at `POST /api/v1/webhooks/email/resend`. Set `RESEND_WEBHOOK_SECRET` to the signing secret from the Resend dashboard. |
 | `postmark` | Not automatically. |
 | `smtp` | Not automatically. A `5xx` refusal at send time is recorded as `rejected` and not retried. Bounces that arrive later go to the `SMTP_FROM` mailbox. |
 | `log` | Not applicable. |
+
+A temporary bounce, such as a full mailbox, does not block the address. Releases
+up to 1.1.0 stored those as blocks; such rows are now ignored.
 
 The webhook route exists only when the provider is `resend`. With any other
 provider, `/api/v1/webhooks/email/resend` returns 404.
@@ -312,7 +322,15 @@ docker compose exec postgres psql -U payverge -d payverge -c \
    ON CONFLICT (email) DO NOTHING;"
 ```
 
-To lift it, delete the row.
+To lift a block, delete the row:
+
+```bash
+docker compose exec postgres psql -U payverge -d payverge -c \
+  "DELETE FROM email_suppressions WHERE email = lower('someone@example.com');"
+```
+
+The unsubscribe link in platform updates and milestone emails is kept apart from
+this list: it stops those two kinds of email and nothing else.
 
 ## Missing or invalid configuration
 
