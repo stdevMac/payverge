@@ -220,12 +220,14 @@ func selectPlay(me menuengineering.Report) *briefingPlay {
 	for _, d := range me.Dishes {
 		switch d.Action {
 		case "reprice_up":
-			if d.SuggestedPrice <= d.AvgPrice || d.QtySold < briefingMinPlayQty {
+			if d.AvgPrice <= 0 || d.SuggestedPrice <= d.AvgPrice || d.QtySold < briefingMinPlayQty {
 				continue
 			}
 			// Apply an elasticity haircut so we don't assume every guest keeps
 			// buying at the higher price (see repriceElasticityHaircut doc).
-			impact := (d.SuggestedPrice - d.AvgPrice) * float64(d.QtySold) * briefingWeekToMonth * (1 - repriceElasticityHaircut)
+			// Only units sold at this price gain, so scale the revenue: units sold
+			// inside combos would not change price.
+			impact := (d.SuggestedPrice/d.AvgPrice - 1) * d.Revenue * briefingWeekToMonth * (1 - repriceElasticityHaircut)
 			if impact > bestImpact {
 				cur := d.AvgPrice
 				sug := d.SuggestedPrice

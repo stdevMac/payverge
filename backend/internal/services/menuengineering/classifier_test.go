@@ -13,7 +13,7 @@ import (
 func item(id string, fcPct float64, qty int, price, cost float64) foodcost.ItemMargin {
 	return foodcost.ItemMargin{
 		MenuItemID: id, MenuItemName: "n-" + id,
-		FoodCostPct: fcPct, QtySold: qty, AvgPrice: price, UnitCost: cost,
+		FoodCostPct: fcPct, QtySold: qty, AvgPrice: price, Revenue: price * float64(qty), UnitCost: cost,
 		MarginPerUnit: price - cost, HasCompleteCost: true,
 	}
 }
@@ -329,4 +329,17 @@ func TestClassify_ZeroSalesRowsAreNotStarsOnASalesWeek(t *testing.T) {
 	} {
 		assert.Equal(t, want, got[id].Quadrant, "%s: sold-only medians", id)
 	}
+}
+
+// Revenue shares use real revenue: units sold inside combos carry no price.
+func TestClassify_RevenueShareIgnoresComboUnits(t *testing.T) {
+	burger := item("burger", 0.25, 100, 12, 3)
+	burger.Revenue = 600 // half of the 100 were sold inside combos
+	r := Classify(foodcost.Report{Items: []foodcost.ItemMargin{burger, item("steak", 0.5, 30, 20, 10)}})
+	shares := map[Quadrant]float64{}
+	for _, q := range r.Rollups {
+		shares[q.Quadrant] = q.RevenueShare
+	}
+	require.InDelta(t, 0.5, shares[byID(r)["burger"].Quadrant], 1e-9)
+	require.InDelta(t, 600, byID(r)["burger"].Revenue, 1e-9)
 }

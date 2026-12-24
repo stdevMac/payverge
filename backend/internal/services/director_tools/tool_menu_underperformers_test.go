@@ -112,6 +112,25 @@ func TestMenuUnderperformersTool_DefaultsToWeekAndFiveItems(t *testing.T) {
 	assert.Equal(t, 5, result.Data["limit"])
 }
 
+// Offer discounts and dishes sold only in combos have no price: they must not pull
+// the median down.
+func TestMenuUnderperformersTool_IgnoresUnpricedLines(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusiness(t, db, "Unpriced Lines")
+	provider := &stubPopularItemsProvider{byPeriod: map[string][]analytics.ItemStats{"week": {
+		{ItemName: "Soup", Revenue: 80, AveragePrice: 8},
+		{ItemName: "Pasta", Revenue: 140, AveragePrice: 14},
+		{ItemName: "Steak", Revenue: 60, AveragePrice: 30},
+		{ItemName: "Combo Fries", TotalSold: 9},
+		{ItemName: "Happy hour", ItemType: analytics.ItemTypeDiscount, Revenue: -20, AveragePrice: -2},
+	}}}
+	result, err := (&MenuUnderperformersTool{Items: provider}).Run(context.Background(), map[string]any{}, ToolEnv{BusinessID: bizID, Locale: "en", DB: db})
+	require.NoError(t, err)
+	items := result.Data["items"].([]map[string]any)
+	require.Len(t, items, 1)
+	assert.Equal(t, "Steak", items[0]["name"])
+}
+
 func TestMenuUnderperformersTool_ValidatesPeriod(t *testing.T) {
 	db := newTestDB(t)
 	bizID := createTestBusiness(t, db, "Bad Period Underperformers")

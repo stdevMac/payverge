@@ -187,7 +187,7 @@ func TestBuildProactiveInsightsWithFood_ReusesPrecomputedReport(t *testing.T) {
 		BlendedFoodCostPct: 0.5,
 		TotalRevenue:       1000,
 		Items: []foodcost.ItemMargin{
-			{MenuItemName: "Lobster Roll", HasCompleteCost: true, QtySold: 10, AvgPrice: 30, FoodCostPct: 0.5},
+			{MenuItemName: "Lobster Roll", HasCompleteCost: true, QtySold: 10, AvgPrice: 30, Revenue: 300, FoodCostPct: 0.5},
 		},
 	}
 

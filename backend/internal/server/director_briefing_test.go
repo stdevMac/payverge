@@ -137,7 +137,7 @@ func TestSelectPlayPicksHigherImpactRepriceOverPromote(t *testing.T) {
 		MedianQtySold: 10,
 		Dishes: []menuengineering.DishClass{
 			{MenuItemName: "Carbonara", Action: "promote", MarginPerUnit: 5, QtySold: 2},                  // gap 8 → 5*8*30/7 ≈ 171
-			{MenuItemName: "Ribeye", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 12, QtySold: 50}, // 2*50*30/7 ≈ 428
+			{MenuItemName: "Ribeye", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 12, QtySold: 90, Revenue: 500}, // 50 of 90 sold outside combos: 2*50*30/7 ≈ 428
 		},
 	}
 	play := selectPlay(me)
@@ -160,11 +160,11 @@ func TestSelectPlayPicksHigherImpactRepriceOverPromote(t *testing.T) {
 // the surfaced MonthlyImpact must carry the elasticity haircut.
 func TestSelectPlayExtremeMarginBoundedAndHaircut(t *testing.T) {
 	fc := foodcost.Report{Period: "week", Items: []foodcost.ItemMargin{
-		{MenuItemID: "a", MenuItemName: "A", FoodCostPct: 0.20, QtySold: 40, AvgPrice: 20, UnitCost: 4, MarginPerUnit: 16, HasCompleteCost: true},
-		{MenuItemID: "b", MenuItemName: "B", FoodCostPct: 0.22, QtySold: 30, AvgPrice: 20, UnitCost: 4.4, MarginPerUnit: 15.6, HasCompleteCost: true},
-		{MenuItemID: "c", MenuItemName: "C", FoodCostPct: 0.24, QtySold: 20, AvgPrice: 20, UnitCost: 4.8, MarginPerUnit: 15.2, HasCompleteCost: true},
+		{MenuItemID: "a", MenuItemName: "A", FoodCostPct: 0.20, QtySold: 40, AvgPrice: 20, Revenue: 800, UnitCost: 4, MarginPerUnit: 16, HasCompleteCost: true},
+		{MenuItemID: "b", MenuItemName: "B", FoodCostPct: 0.22, QtySold: 30, AvgPrice: 20, Revenue: 600, UnitCost: 4.4, MarginPerUnit: 15.6, HasCompleteCost: true},
+		{MenuItemID: "c", MenuItemName: "C", FoodCostPct: 0.24, QtySold: 20, AvgPrice: 20, Revenue: 400, UnitCost: 4.8, MarginPerUnit: 15.2, HasCompleteCost: true},
 		// extreme plowhorse: $42 price, high food-cost% → naive target would be ~$99.
-		{MenuItemID: "steak", MenuItemName: "Steak Plate", FoodCostPct: 0.85, QtySold: 50, AvgPrice: 42, UnitCost: 35.7, MarginPerUnit: 6.3, HasCompleteCost: true},
+		{MenuItemID: "steak", MenuItemName: "Steak Plate", FoodCostPct: 0.85, QtySold: 50, AvgPrice: 42, Revenue: 2100, UnitCost: 35.7, MarginPerUnit: 6.3, HasCompleteCost: true},
 	}}
 	me := menuengineering.Classify(fc)
 	play := selectPlay(me)
@@ -184,7 +184,7 @@ func TestSelectPlayExtremeMarginBoundedAndHaircut(t *testing.T) {
 func TestSelectPlayExcludesRepriceBelowQtyFloor(t *testing.T) {
 	me := menuengineering.Report{
 		Dishes: []menuengineering.DishClass{
-			{MenuItemName: "Rare Special", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 14, QtySold: 2}, // qty < floor(3)
+			{MenuItemName: "Rare Special", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 14, QtySold: 2, Revenue: 20}, // qty < floor(3)
 		},
 	}
 	assert.Nil(t, selectPlay(me), "a reprice candidate below the weekly qty floor must not surface")
@@ -315,8 +315,8 @@ func TestAssembleBriefingComputesFoodCostExactlyOnce(t *testing.T) {
 		BlendedFoodCostPct: 0.28,
 		TotalRevenue:       5000,
 		Items: []foodcost.ItemMargin{
-			{MenuItemName: "Carbonara", HasCompleteCost: true, QtySold: 20, AvgPrice: 18, FoodCostPct: 0.30, MarginPerUnit: 12},
-			{MenuItemName: "Ribeye", HasCompleteCost: true, QtySold: 12, AvgPrice: 40, FoodCostPct: 0.45, MarginPerUnit: 22},
+			{MenuItemName: "Carbonara", HasCompleteCost: true, QtySold: 20, AvgPrice: 18, Revenue: 360, FoodCostPct: 0.30, MarginPerUnit: 12},
+			{MenuItemName: "Ribeye", HasCompleteCost: true, QtySold: 12, AvgPrice: 40, Revenue: 480, FoodCostPct: 0.45, MarginPerUnit: 22},
 		},
 	}
 

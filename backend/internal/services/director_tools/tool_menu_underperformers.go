@@ -3,6 +3,7 @@ package director_tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
@@ -99,6 +100,8 @@ func (t *MenuUnderperformersTool) Run(_ context.Context, args map[string]any, en
 		return ToolResult{}, fmt.Errorf("get_menu_underperformers: %w", err)
 	}
 
+	// Offer discounts and dishes sold only inside combos have no price of their own.
+	rows = slices.DeleteFunc(rows, func(r analytics.ItemStats) bool { return r.AveragePrice <= 0 })
 	median := medianUnitPrice(rows)
 	premium := make([]analytics.ItemStats, 0, len(rows))
 	for _, r := range rows {
