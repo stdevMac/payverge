@@ -106,4 +106,36 @@ describe("useAutosave", () => {
       expect(result.current.status).toBe("conflict");
     });
   });
+
+  it("saves a change made during a save when the editor closes", async () => {
+    let finishFirst: (value: unknown) => void = () => {};
+    mockPut.mockImplementationOnce(
+      () => new Promise((resolve) => (finishFirst = resolve)),
+    );
+    const { rerender, unmount } = renderHook(
+      ({ token }: { token: number }) =>
+        useAutosave({
+          businessId: 1,
+          spaceId: 7,
+          draftRevision: 1,
+          onRevisionChange: jest.fn(),
+          getLayout: () => ({ schema_version: 1 }),
+          dirtyToken: token,
+          enabled: true,
+        }),
+      { initialProps: { token: 0 } },
+    );
+    rerender({ token: 1 });
+    await act(async () => {
+      jest.advanceTimersByTime(900);
+    });
+    rerender({ token: 2 });
+    unmount();
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishFirst({ draft_revision: 2 });
+    });
+    expect(mockPut).toHaveBeenCalledTimes(2);
+    expect(mockPut.mock.calls[1][2].expected_revision).toBe(2);
+  });
 });

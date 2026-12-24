@@ -13,8 +13,9 @@ describe("L3-3 AI menu sanitization Esc seam", () => {
       path.join(root, "components/AIMenuOnboardingModal.tsx"),
       "utf8",
     );
-    expect(src).toMatch(/isKeyboardDismissDisabled=\{!allowDismiss\}/);
-    expect(src).toMatch(/isDismissable=\{allowDismiss\}/);
+    expect(src).toMatch(/canDismiss = allowDismiss && /);
+    expect(src).toMatch(/isKeyboardDismissDisabled=\{!canDismiss\}/);
+    expect(src).toMatch(/isDismissable=\{canDismiss\}/);
     expect(src).toMatch(/onBlockingOverlayChange/);
   });
 

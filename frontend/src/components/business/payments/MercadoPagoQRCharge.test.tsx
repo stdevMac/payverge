@@ -2,10 +2,10 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import axios from "axios";
 
+import toast from "react-hot-toast";
 import { MercadoPagoQRCharge } from "./MercadoPagoQRCharge";
 
 jest.mock("react-hot-toast", () => ({
@@ -62,6 +62,14 @@ function renderQR() {
   );
 }
 
+/** The plain Error the axiosInstance interceptor rejects with. */
+function sanitizedError(status: number, data: Record<string, unknown>) {
+  return Object.assign(new Error(String(data.error ?? "")), {
+    status,
+    response: { status, data },
+  });
+}
+
 describe("MercadoPagoQRCharge", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -74,14 +82,7 @@ describe("MercadoPagoQRCharge", () => {
   // F10 + P6d: 409 with order_id must enter polling via orderStatus API and
   // show other-device copy when no QR image is available yet.
   it("enters polling phase on 409 conflict with order_id and polls orderStatus", async () => {
-    const err = new axios.AxiosError("conflict");
-    err.response = {
-      status: 409,
-      data: { order_id: "ORD_EXISTING", error: "pending" },
-      statusText: "Conflict",
-      headers: {},
-      config: {} as never,
-    };
+    const err = sanitizedError(409, { order_id: "ORD_EXISTING", error: "pending" });
     mockCharge.mockRejectedValue(err);
 
     renderQR();
@@ -105,15 +106,31 @@ describe("MercadoPagoQRCharge", () => {
     expect(screen.getByTestId("mp-qr-other-device")).toBeInTheDocument();
   });
 
+  it.each([
+    [502, "SERVER_ERROR", "mercadoPagoQR.toasts.chargeFailed"],
+    [
+      503,
+      "RUNTIME_CONTROL_DISABLED",
+      "Changes are switched off on this server. Ask the server administrator to turn them back on.",
+    ],
+    [
+      409,
+      "mercadopago_charge_in_progress",
+      "mercadoPagoPoint.errors.chargeInProgress",
+    ],
+    [400, "mercadopago_reconnect_required", "mercadoPagoPoint.errors.reconnect"],
+  ])("translates a %s %s failure", async (status, code, expected) => {
+    mockCharge.mockRejectedValue(
+      sanitizedError(status, { error: "English text", code }),
+    );
+    renderQR();
+    fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+    fireEvent.click(await screen.findByTestId("mp-qr-confirm"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
+  });
+
   it("renders QR image when orderStatus returns qr_png_base64 after 409", async () => {
-    const err = new axios.AxiosError("conflict");
-    err.response = {
-      status: 409,
-      data: { order_id: "ORD_WITH_QR", error: "pending" },
-      statusText: "Conflict",
-      headers: {},
-      config: {} as never,
-    };
+    const err = sanitizedError(409, { order_id: "ORD_WITH_QR", error: "pending" });
     mockCharge.mockRejectedValue(err);
     mockOrderStatus.mockResolvedValue({
       order_id: "ORD_WITH_QR",
@@ -130,6 +147,49 @@ describe("MercadoPagoQRCharge", () => {
       expect(screen.getByTestId("mp-qr-image")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("mp-qr-other-device")).not.toBeInTheDocument();
+  });
+
+  describe("when the countdown ends", () => {
+    const start = Date.now();
+    let now = start;
+    beforeEach(() => {
+      now = start;
+      jest.spyOn(Date, "now").mockImplementation(() => now);
+      mockCharge.mockResolvedValue({
+        order_id: "ORD_LATE",
+        qr_png_base64: "iVBORw0KGgo=",
+        // The server's clock is an hour behind this device.
+        expires_at: new Date(start - 3_000_000).toISOString(),
+        expires_in_seconds: 600,
+      });
+      mockOrderStatus.mockResolvedValue({ order_id: "ORD_LATE", status: "pending" });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    const tickTo = async (seconds: number) => {
+      now = start + seconds * 1000;
+      await act(() => new Promise<void>((done) => setTimeout(done, 1100)));
+    };
+
+    it("keeps looking for a late payment and then offers a new code", async () => {
+      renderQR();
+      fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+      fireEvent.click(await screen.findByTestId("mp-qr-confirm"));
+      expect(await screen.findByTestId("mp-qr-image")).toBeInTheDocument();
+
+      await tickTo(601);
+      expect(screen.queryByTestId("mp-qr-image")).toBeNull();
+      expect(screen.getByText("mercadoPagoQR.status.checking")).toBeInTheDocument();
+      expect(screen.queryByTestId("mp-qr-regenerate")).toBeNull();
+
+      await tickTo(640);
+      expect(screen.getByTestId("mp-qr-regenerate")).toBeInTheDocument();
+
+      mockOrderStatus.mockResolvedValue({ order_id: "ORD_LATE", status: "completed" });
+      await screen.findByText("mercadoPagoQR.status.completed", undefined, {
+        timeout: 4000,
+      });
+    }, 15_000);
   });
 
   it("opens a fresh form after a finished charge instead of its old result", async () => {

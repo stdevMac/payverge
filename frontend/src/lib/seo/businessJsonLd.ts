@@ -1,4 +1,5 @@
 import type { PublicBusiness } from "@/api/publicBusiness";
+import { isRelativeOwnMediaUrl } from "@/lib/media/ownMedia";
 import { guestPublicUrl } from "./guestUrls";
 import { OG_IMAGE_URL } from "./openGraphImages";
 
@@ -56,13 +57,16 @@ function firstStorefrontImage(
   business: PublicBusiness,
   baseUrl: string,
 ): string {
-  if (business.logo) return business.logo;
+  // Uploads are stored as "/media/<key>"; structured data needs a full URL.
+  const absolute = (url: string) =>
+    isRelativeOwnMediaUrl(url) ? `${baseUrl}${url}` : url;
+  if (business.logo) return absolute(business.logo);
   const raw = business.banner_images;
   if (raw) {
     try {
       const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
       if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0]) {
-        return parsed[0];
+        return absolute(parsed[0]);
       }
     } catch {
       // fall through

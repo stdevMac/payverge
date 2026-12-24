@@ -41,7 +41,12 @@ jest.mock("@/api/business", () => ({
 
 jest.mock("@/components/business/plugins/PluginConfigFactory", () => ({
   __esModule: true,
-  default: () => <div>Plugin configuration</div>,
+  default: ({ config }: any) => (
+    <div>
+      Plugin configuration
+      <pre data-testid="loaded-config">{JSON.stringify(config)}</pre>
+    </div>
+  ),
 }));
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -138,5 +143,38 @@ describe("PluginManager test connection", () => {
       );
     });
     expect(await screen.findByText("Connection successful.")).toBeInTheDocument();
+  });
+});
+
+describe("PluginManager turning a provider on again", () => {
+  async function openConfig(stored: Promise<unknown>) {
+    jest.clearAllMocks();
+    (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
+      plugins: [stripePlugin],
+    });
+    (pluginAPI.business.getBusinessPlugins as jest.Mock).mockResolvedValue({
+      plugins: [{ plugin_id: 1, is_enabled: false, config: "{}" }],
+    });
+    (pluginAPI.business.getPluginConfig as jest.Mock).mockReturnValue(stored);
+
+    render(<PluginManager businessId="42" />);
+    fireEvent.click(await screen.findByRole("button", { name: /enable/i }));
+    return JSON.parse(
+      (await screen.findByTestId("loaded-config")).textContent || "null",
+    );
+  }
+
+  it("shows the settings it had before it was turned off", async () => {
+    const config = { publishable_key: "pk_live_1", webhook_secret: "••••••••" };
+    expect(await openConfig(Promise.resolve({ config }))).toEqual(config);
+  });
+
+  it("starts with an empty form when nothing is stored", async () => {
+    expect(await openConfig(Promise.reject(new Error("404")))).toEqual({});
+  });
+
+  it("offers a fresh sign-in for an account connected with OAuth", async () => {
+    const config = { connection_mode: "oauth", stripe_user_id: "acct_1" };
+    expect(await openConfig(Promise.resolve({ config }))).toEqual({});
   });
 });

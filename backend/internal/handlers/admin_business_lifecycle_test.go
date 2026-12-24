@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -191,4 +192,40 @@ func TestSuspendBusiness_LocksOperationalRoutes(t *testing.T) {
 
 	restored := performAccountingRequest(t, router, http.MethodGet, gatedPath, nil)
 	assert.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
+}
+
+// Suspending or closing a venue takes its public page down at once, not when
+// the short-lived slug cache runs out.
+func TestAdminLock_DropsCachedPublicVenue(t *testing.T) {
+	for _, action := range []string{"suspend", "close"} {
+		t.Run(action, func(t *testing.T) {
+			business := setupAdminLifecycleBusiness(t, "0xLifecycleCache"+action)
+			require.NoError(t, database.GetDB().AutoMigrate(&database.User{}))
+			owner := database.User{Email: action + "@example.com"}
+			require.NoError(t, database.GetDB().Create(&owner).Error)
+			slug := "cached-" + action
+			require.NoError(t, database.GetDB().Model(business).Updates(map[string]any{"custom_url": slug, "user_id": owner.ID}).Error)
+
+			lookup := func() *database.Business {
+				b, err := services.BusinessByCustomURL(slug, database.GetBusinessByCustomURL)
+				require.NoError(t, err)
+				return b
+			}
+			require.False(t, database.AdminLocked(lookup()))
+
+			router := adminLifecycleRouter()
+			router.POST("/admin/users/:id/close", func(c *gin.Context) {
+				c.Set("user_id", lifecycleTestAdminUserID)
+				NewAdminUserHandler(nil).AdminCloseAccount(c)
+			})
+			path := fmt.Sprintf("/admin/businesses/%d/suspend", business.ID)
+			if action == "close" {
+				path = fmt.Sprintf("/admin/users/%d/close", owner.ID)
+			}
+			w := performAccountingRequest(t, router, http.MethodPost, path, map[string]any{"reason": "test", "business_id": business.ID})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			assert.True(t, database.AdminLocked(lookup()))
+		})
+	}
 }

@@ -12,6 +12,7 @@ import { accountingApi } from "@/api/accounting";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import SegmentedTabs from "../shared/SegmentedTabs";
 import { formatCategoryLabel } from "./accountingShared";
+import { customCategoryNames } from "./useCategoryLabels";
 import { expenseCategories, incomeCategories } from "./categories";
 
 type LedgerEntryType = "income" | "expense";
@@ -60,6 +61,7 @@ export default function LedgerEntryFields({
   referenceMaxLength?: number;
 }) {
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
+  const [customNames, setCustomNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +74,7 @@ export default function LedgerEntryFields({
           ...res.custom.map((c) => c.key),
         ];
         setCategoryOptions(Array.from(new Set(keys)));
+        setCustomNames(customCategoryNames(res, values.entryType));
       })
       .catch(() => {
         if (cancelled) return;
@@ -137,7 +140,7 @@ export default function LedgerEntryFields({
         classNames={selectClassNames}
         items={categories.map((cat) => ({
           key: cat,
-          label: formatCategoryLabel(cat, t),
+          label: customNames[cat] || formatCategoryLabel(cat, t),
         }))}
       >
         {(item) => (
@@ -151,6 +154,8 @@ export default function LedgerEntryFields({
         min={0}
         step={0.01}
         maxFractionDigits={2}
+        currency={currency}
+        allowDecimals
         label={t("entryForm.amount")}
         aria-label={t("entryForm.amount")}
         labelPlacement="outside"

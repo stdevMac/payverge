@@ -111,6 +111,28 @@ describe("AdminDemoPage", () => {
     expect(screen.getByText("fresh")).toBeInTheDocument();
   });
 
+  it("creates demo restaurants only when asked, and says they are public", async () => {
+    mockGet.mockResolvedValue({
+      instance: null,
+      businesses: [],
+      access: [],
+      runs: [],
+      verification: { status: "", errors: [], coverage: [] },
+    });
+    render(<AdminDemoPage />);
+
+    const create = await screen.findByRole("button", {
+      name: "Create demo restaurants",
+    });
+    expect(screen.getByText(/They are public/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(mockEnsure).not.toHaveBeenCalled();
+
+    fireEvent.click(create);
+    expect(await screen.findByText("Payverge AI Pro Demo Lounge")).toBeInTheDocument();
+    expect(mockEnsure).toHaveBeenCalledTimes(1);
+  });
+
   it("surfaces a stale append heartbeat warning", async () => {
     mockGet.mockResolvedValue({
       ...summary,

@@ -72,7 +72,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Reverse Proxy**: Caddy (stock image; self-host config and edge test under `deploy/` and `scripts/ci/deploy-caddy-edge_test.sh`)
 - **Containerization**: Docker + Docker Compose
 - **CI/CD**: GitHub Actions (`.github/workflows/ci.yml`, `e2e.yml`, `acceptance.yml`, `codeql.yml`, `scorecard.yml`, `release.yml`)
-- **Node Version**: 26.14.0 for repository, CI, and release builds (package minimum remains >= 20.18.0)
+- **Node Version**: 26.15.1 for repository, CI, and release builds (package minimum remains >= 20.18.0)
 
 ---
 
@@ -181,7 +181,7 @@ allow-list. Community files (`CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`,
 | `promptfooconfig.yaml` | Referenced as `-c promptfooconfig.yaml` by those scripts |
 | `.env.example` | Canonical env template; compose reads the root `.env` |
 | `.gitignore` | — |
-| `.nvmrc` | Node version pin (26.14.0) picked up by nvm/CI |
+| `.nvmrc` | Node version pin (26.15.1) picked up by nvm/CI |
 | `summary.md` | Benchmark log written by the Backend Performance Gate |
 
 Two untracked-but-expected files also live at root, both tool-managed and
@@ -325,7 +325,7 @@ Production self-hosting uses `deploy/docker-compose.yml` (Caddy, release images,
 - **Database**: PostgreSQL 18
 - **ORM**: GORM v2 with `gorm.io/driver/postgres`
 - **Migration Tool**: `golang-migrate/migrate/v4`
-- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline was version 0; HEAD currently 1)
+- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline was version 0; HEAD currently 2)
 - **Schema source of truth**: the **genesis baseline** (`backend/schema/genesis/current_schema.sql`, embedded via `schema/genesis/embed.go`) plus **versioned SQL migrations** in `backend/migrations/`. On an **empty** database, `cmd/app/main.go` bootstraps from the genesis dump (`database.BootstrapGenesisSchema`); established versioned databases apply only pending numbered migrations. A non-empty database without a usable migration ledger is treated as inconsistent and startup refuses it rather than force-baselining an unverifiable shape.
 
 **Schema ownership (important)**:
@@ -374,7 +374,7 @@ All routes are wired in `backend/cmd/app/main.go`. The API is organized under `/
 4. `middleware.SecurityHeaders()` — HSTS, CSP, X-Frame-Options, etc.
 5. `middleware.InputValidation()` — prevents NoSQL injection, path traversal
 6. `middleware.JSONSizeLimit(10MB)`
-7. `rateLimiter.RateLimit()` — 300 req/min prod, 1200 req/min dev
+7. `rateLimiter.RateLimit()` — 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 8. `PrometheusMiddleware()` — request metrics
 
 **Auth middleware variants**:
@@ -527,8 +527,9 @@ npx jest --watchman=false --runInBand
 - File uploads: `MaxMultipartMemory = 100MiB`
 
 ### Rate Limiting
-- General: 300 req/min (prod), 1200 req/min (dev)
+- General: 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 - Auth endpoints: 10 req/min, burst 3
+- Staff sign-in: 30 req/min, burst 10 (`STAFF_AUTH_RATE_LIMIT_*`)
 - Public forms (email unsubscribe): 5 req/min, burst 2
 - Error logs: 30 req/min
 - Admin routes: 60 req/min, burst 20

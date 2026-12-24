@@ -91,6 +91,7 @@
     "copying": "Copying…",
     "successTitle": "Last week copied",
     "successBody": "{count} shifts copied — adjust anything before publishing.",
+    "successBodyPublished": "{count} shifts copied. The team can see them now.",
     "emptyTitle": "Nothing to copy",
     "emptyBody": "Last week has no shifts.",
     "errorTitle": "Couldn't copy last week",

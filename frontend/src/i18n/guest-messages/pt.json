@@ -19,6 +19,7 @@
     "removeNamedItem": "Remover {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nAdicione {names} pelo cardápio, por favor.",
     "addedChat": "\n\n✅ Adicionei {qty} × {name} ao seu carrinho.",
     "addedToast": "{qty} × {name} adicionado(s) ao carrinho!",
     "addItemAria": "Adicionar {name} ao seu pedido",
@@ -180,7 +181,6 @@
     "orderSummary": "Resumo do pedido",
     "orderTime": "Pedido feito às {time}",
     "paid": "Pago",
-    "paidAtCashier": "Pago no caixa",
     "payExactAmount": "Pagar valor exato",
     "payNow": "Pagar agora",
     "payWithCashier": "Pagar no caixa (Dinheiro/Cartão)",
@@ -245,7 +245,7 @@
     "unknownItem": "Artigo desconhecido",
     "waitingApproval": "Aguardando aprovação",
     "activeOrders": "Pedidos ativos",
-    "activeOrdersNote": "Estes pedidos estão sendo preparados. Você os verá na conta quando estiverem prontos.",
+    "activeOrdersNote": "Estes pedidos estão em andamento. Um pedido entra na sua conta assim que o restaurante o aceita.",
     "splitLiveTitle": "Divida e pague sua parte",
     "splitLiveDescription": "Reserve o valor que você quer cobrir e pague com o método de sua preferência.",
     "splitChooseMethod": "Escolha como dividir",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Sua parte (com impostos)",
     "splitSelectedItemsTotal": "Itens selecionados",
     "splitAmountOverRemaining": "É mais do que o saldo restante — sua parte é limitada ao que resta.",
+    "amountUnclear": "Digite o valor sem separador de milhar, por exemplo 1500 ou 1500,50.",
     "splitAmountNonPositive": "Digite um valor positivo para reservar.",
     "splitPeopleOutOfRange": "Digite entre {min} e {max} pessoas.",
     "splitSharesOutOfRange": "Você pode cobrir entre {min} e {max} partes.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Adicione mais {amount} para atingir o pedido mínimo de entrega.",
       "belowMinimum": "O subtotal do pedido ({subtotal}) está abaixo do mínimo de entrega ({minimum}).",
       "feeChanged": "Seu pedido mudou; revise a taxa de entrega atualizada ({fee}) e clique em Fazer pedido novamente para confirmar.",
+      "totalChanged": "O total agora é {total}. Confira e clique em Fazer pedido novamente.",
       "feeLabel": "Taxa",
       "updated": "atualizada",
       "nameRequired": "Informe seu nome.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Reserva confirmada.",
         "pleaseNote": "Atenção:",
         "confirmationRequired": "Sua reserva será confirmada pelo restaurante",
-        "arriveTime": "Chegue até 15 minutos após o horário da sua reserva",
+        "arriveTime": "Chegue até {minutes} minutos após o horário da sua reserva",
         "cancellationPolicy": "Cancelamentos devem ser feitos com pelo menos {hours} horas de antecedência",
         "modal": {
           "title": "Reserva solicitada!",
@@ -647,7 +649,7 @@
           "time": "Horário",
           "party": "Número de pessoas",
           "important": "Importante:",
-          "importantDesc": "Chegue até 15 minutos após o horário da sua reserva. Sua mesa será mantida por 15 minutos após o horário reservado.",
+          "importantDesc": "Chegue até {minutes} minutos após o horário da sua reserva. Sua mesa será mantida por {minutes} minutos após o horário reservado.",
           "importantWaitlistDesc": "Não vá ao restaurante até esta solicitação da lista de espera ser confirmada. O restaurante entrará em contato se uma mesa abrir.",
           "viewInfo": "Ver informações do restaurante",
           "checkMenu": "Conferir o menu"
@@ -787,6 +789,9 @@
       "readMore": "Ler mais",
       "viewOriginal": "Ver original",
       "viewOnGoogle": "Ver no Google",
+      "previousReview": "Avaliação anterior",
+      "nextReview": "Próxima avaliação",
+      "goToReview": "Ir para a avaliação {n}",
       "viewAllReviews": "Ver todas as avaliações"
     },
     "reviewsBadge": "Depoimentos",
@@ -800,6 +805,7 @@
     "whenOpen": "Quando estamos abertos",
     "whyChooseUs": "Por que nos escolher",
     "announcement": {
+      "closed": "Fechado",
       "specialHours": "Horário especial",
       "dismiss": "Fechar anúncio"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Não encontramos esta entrega. Verifique o seu link.",
     "cancelledReasonPaymentExpired": "O prazo de pagamento expirou antes de o pedido ser pago.",
     "cancelledReasonFromRestaurant": "Motivo do restaurante: {reason}",
+    "cancelledPaid": "Você pagou {amount}. O restaurante entrará em contato com você sobre esse valor.",
     "courierPickedUpAnnouncement": "O entregador retirou o seu pedido",
     "couriersNamed": "Parceiros: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Sem laticínios",
       "nut-free": "Sem castanhas",
       "mild": "Suave",
+      "spicy": "Picante",
       "low-sodium": "Baixo sódio"
     },
     "each": "cada",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "Um item no seu carrinho não está mais disponível. Revise seu carrinho e tente novamente.",
     "orderErrorOptionNotFound": "Uma das opções selecionadas não está mais disponível. Remova-a e tente novamente.",
     "orderErrorQuantityExceeded": "O máximo por item é {max}. Reduza a quantidade e tente novamente.",
+    "orderErrorInsufficientStock": "Não resta o suficiente para a quantidade escolhida. Reduza a quantidade e tente novamente.",
+    "orderErrorInsufficientStockNamed": "{name}: Não resta o suficiente para a quantidade escolhida. Reduza a quantidade e tente novamente.",
     "orderErrorTooManyItems": "Seu pedido tem muitas linhas (máximo {max}). Divida-o em pedidos menores.",
     "orderErrorTextTooLong": "Uma observação no seu pedido é muito longa (máximo {max} caracteres). Encurte-a e tente novamente.",
     "orderErrorGeneric": "Seu pedido não foi enviado. Tente novamente ou peça ajuda à equipe.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Não conseguimos adicionar esta transferência à conta automaticamente. Mostre à equipe o hash da transação abaixo. Não pague novamente.",
     "noBrowserWallet": "Nenhuma carteira foi encontrada neste navegador. Abra esta página no navegador do seu app de carteira ou escolha outra forma de pagamento.",
     "walletConnectRejected": "A conexão com a carteira foi recusada. Tente novamente quando quiser.",
-    "walletConnectFailed": "Não foi possível conectar à sua carteira. Tente novamente."
+    "walletConnectFailed": "Não foi possível conectar à sua carteira. Tente novamente.",
+    "walletWrongNetwork": "Sua carteira está em outra rede. Mude para {network} e tente novamente."
   },
   "paymentStatus": {
     "cancelledBody": "Seu pagamento via {method} foi cancelado.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Verificações de status",
     "takingLongerBody": "Alguns métodos de pagamento podem levar vários minutos. Você pode fechar esta janela e voltar depois.",
     "takingLongerTitle": "Está demorando mais que o esperado?",
-    "timedOutBody": "Não conseguimos confirmar seu pagamento via {method} em 5 minutos. Verifique seu histórico de pagamentos ou entre em contato com o suporte.",
+    "timedOutBody": "A confirmação do seu pagamento via {method} está demorando mais do que o normal. Continuamos verificando em segundo plano e sua conta será atualizada automaticamente assim que ele for confirmado. Você pode fechar esta janela com tranquilidade. Se não for confirmado em breve, fale com a equipe.",
     "timedOutTitle": "Tempo de verificação esgotado",
     "title": "Status do pagamento",
     "tryAgain": "Tentar novamente",

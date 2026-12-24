@@ -30,6 +30,9 @@ export interface ChecklistRun {
   for_date: string;
   status: ChecklistRunStatus;
   completed_at: string | null;
+  /** On the runs staff read; empty when the template is gone. */
+  template_name?: string;
+  template_kind?: ChecklistKind | "";
 }
 
 // The operator run-status view (?scope=business): a run enriched with the
@@ -150,6 +153,14 @@ export interface DocumentFeed {
   acked: Record<string, boolean>;
 }
 
+/** Who has and has not confirmed the current version (doc:manage). */
+export interface DocumentAckStatus {
+  document_id: number;
+  version: number;
+  acked: { staff_id: number; name: string }[];
+  pending: { staff_id: number; name: string }[];
+}
+
 export const documentsApi = {
   list: async (businessId: string): Promise<DocumentFeed> => {
     const res = await axiosInstance.get(base(businessId) + "/documents");
@@ -174,6 +185,10 @@ export const documentsApi = {
   },
   ack: async (businessId: string, docId: number): Promise<void> => {
     await axiosInstance.post(base(businessId) + "/documents/" + docId + "/ack", {});
+  },
+  acks: async (businessId: string, docId: number): Promise<DocumentAckStatus> => {
+    const res = await axiosInstance.get(base(businessId) + "/documents/" + docId + "/acks");
+    return res.data.data;
   },
 };
 

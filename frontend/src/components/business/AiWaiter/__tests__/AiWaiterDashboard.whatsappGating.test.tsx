@@ -76,10 +76,28 @@ describe("AiWaiterDashboard WhatsApp build gating", () => {
     expect(document.body.textContent || "").not.toMatch(/whatsapp/i);
   });
 
+  // Both settings only reach the WhatsApp prompt. The table and page chat
+  // answers from the menu, so without the channel they would do nothing.
+  it("offers priority mode and special instructions only with the WhatsApp channel", async () => {
+    mockWhatsAppStatus = { status: "disconnected", enabled: false, built: false };
+    await renderOverview();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByTestId("ai-priority-select")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("aiWaiterDashboard.settings.specialInstructionsWarning"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the channel card when the backend runs the whatsapp build", async () => {
     mockWhatsAppStatus = { status: "disconnected", enabled: true, built: true };
     await renderOverview();
     expect(await screen.findByTestId("whatsapp-channel-status")).toBeInTheDocument();
     expect(screen.getByText("aiWaiterDashboard.whatsapp.connect")).toBeInTheDocument();
+    expect(await screen.findByTestId("ai-priority-select")).toBeInTheDocument();
+    expect(
+      screen.getByText("aiWaiterDashboard.settings.specialInstructionsWarning"),
+    ).toBeInTheDocument();
   });
 });

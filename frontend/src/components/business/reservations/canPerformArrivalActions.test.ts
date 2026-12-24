@@ -3,6 +3,7 @@ import {
   EARLY_SEATING_GRACE_MINUTES,
   canMarkNoShowNow,
   canPerformArrivalActions,
+  canSeatLateArrival,
   canSeatNow,
   isArrivalActionStatus,
 } from "./canPerformArrivalActions";
@@ -130,5 +131,22 @@ describe("early-seating grace (R2-B5)", () => {
         now,
       ),
     ).toBe(true);
+  });
+});
+
+describe("canSeatLateArrival", () => {
+  const start = new Date("2026-07-18T20:00:00Z");
+  const seats = (status: string, minutesLate: number) =>
+    canSeatLateArrival(
+      { status, reservation_time: start },
+      new Date(start.getTime() + minutesLate * 60_000),
+    );
+
+  it("offers seating for a no-show of this service only", () => {
+    expect(seats("no_show", 25)).toBe(true);
+    expect(seats("no_show", 13 * 60)).toBe(false);
+    expect(seats("no_show", -5)).toBe(false);
+    expect(seats("cancelled", 25)).toBe(false);
+    expect(seats("completed", 25)).toBe(false);
   });
 });

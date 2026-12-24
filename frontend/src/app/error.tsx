@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function GlobalError({
@@ -23,7 +24,7 @@ export default function GlobalError({
       heading="Something went wrong."
       body="We've logged the error. Try again in a moment, or head back to home."
       primaryCta={{ href: "/", label: "Back to home" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

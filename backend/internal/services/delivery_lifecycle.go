@@ -17,20 +17,10 @@ import (
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
-// businessGuestCurrency resolves the currency guests see for a business:
-// display currency when set, else the pricing (default) currency, else USD —
-// matching the tracking page's display_currency ?? default_currency fallback.
+// businessGuestCurrency labels amounts in guest messages. They are not
+// converted, so it is the billing currency and not display_currency.
 func businessGuestCurrency(business *database.Business) string {
-	if business == nil {
-		return "USD"
-	}
-	if c := strings.TrimSpace(business.DisplayCurrency); c != "" {
-		return c
-	}
-	if c := strings.TrimSpace(business.DefaultCurrency); c != "" {
-		return c
-	}
-	return "USD"
+	return database.BusinessBillingCurrency(business)
 }
 
 // formatDeliveryMoney renders a stored "cents" amount (major units ×100 for
@@ -260,9 +250,15 @@ func (s *DeliveryService) RejectDeliveryByOrder(businessID, orderID uint, actor,
 // this sentinel and calls HandleDeliveryBillPaid to reconcile instead.
 var errExpiredButPaid = errors.New("delivery expiry: bill is paid — reconcile instead of cancel")
 
+// errExpiryAwaitsTransfer is returned by cancelDeliveryLinked (kind=="expired")
+// while the guest may have a USDC transfer under way. The sweep leaves the
+// delivery for a later run.
+var errExpiryAwaitsTransfer = errors.New("delivery expiry: a USDC transfer may be under way")
+
 // cancelDeliveryLinked is the single termination path: delivery terminal
 // (written ONCE — no UnassignDriver resurrection), driver released, order
-// cancelled (inventory restored if it was approved), unpaid bill closed.
+// cancelled (inventory restored if it was approved), unpaid bill closed. The
+// check of a table or counter only loses the delivery's fee and driver tip.
 // kind ∈ {"rejected","cancelled","expired","failed"} — selects the guest email
 // copy and the status-history note. terminalStatus is the final delivery status
 // to write: DeliveryStatusCancelled for cancel/reject/expiry, or
@@ -291,7 +287,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		if pre.BillID != 0 {
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Select("id", "bill_number", "business_id", "status", "paid_amount", "total_amount").
+				Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
+					"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents").
 				First(&bill, pre.BillID).Error
 			if err == nil {
 				haveBill = true
@@ -303,8 +300,15 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return fmt.Errorf("delivery order not found: %w", err)
 		}
 		if delivery.Status.IsTerminal() {
+			if kind != "expired" && delivery.Status != terminalStatus {
+				return ErrDeliveryStatusTerminal // a delivered order was not cancelled
+			}
 			alreadyTerminal = true
 			return nil // idempotent — exit early, no writes
+		}
+		if delivery.BillID != pre.BillID {
+			// A table merge moved the delivery while this waited for the bill.
+			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
 		}
 
 		// Expiry-specific guard: re-verify under the bill lock that the bill is
@@ -320,22 +324,39 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			if haveBill && (bill.Status == database.BillStatusPaid || bill.PaidAmount >= bill.TotalAmount) {
 				return errExpiredButPaid
 			}
+			// A USDC quote outlives the payment window, and the transfer cannot
+			// be undone. A delivery's own bill gets no new quote after the window,
+			// so this holds the order for one quote lifetime at most. The check
+			// of a table or counter still gets them, for its other guests.
+			if haveBill {
+				waiting, err := database.BillAwaitsCryptoTransfer(tx, bill.ID, time.Now())
+				if err != nil {
+					return err
+				}
+				if waiting {
+					return errExpiryAwaitsTransfer
+				}
+			}
 		}
 
 		now := time.Now().UTC()
-		driverID := delivery.DriverID
 		delivery.Status = terminalStatus
 		delivery.CancelledAt = &now
 		delivery.CancelledBy = actor
 		delivery.CancellationReason = reason
-		delivery.DriverID = nil
-		delivery.AssignedAt = nil
+		// The order keeps its driver, for the driver's cancelled and failed counts.
 		delivery.PaymentExpiresAt = nil
+		clearDeliveryClaim(&delivery)
 		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
 			return err
 		}
-		if driverID != nil {
-			if err := releaseDriverTx(tx, *driverID, deliveryID); err != nil {
+		if delivery.DriverID != nil {
+			if err := releaseDriverTx(tx, *delivery.DriverID, deliveryID); err != nil {
+				return err
+			}
+		}
+		if haveBill && bill.AtTableOrCounter() {
+			if err := database.DropDeliveryChargesTx(tx, &bill, &delivery, actor); err != nil {
 				return err
 			}
 		}
@@ -344,10 +365,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			Notes: fmt.Sprintf("Order %s: %s", kind, reason), ChangedBy: actor,
 		}).Error
 	})
-	if errors.Is(err, errExpiredButPaid) {
-		return err // surface to caller (ExpireUnpaidDeliveries) for reconcile
-	}
 	if err != nil {
+		// errExpiredButPaid and errExpiryAwaitsTransfer are for ExpireUnpaidDeliveries.
 		return err
 	}
 
@@ -359,7 +378,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 
 	// Raised first, so that settling the bill below adds the amount to this
 	// alert instead of raising a second one.
-	if haveBill && bill.PaidAmount > 0 {
+	if haveBill && DeliveryHeldCents(&bill) > 0 {
 		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
 	}
 	// Propagate to order + bill outside the delivery tx (each is itself
@@ -376,12 +395,21 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		if err := database.SettleBillAfterCancel(bill.ID); err != nil {
 			log.Printf("delivery cancel: bill settle failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
 		}
+		if tableCheckOverpaid(&bill, &delivery) {
+			// The alert of a cancelled order asks for the delivery's charges too.
+			if asked, err := database.CancelledOrderRefundAsked(s.db, &bill); err != nil {
+				log.Printf("delivery cancel: refund alert lookup failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
+			} else if !asked {
+				s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
+			}
+		}
 	}
 	// Bill decision uses the snapshot taken under the bill lock: an unpaid open
 	// bill is closed; a bill carrying ANY guest money is left alone and flagged
 	// for refund review instead (DEL-PAY-03) — money records are never silently
 	// stranded on a cancelled/failed delivery, and refunds are manual by design.
-	if haveBill && bill.Status == database.BillStatusOpen && bill.PaidAmount == 0 {
+	// The check of a table or counter stays open: its guests still owe their food.
+	if haveBill && !bill.AtTableOrCounter() && bill.Status == database.BillStatusOpen && bill.PaidAmount == 0 {
 		remaining := bill.TotalAmount - bill.PaidAmount
 		var closeErr error
 		if remaining > 0 {
@@ -445,6 +473,78 @@ func releaseDriverTx(tx *gorm.DB, driverID, deliveryID uint) error {
 		}).Error
 }
 
+// kitchenStepsToDelivered are the steps an accepted order takes. An order nobody
+// accepted has none: accepting is what deducts its stock.
+var kitchenStepsToDelivered = map[database.OrderStatus]database.OrderStatus{
+	database.OrderStatusApproved:   database.OrderStatusInKitchen,
+	database.OrderStatusInKitchen:  database.OrderStatusOrderReady,
+	database.OrderStatusOrderReady: database.OrderStatusOrderDelivered,
+}
+
+// finishDeliveredOrder takes the ticket of a delivered order off the kitchen
+// screen, also when the kitchen never marked it ready. Best effort: the delivery
+// is already saved.
+func (s *DeliveryService) finishDeliveredOrder(delivery *database.DeliveryOrder, actor string) {
+	orderID := *delivery.OrderID
+	moved := false
+	// The kitchen can move the order at the same time, so each turn reads it
+	// again; the spare turns are for that.
+	for range 2 * len(kitchenStepsToDelivered) {
+		var order database.Order
+		if err := s.db.Select("id", "status").First(&order, orderID).Error; err != nil {
+			log.Printf("delivery delivered: order load failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+		next, ok := kitchenStepsToDelivered[order.Status]
+		if !ok {
+			break
+		}
+		err := database.UpdateOrderStatus(orderID, next, actor, "")
+		if err == nil {
+			moved = true
+		} else if !errors.Is(err, database.ErrInvalidStatusTransition) {
+			log.Printf("delivery delivered: order propagation failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+	}
+	if !moved {
+		return
+	}
+	order, _, err := database.GetOrderByID(orderID)
+	if err != nil {
+		log.Printf("delivery delivered: order reload for SSE failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+		return
+	}
+	// Kitchen listens to order.* — without this emit the delivered order stays
+	// on screen until a manual refresh.
+	eventsPublishOrderUpdated(order)
+	if err := operational_alerts.NewService(s.db).ResolveAlertForResource(context.Background(), delivery.BusinessID,
+		database.OperationalAlertResourceTypeOrder, orderID, operational_alerts.Actor{Name: actor}, string(order.Status)); err != nil {
+		log.Printf("delivery delivered: order alert resolve failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+	}
+}
+
+// DeliveryHeldCents is what the venue holds of a guest whose delivery was
+// cancelled or failed. The check of a table or counter goes on without the
+// delivery, so its payments are not about it.
+func DeliveryHeldCents(bill *database.Bill) int64 {
+	if bill.AtTableOrCounter() {
+		return 0
+	}
+	return bill.PaidAmount
+}
+
+// tableCheckOverpaid tells that the check of a table or counter holds money for
+// a delivery that was called off: more than its new total, or, when it was
+// already settled, the fee and driver tip that stay on it.
+func tableCheckOverpaid(bill *database.Bill, delivery *database.DeliveryOrder) bool {
+	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
+		return false
+	}
+	settled := bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial
+	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
+}
+
 func isOrderAlreadyTerminalErr(err error) bool {
 	// database.UpdateOrderStatus returns a ValidateTransition error for
 	// terminal→terminal; treat as idempotent success.
@@ -475,7 +575,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 			if dbErr := s.db.Select("total_amount", "paid_amount").First(&bill, delivery.BillID).Error; dbErr == nil {
 				// DEL-GT-5: format in the business currency with its real minor
 				// units — never a hardcoded "$"/2-decimals (JPY has no cents).
-				total = formatDeliveryMoney(bill.TotalAmount, businessGuestCurrency(business))
+				total = formatDeliveryMoney(bill.TotalAmount-bill.PaidAmount, businessGuestCurrency(business))
 				nothingDue = bill.PaidAmount >= bill.TotalAmount
 			}
 		}
@@ -485,7 +585,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 			title, body = localizedAcceptedCODMessage(delivery.DeliveryNumber, total, locale)
 		}
 	}
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }
 
 // notifyDeliveryTerminated sends the guest a localized email when an order ends
@@ -501,8 +601,27 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 			log.Printf("notifyDeliveryTerminated: failed to load business %d: %v", delivery.BusinessID, berr)
 		}
 		locale := guestNotificationLocale(delivery, business)
-		title, body := localizedExpiredMessage(delivery.DeliveryNumber, locale)
-		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+		// A partly paid order expires too: never tell that guest they paid nothing.
+		var bill database.Bill
+		billErr := gorm.ErrInvalidDB
+		if s.db != nil {
+			billErr = s.db.Select("id", "table_id", "counter_id", "paid_amount").First(&bill, delivery.BillID).Error
+		}
+		var title, body string
+		switch {
+		case billErr != nil:
+			log.Printf("notifyDeliveryTerminated: failed to load bill %d: %v", delivery.BillID, billErr)
+			title, body, _ = localizedGuestMessage(database.DeliveryStatusCancelled, "", locale)
+		case DeliveryHeldCents(&bill) > 0:
+			title, body = localizedExpiredPartlyPaidMessage(delivery.DeliveryNumber,
+				formatDeliveryMoney(DeliveryHeldCents(&bill), businessGuestCurrency(business)), locale)
+		case bill.PaidAmount > 0:
+			// Someone paid part of the table's check, maybe this guest: claim neither.
+			title, body, _ = localizedGuestMessage(database.DeliveryStatusCancelled, "", locale)
+		default:
+			title, body = localizedExpiredMessage(delivery.DeliveryNumber, locale)
+		}
+		s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 		return
 	}
 	s.notifyCancellation(delivery)

@@ -24,6 +24,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/runtimecontrol"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/session"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 	"github.com/stdevmac/payverge/backend/internal/verification"
 
@@ -595,6 +596,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		ActivatedAt:      &now,
 		CreatedAt:        now,
 		UpdatedAt:        now,
+
+		NotificationPreferences: structs.NewAccountNotificationPreferences(),
 	}
 
 	createIdentity := func(tx *gorm.DB) error {
@@ -1231,6 +1234,8 @@ func (h *AuthHandler) resolveGoogleCallbackUserWithInvite(
 		Role:       "user",
 		CreatedAt:  time.Now(),
 		UpdatedAt:  time.Now(),
+
+		NotificationPreferences: structs.NewAccountNotificationPreferences(),
 	}
 	createIdentity := func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
@@ -1572,6 +1577,11 @@ func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 
 	identity, err := h.authService.VerifyEmailIdentity(req.Token)
 	if err != nil {
+		// A used link proves nothing new: say so, but issue no session.
+		if errors.Is(err, verification.ErrAlreadyVerified) {
+			c.JSON(http.StatusOK, gin.H{"success": true, "already_verified": true, "message": "Email already verified"})
+			return
+		}
 		if errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrTokenExpired) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired verification token")
 			return
@@ -1702,6 +1712,8 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		"auth_method":    user.AuthMethod,
 		"wallet_linked":  walletAddress != "",
 		"wallet_address": walletAddress,
-		"created_at":     user.CreatedAt,
+		// Empty when the user never picked a language.
+		"language_selected": user.LanguageSelected,
+		"created_at":        user.CreatedAt,
 	})
 }

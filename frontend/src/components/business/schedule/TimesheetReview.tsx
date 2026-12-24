@@ -42,6 +42,9 @@ import {
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
 import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
+import { rejectionReason } from "@/utils/timeEntryNote";
+import { getApiErrorCode } from "@/utils/apiError";
+import SegmentedTabs from "../shared/SegmentedTabs";
 
 interface TimesheetReviewProps {
   businessId: string;
@@ -83,6 +86,16 @@ function formatRange(
     ? formatBusinessDateTime(endIso, locale, timeZone, opts)
     : "—";
   return `${start} – ${end}`;
+}
+
+/** The message for hours the server refused because of another entry. */
+function conflictKey(err: unknown): string | undefined {
+  switch (getApiErrorCode(err)) {
+    case "time_entry_open_punch":
+      return "conflictOpenPunch";
+    case "time_entry_overlap":
+      return "conflictOverlap";
+  }
 }
 
 export default function TimesheetReview({
@@ -132,8 +145,13 @@ export default function TimesheetReview({
   // to the silent 500 cap with a frozen badge).
   const PAGE_SIZE = 20;
   const [page, setPage] = useState(0);
+  // Rejected entries stay reachable: only an edit can send one back to review.
+  const [view, setView] = useState<"pending_review" | "rejected">(
+    "pending_review",
+  );
+  const rejectedView = view === "rejected";
   const reviewKey = [
-    ...queryKeys.timesheet.review(businessId, "pending_review"),
+    ...queryKeys.timesheet.review(businessId, view),
     "page",
     page,
   ] as const;
@@ -141,10 +159,25 @@ export default function TimesheetReview({
     queryKey: reviewKey,
     queryFn: () =>
       timeclockApi.listForReviewPaged(businessId, {
-        status: "pending_review",
+        status: view,
         offset: page * PAGE_SIZE,
         limit: PAGE_SIZE,
       }),
+  });
+  // The inbox badge always counts what is waiting for approval, also while the
+  // rejected list is open.
+  const pendingCountQuery = useQuery({
+    queryKey: [
+      ...queryKeys.timesheet.review(businessId, "pending_review"),
+      "count",
+    ],
+    queryFn: () =>
+      timeclockApi.listForReviewPaged(businessId, {
+        status: "pending_review",
+        offset: 0,
+        limit: 1,
+      }),
+    enabled: rejectedView,
   });
 
   const staffQuery = useQuery({
@@ -165,9 +198,11 @@ export default function TimesheetReview({
 
   const invalidate = useCallback(() => {
     // Prefix-invalidate every page of the review query (any page may have changed).
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.timesheet.review(businessId, "pending_review"),
-    });
+    for (const status of ["pending_review", "rejected"]) {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.timesheet.review(businessId, status),
+      });
+    }
     void queryClient.invalidateQueries({
       queryKey: ["labor-actual", businessId, "week"],
     });
@@ -242,7 +277,7 @@ export default function TimesheetReview({
       editModal.onClose();
       toast.showSuccess(t("editSuccess"));
     },
-    onError: () => setEditError(t("editError")),
+    onError: (err) => setEditError(t(conflictKey(err) ?? "editError")),
   });
 
   // datetime-local holds a "YYYY-MM-DDTHH:mm" wall time. The list renders
@@ -290,8 +325,18 @@ export default function TimesheetReview({
 
   const submitEdit = useCallback(() => {
     if (!editEntry || !editForm.clockIn || !editForm.clockOut) return;
-    const clockIn = fromLocalInput(editForm.clockIn);
-    const clockOut = fromLocalInput(editForm.clockOut);
+    // The fields hold whole minutes. Untouched punches keep their seconds; when
+    // one time changes, both are sent as shown, so the hours add up on screen.
+    const sameIn = editForm.clockIn === toLocalInput(editEntry.clock_in_at);
+    const sameOut = editForm.clockOut === toLocalInput(editEntry.clock_out_at);
+    const instantOf = (wall: string, original: string | null, same: boolean) => {
+      if (!same || !original) return fromLocalInput(wall);
+      const instant = new Date(original);
+      if (!(sameIn && sameOut)) instant.setUTCSeconds(0, 0);
+      return instant;
+    };
+    const clockIn = instantOf(editForm.clockIn, editEntry.clock_in_at, sameIn);
+    const clockOut = instantOf(editForm.clockOut, editEntry.clock_out_at, sameOut);
     if (!clockIn || !clockOut) {
       setEditError(t("editError"));
       return;
@@ -308,7 +353,7 @@ export default function TimesheetReview({
       break_minutes: Math.max(0, Number(editForm.breakMinutes) || 0),
       note: editForm.note.trim() || undefined,
     });
-  }, [editEntry, editForm, editMutation, fromLocalInput, t]);
+  }, [editEntry, editForm, editMutation, fromLocalInput, toLocalInput, t]);
 
   // --- Manual entry ---
   const emptyForm = {
@@ -336,7 +381,7 @@ export default function TimesheetReview({
       manualModal.onClose();
       toast.showSuccess(t("manualSuccess"));
     },
-    onError: () => setFormError(t("manualError")),
+    onError: (err) => setFormError(t(conflictKey(err) ?? "manualError")),
   });
 
   const submitManual = useCallback(() => {
@@ -378,9 +423,10 @@ export default function TimesheetReview({
   }, [hasData, page, totalPages]);
 
   // Surface the TRUE total (not the page length) to the inbox badge.
+  const pendingTotal = rejectedView ? pendingCountQuery.data?.total : total;
   useEffect(() => {
-    onPendingCountChange?.(total);
-  }, [total, onPendingCountChange]);
+    if (pendingTotal !== undefined) onPendingCountChange?.(pendingTotal);
+  }, [pendingTotal, onPendingCountChange]);
 
   const manualDisabled =
     !form.staffId ||
@@ -482,9 +528,9 @@ export default function TimesheetReview({
             <h2 className="font-title text-base text-ink-900">{t("title")}</h2>
             <p className="text-sm text-ink-500">{t("subtitle")}</p>
           </div>
-          {total > 0 ? (
+          {pendingTotal ? (
             <Chip size="sm" variant="flat" color="warning">
-              {t("pendingBadge").replace("{count}", String(total))}
+              {t("pendingBadge").replace("{count}", String(pendingTotal))}
             </Chip>
           ) : null}
         </div>
@@ -515,6 +561,24 @@ export default function TimesheetReview({
       ) : null}
 
       <div className="p-4">
+        <div className="mb-4 space-y-2">
+          <SegmentedTabs
+            ariaLabel={t("title")}
+            size="sm"
+            activeKey={view}
+            onChange={(key) => {
+              setView(key as typeof view);
+              setPage(0);
+            }}
+            tabs={[
+              { key: "pending_review", label: t("viewPending") },
+              { key: "rejected", label: t("viewRejected") },
+            ]}
+          />
+          {rejectedView && total > 0 ? (
+            <p className="text-xs text-ink-500">{t("rejectedHint")}</p>
+          ) : null}
+        </div>
         {query.isLoading ? (
           <div
             role="status"
@@ -544,8 +608,8 @@ export default function TimesheetReview({
         ) : total === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            title={t("emptyTitle")}
-            subtitle={t("emptySubtitle")}
+            title={t(rejectedView ? "rejectedEmptyTitle" : "emptyTitle")}
+            subtitle={t(rejectedView ? "rejectedEmptySubtitle" : "emptySubtitle")}
             compact={embedded}
           />
         ) : (
@@ -583,7 +647,15 @@ export default function TimesheetReview({
                     {/* Anomaly flag: zero minutes or no matching shift usually
                         means a mispunch — worth a look before approving.
                         Informative only; approval stays one tap. */}
-                    {entry.worked_minutes === 0 || entry.shift_id == null ? (
+                    {rejectedView && rejectionReason(entry.note) ? (
+                      <p className="mt-0.5 break-words text-xs text-ink-500">
+                        {t("rejectedReason").replace("{reason}", () =>
+                          rejectionReason(entry.note),
+                        )}
+                      </p>
+                    ) : null}
+                    {!rejectedView &&
+                    (entry.worked_minutes === 0 || entry.shift_id == null) ? (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
                         <AlertTriangle
                           className="h-3 w-3"
@@ -607,34 +679,39 @@ export default function TimesheetReview({
                     >
                       {t("edit")}
                     </Button>
-                    <Button
-                      size="sm"
-                      color="danger"
-                      variant="light"
-                      startContent={<X className="h-4 w-4" />}
-                      isDisabled={
-                        approveMutation.isPending || rejectMutation.isPending
-                      }
-                      onPress={() => {
-                        setRejectReason("");
-                        setPendingReject(entry);
-                      }}
-                    >
-                      {t("reject")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      color="success"
-                      variant="flat"
-                      startContent={<Check className="h-4 w-4" />}
-                      isLoading={busy}
-                      isDisabled={
-                        approveMutation.isPending || rejectMutation.isPending
-                      }
-                      onPress={() => approveMutation.mutate(entry.id)}
-                    >
-                      {t("approve")}
-                    </Button>
+                    {/* The server only approves or rejects pending entries. */}
+                    {rejectedView ? null : (
+                      <>
+                        <Button
+                          size="sm"
+                          color="danger"
+                          variant="light"
+                          startContent={<X className="h-4 w-4" />}
+                          isDisabled={
+                            approveMutation.isPending || rejectMutation.isPending
+                          }
+                          onPress={() => {
+                            setRejectReason("");
+                            setPendingReject(entry);
+                          }}
+                        >
+                          {t("reject")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          color="success"
+                          variant="flat"
+                          startContent={<Check className="h-4 w-4" />}
+                          isLoading={busy}
+                          isDisabled={
+                            approveMutation.isPending || rejectMutation.isPending
+                          }
+                          onPress={() => approveMutation.mutate(entry.id)}
+                        >
+                          {t("approve")}
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </li>
               );

@@ -343,7 +343,7 @@ export default function BusinessSettings({
               service_inclusive: profile.service_inclusive,
             }
           : {
-              name: profile.name,
+              name: profile.name.trim(),
               ...clearableBusinessField(
                 "logo",
                 profile.logo,
@@ -399,8 +399,13 @@ export default function BusinessSettings({
         if (!isStaffUser) {
           setProfile((prev) => ({
             ...prev,
-            settlement_address: serverSettlement,
-            tipping_address: serverTipping,
+            // Keep an address typed while the save ran; it is still unsaved.
+            ...(prev.settlement_address === profile.settlement_address
+              ? { settlement_address: serverSettlement }
+              : {}),
+            ...(prev.tipping_address === profile.tipping_address
+              ? { tipping_address: serverTipping }
+              : {}),
           }));
         }
       }
@@ -484,6 +489,15 @@ export default function BusinessSettings({
   const handleSave = async () => {
     const section = activeTab === "payments" ? "payments" : "profile";
 
+    if (section === "profile" && !profile.name.trim()) {
+      showError(
+        tString("messages.updateFailedTitle"),
+        tString("profile.businessNameRequired"),
+        6000,
+      );
+      return;
+    }
+
     // H3/M17: never persist invalid payment settings when saving payments.
     if (section === "payments" && !paymentValid) {
       const settlement = profile.settlement_address.trim();
@@ -496,7 +510,7 @@ export default function BusinessSettings({
         tString("messages.updateFailedTitle"),
         sameWallet
           ? tString("payment.tipWalletMustDiffer")
-          : tString("messages.formValidationErrors"),
+          : tString("messages.fixValidationErrors"),
         6000,
       );
       return;
@@ -762,6 +776,8 @@ function BusinessProfileTab({
           value={profile.name}
           onValueChange={(value) => handleInputChange("name", value)}
           isRequired
+          isInvalid={!profile.name.trim()}
+          errorMessage={tString("profile.businessNameRequired")}
           variant="bordered"
         />
 

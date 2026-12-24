@@ -229,8 +229,9 @@ points over in the CRM.
 
 | Limiter | Default | Settings | Covers |
 |---|---|---|---|
-| Auth | 10 requests per minute per IP, burst 3 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_BURST` | Wallet challenge and sign-in, register, login, demo login, password reset, email verification, both refresh routes, customer register, login and password reset |
-| Staff auth | 5 requests per minute per IP, burst 2 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `STAFF_AUTH_RATE_LIMIT_BURST` | Invitation preview and acceptance, login-code request and verification, sign-in link redemption |
+| Auth | 10 requests per minute per IP, burst 3 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_BURST` | Wallet challenge and sign-in, register, login, demo login, password reset, email verification, customer register, login and password reset |
+| Session renewal | 60 requests per minute per IP, burst 20 | None of its own; raising an Auth setting above these numbers raises this limit too | Operator and customer refresh |
+| Staff auth | 30 requests per minute per IP, burst 10 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `STAFF_AUTH_RATE_LIMIT_BURST` | Invitation preview and acceptance, login-code request and verification, sign-in link redemption |
 
 ## Where the code is
 

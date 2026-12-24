@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // counterPrefixMaxLen is the shared server limit for counter_prefix after trim
@@ -20,7 +21,7 @@ func normalizeAndValidateCounterPrefix(raw string) (string, error) {
 	if prefix == "" {
 		return "", fmt.Errorf("counter_prefix is required")
 	}
-	if len(prefix) > counterPrefixMaxLen {
+	if utf8.RuneCountInString(prefix) > counterPrefixMaxLen {
 		return "", fmt.Errorf("counter_prefix must be at most %d characters", counterPrefixMaxLen)
 	}
 	return prefix, nil

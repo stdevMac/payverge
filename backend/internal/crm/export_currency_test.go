@@ -104,7 +104,7 @@ func TestExportCustomersCSVCurrencyHeaderIsLocalized(t *testing.T) {
 }
 
 // TestExportCustomersCSVFallsBackToUSD pins the no-currency-configured venue on
-// the same resolver the rest of the platform uses (display → default → USD),
+// the same resolver the rest of the platform uses (default → display → USD),
 // so the column is never blank.
 func TestExportCustomersCSVFallsBackToUSD(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -149,4 +149,36 @@ func TestExportCustomersCSVFailsLoudlyWhenTheQueryFails(t *testing.T) {
 	require.Empty(t, w.Header().Get("Content-Disposition"))
 	require.Contains(t, w.Body.String(), "Could not export customers")
 	require.NotContains(t, w.Body.String(), "Email")
+}
+
+// Visit times are on the venue's clock: a 22:30 Friday dinner in Buenos Aires is
+// stored as 01:30 Saturday UTC and must still read as Friday.
+func TestExportCustomersCSVVisitDatesUseTheVenueClock(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupCRMHandlerTestDB(t)
+	handler := NewHandler(NewService(db))
+
+	business := createCRMTestBusiness(t, db, "biz-export-tz", "0xOwnerTz", "Parrilla")
+	require.NoError(t, db.Model(&database.Business{}).Where("id = ?", business.ID).
+		Update("timezone", "America/Argentina/Buenos_Aires").Error)
+
+	customer := createCRMTestCustomer(t, db, "tz-export@example.com")
+	last := time.Date(2026, 12, 5, 1, 30, 0, 0, time.UTC)
+	visited := database.CustomerBusiness{
+		CustomerID:   customer.ID,
+		BusinessID:   business.ID,
+		FirstVisitAt: time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC),
+		LastVisitAt:  &last,
+		IsActive:     true,
+	}
+	require.NoError(t, db.Create(&visited).Error)
+
+	headers, rows := exportCustomersCSV(t, handler, business.ID, "")
+	require.Len(t, rows, 1)
+	require.Equal(t, "2026-12-04 22:30:00", rows[0][csvColumnIndex(t, headers, "Last Visit")])
+	require.Equal(t, "2026-10-31 23:00:00", rows[0][csvColumnIndex(t, headers, "First Visit")])
+
+	require.NoError(t, db.Model(&visited).Update("last_visit_at", nil).Error)
+	headers, rows = exportCustomersCSV(t, handler, business.ID, "")
+	require.Empty(t, rows[0][csvColumnIndex(t, headers, "Last Visit")], "no visit stays blank")
 }

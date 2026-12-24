@@ -431,6 +431,39 @@ describe("orders api", () => {
     );
   });
 
+  // The backend sends the dish's own price as unit_price; the subtotal also has
+  // the chosen options (+0.50, and a reduction of 1).
+  it.each([
+    ["surcharge", 11],
+    ["reduction", 8],
+  ])("accepts a dish whose option is a %s", async (_name, subtotal) => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({
+      data: {
+        subtotal,
+        discount: 0,
+        net_subtotal: subtotal,
+        tax: 0,
+        service_fee: 0,
+        tip: 0,
+        total: subtotal,
+        lines: [
+          {
+            key: "tea",
+            line_type: "menu_item",
+            unit_price: 5,
+            quantity: 2,
+            subtotal,
+          },
+        ],
+      },
+    });
+
+    const quote = await quoteGuestOrder("T1", {
+      items: [{ menu_item_name: "Tea", quantity: 2, price: asDollars(5) }],
+    });
+    expect(quote.total).toBe(subtotal);
+  });
+
   it("accepts the real bundle quote shape with priced informational child lines", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({
       data: {

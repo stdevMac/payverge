@@ -98,6 +98,13 @@ var ErrTimeEntryNotPendingReview = errors.New("time entry is not pending review"
 // or not strictly after its clock-in.
 var ErrTimeEntryInvalidRange = errors.New("clock_out must be after clock_in")
 
+// ErrTimeEntryInFuture is returned when a manager files hours that have not been
+// worked yet.
+var ErrTimeEntryInFuture = errors.New("clock_out is in the future")
+
+// timeEntryClockSkew is how far ahead of the server a manager's clock may be.
+const timeEntryClockSkew = 5 * time.Minute
+
 // ErrTimeEntryOverlap is returned when a manual entry window collides with an
 // existing non-rejected entry (open, pending_review, or approved) for the same
 // staff — preventing double-counted labor actuals.
@@ -144,9 +151,40 @@ func (d *DB) findOpenEntry(businessID, staffID uint) (*TimeEntry, error) {
 	return &e, nil
 }
 
+// clockInEarlyAllowance is how long before its start a shift still matches a punch.
+const clockInEarlyAllowance = 2 * time.Hour
+
+// shiftForPunch finds the staff member's published shift that a punch at `now`
+// belongs to: running now or starting within the early allowance, closest start
+// first. One narrow query over idx_shifts_biz_staff_starts. Best-effort: a failed
+// lookup leaves the punch unlinked and never blocks it.
+func (d *DB) shiftForPunch(businessID, staffID uint, now time.Time) *uint {
+	var rows []Shift
+	if err := d.GetGorm().
+		Select("id", "starts_at").
+		Where("business_id = ? AND staff_id = ? AND published = ? AND starts_at <= ? AND ends_at > ?",
+			businessID, staffID, true, now.Add(clockInEarlyAllowance), now).
+		Order("starts_at desc, id desc").Limit(4).
+		Find(&rows).Error; err != nil {
+		logger.Logger.Warnf("clock-in shift lookup failed (business %d staff %d): %v", businessID, staffID, err)
+		return nil
+	}
+	var best *Shift
+	for i := range rows {
+		if best == nil || rows[i].StartsAt.Sub(now).Abs() < best.StartsAt.Sub(now).Abs() {
+			best = &rows[i]
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return &best.ID
+}
+
 // ClockIn opens a fresh staff-punch entry for the caller's own staff_id. It
 // rejects with ErrAlreadyClockedIn if an open entry already exists. shiftID is
-// the optional shift the punch is associated with (stored as-is). No money fields.
+// the optional shift the punch is associated with (stored as-is); without one the
+// punch is linked to the shift the person is on, if any. No money fields.
 //
 // Atomicity: the genesis schema has a partial unique index
 // (business_id, staff_id) WHERE status='open'. Create maps unique-violation to
@@ -162,11 +200,15 @@ func (d *DB) ClockIn(businessID, staffID uint, shiftID *uint) (*TimeEntry, error
 	if open > 0 {
 		return nil, ErrAlreadyClockedIn
 	}
+	now := time.Now().UTC()
+	if shiftID == nil {
+		shiftID = d.shiftForPunch(businessID, staffID, now)
+	}
 	e := &TimeEntry{
 		BusinessID: businessID,
 		StaffID:    staffID,
 		ShiftID:    shiftID,
-		ClockInAt:  time.Now().UTC(),
+		ClockInAt:  now,
 		Source:     TimeEntrySourceStaffPunch,
 		Status:     TimeEntryStatusOpen,
 	}
@@ -429,7 +471,9 @@ func (d *DB) RejectTimeEntry(businessID, entryID, byStaffID uint, reason string)
 	now := time.Now().UTC()
 	// Preserve any prior note, appending the rejection reason for the staffer.
 	newNote := existing.Note
-	if reason != "" {
+	// Readers show the last marker, so without a reason an earlier one still needs
+	// an empty marker after it.
+	if reason != "" || strings.Contains(newNote, "Rejected: ") {
 		if strings.TrimSpace(newNote) != "" {
 			newNote = newNote + "\n" + "Rejected: " + reason
 		} else {
@@ -488,6 +532,9 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	if clockOut == nil || !clockOut.After(clockIn) {
 		return nil, ErrTimeEntryInvalidRange
 	}
+	if clockOut.After(time.Now().Add(timeEntryClockSkew)) {
+		return nil, ErrTimeEntryInFuture
+	}
 	if breakMinutes < 0 {
 		return nil, ErrInvalidBreak
 	}
@@ -500,18 +547,26 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 		origOut = existing.ClockOutAt.UTC().Format(time.RFC3339)
 	}
 	now := time.Now().UTC()
+	inUTC, outUTC := clockIn.UTC(), clockOut.UTC()
 	newNote := strings.TrimSpace(note)
 	if newNote == "" {
 		newNote = existing.Note
 	}
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
+		overlaps, oerr := timeEntryOverlaps(tx, businessID, existing.StaffID, entryID, inUTC, outUTC)
+		if oerr != nil {
+			return oerr
+		}
+		if overlaps {
+			return ErrTimeEntryOverlap
+		}
 		// Guard on non-approved status inside the tx so a concurrent approval can't
 		// be silently overwritten by an edit.
 		res := tx.Model(&TimeEntry{}).
 			Where("id = ? AND business_id = ? AND status <> ?", entryID, businessID, TimeEntryStatusApproved).
 			Updates(map[string]interface{}{
-				"clock_in_at":   clockIn.UTC(),
-				"clock_out_at":  clockOut.UTC(),
+				"clock_in_at":   inUTC,
+				"clock_out_at":  outUTC,
 				"break_minutes": breakMinutes,
 				"note":          newNote,
 				// A corrected entry becomes reviewable again (a rejected one returns
@@ -544,6 +599,20 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	return d.getTimeEntry(businessID, entryID)
 }
 
+// timeEntryOverlaps reports whether another entry of the staff member that is not
+// rejected shares at least a minute with [clockIn, clockOut). Punches carry seconds
+// and forms whole minutes, so less than that is only rounding. A still open punch
+// has no end.
+func timeEntryOverlaps(tx *gorm.DB, businessID, staffID, exceptEntryID uint, clockIn, clockOut time.Time) (bool, error) {
+	var n int64
+	err := tx.Model(&TimeEntry{}).
+		Where("business_id = ? AND staff_id = ? AND id <> ? AND status IN ?", businessID, staffID, exceptEntryID,
+			[]string{TimeEntryStatusOpen, TimeEntryStatusPendingReview, TimeEntryStatusApproved}).
+		Where("clock_in_at <= ? AND (clock_out_at IS NULL OR clock_out_at >= ?)", clockOut.Add(-time.Minute), clockIn.Add(time.Minute)).
+		Count(&n).Error
+	return n > 0, err
+}
+
 // CreateManualEntry inserts a manager-authored entry (source=manager_manual)
 // straight into pending_review — used when a staff member forgot to punch. The
 // staff member must be active in the business; clock_out must be present and after
@@ -553,6 +622,9 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn time.Time, clockOut *time.Time, breakMinutes int, note string) (*TimeEntry, error) {
 	if clockOut == nil || !clockOut.After(clockIn) {
 		return nil, ErrTimeEntryInvalidRange
+	}
+	if clockOut.After(time.Now().Add(timeEntryClockSkew)) {
+		return nil, ErrTimeEntryInFuture
 	}
 	if breakMinutes < 0 {
 		return nil, ErrInvalidBreak
@@ -574,20 +646,13 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 	if open > 0 {
 		return nil, ErrTimeEntryOpenPunchBlocksManual
 	}
-	// Interval overlap: existing.start < new.end AND (existing.end IS NULL OR existing.end > new.start)
-	// for non-rejected statuses. Open rows have null end and are already blocked above;
-	// still include them here for belt-and-braces if the open check races.
 	inUTC := clockIn.UTC()
 	outUTC := clockOut.UTC()
-	var overlapping int64
-	if err := d.GetGorm().Model(&TimeEntry{}).
-		Where("business_id = ? AND staff_id = ? AND status IN ?", businessID, staffID,
-			[]string{TimeEntryStatusOpen, TimeEntryStatusPendingReview, TimeEntryStatusApproved}).
-		Where("clock_in_at < ? AND (clock_out_at IS NULL OR clock_out_at > ?)", outUTC, inUTC).
-		Count(&overlapping).Error; err != nil {
+	overlaps, err := timeEntryOverlaps(d.GetGorm(), businessID, staffID, 0, inUTC, outUTC)
+	if err != nil {
 		return nil, err
 	}
-	if overlapping > 0 {
+	if overlaps {
 		return nil, ErrTimeEntryOverlap
 	}
 	e := &TimeEntry{
@@ -607,9 +672,10 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 	return e, nil
 }
 
-// StaffWorkedMinutes is the per-staff actuals aggregate the labor-cost ACTUALS
-// lens consumes: the SUM of approved worked-minutes in a window plus that
-// staff's primary StaffPosition pay rate (owner-only — RateCents is json:"-"
+// StaffWorkedMinutes is the actuals aggregate the labor-cost ACTUALS lens
+// consumes: one staff member's SUM of approved worked-minutes in a window at one
+// pay rate, so a person paid differently per position has several rows
+// (owner-only — RateCents is json:"-"
 // so it never leaks on the wire; the labor handler decides whether to surface a
 // derived dollar figure, owner/financial:read-gated). Lives in the database
 // package (like PayrollRunCost) so the labor package can name it with no cycle.
@@ -620,11 +686,15 @@ type StaffWorkedMinutes struct {
 }
 
 // GetApprovedWorkedMinutes sums APPROVED, clocked-out time-entry worked minutes
-// per staff over [start,end) and joins each staff's PRIMARY position pay rate —
-// in ONE GROUP BY aggregate (not per-row hydration in Go). The per-entry minute
+// per staff and pay rate over [start,end) in ONE GROUP BY aggregate (not per-row
+// hydration in Go). An entry is paid at the person's rate for the position of its
+// linked shift, like the scheduled preview; without a shift, or a rate for that
+// position, at their PRIMARY position's rate. The per-entry minute
 // expression mirrors the WorkedMinutes helper exactly:
-// floor((clock_out - clock_in)/60) - break_minutes, summed per staff. The
-// LEFT JOIN keeps staff with approved hours but no primary position (rate 0).
+// floor((clock_out - clock_in)/60) - break_minutes, summed per group. The
+// LEFT JOINs keep staff with approved hours but no position. When neither
+// position has a rate, the hourly rate saved on the staff member applies, except
+// for salaried staff, who may still hold an old one.
 // Dialect-aware (SQLite strftime vs Postgres EXTRACT EPOCH), mirroring
 // DeliveryService.secondsBetweenExpression. Pending/open and out-of-window
 // entries are excluded by the WHERE.
@@ -638,11 +708,14 @@ func (d *DB) GetApprovedWorkedMinutes(businessID uint, start, end time.Time) ([]
 	var rows []StaffWorkedMinutes
 	err := d.GetGorm().
 		Table("time_entries AS te").
-		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(MAX(sp.pay_rate_cents), 0) AS rate_cents").
+		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(NULLIF(worked.pay_rate_cents, 0), NULLIF(sp.pay_rate_cents, 0), CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END, 0) AS rate_cents").
 		Joins("LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = ?", true).
+		Joins("LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id").
+		Joins("LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id").
+		Joins("LEFT JOIN staff s ON s.id = te.staff_id AND s.business_id = te.business_id").
 		Where("te.business_id = ? AND te.status = ? AND te.clock_out_at IS NOT NULL AND te.clock_in_at >= ? AND te.clock_in_at < ?",
 			businessID, TimeEntryStatusApproved, start.UTC(), end.UTC()).
-		Group("te.staff_id").
+		Group("te.staff_id, rate_cents").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("GetApprovedWorkedMinutes businessID=%d: %w", businessID, err)

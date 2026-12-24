@@ -64,7 +64,11 @@
 #   - a release download (install.sh outside a checkout) verifies SHA256SUMS
 #     with cosign when the stub is on PATH: a passing verify-blob proceeds,
 #     a failing one installs nothing, and --require-signature with no cosign
-#     exits before any download.
+#     exits before any download;
+#   - an install that lives in another directory is named before anything is
+#     downloaded, and deleting its data is never suggested;
+#   - under umask 077 the shipped files stay readable for the containers;
+#   - a Caddy that keeps stopping is reported as Caddy, with its log.
 #
 # Usage: scripts/ci/deploy-install_test.sh
 set -Eeuo pipefail
@@ -97,6 +101,8 @@ case "$1 $2" in
 	;;
 "version "*) echo "27.0.0"; exit 0 ;;
 "volume ls") [[ ${STUB_DB_VOLUME:-0} == 1 ]] && echo "payverge_db"; exit 0 ;;
+# STUB_PROJECT_DIRS: the working_dir labels of the payverge project's containers.
+"ps -a") [[ -z ${STUB_PROJECT_DIRS:-} || $* != *"project=payverge "* ]] || printf '%s\n' "$STUB_PROJECT_DIRS"; exit 0 ;;
 # STUB_CADDY_PORTS: the Ports column of this project's running Caddy.
 "ps "*) [[ -z ${STUB_CADDY_PORTS:-} ]] || printf '%s\n' "$STUB_CADDY_PORTS"; exit 0 ;;
 # STUB_OLD_IMAGES=1: the installed version's images are in the local cache.
@@ -122,10 +128,13 @@ case "$*" in
 "up -d --force-recreate --no-deps caddy") exit "${STUB_CADDY_STATUS:-0}" ;;
 "ps -a") echo "NAME STATE"; echo "payverge-caddy-1 created"; exit 0 ;;
 "ps -a --format {{.State}} backend") echo "running"; exit 0 ;;
+"ps -a --format {{.State}} caddy") echo "${STUB_CADDY_STATE:-running}"; exit 0 ;;
 "logs --tail 20") echo "stub: recent logs"; exit 0 ;;
 "logs --tail 40 backend") echo "stub: backend logs"; exit 0 ;;
+"logs --tail 40 caddy") echo "stub: caddy logs"; exit 0 ;;
 "logs --no-log-prefix backend") cat "${STUB_BACKEND_LOG:-/dev/null}"; exit 0 ;;
-"exec -T caddy wget "*) exit 0 ;;
+# A Caddy that is not running cannot be used to reach the backend.
+"exec -T caddy wget "*) [[ ${STUB_CADDY_STATE:-running} == running ]]; exit ;;
 "run --rm -T backup once")
 	# Records the version the backup set would be stamped with.
 	echo "backup-version=$(sed -n 's/^PAYVERGE_VERSION=//p' .env | tail -n 1)" >>"$STUB_LOG"
@@ -144,7 +153,8 @@ cat >"$STUBS/curl" <<'EOF'
 # Logs every call. Prints the newest-release URL when an argument contains
 # url_effective (STUB_NO_RELEASE=1: no published release). Exits 22 when an argument matches the glob in STUB_CURL_FAIL
 # (default: none). With STUB_CURL_DIR, `curl -o FILE URL` copies
-# DIR/$(basename URL) onto FILE (skipped for -o /dev/null).
+# DIR/$(basename URL) onto FILE (skipped for -o /dev/null). While the file
+# STUB_CURL_DROP exists, one call removes it and exits 18 (a cut transfer).
 echo "curl $*" >>"$STUB_LOG"
 url=
 out=
@@ -166,6 +176,10 @@ for arg in "$@"; do
 	http://* | https://*) url=$arg ;;
 	esac
 done
+if [ -n "${STUB_CURL_DROP:-}" ] && [ -f "$STUB_CURL_DROP" ]; then
+	rm -f "$STUB_CURL_DROP"
+	exit 18
+fi
 if [ -n "${STUB_CURL_FAIL:-}" ]; then
 	for arg in "$@"; do
 		# The variable is a glob on purpose (STUB_CURL_FAIL='https://host:443/').
@@ -827,6 +841,46 @@ for line in '  TLS_TERMINATION=proxy' 'export TLS_TERMINATION=proxy' 'TLS_TERMIN
 	expect_contains "'$line': says why" "$out" "with a bind address"
 done
 
+# --- 4e3. an install that lives in another directory --------------------------------------
+
+# A freshly downloaded install.sh, run with a default directory (another user,
+# or sudo) that is not the live install's.
+mkdir -p "$WORK/dl" "$WORK/live/payverge"
+cp "$REPO/deploy/install.sh" "$WORK/dl/install.sh"
+STUB_DB_VOLUME=1 STUB_PROJECT_DIRS=$WORK/live/payverge install "$WORK/dl" "${FRESH[@]}" --dir "$WORK/second/payverge" --version 1.2.0
+[[ $status -ne 0 ]] && pass "installed elsewhere: refused" || fail "installed elsewhere: exit 0"
+expect_contains "installed elsewhere: names the directory" "$out" "Payverge is already installed in $WORK/live/payverge"
+expect_contains "installed elsewhere: says how to upgrade it" "$out" "bash $WORK/live/payverge/install.sh --version 1.2.0"
+expect_absent "installed elsewhere: never suggests deleting data" "$out" "down -v"
+expect_absent "installed elsewhere: nothing downloaded" "$calls" "curl "
+[[ ! -e $WORK/second ]] && pass "installed elsewhere: nothing written" || fail "installed elsewhere: files written"
+
+STUB_DB_VOLUME=1 STUB_PROJECT_DIRS=$WORK/gone/payverge install "$WORK/dl" "${FRESH[@]}" --dir "$WORK/second/payverge" --version 1.2.0
+[[ $status -ne 0 ]] && pass "install directory gone: refused" || fail "install directory gone: exit 0"
+expect_contains "install directory gone: names it" "$out" "started from $WORK/gone/payverge"
+expect_absent "install directory gone: never suggests deleting data" "$out" "down -v"
+
+# Containers were removed (docker compose down): only the volumes are left, and
+# they may still be the restaurant's only copy.
+STUB_DB_VOLUME=1 install "$WORK/dl" "${FRESH[@]}" --dir "$WORK/second/payverge" --version 1.2.0
+[[ $status -ne 0 ]] && pass "database without .env: refused" || fail "database without .env: exit 0"
+expect_contains "database without .env: asks for the old directory" "$out" "pass its directory with --dir"
+expect_contains "database without .env: says deleting is permanent" "$out" "permanently"
+expect_absent "database without .env: no delete command" "$out" "down -v"
+expect_absent "database without .env: nothing downloaded" "$calls" "curl "
+
+# The same directory through a link, and a second stack under its own name.
+dir=$(new_checkout linked-dir)
+ln -s "$dir" "$WORK/linked-dir-link"
+STUB_PROJECT_DIRS=$WORK/linked-dir-link STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+[[ $status -eq 0 ]] && pass "own directory through a link: installs" || { fail "own directory through a link: exit $status"; printf '%s\n' "$out" >&2; }
+dir=$(new_checkout second-stack)
+COMPOSE_PROJECT_NAME=second STUB_PROJECT_DIRS=$WORK/live/payverge STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+[[ $status -eq 0 ]] && pass "second stack with its own project name: installs" || { fail "second stack: exit $status"; printf '%s\n' "$out" >&2; }
+# With an .env the directory is an install of its own (moved, for example).
+STUB_DB_VOLUME=1 STUB_PROJECT_DIRS=$WORK/live/payverge STUB_BACKEND_LOG=/dev/null install "$dir" --yes
+[[ $status -eq 0 ]] && pass "moved install with its .env: runs" || fail "moved install with its .env: exit $status"
+
 # --- 4f. --force -----------------------------------------------------------------------
 
 dir=$(new_checkout force-pending)
@@ -998,6 +1052,23 @@ expect_contains "signature ok: certificate identity" "$calls" "--certificate-ide
 expect_contains "signature ok: bundle" "$calls" "--bundle SHA256SUMS.sigstore.json"
 expect_contains "signature ok: stack started" "$calls" "up -d"
 expect_contains "signature ok: noted" "$out" "signature verified (cosign)"
+[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 3 ]] &&
+	pass "signature ok: each file downloaded once" || fail "signature ok: unexpected downloads"
+
+dir=$(new_installed download-drop)
+: >"$WORK/curl-drop"
+STUB_CURL_DROP=$WORK/curl-drop STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=0 STUB_BACKEND_LOG=/dev/null \
+	install "$dir" "${FRESH[@]}" --version 9.8.7
+[[ $status -eq 0 ]] && pass "download drop: installed after another try" || { fail "download drop: exit $status"; printf '%s\n' "$out" >&2; }
+[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 4 ]] &&
+	pass "download drop: only the cut download repeated" || fail "download drop: unexpected downloads"
+
+dir=$(new_installed download-missing)
+STUB_CURL_FAIL='*/releases/download/*' STUB_COSIGN_STATUS=0 STUB_BACKEND_LOG=/dev/null \
+	install "$dir" "${FRESH[@]}" --version 9.8.7
+[[ $status -ne 0 ]] && pass "download missing: non-zero exit ($status)" || fail "download missing: exit 0"
+expect_contains "download missing: says what failed" "$out" "download failed: "
+expect_absent "download missing: nothing started" "$calls" "up -d"
 
 dir=$(new_installed sig-bad)
 STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --version 9.8.7
@@ -1014,6 +1085,56 @@ expect_contains "require-signature, no cosign: says to install cosign" "$out" "h
 expect_contains "require-signature, no cosign: names the flag" "$out" "--require-signature"
 expect_absent "require-signature, no cosign: no download" "$calls" "curl "
 expect_absent "require-signature, no cosign: nothing started" "$calls" "up -d"
+
+# --- 9. a strict umask ----------------------------------------------------------------
+
+# Containers read these files as another user (postgres), or as a root that may
+# not override file modes (caddy), so they stay world-readable whatever the
+# installer's umask. .env and backups/ stay private.
+mode_ok() { [[ -n $(find "$2" -prune -perm "-$1" 2>/dev/null) ]]; }
+check_modes() { # check_modes NAME DIR
+	local f bad=""
+	for f in Caddyfile Caddyfile.cloudflare payverge.caddy cloudflare-cidrs.caddy docker-compose.yml \
+		postgres/init-app-role.sql monitoring/alerts.yml demo/caddy/demo.caddy; do
+		mode_ok 644 "$2/$f" || [[ ! -e $2/$f && $f == demo/* ]] || bad+=" $f"
+	done
+	for f in postgres backup monitoring install.sh upgrade-postgres.sh backup/backup.sh backup/restore.sh postgres/pg18-guard.sh; do
+		mode_ok 755 "$2/$f" || bad+=" $f"
+	done
+	[[ -z $bad ]] && pass "$1: shipped files readable" || fail "$1: not readable by the containers:$bad"
+	[[ -z $(find "$2/.env" "$2/backups" -prune \( -perm -040 -o -perm -004 \)) ]] && pass "$1: .env and backups/ private" || fail "$1: .env or backups/ readable by others"
+}
+mkdir -p "$WORK/umask-dl"
+cp "$REPO/deploy/install.sh" "$WORK/umask-dl/install.sh"
+(
+	umask 077
+	STUB_CURL_DIR=$release_files STUB_BACKEND_LOG=/dev/null install "$WORK/umask-dl" "${FRESH[@]}" --version 9.8.7 --dir "$WORK/umask-release"
+	exit "$status"
+) && pass "umask 077, release: exit 0" || fail "umask 077, release: non-zero exit"
+check_modes "umask 077, release" "$WORK/umask-release"
+
+# A clone made under that umask, used in place and copied with --dir.
+dir=$(umask 077 && new_checkout umask-clone)
+chmod -R go-rwx "$dir"
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --dir "$WORK/umask-copy"
+check_modes "umask 077, copied checkout" "$WORK/umask-copy"
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+check_modes "umask 077, clone in place" "$dir"
+# An install that is already affected heals on the next run.
+chmod -R go-rwx "$dir"
+STUB_BACKEND_LOG=/dev/null install "$dir" --yes
+check_modes "umask 077, second run" "$dir"
+
+# --- 10. Caddy does not start -----------------------------------------------------------
+
+for state in exited restarting; do
+	dir=$(new_checkout "caddy-$state")
+	STUB_CADDY_STATE=$state install "$dir" "${FRESH[@]}"
+	[[ $status -ne 0 ]] && pass "caddy $state: non-zero exit" || fail "caddy $state: exit 0"
+	expect_contains "caddy $state: names Caddy" "$out" "Caddy, the web server, keeps stopping"
+	expect_contains "caddy $state: its log is shown" "$out" "stub: caddy logs"
+	expect_absent "caddy $state: the backend is not blamed" "$out" "the backend was not ready"
+done
 
 if ((failures > 0)); then
 	printf '\ndeploy-install: %d check(s) failed\n' "$failures" >&2

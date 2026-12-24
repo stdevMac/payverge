@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"math"
 	"unicode/utf8"
+
+	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
 var billTemplateCompiled = template.Must(template.New("bill").Funcs(template.FuncMap{
-	"money": func(amount float64) string { return fmt.Sprintf("%.2f", amount) },
-	// #825: the label column already prints the type word; the value must
-	// not repeat it ("Table" | "Table 4").
-	"entityValue": EntityValue,
-}).Parse(billTemplate))
+	"money": formatMoney,
+}).Funcs(locationFuncs).Parse(billTemplate))
 
 // BillLineItem is one line on a printed bill.
 type BillLineKind string
@@ -35,15 +35,37 @@ type BillInput struct {
 	BusinessName     string
 	BusinessAddress  string
 	TableName        string
+	CounterName      string
+	Delivery         *DeliveryInfo // set for a delivery bill
 	BillNumber       string
 	CreatedAt        string
 	Items            []BillLineItem
 	Subtotal         float64
 	TaxAmount        float64
 	ServiceFeeAmount float64
-	Total            float64
-	Currency         string
-	Language         string
+	DeliveryFee      float64
+	DriverTip        float64
+	LoyaltyDiscount  float64 // points redeemed on this bill, as a positive amount
+	Total            float64 // net of LoyaltyDiscount
+	// PaidAmount and AmountDue print on a pre-bill that is already partly paid.
+	// A receipt has its own total paid line and ignores them.
+	PaidAmount float64
+	AmountDue  float64
+	Currency   string
+	Language   string
+}
+
+// extraRowMM is the page height of one optional totals row.
+const extraRowMM = 5
+
+// formatMoney prints a major-unit amount without decimals for currencies that
+// have none. An amount that is not whole keeps its two decimals even then, so
+// that the printed lines still add up.
+func formatMoney(currency string, amount float64) string {
+	if money.DecimalDigits(currency) == 0 && money.CentsFromMajor(amount)%100 == 0 {
+		return fmt.Sprintf("%.0f", math.Round(amount))
+	}
+	return fmt.Sprintf("%.2f", amount)
 }
 
 // Bill renders the pre-bill ticket as HTML sized for the given paper width.
@@ -51,6 +73,11 @@ type BillInput struct {
 func Bill(in BillInput, paperWidthMM int) (string, error) {
 	if paperWidthMM != 80 && paperWidthMM != 58 {
 		return "", fmt.Errorf("unsupported paper width: %dmm", paperWidthMM)
+	}
+	labels := labelsFor(in.Language)
+	height := 82 + optionalRowsMM(in, labels, paperWidthMM)
+	if in.PaidAmount > 0 {
+		height += extraRowMM + 8 // the amount due is set as large as the total
 	}
 	var buf bytes.Buffer
 	buf.Grow(1024 + len(in.Items)*96)
@@ -63,9 +90,9 @@ func Bill(in BillInput, paperWidthMM int) (string, error) {
 	}{
 		BillInput:    in,
 		PageWidthMM:  paperWidthMM,
-		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, 82, in.BusinessAddress, ""),
+		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, height, in.BusinessAddress, ""),
 		PaddingMM:    thermalPadding(paperWidthMM),
-		L:            labelsFor(in.Language),
+		L:            labels,
 	}); err != nil {
 		return "", err
 	}
@@ -88,11 +115,15 @@ func widthClass(mm int) string {
 	return "thermal-80mm"
 }
 
-func thermalPageHeight(width int, items []BillLineItem, base int, address, transaction string) int {
-	charsPerLine := 34
+func thermalCharsPerLine(width int) int {
 	if width == 58 {
-		charsPerLine = 23
+		return 23
 	}
+	return 34
+}
+
+func thermalPageHeight(width int, items []BillLineItem, base int, address, transaction string) int {
+	charsPerLine := thermalCharsPerLine(width)
 	height := base
 	if address != "" {
 		height += 5 * wrappedLineCount(address, charsPerLine)
@@ -152,14 +183,19 @@ const billTemplate = `<!doctype html>
 <div class="document-type">{{.L.PreBill}}</div>
 <div class="sep"></div>
 <div class="row"><span class="label">{{.L.Bill}}</span><span class="value">{{.BillNumber}}</span></div>
-<div class="row"><span class="label">{{.L.Table}}</span><span class="value">{{entityValue .L.Table .TableName}}</span></div>
-<div class="row"><span class="label">{{.L.Date}}</span><span class="value">{{.CreatedAt}}</span></div>
+{{range locationRows .L .BillInput}}<div class="row"><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></div>
+{{end}}<div class="row"><span class="label">{{.L.Date}}</span><span class="value">{{.CreatedAt}}</span></div>
 <div class="sep"></div>
-{{range .Items}}{{if eq .Kind "detail"}}<div class="row detail"><span class="item-name">{{.Quantity}}× {{.Name}}</span></div>{{else}}<div class="row item{{if eq .Kind "discount"}} discount{{end}}"><span class="item-name">{{if ne .Kind "discount"}}{{.Quantity}}× {{end}}{{.Name}}</span><span class="item-amount">{{money .Subtotal}}</span></div>{{end}}
+{{range .Items}}{{if eq .Kind "detail"}}<div class="row detail"><span class="item-name">{{.Quantity}}× {{.Name}}</span></div>{{else}}<div class="row item{{if eq .Kind "discount"}} discount{{end}}"><span class="item-name">{{if ne .Kind "discount"}}{{.Quantity}}× {{end}}{{.Name}}</span><span class="item-amount">{{money $.Currency .Subtotal}}</span></div>{{end}}
 {{end}}<div class="sep"></div>
-<div class="row"><span class="label">{{.L.Subtotal}}</span><span class="amount">{{money .Subtotal}}</span></div>
-{{if gt .TaxAmount 0.0}}<div class="row"><span class="label">{{.L.Tax}}</span><span class="amount">{{money .TaxAmount}}</span></div>{{end}}
-{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .ServiceFeeAmount}}</span></div>{{end}}
-<div class="row total"><span>{{.L.Total}} {{.Currency}}</span><span class="amount">{{money .Total}}</span></div>
+<div class="row"><span class="label">{{.L.Subtotal}}</span><span class="amount">{{money .Currency .Subtotal}}</span></div>
+{{if gt .TaxAmount 0.0}}<div class="row"><span class="label">{{.L.Tax}}</span><span class="amount">{{money .Currency .TaxAmount}}</span></div>{{end}}
+{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .Currency .ServiceFeeAmount}}</span></div>{{end}}{{if gt .DeliveryFee 0.0}}
+<div class="row"><span class="label">{{.L.DeliveryFee}}</span><span class="amount">{{money .Currency .DeliveryFee}}</span></div>{{end}}{{if gt .DriverTip 0.0}}
+<div class="row"><span class="label">{{.L.DriverTip}}</span><span class="amount">{{money .Currency .DriverTip}}</span></div>{{end}}{{if gt .LoyaltyDiscount 0.0}}
+<div class="row discount"><span class="label">{{.L.Loyalty}}</span><span class="amount">-{{money .Currency .LoyaltyDiscount}}</span></div>{{end}}
+<div class="row total"><span>{{.L.Total}} {{.Currency}}</span><span class="amount">{{money .Currency .Total}}</span></div>{{if gt .PaidAmount 0.0}}
+<div class="row"><span class="label">{{.L.PaidSoFar}}</span><span class="amount">{{money .Currency .PaidAmount}}</span></div>
+<div class="row total"><span>{{.L.AmountDue}} {{.Currency}}</span><span class="amount">{{money .Currency .AmountDue}}</span></div>{{end}}
 <div class="footer">{{.L.ThankYou}}</div>
 </main></body></html>`

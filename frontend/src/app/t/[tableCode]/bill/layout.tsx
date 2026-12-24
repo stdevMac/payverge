@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { lookupGuestTable } from "@/lib/guest/lookupGuestTable";
+import { requestGuestTable } from "@/lib/guest/requestGuestTable";
 import { guestTablePageMetadata } from "@/lib/guest/guestTableMetadata";
 import {
   defaultLocale,
@@ -21,7 +21,7 @@ export async function generateMetadata({
   params,
 }: BillLayoutProps): Promise<Metadata> {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode, "business");
+  const lookup = await requestGuestTable(tableCode);
   const businessName = lookup.kind === "found" ? lookup.businessName : null;
   const headerStore = await headers();
   const raw = headerStore.get("x-payverge-locale") ?? defaultLocale;

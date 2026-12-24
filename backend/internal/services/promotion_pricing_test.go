@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -187,6 +188,80 @@ func TestApplyPromotionsToOrder_BundleChildrenCarryCatalogPrice(t *testing.T) {
 	}
 	if childSubtotal != 0 {
 		t.Fatalf("bundle children must not contribute to bill subtotal, got %.2f", childSubtotal)
+	}
+}
+
+// The dish was deleted and added again, so the bundle holds its old id. The
+// guest menu still shows the bundle (it matches by name), so the order must work.
+func TestApplyPromotionsToOrder_BundleFindsRecreatedDishByName(t *testing.T) {
+	categories := []database.MenuCategory{{ID: "c", Name: "Sides", Items: []database.MenuItem{
+		{ID: "fries-new", Name: "Fries", Price: 4, IsAvailable: true},
+	}}}
+	order := func(name string) (PromotionResult, error) {
+		bundles := []database.Bundle{{ID: 7, Name: "Snack", Price: 3, IsActive: true,
+			Items: buildBundleJSON(t, []database.BundleItemRef{{MenuItemID: "fries-old", Name: name, Quantity: 1}})}}
+		return ApplyPromotionsToOrder(categories, bundles, nil, []PromotionInputLine{
+			{Name: "Snack", Quantity: 1, UnitPrice: 3, ItemType: OrderItemTypeBundle, BundleID: ptrUint(7)},
+		})
+	}
+
+	result, err := order("Fries")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := result.Lines[1].MenuItemID; got != "fries-new" {
+		t.Fatalf("bundle child must carry the current dish id, got %q", got)
+	}
+	if _, err := order(""); err == nil {
+		t.Fatal("an unknown id without a name must still be refused")
+	}
+}
+
+func TestResolveBundleDishIDs(t *testing.T) {
+	categories := []database.MenuCategory{{ID: "c", Items: []database.MenuItem{
+		{ID: "fries-new", Name: "Fries"}, {ID: "soup", Name: "Soup"},
+	}}}
+	bundles := []database.Bundle{
+		{ID: 1, Items: `[{"menu_item_id":"soup","name":"Fries","quantity":2}]`}, // a known id wins over the name
+		{ID: 2, Items: `[{"menu_item_id":"fries-old","name":" fries ","quantity":2}]`},
+		{ID: 3, Items: `[{"menu_item_id":"gone","name":"Gone","quantity":1}]`},
+		{ID: 4, Items: `["fries-old"]`},
+		{ID: 5, Items: `not json`},
+	}
+	before := append([]database.Bundle(nil), bundles...)
+	got := ResolveBundleDishIDs(categories, bundles)
+	for i := range bundles {
+		if bundles[i].Items != before[i].Items {
+			t.Fatalf("input bundle %d was changed", bundles[i].ID)
+		}
+		want := before[i].Items
+		if bundles[i].ID == 2 {
+			want = `[{"menu_item_id":"fries-new","name":" fries ","quantity":2}]`
+		}
+		if got[i].Items != want {
+			t.Fatalf("bundle %d: got %s, want %s", bundles[i].ID, got[i].Items, want)
+		}
+	}
+}
+
+// Runs once per pricing-cache miss and once per AI waiter message.
+func BenchmarkResolveBundleDishIDs(b *testing.B) {
+	items := make([]database.MenuItem, 150)
+	for i := range items {
+		items[i] = database.MenuItem{ID: fmt.Sprintf("dish-%d", i), Name: fmt.Sprintf("Dish %d", i)}
+	}
+	categories := []database.MenuCategory{{ID: "c", Items: items}}
+	for _, prefix := range []string{"dish", "old"} {
+		bundles := make([]database.Bundle, 10)
+		for i := range bundles {
+			bundles[i].Items = fmt.Sprintf(`[{"menu_item_id":"%s-%d","name":"Dish %d","quantity":1},{"menu_item_id":"dish-0","name":"Dish 0","quantity":1}]`, prefix, i, i)
+		}
+		b.Run(prefix, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				ResolveBundleDishIDs(categories, bundles)
+			}
+		})
 	}
 }
 

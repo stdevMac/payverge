@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("../../MultipleImageUpload", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../MenuBuilder/components/AIImageTools", () => ({ AIImageTools: () => null }));
@@ -27,6 +27,7 @@ const baseProps = {
   defaultCurrency: "USD",
   itemImages: [],
   setItemImages: jest.fn(),
+  onUploadStart: jest.fn(),
   itemAvailable: true,
   setItemAvailable: jest.fn(),
   businessId: 1,
@@ -73,8 +74,29 @@ it("enables Create for a valid non-negative price", () => {
   expect(createButton()).not.toBeDisabled();
 });
 
-it("allows a zero price (free item)", () => {
+it("refuses a zero price, which the server would drop", () => {
   render(<AddItemModal {...baseProps} itemPrice="0" />);
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByText("validation.priceAboveZero")).toBeInTheDocument();
+});
+
+it("shows no error on an untouched price", () => {
+  render(<AddItemModal {...baseProps} itemPrice="" />);
+  expect(screen.queryByText(/^validation\./)).not.toBeInTheDocument();
+});
+
+it.each(["15.000", "1,500"])("refuses the ambiguous price %p in ARS", (price) => {
+  render(
+    <AddItemModal {...baseProps} defaultCurrency="ARS" itemPrice={price} />,
+  );
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
+});
+
+it("takes 15.000 as fifteen thousand in CLP", () => {
+  render(
+    <AddItemModal {...baseProps} defaultCurrency="CLP" itemPrice="15.000" />,
+  );
   expect(createButton()).not.toBeDisabled();
 });
 
@@ -117,4 +139,31 @@ describe("A3b COGS optional decimal with visible error", () => {
     );
     expect(createButton()).toBeDisabled();
   });
+});
+
+it("waits for a running photo upload before it creates the item", () => {
+  render(<AddItemModal {...baseProps} itemPrice="10" isUploading />);
+  expect(
+    screen.getByText("buttons.uploadingPhoto").closest("button"),
+  ).toBeDisabled();
+});
+
+it.each([
+  ["Extra cheese", ""],
+  ["", "1.50"],
+  ["Extra cheese", "abc"],
+])("does not save half an add-on (%p, %p)", (newOptionName, newOptionPrice) => {
+  const onAddItem = jest.fn();
+  const props = { ...baseProps, onAddItem, newOptionName, newOptionPrice };
+  const { rerender } = render(<AddItemModal {...props} />);
+  fireEvent.click(screen.getByText("buttons.createItem"));
+  expect(onAddItem).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("items.optionUnfinished");
+
+  rerender(
+    <AddItemModal {...props} newOptionName="Extra cheese" newOptionPrice="1.50" />,
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("buttons.createItem"));
+  expect(onAddItem).toHaveBeenCalledTimes(1);
 });

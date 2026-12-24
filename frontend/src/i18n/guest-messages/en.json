@@ -19,6 +19,7 @@
     "removeNamedItem": "Remove {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nPlease add {names} from the menu.",
     "addedChat": "\n\n✅ I've added {qty}x {name} to your cart for you!",
     "addedToast": "Added {qty}x {name} to cart!",
     "addItemAria": "Add {name} to your order",
@@ -180,7 +181,6 @@
     "orderSummary": "Order Summary",
     "orderTime": "Ordered at {time}",
     "paid": "Paid",
-    "paidAtCashier": "Paid at cashier",
     "payExactAmount": "Pay exact amount",
     "payNow": "Pay Now",
     "payWithCashier": "Pay with Cashier (Cash/Card)",
@@ -245,7 +245,7 @@
     "unknownItem": "Unknown item",
     "waitingApproval": "Waiting for Approval",
     "activeOrders": "Active Orders",
-    "activeOrdersNote": "These orders are being prepared. You'll see them on your bill when they're ready.",
+    "activeOrdersNote": "These orders are in progress. An order is added to your bill as soon as the restaurant accepts it.",
     "splitLiveTitle": "Split and pay your share",
     "splitLiveDescription": "Hold the amount you want to cover, then pay it with your preferred method.",
     "splitChooseMethod": "Choose how to split",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Your share (with tax)",
     "splitSelectedItemsTotal": "Selected items",
     "splitAmountOverRemaining": "That’s more than the remaining balance — your share is capped to what’s left.",
+    "amountUnclear": "Write the amount without a thousands separator, for example 1500 or 1500.50.",
     "splitAmountNonPositive": "Enter a positive amount to hold.",
     "splitPeopleOutOfRange": "Enter between {min} and {max} people.",
     "splitSharesOutOfRange": "You can cover between {min} and {max} shares.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Add {amount} more to meet the delivery minimum.",
       "belowMinimum": "Order subtotal ({subtotal}) is below the delivery minimum ({minimum}).",
       "feeChanged": "Your order has changed; please review the updated delivery fee ({fee}) and click Place Order again to confirm.",
+      "totalChanged": "Your total is now {total}. Check it and click Place order again.",
       "feeLabel": "Fee",
       "updated": "updated",
       "nameRequired": "Please enter your name.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Reservation confirmed.",
         "pleaseNote": "Please Note:",
         "confirmationRequired": "Your reservation will be confirmed by the restaurant",
-        "arriveTime": "Please arrive within 15 minutes of your reservation time",
+        "arriveTime": "Please arrive within {minutes} minutes of your reservation time",
         "cancellationPolicy": "Cancellations must be made at least {hours} hours in advance",
         "modal": {
           "title": "Reservation Requested!",
@@ -647,7 +649,7 @@
           "time": "Time",
           "party": "Party Size",
           "important": "Important:",
-          "importantDesc": "Please arrive within 15 minutes of your reservation time. Your table will be held for 15 minutes after your reservation time.",
+          "importantDesc": "Please arrive within {minutes} minutes of your reservation time. Your table will be held for {minutes} minutes after your reservation time.",
           "importantWaitlistDesc": "Do not come to the restaurant until this waitlist request is confirmed. The restaurant will contact you if a table opens.",
           "viewInfo": "View Restaurant Info",
           "checkMenu": "Check Out Menu"
@@ -787,6 +789,9 @@
       "readMore": "Read More",
       "viewOriginal": "View Original",
       "viewOnGoogle": "View on Google",
+      "previousReview": "Previous review",
+      "nextReview": "Next review",
+      "goToReview": "Go to review {n}",
       "viewAllReviews": "View All Reviews"
     },
     "reviewsBadge": "Testimonials",
@@ -800,6 +805,7 @@
     "whenOpen": "When we're open",
     "whyChooseUs": "Why Choose Us",
     "announcement": {
+      "closed": "Closed",
       "specialHours": "Special hours",
       "dismiss": "Dismiss announcement"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "We couldn't find this delivery. Please check your link.",
     "cancelledReasonPaymentExpired": "The payment window expired before the order was paid.",
     "cancelledReasonFromRestaurant": "Reason from the restaurant: {reason}",
+    "cancelledPaid": "You paid {amount}. The restaurant will contact you about that amount.",
     "courierPickedUpAnnouncement": "Courier picked up your order",
     "couriersNamed": "Partners: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Dairy-free",
       "nut-free": "Nut-free",
       "mild": "Mild",
+      "spicy": "Spicy",
       "low-sodium": "Low-sodium"
     },
     "each": "each",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "An item in your cart is no longer available. Please review your cart and try again.",
     "orderErrorOptionNotFound": "One of the selected add-ons isn't available anymore. Please remove it and try again.",
     "orderErrorQuantityExceeded": "The maximum per item is {max}. Please reduce the quantity and try again.",
+    "orderErrorInsufficientStock": "There is not enough left for the quantity you chose. Reduce the quantity and try again.",
+    "orderErrorInsufficientStockNamed": "{name}: There is not enough left for the quantity you chose. Reduce the quantity and try again.",
     "orderErrorTooManyItems": "Your order has too many lines (max {max}). Please split it into smaller orders.",
     "orderErrorTextTooLong": "A note on your order is too long (max {max} characters). Please shorten it and try again.",
     "orderErrorGeneric": "Your order wasn't placed. Please try again or ask staff for help.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "We could not add this transfer to the bill automatically. Show staff the transaction hash below. Do not pay again.",
     "noBrowserWallet": "No wallet was found in this browser. Open this page in your wallet app's browser, or choose another payment method.",
     "walletConnectRejected": "The wallet connection was declined. Try again when you are ready.",
-    "walletConnectFailed": "Could not connect to your wallet. Please try again."
+    "walletConnectFailed": "Could not connect to your wallet. Please try again.",
+    "walletWrongNetwork": "Your wallet is on another network. Switch it to {network} and try again."
   },
   "paymentStatus": {
     "cancelledBody": "Your {method} payment was cancelled.",

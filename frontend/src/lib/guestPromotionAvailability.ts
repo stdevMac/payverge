@@ -1,4 +1,5 @@
 import type { Orderability } from "@/api/orders";
+import { guestTextMatchesSearch } from "@/lib/guestSearch";
 
 type GuestPromoItem = {
   id?: string;
@@ -135,6 +136,30 @@ export function isGuestBundleSellable(
   });
 }
 
+/**
+ * Whether an offer's label belongs on a dish. The dashboard stores a category
+ * by id; older offers and API clients may hold its name. Pricing matches both.
+ */
+export function offerMatchesMenuItem(
+  offer: GuestPromoOffer,
+  item: { id?: string; name: string },
+  category: { id?: string; name?: string },
+): boolean {
+  if (!offer.is_active) return false;
+  const scope = offer.applicable_to || "all";
+  if (scope === "all") return true;
+  const target = (offer.target_id || "").trim();
+  if (!target) return false;
+  if (scope === "item") return item.id === target || item.name === target;
+  if (scope === "category") {
+    return (
+      category.id === target ||
+      category.name?.trim().toLowerCase() === target.toLowerCase()
+    );
+  }
+  return false;
+}
+
 export function isGuestOfferSellable(
   offer: GuestPromoOffer,
   catalog: GuestPromotionCatalog,
@@ -218,15 +243,6 @@ export function resolveGuestBundleChildName(
 ): string {
   const id = String(ref.menu_item_id || "").trim();
   return localizedCatalogName(id, lookup) || (ref.name || "").trim() || id;
-}
-
-function guestTextMatchesSearch(
-  value: string | undefined | null,
-  query: string,
-): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return (value || "").toLowerCase().includes(q);
 }
 
 export function filterGuestMerchOffers<T extends GuestPromoOffer>(

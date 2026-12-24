@@ -23,6 +23,7 @@ import { DecimalInput } from "@/components/ui/DecimalInput";
 import {
   PaymentMethod,
   amountMicroToDollars,
+  pendingPaymentToCollect,
   asMoneyString,
   formatUSDCAmount,
   getPaymentMethodIcon,
@@ -197,7 +198,11 @@ const AlternativePaymentManager = React.memo(
       // validation gate agrees with the asMoneyString submit path — otherwise
       // "10,50"/"10.999"/".50" passed a parseFloat check then threw a generic
       // failure at submit time (R3-BP-6).
-      const normalized = normalizeMoneyInput(amount);
+      const normalized = normalizeMoneyInput(
+        amount,
+        currency,
+        getRemainingAmount(),
+      );
       if (normalized === null) {
         toast.error(tString("messages.validation.amountInvalid"));
         return;
@@ -240,13 +245,10 @@ const AlternativePaymentManager = React.memo(
       return total > 0 ? (paid / total) * 100 : 0;
     };
 
+    const formatDollars = (dollars: number) =>
+      formatCurrencyIntl(dollars, currency, undefined, currentLocale);
     const formatMoney = (microAmount: string) =>
-      formatCurrencyIntl(
-        amountMicroToDollars(microAmount),
-        currency,
-        undefined,
-        currentLocale,
-      );
+      formatDollars(amountMicroToDollars(microAmount));
 
     const getRemainingAmount = () => {
       if (!paymentBreakdown) return billTotal;
@@ -359,6 +361,7 @@ const AlternativePaymentManager = React.memo(
               <div className="space-y-3">
                 {pendingPayments.map((payment) => {
                   const expired = alternativePaymentRequestIsExpired(payment);
+                  const { total, tip } = pendingPaymentToCollect(payment);
                   const requestedAt = formatAlternativePaymentRequestedAt(
                     payment.timestamp,
                     locale,
@@ -391,10 +394,21 @@ const AlternativePaymentManager = React.memo(
                             `${payment.participantAddress.slice(0, 6)}...${payment.participantAddress.slice(-4)}`}
                         </p>
                         <p className="text-sm text-ink-600">
-                          {formatMoney(payment.amount)}{" "}
+                          {formatDollars(total)}{" "}
                           {tString("pendingPayments.via")}{" "}
                           {methodLabel(payment.paymentMethod)}
                         </p>
+                        {tip > 0 ? (
+                          <p
+                            className="text-xs font-medium text-ink-700"
+                            data-testid="pending-payment-tip"
+                          >
+                            {tString("pendingPayments.includesTip").replace(
+                              "{tip}",
+                              formatDollars(tip),
+                            )}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-xs font-medium text-ink-700">
                           {requestRef}
                         </p>
@@ -488,7 +502,7 @@ const AlternativePaymentManager = React.memo(
         ) : null}
 
         {/* Manual Payment Modal */}
-        <Modal isOpen={isOpen} onClose={onClose} size="lg">
+        <Modal scrollBehavior="inside" isOpen={isOpen} onClose={onClose} size="lg">
           <ModalContent>
             <ModalHeader>{tString("modal.title")}</ModalHeader>
             <ModalBody>
@@ -507,12 +521,18 @@ const AlternativePaymentManager = React.memo(
                   min={0}
                   step={0.01}
                   maxFractionDigits={2}
+                  currency={currency}
                   value={amount}
                   onValueChange={setAmount}
                   isInvalid={
                     amount.trim() !== "" &&
-                    normalizeMoneyInput(amount) === null
+                    normalizeMoneyInput(
+        amount,
+        currency,
+        getRemainingAmount(),
+      ) === null
                   }
+                  errorMessage={tString("messages.validation.amountInvalid")}
                   startContent={
                     <span className="text-ink-500">
                       {formatCurrencyIntl(0, currency)

@@ -10,7 +10,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 interface GalleryImageUploaderProps {
   businessId: number;
@@ -125,7 +125,7 @@ export default function GalleryImageUploader({
         if (uploadFailed) {
           showError(
             tString("errors.uploadFailedTitle"),
-            getSafeApiErrorMessage(lastError, tString("errors.uploadFailed")),
+            uploadErrorMessage(lastError, currentLocale, tString("errors.uploadFailed")),
           );
         }
         if (uploadedUrls.length > 0) {
@@ -140,7 +140,7 @@ export default function GalleryImageUploader({
       } catch (error) {
         showError(
           tString("errors.uploadFailedTitle"),
-          getSafeApiErrorMessage(error, tString("errors.uploadFailed")),
+          uploadErrorMessage(error, currentLocale, tString("errors.uploadFailed")),
         );
       } finally {
         // Apply whatever uploaded successfully even if a later file in the
@@ -173,6 +173,7 @@ export default function GalleryImageUploader({
     },
     [
       businessId,
+      currentLocale,
       images.length,
       showError,
       showSuccess,

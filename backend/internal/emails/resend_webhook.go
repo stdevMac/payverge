@@ -74,9 +74,9 @@ func suppressionReason(payload resendWebhookPayload) (SuppressionReason, bool) {
 	case resend.EventEmailSuppressed:
 		return SuppressionReasonProvider, true
 	case resend.EventEmailBounced:
-		// Resend documents email.bounced as a permanent rejection. Preserve a
-		// defensive exception for an explicitly temporary payload.
-		return SuppressionReasonBounce, !strings.EqualFold(payload.Data.Bounce.Type, "temporary")
+		// Resend's bounce types are Permanent, Transient and Undetermined. A full
+		// mailbox or a greylisting server is no reason to block an address.
+		return SuppressionReasonBounce, isHardBounce(payload.Data.Bounce.Type)
 	default:
 		return "", false
 	}
@@ -188,6 +188,9 @@ func (h *ResendWebhookHandler) Handle(c *gin.Context) {
 		if err := applyOutboxDeliveryEvent(tx, "resend", strings.TrimSpace(payload.Data.EmailID),
 			payload.Type, recipient, deliveryEventDetail(payload), eventAt); err != nil {
 			return err
+		}
+		if payload.Type == resend.EventEmailDelivered && recipient != "" {
+			return NewGormSuppressionStore(tx).liftDelivered(c.Request.Context(), recipient, eventAt)
 		}
 		reason, shouldSuppress := suppressionReason(payload)
 		if !shouldSuppress {

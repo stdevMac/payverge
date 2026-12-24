@@ -90,6 +90,9 @@ import {
 } from "@/utils/kdsTicketTime";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useConnectivity } from "@/contexts/ConnectivityContext";
+import { useTapGuard } from "@/hooks/useTapGuard";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   kitchenBoardGate,
   kitchenEnabledFromBusiness,
@@ -107,11 +110,16 @@ type MenuItemRef = {
 interface KitchenProps {
   businessId: number;
   globalOrders?: Record<number, Order[]>;
+  /** True when live orders were cut; a cut finished-order history is not one. */
   globalOrdersCapped?: boolean;
   /** K-1: true once the dashboard's first global-orders poll completed. */
   globalOrdersLoaded?: boolean;
   /** True when the dashboard's last poll could not load every live status. */
   globalOrdersFailed?: boolean;
+  /** When the dashboard last loaded every live status, in epoch ms. */
+  globalOrdersLoadedAt?: number | null;
+  /** `warnings` key while the live stream is down, for the full-screen display. */
+  realtimeWarning?: string | null;
   /** null = status not resolved yet — never treat as disabled. */
   kitchenEnabled: boolean | null;
   kitchenStatusLoading: boolean;
@@ -135,9 +143,11 @@ export function isTerminalKitchenOrder(status: string): boolean {
 const Kitchen: React.FC<KitchenProps> = ({
   businessId,
   globalOrders,
-  globalOrdersCapped: _globalOrdersCapped = false,
+  globalOrdersCapped = false,
   globalOrdersLoaded = false,
   globalOrdersFailed = false,
+  globalOrdersLoadedAt = null,
+  realtimeWarning = null,
   kitchenEnabled: kitchenOrdersEnabled,
   kitchenStatusLoading: kitchenOrdersLoading,
   onKitchenStatusChange,
@@ -293,7 +303,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     getBusiness(businessId)
       .then((biz) => {
         if (!cancelled) {
-          if (biz?.default_currency) setBusinessCurrency(biz.default_currency);
+          setBusinessCurrency((prev) => billingCurrency(biz) ?? prev);
           if (!businessTimezoneProp) {
             setBusinessTimezone(biz?.timezone ?? null);
           }
@@ -549,6 +559,10 @@ const Kitchen: React.FC<KitchenProps> = ({
     [businessId, globalOrders, globalOrdersLoaded],
   );
 
+  const acceptTap = useTapGuard();
+  const { isOnline } = useConnectivity();
+  const wasOnlineRef = useRef(isOnline);
+
   const refreshOrders = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -562,6 +576,14 @@ const Kitchen: React.FC<KitchenProps> = ({
       setRefreshing(false);
     }
   };
+
+  // Back online: reload now, or the board keeps its warning until the next poll.
+  useEffect(() => {
+    const cameBack = isOnline && !wasOnlineRef.current;
+    wasOnlineRef.current = isOnline;
+    if (cameBack && kitchenFeatureReady) void refreshOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on the change
+  }, [isOnline]);
 
   // Derive displayed orders from the active tab filter. Memoized so the parent's
   // 1s clock tick (and other unrelated re-renders) don't re-filter + re-sort the
@@ -601,7 +623,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   }, [orders, pendingOrders]);
 
   const updateOrderStatusHandler = async (orderId: number, status: string) => {
-    if (!canUpdateOrderStatus) return;
+    if (!canUpdateOrderStatus || !acceptTap()) return;
 
     void operationalAlerts?.claimByResource(
       "order",
@@ -641,7 +663,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   // approval flow uses (onOrderStatusChange(..., "approved", ...)). On success we
   // optimistically drop it from the strip; the next poll / SSE tick reconciles.
   const approvePendingOrder = async (orderId: number) => {
-    if (!canUpdateOrderStatus) return;
+    if (!canUpdateOrderStatus || !acceptTap()) return;
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -927,8 +949,27 @@ const Kitchen: React.FC<KitchenProps> = ({
   // loaded falls through to the list with its retry.
   const boardMissing = liveQueueUnknown || (loadFailed && orders.length === 0);
   if (viewMode === "kds" && canUpdateOrderStatus && !boardMissing) {
+    // The display covers the dashboard, so it has to show these itself.
+    const warnings: string[] = [];
+    if (realtimeWarning) warnings.push(realtimeWarning);
+    if (isOnline && (globalOrdersFailed || loadFailed))
+      warnings.push("staleData");
+    if (globalOrdersCapped || fallbackOrdersCapped)
+      warnings.push("kitchenOrdersCapped");
     return (
       <KitchenDisplayMode
+        warnings={[
+          ...(isOnline
+            ? []
+            : [
+                getTranslation(
+                  "businessDashboard.connectivity.offline",
+                  currentLocale,
+                ) as string,
+              ]),
+          ...warnings.map((key) => tString(`warnings.${key}`)),
+        ]}
+        lastUpdatedAt={globalOrdersLoadedAt}
         orders={orders}
         onExit={() => setViewMode("list")}
         onRefresh={() => void refreshOrders()}
@@ -992,7 +1033,7 @@ const Kitchen: React.FC<KitchenProps> = ({
           </h3>
           <span
             data-testid="needs-approval-count"
-            className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-600 px-1.5 text-[11px] font-semibold text-white"
+            className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-700 px-1.5 text-[11px] font-semibold text-white"
           >
             {approvableOrders.length}
           </span>
@@ -1510,6 +1551,7 @@ const Kitchen: React.FC<KitchenProps> = ({
 
       {/* Order Detail Modal */}
       <Modal
+        scrollBehavior="inside"
         isOpen={showOrderModal}
         onClose={() => setShowOrderModal(false)}
         size="2xl"

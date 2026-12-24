@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "이 변경이 현재 상태와 충돌합니다. 새로고침 후 다시 시도해 주세요.",
+  "NETWORK_ERROR": "서버에 연결할 수 없습니다. 연결 상태를 확인하고 다시 시도해 주세요.",
   "SERVER_ERROR": "서버에서 문제가 발생했습니다. 다시 시도해 주세요.",
   "GENERIC_ERROR": "문제가 발생했습니다. 다시 시도해 주세요.",
   "INVITE_EXPIRED": "이 초대가 만료되었습니다. 새 초대를 요청하세요.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "이번 방문이 아직 기록되지 않았습니다. 잠시 후 다시 확인해 주세요.",
   "request_id_required": "이 요청에 필요한 식별자가 없습니다. 다시 시도해 주세요.",
   "loyalty_discount_already_applied": "이 계산서에 이미 로열티 할인이 적용되어 있습니다. 다시 교환하기 전에 취소해 주세요.",
+  "loyalty_bill_being_paid": "이 청구서는 지금 결제 중이어서 아직 포인트를 사용할 수 없습니다. 몇 분 후 다시 시도하세요.",
   "loyalty_undo_not_owner": "이 로열티 할인을 적용한 손님만 취소할 수 있습니다.",
   "loyalty_not_enabled": "이 매장에서는 로열티 리워드를 이용할 수 없습니다.",
   "loyalty_rate_not_configured": "이 매장에서는 로열티 교환이 아직 설정되지 않았습니다.",
   "loyalty_points_too_small": "할인을 적용하기에는 포인트가 부족합니다.",
-  "no_loyalty_discount": "이 계산서에 취소할 로열티 할인이 없습니다."
+  "no_loyalty_discount": "이 계산서에 취소할 로열티 할인이 없습니다.",
+  "cash_session_required": "현금을 받기 전에 계산대를 연 다음 다시 시도해 주세요.",
+  "payment_request_expired": "이 결제 요청은 만료되어 확인할 수 없습니다.",
+  "image_dimensions_too_large": "이미지의 픽셀 수가 너무 많습니다. 한 변이 {max_side}픽셀 이하이고 {max_megapixels}메가픽셀 이하인 이미지를 사용하세요.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "이 역할에는 회원님에게 없는 권한이 포함되어 있습니다. 소유자에게 요청하세요."
 }

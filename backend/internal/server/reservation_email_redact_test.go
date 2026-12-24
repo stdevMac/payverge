@@ -118,19 +118,19 @@ func assertReservationLogRedactsGuestEmail(t *testing.T, logs, raw string) {
 
 func reservationEmailProbeFixtures() (*database.TableReservation, *database.Business) {
 	return &database.TableReservation{
-			CustomerEmail:    reservationGuestEmailProbe,
-			CustomerName:     "Alice Guest",
-			ReservationTime:  time.Date(2026, 8, 20, 19, 0, 0, 0, time.UTC),
-			PartySize:        2,
-			ConfirmationCode: "REDCT1",
-			Status:           "confirmed",
-			Language:         "en",
-		}, &database.Business{
-			Name:            "Redact Bistro",
-			Timezone:        "UTC",
-			DefaultLanguage: "en",
-			Phone:           "+15555550100",
-		}
+		CustomerEmail:    reservationGuestEmailProbe,
+		CustomerName:     "Alice Guest",
+		ReservationTime:  time.Date(2026, 8, 20, 19, 0, 0, 0, time.UTC),
+		PartySize:        2,
+		ConfirmationCode: "REDCT1",
+		Status:           "confirmed",
+		Language:         "en",
+	}, &database.Business{
+		Name:            "Redact Bistro",
+		Timezone:        "UTC",
+		DefaultLanguage: "en",
+		Phone:           "+15555550100",
+	}
 }
 
 func TestReservationCancellationEmailLogRedactsGuestEmail(t *testing.T) {

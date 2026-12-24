@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	ethereum "github.com/ethereum/go-ethereum"
@@ -19,6 +20,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/txhash"
 )
 
@@ -149,38 +151,92 @@ func resolveMinConfirmations(production bool) uint64 {
 // and cross-chain guest payment paths. The legacy custom-contract surface
 // (PayvergePayments and friends) was removed; this service no longer signs
 // transactions or holds a contract address.
+//
+// The chain ID may still be unknown when the service is handed out (the RPC was
+// unreachable at startup). Until ResolveChainID stores it, ChainID() is 0 and
+// every chain read answers ErrVerificationUnavailable.
 type BlockchainService struct {
-	client           rpcClient
-	chainID          *big.Int
+	rpcURL           string
+	client           rpcClient    // set before chainID; read it only once chainID is non-zero
+	chainID          atomic.Int64 // 0 = not resolved yet
 	minConfirmations uint64
 }
 
-// chainIDProbeTimeout caps the startup eth_chainId probe.
+// chainIDProbeTimeout caps one connect + eth_chainId attempt.
 const chainIDProbeTimeout = 15 * time.Second
 
-// NewBlockchainService dials an EVM RPC endpoint and resolves the chain ID
-// used to pick the correct USDC token address during verification.
-func NewBlockchainService(rpcURL string) (*BlockchainService, error) {
-	client, err := ethclient.Dial(rpcURL)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Ethereum client: %v", err)
-	}
+// Retry delays of ResolveChainID while the RPC does not answer.
+const (
+	chainIDRetryMin = 5 * time.Second
+	chainIDRetryMax = time.Minute
+)
 
+// NewBlockchainService connects to an EVM RPC endpoint and reads the chain ID
+// used to pick the correct USDC token address during verification. The service
+// is never nil: when the endpoint does not answer, the error says why and the
+// caller keeps the service and runs ResolveChainID in the background.
+func NewBlockchainService(rpcURL string) (*BlockchainService, error) {
+	s := &BlockchainService{
+		rpcURL:           rpcURL,
+		minConfirmations: resolveMinConfirmations(config.IsProductionMode(false)),
+	}
 	// Bound the startup probe: an unreachable or black-holed RPC must degrade
 	// crypto to unavailable, not hang boot for the restaurant flows.
-	ctx, cancel := context.WithTimeout(context.Background(), chainIDProbeTimeout)
+	client, chainID, err := s.probe(context.Background())
+	if err != nil {
+		return s, err
+	}
+	s.client = client
+	s.chainID.Store(chainID)
+	return s, nil
+}
+
+func (s *BlockchainService) probe(ctx context.Context) (rpcClient, int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, chainIDProbeTimeout)
 	defer cancel()
+	client, err := ethclient.DialContext(ctx, s.rpcURL)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to connect to Ethereum client: %w", httpclientx.RedactURLError(err))
+	}
 	chainID, err := client.ChainID(ctx)
+	if err == nil && (!chainID.IsInt64() || chainID.Sign() <= 0) {
+		err = fmt.Errorf("invalid chain ID %s", chainID)
+	}
 	if err != nil {
 		client.Close()
-		return nil, fmt.Errorf("failed to get chain ID: %v", err)
+		return nil, 0, fmt.Errorf("failed to get chain ID: %w", httpclientx.RedactURLError(err))
 	}
+	return ethRPC{client}, chainID.Int64(), nil
+}
 
-	return &BlockchainService{
-		client:           ethRPC{client},
-		chainID:          chainID,
-		minConfirmations: resolveMinConfirmations(config.IsProductionMode(false)),
-	}, nil
+// ResolveChainID retries the connection until the RPC reports its chain, then
+// turns verification on. accept may refuse the chain (production settles on
+// Base mainnet only): verification then stays off and its error is returned.
+// It returns at once when the chain is already known. Run it at most once.
+func (s *BlockchainService) ResolveChainID(ctx context.Context, accept func(chainID int64) error) error {
+	return s.resolveChainID(ctx, accept, chainIDRetryMin, chainIDRetryMax)
+}
+
+func (s *BlockchainService) resolveChainID(ctx context.Context, accept func(chainID int64) error, delay, maxDelay time.Duration) error {
+	for s.ChainID() == 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, maxDelay)
+		client, chainID, err := s.probe(ctx)
+		if err != nil {
+			continue
+		}
+		if err := accept(chainID); err != nil {
+			client.Close()
+			return err
+		}
+		s.client = client
+		s.chainID.Store(chainID)
+	}
+	return nil
 }
 
 // USDCTransferEvidence is the verified on-chain Transfer log used for settlement
@@ -245,12 +301,13 @@ func (s *BlockchainService) VerifyOutboundUSDCTransfer(ctx context.Context, txHa
 	return s.verifyUSDCTransfer(ctx, txHash, to, expectedAmountMicrounits, false, from, "")
 }
 
-// ChainID returns the chain the service is dialed against, or 0 when unset.
+// ChainID returns the chain the service is dialed against, or 0 while the RPC
+// has not reported it yet.
 func (s *BlockchainService) ChainID() int64 {
-	if s == nil || s.chainID == nil {
+	if s == nil {
 		return 0
 	}
-	return s.chainID.Int64()
+	return s.chainID.Load()
 }
 
 // MinConfirmations returns the configured confirmation depth.
@@ -268,8 +325,11 @@ func (s *BlockchainService) TokenSymbolForChain() string {
 
 func (s *BlockchainService) verifyUSDCTransfer(ctx context.Context, txHash string, recipient string, expectedAmountMicrounits int64, allowExcess bool, requiredFrom string, _ string) (USDCTransferEvidence, error) {
 	var empty USDCTransferEvidence
-	if s == nil || s.client == nil {
+	if s == nil {
 		return empty, fmt.Errorf("blockchain verification service unavailable")
+	}
+	if s.ChainID() == 0 {
+		return empty, fmt.Errorf("RPC chain not known yet: %w", ErrVerificationUnavailable)
 	}
 	if strings.TrimSpace(txHash) == "" {
 		return empty, fmt.Errorf("transaction hash is required")
@@ -433,8 +493,8 @@ func blockNumberU64(bn *big.Int) uint64 {
 // suspect. A transient RPC error is returned as err (callers must treat that as
 // "unknown", never as an orphan) so a flaky node cannot masquerade as a reorg.
 func (s *BlockchainService) CanonicalBlock(ctx context.Context, txHash string) (blockHash string, blockNumber uint64, found bool, err error) {
-	if s == nil || s.client == nil {
-		return "", 0, false, fmt.Errorf("blockchain verification service unavailable")
+	if s.ChainID() == 0 {
+		return "", 0, false, ErrVerificationUnavailable
 	}
 	txHash = strings.TrimSpace(txHash)
 	if txHash == "" {
@@ -449,7 +509,7 @@ func (s *BlockchainService) CanonicalBlock(ctx context.Context, txHash string) (
 		if errors.Is(err, ethereum.NotFound) {
 			return "", 0, false, nil
 		}
-		return "", 0, false, fmt.Errorf("failed to load transaction receipt: %w", err)
+		return "", 0, false, fmt.Errorf("failed to load transaction receipt: %w", httpclientx.RedactURLError(err))
 	}
 	if receipt == nil {
 		return "", 0, false, nil
@@ -458,7 +518,7 @@ func (s *BlockchainService) CanonicalBlock(ctx context.Context, txHash string) (
 }
 
 func (s *BlockchainService) usdcTokenAddress() (common.Address, error) {
-	switch s.chainID.Uint64() {
+	switch chainID := s.ChainID(); chainID {
 	case 8453:
 		return common.HexToAddress("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"), nil
 	case 84532:
@@ -468,13 +528,13 @@ func (s *BlockchainService) usdcTokenAddress() (common.Address, error) {
 	case 11155111:
 		return common.HexToAddress("0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"), nil
 	default:
-		return common.Address{}, fmt.Errorf("unsupported chain for USDC verification: %s", s.chainID.String())
+		return common.Address{}, fmt.Errorf("unsupported chain for USDC verification: %d", chainID)
 	}
 }
 
 // Close releases the underlying EVM client connection.
 func (s *BlockchainService) Close() {
-	if s.client != nil {
+	if s.ChainID() != 0 {
 		s.client.Close()
 	}
 }

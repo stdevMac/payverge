@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Schedule is a per-business weekly schedule. Exactly one row per
@@ -84,6 +85,13 @@ var ErrShiftNotFound = errors.New("shift not found")
 // ErrShiftInvalidRange is returned when a shift's end is not strictly after its
 // start.
 var ErrShiftInvalidRange = errors.New("shift end must be after start")
+
+// ErrShiftTooLong is returned when a shift is longer than maxShiftLength.
+var ErrShiftTooLong = errors.New("shift is longer than 24 hours")
+
+// ErrShiftOutsideWeek is returned when a shift does not start in the week of its
+// schedule.
+var ErrShiftOutsideWeek = errors.New("shift is outside its schedule week")
 
 // assertActiveStaffInBusiness errors unless the staff row belongs to the
 // business AND is active. Assigning a shift to an inactive/cross-tenant staff
@@ -213,19 +221,58 @@ func (d *DB) GetOrCreateDraftSchedule(businessID uint, weekStart time.Time, bySt
 	return &sched, nil
 }
 
-// validateShiftRange enforces end strictly after start.
-func validateShiftRange(startsAt, endsAt time.Time) error {
+// maxShiftLength is the longest shift that can be scheduled.
+const maxShiftLength = 24 * time.Hour
+
+// validateShiftRange enforces end strictly after start, at most maxShiftLength
+// apart, and a break that fits in between.
+func validateShiftRange(startsAt, endsAt time.Time, breakMinutes int) error {
 	if !endsAt.After(startsAt) {
 		return ErrShiftInvalidRange
 	}
+	if endsAt.Sub(startsAt) > maxShiftLength {
+		return ErrShiftTooLong
+	}
+	if breakMinutes > int(endsAt.Sub(startsAt).Minutes()) {
+		return ErrBreakExceedsElapsed
+	}
 	return nil
+}
+
+// assertShiftInWeek checks that a shift starts, on the venue's calendar, in the
+// seven days of its schedule. The schedule grid would never show it elsewhere.
+func (d *DB) assertShiftInWeek(sched *Schedule, startsAt time.Time) error {
+	loc, err := d.businessLocation(sched.BusinessID)
+	if err != nil {
+		return err
+	}
+	day := startsAt.In(loc).Format(time.DateOnly)
+	week := sched.WeekStart.UTC()
+	if day < week.Format(time.DateOnly) || day >= week.AddDate(0, 0, 7).Format(time.DateOnly) {
+		return ErrShiftOutsideWeek
+	}
+	return nil
+}
+
+// businessLocation is the venue's timezone, UTC when it has none.
+func (d *DB) businessLocation(businessID uint) (*time.Location, error) {
+	var timezones []string
+	if err := d.GetGorm().Model(&Business{}).Where("id = ?", businessID).
+		Limit(1).Pluck("timezone", &timezones).Error; err != nil {
+		return nil, err
+	}
+	if len(timezones) == 0 {
+		return time.UTC, nil
+	}
+	return ResolveLocation(strings.TrimSpace(timezones[0])), nil
 }
 
 // CreateShift inserts a shift after validating: end>start, the parent schedule
 // belongs to the business, the position belongs to the business and is active,
 // and (if assigned) the staff member is an active member of the business. Tenant
 // boundary is the caller-set BusinessID. Returns ErrScheduleNotFound if the
-// parent schedule is missing/cross-tenant.
+// parent schedule is missing/cross-tenant, ErrShiftOutsideWeek if the shift does
+// not start in its week.
 //
 // Post-publish visibility: a shift added to an ALREADY-published schedule is born
 // published + status-resolved (assigned→filled, open→open) so it is immediately
@@ -233,11 +280,14 @@ func validateShiftRange(startsAt, endsAt time.Time) error {
 // handler's shift.assigned SSE branch fires. Shifts in a draft keep the
 // private_draft/published=false defaults until PublishSchedule flips them.
 func (d *DB) CreateShift(sh *Shift) error {
-	if err := validateShiftRange(sh.StartsAt, sh.EndsAt); err != nil {
+	if err := validateShiftRange(sh.StartsAt, sh.EndsAt, sh.BreakMinutes); err != nil {
 		return err
 	}
 	sched, err := d.GetScheduleByID(sh.BusinessID, sh.ScheduleID)
 	if err != nil {
+		return err
+	}
+	if err := d.assertShiftInWeek(sched, sh.StartsAt); err != nil {
 		return err
 	}
 	if err := d.assertPositionInBusiness(sh.BusinessID, sh.PositionID); err != nil {
@@ -259,6 +309,18 @@ func (d *DB) CreateShift(sh *Shift) error {
 	return d.GetGorm().Create(sh).Error
 }
 
+// ReleaseFutureShiftsTx takes someone who stops working at a venue off the shifts
+// that have not started: published ones become open, for others to claim.
+func ReleaseFutureShiftsTx(tx *gorm.DB, staffID uint) error {
+	return tx.Model(&Shift{}).
+		Where("staff_id = ? AND starts_at > ?", staffID, time.Now().UTC()).
+		Updates(map[string]interface{}{
+			"staff_id":    nil,
+			"reminded_at": nil,
+			"status":      gorm.Expr("CASE WHEN published THEN ? ELSE status END", ShiftStatusOpen),
+		}).Error
+}
+
 // CopyWeekResult reports the outcome of a transactional week copy: how many
 // shifts were created in the destination week and how many source shifts were
 // skipped (only-empty-days mode, when their weekday already had a shift in the
@@ -266,6 +328,9 @@ func (d *DB) CreateShift(sh *Shift) error {
 type CopyWeekResult struct {
 	Created int `json:"created"`
 	Skipped int `json:"skipped"`
+	// CreatedShifts carries the new rows to the handler, which tells the team when
+	// they went live. Never on the wire.
+	CreatedShifts []Shift `json:"-"`
 }
 
 // CopyScheduleWeek copies every shift from fromWeek into toWeek in ONE
@@ -274,9 +339,12 @@ type CopyWeekResult struct {
 // start/end is moved by the whole number of days between the weeks on the venue's
 // local wall clock (so 09:00 stays 09:00 across a clock change), and its
 // staff/position/break/notes are preserved. The destination draft is
-// get-or-created. Copied shifts inherit the fresh-shift defaults
-// (private_draft/unpublished) so they are staged in a draft until the operator
-// publishes — the copy never silently goes live.
+// get-or-created. In a draft week, copied shifts inherit the fresh-shift defaults
+// (private_draft/unpublished) and wait for the operator to publish. In an ALREADY
+// published week they are born published + status-resolved, exactly like
+// CreateShift: that week cannot be published again, so nothing else would ever
+// show them to staff. There, a shift whose assignee is no longer active is copied
+// as open.
 //
 // When onlyEmptyDays is true, a source shift is SKIPPED if the destination
 // already has any shift on that venue-local weekday (the "copy into empty days" idempotent
@@ -298,19 +366,17 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 		return result, nil
 	}
 
-	var timezones []string
-	if err := d.GetGorm().Model(&Business{}).Where("id = ?", businessID).
-		Limit(1).Pluck("timezone", &timezones).Error; err != nil {
+	loc, err := d.businessLocation(businessID)
+	if err != nil {
 		return nil, err
-	}
-	loc := time.UTC
-	if len(timezones) > 0 {
-		loc = ResolveLocation(strings.TrimSpace(timezones[0]))
 	}
 
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		// Get-or-create the destination draft inside the tx so the copy is atomic.
-		found, derr := findScheduleForWeek(tx, businessID, toWeek, false)
+		// The row lock makes a publish or a second copy of the same week wait, so
+		// neither its status nor its filled days can change under this copy.
+		locked := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Session(&gorm.Session{})
+		found, derr := findScheduleForWeek(locked, businessID, toWeek, false)
 		if derr != nil {
 			return derr
 		}
@@ -335,6 +401,19 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 			}
 		}
 
+		live := dest.Status == ScheduleStatusPublished
+		activeStaff := map[uint]bool{}
+		if live {
+			var ids []uint
+			if aerr := tx.Model(&Staff{}).Where("business_id = ? AND is_active = ?", businessID, true).
+				Pluck("id", &ids).Error; aerr != nil {
+				return aerr
+			}
+			for _, id := range ids {
+				activeStaff[id] = true
+			}
+		}
+
 		toCreate := make([]Shift, 0, len(srcShifts))
 		for _, s := range srcShifts {
 			newStart := s.StartsAt.In(loc).AddDate(0, 0, days)
@@ -347,17 +426,24 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 				result.Skipped++
 				continue
 			}
+			staffID, status := s.StaffID, ShiftStatusPrivateDraft
+			if live {
+				status = ShiftStatusFilled
+				if staffID == nil || !activeStaff[*staffID] {
+					staffID, status = nil, ShiftStatusOpen
+				}
+			}
 			toCreate = append(toCreate, Shift{
 				BusinessID:       businessID,
 				ScheduleID:       dest.ID,
-				StaffID:          s.StaffID,
+				StaffID:          staffID,
 				PositionID:       s.PositionID,
 				StartsAt:         newStart.UTC(),
 				EndsAt:           newEnd.UTC(),
 				BreakMinutes:     s.BreakMinutes,
 				Notes:            s.Notes,
-				Status:           ShiftStatusPrivateDraft,
-				Published:        false,
+				Status:           status,
+				Published:        live,
 				CreatedByStaffID: byStaffID,
 			})
 		}
@@ -368,6 +454,7 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 			return cErr
 		}
 		result.Created = len(toCreate)
+		result.CreatedShifts = toCreate
 		return nil
 	})
 	if err != nil {
@@ -422,8 +509,21 @@ func (d *DB) UpdateShiftFields(businessID, shiftID uint, fields map[string]inter
 	if v, ok := clean["ends_at"].(time.Time); ok {
 		effEnd = v
 	}
-	if err := validateShiftRange(effStart, effEnd); err != nil {
+	effBreak := current.BreakMinutes
+	if v, ok := clean["break_minutes"].(int); ok {
+		effBreak = v
+	}
+	if err := validateShiftRange(effStart, effEnd, effBreak); err != nil {
 		return err
+	}
+	if !effStart.Equal(current.StartsAt) {
+		sched, err := d.GetScheduleByID(businessID, current.ScheduleID)
+		if err != nil {
+			return err
+		}
+		if err := d.assertShiftInWeek(sched, effStart); err != nil {
+			return err
+		}
 	}
 
 	if v, ok := clean["position_id"]; ok {

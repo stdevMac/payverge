@@ -1,16 +1,19 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	printsvc "github.com/stdevmac/payverge/backend/internal/services/print"
 )
 
 func changeTicketJobs(t *testing.T, db *gorm.DB, orderID uint) []database.PrintJob {
@@ -259,4 +262,31 @@ func TestOrderChangeTicket_LineVoidKeepsAQueuedKitchenTicket(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, database.PrintJobStatusRouted, kitchenJobStatus(t, db, order.ID))
 	require.Len(t, changeTicketJobs(t, db, order.ID), 1)
+}
+
+// The kitchen tablet put the ticket on paper and went silent before anyone
+// confirmed it. Another station's poll then returned the job to the queue.
+func TestOrderChangeTicket_CancelAfterAnExpiredBrowserLeasePrintsAVoid(t *testing.T) {
+	db, business := setupOrderChangeTicketDB(t)
+	addTicketPrinter(t, db, business.ID, "kitchen")
+	addTicketPrinter(t, db, business.ID, "bill")
+	_, order := seedApprovedOrder(t, db, business, "1", true)
+	var kitchen, counter database.Printer
+	require.NoError(t, db.Where("business_id = ? AND role = ?", business.ID, "kitchen").First(&kitchen).Error)
+	require.NoError(t, db.Where("business_id = ? AND role = ?", business.ID, "bill").First(&counter).Error)
+	setKitchenJob(t, db, order.ID, map[string]interface{}{"status": database.PrintJobStatusRouted, "printer_id": kitchen.ID})
+	queue, ctx, now := printsvc.NewQueue(db), context.Background(), time.Now()
+	job, err := queue.ClaimBrowserJobForPrinter(ctx, business.ID, kitchen.ID, "tablet", now, 45*time.Second)
+	require.NoError(t, err)
+	require.NotNil(t, job)
+	require.NoError(t, queue.MarkPresented(ctx, job.ID, "tablet", now))
+	_, err = queue.ClaimBrowserJobForPrinter(ctx, business.ID, counter.ID, "counter", now.Add(time.Minute), 45*time.Second)
+	require.NoError(t, err)
+
+	cancelOrder(t, order.ID)
+
+	require.Equal(t, database.PrintJobStatusCancelled, kitchenJobStatus(t, db, order.ID))
+	jobs := changeTicketJobs(t, db, order.ID)
+	require.Len(t, jobs, 1)
+	require.Equal(t, database.PrintJobKindVoid, jobs[0].Kind)
 }

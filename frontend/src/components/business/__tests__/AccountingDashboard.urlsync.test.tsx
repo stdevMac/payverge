@@ -15,6 +15,9 @@ jest.mock("@/api/accounting", () => ({
   accountingApi: {
     getSummary: jest.fn(),
     listEntries: jest.fn(),
+    listAccountingCategories: jest
+      .fn()
+      .mockResolvedValue({ defaults: [], custom: [] }),
     getTimeseries: jest.fn().mockResolvedValue({
       start: "2026-01-01",
       end: "2026-01-31",

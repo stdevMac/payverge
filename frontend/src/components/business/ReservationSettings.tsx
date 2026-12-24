@@ -25,6 +25,7 @@ import { parseIntegerInput } from "./reservationSettingsParsers";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
+import { keepNewerEdits } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
 interface ReservationSettingsProps {
@@ -170,7 +171,9 @@ export default function ReservationSettings({
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
       };
-      setSettings(normalized);
+      setSettings((current) =>
+        current ? keepNewerEdits(settings, current, normalized) : normalized,
+      );
       setBaseline(JSON.stringify(normalized));
       toast.success(t("saveSuccess"));
     } catch (error) {
@@ -562,21 +565,6 @@ export default function ReservationSettings({
               />
             )}
             <Input
-              label={t("holdDuration")}
-              type="number"
-              value={settings.hold_duration_minutes.toString()}
-              onValueChange={(value) =>
-                setSettings({
-                  ...settings,
-                  hold_duration_minutes: parseIntegerInput(value, settings.hold_duration_minutes),
-                })
-              }
-              min={0}
-              endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
-              description={t("holdDurationDesc")}
-              classNames={reservationSettingsInputClassNames}
-            />
-            <Input
               label={t("noShowGracePeriod")}
               type="number"
               value={settings.no_show_grace_minutes.toString()}
@@ -761,6 +749,7 @@ export default function ReservationSettings({
             nameRequired: t("partnerLinks.nameRequired"),
             urlInvalid: t("partnerLinks.urlInvalid"),
             urlWrongProvider: t("partnerLinks.urlWrongProvider"),
+            urlHidden: t("partnerLinks.urlHidden"),
             iconRequired: t("partnerLinks.iconRequired"),
           }}
         />

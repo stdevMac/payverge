@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -103,7 +104,7 @@ func TestLegacyBillLines_Postgres(t *testing.T) {
 		v.t = t
 		bill := v.staffBill(true, v.combo(), v.combo(), wine(1))
 		// Adding a dish rewrites the bill from its rows.
-		_, _, err := database.UpdateBillWithHistoryFn(bill.ID, func(locked *database.Bill, items []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+		_, _, err := database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, items []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 			locked.Subtotal, locked.TotalAmount = 4800, 4800
 			return append(items, database.BillItem{MenuItemID: "wine", Name: "Wine", Price: 9, Quantity: 1, Subtotal: 9, ItemType: "menu_item"}), nil, nil
 		})

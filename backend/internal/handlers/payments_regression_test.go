@@ -648,6 +648,63 @@ func TestProcessCryptoPaymentUsesSplitShareAmountAndExtendsHold(t *testing.T) {
 	assert.True(t, reloadedShare.HoldExpiresAt.After(originalExpiry))
 }
 
+// A guest whose reply was lost reports the same transfer again. It must be told
+// the share is paid, or the app keeps asking for staff and blocks USDC on the
+// bill. Nobody else, and no other transfer, may use that answer.
+func TestProcessCryptoPaymentSplitShareRetryAfterLostReply(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "crypto-split-retry", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 100)
+	share, _, err := database.HoldBillSplitShare(database.HoldBillSplitShareInput{
+		BillID:         bill.ID,
+		GuestSessionID: "guest-crypto-split",
+		Mode:           database.BillSplitModeCustom,
+		AmountCents:    2500,
+		IdempotencyKey: "crypto-split-retry",
+		HoldTTL:        5 * time.Minute,
+		Now:            time.Now().UTC(),
+	})
+	require.NoError(t, err)
+
+	handler := NewPaymentHandler(database.GetDBWrapper(), nil, &mockGuestPaymentVerifier{}, nil)
+	router := gin.New()
+	router.POST("/guest/bill/:bill_token/crypto-payment", handler.ProcessCryptoPayment)
+	quote := signTestQuote(t, "quote-test-secret", bill.ID, 2700, centsToMicrounits(2700))
+	report := func(txHash, session string) *httptest.ResponseRecorder {
+		return performPaymentRegressionRequestWithGuestSession(t, router, http.MethodPost, fmt.Sprintf("/guest/bill/%s/crypto-payment", bill.PublicToken), map[string]any{
+			"transaction_hash": testEVMTxHash(txHash),
+			"amount_paid":      25.0,
+			"tip_amount":       2.0,
+			"payment_method":   "USDC",
+			"quote_token":      quote,
+			"split_share_id":   share.ID,
+		}, session)
+	}
+
+	first := report("tx-crypto-split-retry", "guest-crypto-split")
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+
+	retry := report("tx-crypto-split-retry", "guest-crypto-split")
+	require.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
+	assert.Contains(t, retry.Body.String(), "Payment already processed")
+
+	other := report("tx-crypto-split-retry", "guest-other")
+	assert.Equal(t, http.StatusConflict, other.Code, other.Body.String())
+	second := report("tx-crypto-split-second", "guest-crypto-split")
+	assert.Equal(t, http.StatusConflict, second.Code, second.Body.String())
+
+	var payments int64
+	require.NoError(t, database.GetDB().Model(&database.Payment{}).Where("bill_id = ?", bill.ID).Count(&payments).Error)
+	assert.Equal(t, int64(1), payments)
+	reloaded, _, err := database.GetBillByID(bill.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2500), reloaded.PaidAmount)
+	assert.Equal(t, int64(200), reloaded.TipAmount)
+}
+
 func TestProcessCryptoPaymentRejectsSplitShareFromAnotherGuestSession(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
@@ -1473,6 +1530,7 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	var requestedShare database.BillSplitShare
 	require.NoError(t, database.GetDB().First(&requestedShare, share.ID).Error)
 	require.Equal(t, int64(125), requestedShare.TipCents)
+	require.Equal(t, database.OperationalAlertStatusOpen, loadPaymentRequestedAlert(t, pending.ID).Status)
 
 	ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
 	defer cancel()
@@ -1503,6 +1561,10 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	case <-time.After(time.Second):
 		t.Fatal("expected split confirmation to publish bill.split.updated")
 	}
+	require.Equal(t, database.OperationalAlertStatusResolved, loadPaymentRequestedAlert(t, pending.ID).Status)
+	var received database.OperationalAlert
+	require.NoError(t, database.GetDB().Where("alert_type = ? AND resource_id = ?", database.OperationalAlertTypePaymentReceived, pending.ID).First(&received).Error)
+	require.Equal(t, database.OperationalAlertStatusOpen, received.Status, "closing the request must not hide the received payment")
 
 	var reloadedShare database.BillSplitShare
 	require.NoError(t, database.GetDB().First(&reloadedShare, share.ID).Error)
@@ -1517,6 +1579,13 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	require.Equal(t, int64(500), reloadedBill.PaidAmount)
 	require.Equal(t, int64(125), reloadedBill.TipAmount)
 	require.Equal(t, database.BillStatusPartial, reloadedBill.Status)
+}
+
+func loadPaymentRequestedAlert(t *testing.T, requestID uint) database.OperationalAlert {
+	t.Helper()
+	var alert database.OperationalAlert
+	require.NoError(t, database.GetDB().Where("alert_type = ? AND resource_id = ?", database.OperationalAlertTypePaymentRequested, requestID).First(&alert).Error)
+	return alert
 }
 
 func TestMarkAlternativePayment_DirectDollarAmountPersistsAsCents(t *testing.T) {

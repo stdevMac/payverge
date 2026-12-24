@@ -25,8 +25,9 @@ import (
 const instanceInfoCacheControl = "public, max-age=60"
 
 // instanceInfoServerTTL bounds how long the encoded payload is reused
-// in-process. Values come from env and boot-time wiring, so this only
-// avoids re-encoding JSON on every request of a hot public route.
+// in-process. Values come from env and boot-time wiring (a late RPC drops the
+// cache, see SetCryptoPaymentsReady), so this only avoids re-encoding JSON on
+// every request of a hot public route.
 const instanceInfoServerTTL = 30 * time.Second
 
 // InstanceInfo is the GET /api/v1/instance response.
@@ -64,8 +65,12 @@ type InstanceFeatures struct {
 	Telegram    bool `json:"telegram"`
 	Email       bool `json:"email"`
 	GoogleOAuth bool `json:"google_oauth"`
-	Crypto      bool `json:"crypto"`    // false under DEMO_MODE (crypto routes are refused there)
-	FiscalAR    bool `json:"fiscal_ar"` // false under DEMO_MODE (fiscal writes are refused there)
+	Crypto      bool `json:"crypto"` // false under DEMO_MODE (crypto routes are refused there)
+	// CryptoPayments is Crypto and, additionally, that the settlement RPC has
+	// answered since startup. Guest payment tiles follow it; wallet sign-in and
+	// the plugin settings follow Crypto.
+	CryptoPayments bool `json:"crypto_payments"`
+	FiscalAR       bool `json:"fiscal_ar"` // false under DEMO_MODE (fiscal writes are refused there)
 }
 
 // InstanceDemo reports whether the install was seeded with demo data.
@@ -95,6 +100,7 @@ type InstanceRuntime struct {
 var (
 	instanceRuntime   atomic.Pointer[InstanceRuntime]
 	instanceInfoCache atomic.Pointer[instanceInfoCacheEntry]
+	cryptoReady       atomic.Pointer[func() bool]
 	instanceInfoNow   = time.Now
 )
 
@@ -111,9 +117,17 @@ func SetInstanceRuntime(rt InstanceRuntime) {
 	instanceInfoCache.Store(nil)
 }
 
+// SetCryptoPaymentsReady tells /instance how to ask whether the settlement RPC
+// has answered, and drops the cached payload. Unset means ready.
+func SetCryptoPaymentsReady(ready func() bool) {
+	cryptoReady.Store(&ready)
+	instanceInfoCache.Store(nil)
+}
+
 // resetInstanceInfoForTest clears runtime facts and the payload cache.
 func resetInstanceInfoForTest() {
 	instanceRuntime.Store(nil)
+	cryptoReady.Store(nil)
 	instanceInfoCache.Store(nil)
 }
 
@@ -162,6 +176,11 @@ func BuildInstanceInfo() InstanceInfo {
 		crypto = false
 	}
 
+	cryptoPayments := crypto
+	if ready := cryptoReady.Load(); ready != nil {
+		cryptoPayments = crypto && (*ready)()
+	}
+
 	return InstanceInfo{
 		ProductName:       config.ProductName(),
 		CompanyName:       config.CompanyName(),
@@ -176,13 +195,14 @@ func BuildInstanceInfo() InstanceInfo {
 		RegistrationMode:  string(config.RegistrationMode()),
 		EmailVerification: string(config.EmailVerificationModeFor(emailProvider)),
 		Features: InstanceFeatures{
-			AI:          aiProviderConfigured(),
-			WhatsApp:    services.WhatsAppAvailable(),
-			Telegram:    telegram,
-			Email:       emailProvider != config.EmailProviderLog,
-			GoogleOAuth: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")) != "" && strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")) != "",
-			Crypto:      crypto,
-			FiscalAR:    !demoMode, // capability, not activation (see InstanceFeatures)
+			AI:             aiProviderConfigured(),
+			WhatsApp:       services.WhatsAppAvailable(),
+			Telegram:       telegram,
+			Email:          emailProvider != config.EmailProviderLog,
+			GoogleOAuth:    strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")) != "" && strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")) != "",
+			Crypto:         crypto,
+			CryptoPayments: cryptoPayments,
+			FiscalAR:       !demoMode, // capability, not activation (see InstanceFeatures)
 		},
 		Demo: instanceDemo(),
 	}

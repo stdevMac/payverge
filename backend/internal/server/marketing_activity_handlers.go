@@ -91,11 +91,11 @@ func marketingActivityIsOwner(c *gin.Context) bool {
 }
 
 // loadCurrentMarketingActivityStatus returns the status for (business, suggestion)
-// or "" when no row exists.
+// or "" when no row exists or its last post is past the cooldown.
 func loadCurrentMarketingActivityStatus(businessID uint, suggestionID string) (string, error) {
 	var row database.MarketingActivity
 	err := database.GetDB().
-		Select("status").
+		Select("status", "posted_at").
 		Where("business_id = ? AND suggestion_id = ?", businessID, suggestionID).
 		Limit(1).
 		Take(&row).Error
@@ -105,7 +105,7 @@ func loadCurrentMarketingActivityStatus(businessID uint, suggestionID string) (s
 		}
 		return "", err
 	}
-	return row.Status, nil
+	return marketing.HandoffStatus(row.Status, row.PostedAt, time.Now()), nil
 }
 
 const (

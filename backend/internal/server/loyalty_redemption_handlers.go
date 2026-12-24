@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
+	"github.com/stdevmac/payverge/backend/internal/guestsession"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/loyalty"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -19,6 +20,9 @@ import (
 
 type redeemPointsRequest struct {
 	Points int `json:"points" binding:"required,min=1"`
+	// RefusedQuoteIDs are USDC quotes this guest turned down in their wallet.
+	// Naming one only skips the wait for a payment that will not come.
+	RefusedQuoteIDs []uint `json:"refused_quote_ids" binding:"max=50"`
 }
 
 // enqueueLoyaltyPaidReceipt handles the unusual paid transition where an
@@ -99,7 +103,11 @@ func RedeemLoyaltyPoints(c *gin.Context) {
 		return
 	}
 
-	discountCents, pointsDeducted, remainingPoints, err := loyalty.RedeemPoints(db, customerID, bill.ID, table.BusinessID, req.Points)
+	guest := loyalty.GuestPayments{RefusedQuoteIDs: req.RefusedQuoteIDs}
+	if sessionID, ok := guestsession.FromRequest(c); ok {
+		guest.Session = guestsession.FingerprintPtr(sessionID)
+	}
+	discountCents, pointsDeducted, remainingPoints, err := loyalty.RedeemPointsForGuest(db, customerID, bill.ID, table.BusinessID, req.Points, guest)
 	if err != nil {
 		status, code, message := mapLoyaltyRedeemError(err)
 		RespondWithError(c, status, code, message)
@@ -291,6 +299,8 @@ func mapLoyaltyRedeemError(err error) (int, string, string) {
 		return http.StatusNotFound, ErrCodeBusinessNotFound, "Customer or bill not found"
 	case errors.Is(err, loyalty.ErrDiscountAlreadyApplied):
 		return http.StatusConflict, ErrCodeLoyaltyAlreadyApplied, err.Error()
+	case errors.Is(err, loyalty.ErrBillBeingPaid):
+		return http.StatusConflict, ErrCodeLoyaltyBillBeingPaid, err.Error()
 	case errors.Is(err, loyalty.ErrNotConnected):
 		return http.StatusNotFound, ErrCodeNoLoyaltyConnection, err.Error()
 	case errors.Is(err, loyalty.ErrProgramNotEnabled):

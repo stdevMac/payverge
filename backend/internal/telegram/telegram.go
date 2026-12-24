@@ -3,6 +3,8 @@ package telegram
 import (
 	"net/http"
 	"time"
+
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 )
 
 // botClientTimeout is the dial-plus-response deadline for every outbound
@@ -11,17 +13,20 @@ import (
 // unreachable.
 const botClientTimeout = 15 * time.Second
 
-// boundedTelegramClient returns a fresh *http.Client with a hard 15-second
-// timeout so Telegram API calls fail fast rather than blocking forever.
-func boundedTelegramClient() *http.Client {
-	return &http.Client{Timeout: botClientTimeout}
+// BotClient is the HTTP client for the Telegram bot. The bot token is part of
+// every request URL, and http.Client puts that URL in its error text, so Do
+// redacts the URL before an error can reach a log, the database or the screen.
+type BotClient struct{ *http.Client }
+
+// Do implements tgbotapi.HTTPClient.
+func (c *BotClient) Do(req *http.Request) (*http.Response, error) {
+	resp, err := c.Client.Do(req)
+	return resp, httpclientx.RedactURLError(err)
 }
 
-// BoundedTelegramClient is the exported entry point used by cmd/app/main.go
-// when constructing the bot via tgbotapi.NewBotAPIWithClient. It returns the
-// same bounded client as the unexported helper; keeping both lets internal
-// callers stay concise while still allowing external packages (main, tests) to
-// access the constructor.
-func BoundedTelegramClient() *http.Client {
-	return boundedTelegramClient()
+// BoundedTelegramClient returns a fresh client with a hard 15-second timeout,
+// so Telegram API calls fail fast rather than blocking forever. cmd/app/main.go
+// passes it to tgbotapi.NewBotAPIWithClient.
+func BoundedTelegramClient() *BotClient {
+	return &BotClient{&http.Client{Timeout: botClientTimeout}}
 }

@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "この変更は現在の状態と競合しています。更新してもう一度お試しください。",
+  "NETWORK_ERROR": "サーバーに接続できませんでした。接続を確認して、もう一度お試しください。",
   "SERVER_ERROR": "こちら側で問題が発生しました。もう一度お試しください。",
   "GENERIC_ERROR": "問題が発生しました。もう一度お試しください。",
   "INVITE_EXPIRED": "この招待の有効期限が切れています。新しい招待を依頼してください。",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "この来店はまだ記録されていません。しばらくしてからもう一度ご確認ください。",
   "request_id_required": "このリクエストに必要な識別子がありません。もう一度お試しください。",
   "loyalty_discount_already_applied": "この伝票にはすでにロイヤルティ割引が適用されています。再度引き換える前に取り消してください。",
+  "loyalty_bill_being_paid": "この伝票は現在お支払い手続き中のため、まだポイントを利用できません。数分後にもう一度お試しください。",
   "loyalty_undo_not_owner": "このロイヤルティ割引を取り消せるのは、適用したゲストだけです。",
   "loyalty_not_enabled": "この店舗ではロイヤルティ特典をご利用いただけません。",
   "loyalty_rate_not_configured": "この店舗ではロイヤルティの引き換えがまだ設定されていません。",
   "loyalty_points_too_small": "割引を適用するにはポイントが足りません。",
-  "no_loyalty_discount": "この伝票に取り消すロイヤルティ割引はありません。"
+  "no_loyalty_discount": "この伝票に取り消すロイヤルティ割引はありません。",
+  "cash_session_required": "現金を受け取る前にレジを開いてから、もう一度お試しください。",
+  "payment_request_expired": "この支払いリクエストは期限切れのため、確定できません。",
+  "image_dimensions_too_large": "この画像はピクセル数が多すぎます。1辺{max_side}ピクセル以内、{max_megapixels}メガピクセル以内の画像を使用してください。",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "この役割には、あなたが持っていない権限が含まれています。オーナーに依頼してください。"
 }

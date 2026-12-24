@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/notifications"
 	"github.com/stdevmac/payverge/backend/internal/structs"
@@ -318,11 +319,14 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 	default:
 		base = base.Where("status IN ?", statuses)
 	}
+	// A finished order counts on the day it was finished, whatever touched the
+	// row later. It cannot be later than updated_at, which has the index.
+	const changedAt = "COALESCE(actual_delivery_time, cancelled_at, updated_at)"
 	if params.Since != nil {
-		base = base.Where("updated_at > ?", *params.Since)
+		base = base.Where("updated_at > ? AND "+changedAt+" > ?", *params.Since, *params.Since)
 	}
 	if params.Until != nil {
-		base = base.Where("updated_at < ?", *params.Until)
+		base = base.Where(changedAt+" < ?", *params.Until)
 	}
 
 	var total int64
@@ -378,7 +382,7 @@ type deliveryMoneyGeoRow struct {
 // per-row reload. TestGetBusinessDeliveries_MoneyGeoHydrateIsOneQueryForAnyN
 // pins that shape.
 //
-// Currency comes from display_currency → default_currency → USD via
+// Currency comes from default_currency → display_currency → USD via
 // database.ResolveDispatchCurrency, the same precedence bills and orders use;
 // businesses.default_currency has no DB default, so reading it alone left the
 // currency blank for every business that never picked one.
@@ -489,6 +493,13 @@ func normalizeDeliveryStatusFilters(
 // ErrDeliveryAlreadyAssigned is returned when AssignDriver is called on a
 // delivery that already has a driver. Re-assigning is a conflict, not an
 // idempotent overwrite — the operator must unassign first.
+// ErrDriverNotFound and ErrDriverNotAvailable refuse an assignment: the driver
+// is not on the venue's roster, or is off or already on another delivery.
+var (
+	ErrDriverNotFound     = errors.New("driver not found")
+	ErrDriverNotAvailable = errors.New("driver is not available")
+)
+
 var ErrDeliveryAlreadyAssigned = errors.New("delivery already has an assigned driver")
 
 // errNoopDeliveryStatus is an internal sentinel used to unwind the status-update
@@ -554,6 +565,9 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 		if err := validateOperatorFulfillmentTransition(&deliveryOrder, status); err != nil {
 			return err
 		}
+		if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
+			return err
+		}
 
 		deliveryOrder.Status = status
 		now := time.Now()
@@ -562,6 +576,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			deliveryOrder.ActualPickupTime = &now
 		case database.DeliveryStatusDelivered:
 			deliveryOrder.ActualDeliveryTime = &now
+			clearDeliveryClaim(&deliveryOrder)
 		}
 		if location != nil {
 			deliveryOrder.CurrentLocation = location
@@ -594,21 +609,8 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 		return err
 	}
 
-	// Propagate delivered → order: ready → delivered is the valid edge in the
-	// order state machine. If the order is in an earlier state (e.g. still
-	// pending/approved for prepay), the ValidateTransition guard will reject it;
-	// we log and continue rather than failing the delivery update.
-	// failed: driver already released in the tx above; no order propagation target exists.
 	if status == database.DeliveryStatusDelivered && deliveryOrder.OrderID != nil {
-		if err := database.UpdateOrderStatus(*deliveryOrder.OrderID, database.OrderStatusOrderDelivered, changedBy, ""); err != nil {
-			log.Printf("delivery delivered: order propagation failed (delivery=%d order=%d): %v", id, *deliveryOrder.OrderID, err)
-		} else if order, _, oerr := database.GetOrderByID(*deliveryOrder.OrderID); oerr == nil {
-			// Kitchen listens to order.* — without this emit the delivered
-			// order sits in the "Ready" column until a manual refresh.
-			eventsPublishOrderUpdated(order)
-		} else {
-			log.Printf("delivery delivered: order reload for SSE failed (delivery=%d order=%d): %v", id, *deliveryOrder.OrderID, oerr)
-		}
+		s.finishDeliveredOrder(&deliveryOrder, changedBy)
 	}
 
 	// Send notifications based on status
@@ -622,8 +624,17 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 // order (delivery, then driver) to prevent concurrent double-assignment and
 // deadlock. Notifications fire only after the transaction commits.
 func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
+	return s.assignDriver(deliveryID, driverID, nil, "system")
+}
+
+// assignDriver gives the order to a driver. An order that has one already only
+// changes hands when replaceDriverID names that driver, so two dispatchers
+// cannot overwrite each other. The order then keeps its status, and its times
+// once the food was picked up.
+func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	var deliveryOrder database.DeliveryOrder
 	var driver database.DeliveryDriver
+	replacing, previousName := false, ""
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&deliveryOrder, deliveryID).Error; err != nil {
@@ -633,42 +644,56 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 			return fmt.Errorf("failed to lock delivery order: %w", err)
 		}
 
-		// Reject re-assignment inside the locked section so a concurrent assign
-		// cannot slip a second driver onto the same delivery.
-		if deliveryOrder.DriverID != nil {
-			return ErrDeliveryAlreadyAssigned
-		}
-
 		// A cancelled/failed/delivered delivery is final — assigning a driver
 		// would flip it back to "assigned" and resurrect a closed delivery.
 		if deliveryOrder.Status.IsTerminal() {
 			return ErrDeliveryStatusTerminal
 		}
 
+		// Reject re-assignment inside the locked section so a concurrent assign
+		// cannot slip a second driver onto the same delivery.
+		if deliveryOrder.DriverID != nil {
+			current := *deliveryOrder.DriverID
+			if replaceDriverID != nil && current == driverID {
+				return errNoopDeliveryStatus // a repeated request
+			}
+			if replaceDriverID == nil || *replaceDriverID != current {
+				return ErrDeliveryAlreadyAssigned
+			}
+			replacing = true
+			// Both rows in id order, so that two swaps cannot deadlock.
+			var locked []database.DeliveryDriver
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "name").
+				Where("id IN ?", []uint{current, driverID}).Order("id").Find(&locked).Error; err != nil {
+				return fmt.Errorf("failed to lock drivers: %w", err)
+			}
+			for _, d := range locked {
+				if d.ID == current {
+					previousName = d.Name
+				}
+			}
+			if err := releaseDriverTx(tx, current, deliveryID); err != nil {
+				return err
+			}
+		}
+
 		// DEL-SM-1 + online-pending gate: assignment IS a status change
 		// (→ assigned) and must pass the same operator fulfillment machine as
 		// UpdateDeliveryStatus. Blocks confirmed (unpaid prepay) and pending +
 		// payment_mode_stored=online (skip-Accept free fulfillment).
-		if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
-			return err
+		if !replacing {
+			if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
+				return err
+			}
 		}
 
-		// A pending delivery whose linked order is still pending has not been
-		// accepted: assigning a driver would skip Accept, so the kitchen would
-		// never see the order.
-		if deliveryOrder.Status == database.DeliveryStatusPending && deliveryOrder.OrderID != nil {
-			var linkedOrder database.Order
-			if err := tx.Select("id", "status").First(&linkedOrder, *deliveryOrder.OrderID).Error; err != nil {
-				return fmt.Errorf("failed to load linked order: %w", err)
-			}
-			if linkedOrder.Status == database.OrderStatusPending {
-				return fmt.Errorf("%w: the order must be accepted before a driver is assigned", ErrInvalidDeliveryTransition)
-			}
+		if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
+			return err
 		}
 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&driver, driverID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("driver not found")
+				return ErrDriverNotFound
 			}
 			return fmt.Errorf("failed to lock driver: %w", err)
 		}
@@ -679,13 +704,17 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 		// and is NOT a precondition — no production path sets it to "online", so
 		// gating on it here made every real driver unassignable.
 		if !driver.IsAvailable || !driver.IsActive || driver.CurrentDeliveryID != nil {
-			return fmt.Errorf("driver is not available")
+			return ErrDriverNotAvailable
 		}
 
 		now := time.Now()
 		deliveryOrder.DriverID = &driverID
-		deliveryOrder.AssignedAt = &now
-		deliveryOrder.Status = database.DeliveryStatusAssigned
+		if deliveryOrder.ActualPickupTime == nil {
+			deliveryOrder.AssignedAt = &now
+		}
+		if !replacing {
+			deliveryOrder.Status = database.DeliveryStatusAssigned
+		}
 		if err := tx.Omit(clause.Associations).Save(&deliveryOrder).Error; err != nil {
 			return fmt.Errorf("failed to assign driver: %w", err)
 		}
@@ -697,11 +726,15 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 		}
 
 		// Status history is part of the atomic unit — it must roll back with the rest.
+		note := fmt.Sprintf("Driver %s assigned", driver.Name)
+		if replacing {
+			note = fmt.Sprintf("Driver changed from %s to %s", previousName, driver.Name)
+		}
 		history := database.DeliveryStatusHistory{
 			DeliveryOrderID: deliveryID,
-			Status:          database.DeliveryStatusAssigned,
-			Notes:           fmt.Sprintf("Driver %s assigned", driver.Name),
-			ChangedBy:       "system",
+			Status:          deliveryOrder.Status,
+			Notes:           note,
+			ChangedBy:       changedBy,
 		}
 		if err := tx.Create(&history).Error; err != nil {
 			return fmt.Errorf("failed to record assignment history: %w", err)
@@ -709,13 +742,19 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 
 		return nil
 	})
+	if errors.Is(err, errNoopDeliveryStatus) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 
 	// Notify driver (operational) and customer (lifecycle) only after commit.
+	// For the guest nothing changes when another driver takes over.
 	s.notifyDriverAssignment(&deliveryOrder, &driver)
-	s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
+	if !replacing {
+		s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
+	}
 
 	return nil
 }
@@ -729,7 +768,8 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 // terminal status written once, driver released in the same transaction,
 // linked order cancelled and unpaid bill closed (R3). Idempotent — a second
 // call on an already-cancelled delivery returns nil without re-emitting or
-// overwriting the first cancellation data.
+// overwriting the first cancellation data. A delivered or failed one returns
+// ErrDeliveryStatusTerminal.
 func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string) error {
 	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled)
 }
@@ -963,7 +1003,7 @@ func (s *DeliveryService) notifyStatusChange(delivery *database.DeliveryOrder, s
 		delivery.CancellationReason,
 		locale,
 	)
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }
 
 func (s *DeliveryService) notifyDriverAssignment(delivery *database.DeliveryOrder, driver *database.DeliveryDriver) {
@@ -996,7 +1036,18 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 			delivery.CancellationReason,
 			locale,
 		)
-		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+		var bill database.Bill
+		if err := s.noticeDB().Select("id", "table_id", "counter_id", "paid_amount").First(&bill, delivery.BillID).Error; err != nil {
+			log.Printf("Failed to load bill %d for cancellation notification: %v", delivery.BillID, err)
+		} else if held := DeliveryHeldCents(&bill); held > 0 {
+			// The reason is free text and rarely ends its own sentence.
+			body = strings.TrimSpace(body)
+			if !strings.HasSuffix(body, ".") && !strings.HasSuffix(body, "!") && !strings.HasSuffix(body, "?") {
+				body += "."
+			}
+			body += " " + localizedHeldAmount(formatDeliveryMoney(held, businessGuestCurrency(business)), locale)
+		}
+		s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 	}
 
 	// Notify the verified owner in the business locale. business.Email is a
@@ -1121,17 +1172,29 @@ func deliveryCustomerMailOrigin(delivery *database.DeliveryOrder, purpose string
 	}
 }
 
-func (s *DeliveryService) sendDeliveryNotificationToEmail(origin structs.NotificationMailOrigin, email, name, title, description string, locale NotificationLocale) {
-	if s.notificationManager == nil || email == "" {
+// sendDeliveryCustomerEmail mails the guest of a delivery order in the venue's
+// name. business is nil when it could not be loaded.
+func (s *DeliveryService) sendDeliveryCustomerEmail(delivery *database.DeliveryOrder, business *database.Business, purpose, title, description string, locale NotificationLocale) {
+	if s.notificationManager == nil || delivery.CustomerEmail == "" {
 		return
 	}
+	venue := config.ProductName()
+	if business != nil && strings.TrimSpace(business.Name) != "" {
+		venue = strings.TrimSpace(business.Name)
+	}
 	notification := structs.NewNotification(title, description, 0)
-	notification.MailOrigin = origin
+	notification.MailOrigin = deliveryCustomerMailOrigin(delivery, purpose)
+	notification.TemplateName = "delivery_update"
+	notification.TemplateData = map[string]interface{}{
+		"business_name": venue,
+		"order_number":  delivery.DeliveryNumber,
+		"tracking_url":  fmt.Sprintf("%s/delivery/%s/track", publicSiteBaseURL(), delivery.DeliveryNumber),
+	}
 	s.notificationManager.SendNotification(
 		notification,
 		structs.User{
-			Email:            email,
-			Name:             name,
+			Email:            delivery.CustomerEmail,
+			Name:             delivery.CustomerName,
 			LanguageSelected: string(locale),
 			NotificationPreferences: structs.NotificationPreferences{
 				EmailEnabled:         true,
@@ -1143,7 +1206,15 @@ func (s *DeliveryService) sendDeliveryNotificationToEmail(origin structs.Notific
 
 // CreateDriver creates a new delivery driver
 func (s *DeliveryService) CreateDriver(driver *database.DeliveryDriver) error {
-	if err := s.db.Create(driver).Error; err != nil {
+	// GORM replaces false with the column default (true) on create.
+	available := driver.IsAvailable
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(driver).Error; err != nil || available {
+			return err
+		}
+		return tx.Model(driver).UpdateColumn("is_available", false).Error
+	})
+	if err != nil {
 		return fmt.Errorf("failed to create driver: %w", err)
 	}
 	return nil
@@ -1155,17 +1226,18 @@ func (s *DeliveryService) GetDriverByBusiness(businessID, driverID uint) (*datab
 	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).
 		Preload("Business").Preload("Staff").First(&driver).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("driver not found")
+			return nil, ErrDriverNotFound
 		}
 		return nil, fmt.Errorf("failed to get driver: %w", err)
 	}
 	return &driver, nil
 }
 
-// GetBusinessDrivers retrieves all drivers for a business
+// GetBusinessDrivers retrieves the drivers of a business. Drivers that were
+// removed but have past deliveries (is_active = false) are left out.
 func (s *DeliveryService) GetBusinessDrivers(businessID uint) ([]database.DeliveryDriver, error) {
 	var drivers []database.DeliveryDriver
-	if err := s.db.Where("business_id = ?", businessID).
+	if err := s.db.Where("business_id = ? AND is_active = ?", businessID, true).
 		Order("name ASC").
 		Find(&drivers).Error; err != nil {
 		return nil, fmt.Errorf("failed to get business drivers: %w", err)
@@ -1194,7 +1266,7 @@ func (s *DeliveryService) UpdateDriverByBusiness(businessID, driverID uint, upda
 		return fmt.Errorf("failed to update driver: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("driver not found")
+		return ErrDriverNotFound
 	}
 	return nil
 }
@@ -1225,7 +1297,7 @@ func (s *DeliveryService) updateDriverGuardingBusyStatus(businessID, driverID ui
 		return fmt.Errorf("failed to update driver: %w", err)
 	}
 	if count == 0 {
-		return fmt.Errorf("driver not found")
+		return ErrDriverNotFound
 	}
 
 	status := updateMap["status"]
@@ -1254,30 +1326,48 @@ func (s *DeliveryService) updateDriverGuardingBusyStatus(businessID, driverID ui
 	return nil
 }
 
-// DeleteDriverByBusiness deletes a driver only when it belongs to the given business.
+// DeleteDriverByBusiness removes a driver only when it belongs to the given
+// business. Past deliveries reference their driver, so a driver who has any is
+// deactivated instead: gone from the roster and from assignment, still named in
+// the delivery history and scorecards. The row lock keeps AssignDriver out.
 func (s *DeliveryService) DeleteDriverByBusiness(businessID, driverID uint) error {
-	var driver database.DeliveryDriver
-	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).First(&driver).Error; err != nil {
-		return fmt.Errorf("driver not found: %w", err)
-	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var driver database.DeliveryDriver
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND business_id = ?", driverID, businessID).First(&driver).Error; err != nil {
+			return fmt.Errorf("driver not found: %w", err)
+		}
+		if driver.CurrentDeliveryID != nil {
+			return fmt.Errorf("cannot delete driver with active delivery")
+		}
 
-	if driver.CurrentDeliveryID != nil {
-		return fmt.Errorf("cannot delete driver with active delivery")
-	}
-
-	if err := s.db.Delete(&database.DeliveryDriver{}, driver.ID).Error; err != nil {
-		return fmt.Errorf("failed to delete driver: %w", err)
-	}
-	return nil
+		var pastDeliveryIDs []uint
+		if err := tx.Model(&database.DeliveryOrder{}).Where("driver_id = ?", driver.ID).
+			Limit(1).Pluck("id", &pastDeliveryIDs).Error; err != nil {
+			return fmt.Errorf("failed to delete driver: %w", err)
+		}
+		if len(pastDeliveryIDs) > 0 {
+			if err := tx.Model(&driver).Updates(map[string]interface{}{
+				"is_active":    false,
+				"is_available": false,
+				"status":       database.DriverStatusOffline,
+			}).Error; err != nil {
+				return fmt.Errorf("failed to deactivate driver: %w", err)
+			}
+			return nil
+		}
+		if err := tx.Delete(&database.DeliveryDriver{}, driver.ID).Error; err != nil {
+			return fmt.Errorf("failed to delete driver: %w", err)
+		}
+		return nil
+	})
 }
 
 // defaultDeliverySettings is the in-memory row used when a business has never
-// saved settings. Money fields are int64 CENTS: $5.00 fee, $30.00
-// free-delivery threshold. (Untyped float literals like 5.0 silently truncate
-// to 5 cents here — the DTO divides by 100 and would surface $0.05 in the
-// settings form.) DeliveryHoursSameAsBusiness mirrors the column's
-// `gorm:"default:true"`. That tag only fires on INSERT, so this in-memory
-// default must set it explicitly: UpdateDeliverySettingsDTO patches this
+// saved settings. It names no fee and no free-delivery threshold: the first
+// save stores whatever is here, and an amount that is sensible in one currency
+// waives the fee of nearly every order in another. DeliveryHoursSameAsBusiness
+// must be set explicitly: UpdateDeliverySettingsDTO patches this
 // struct and only overwrites the flag when the caller sends it. Leaving the
 // bool zero-value here makes a first-ever save that omits delivery hours (the
 // zone editor does exactly that) fail the custom-hours fail-closed check with
@@ -1287,8 +1377,6 @@ func defaultDeliverySettings(businessID uint) *database.DeliverySettings {
 		BusinessID:                  businessID,
 		DeliveryEnabled:             false,
 		DeliveryHoursSameAsBusiness: true,
-		FlatDeliveryFee:             500,
-		FreeDeliveryMinimum:         3000,
 		// L3-39: no default radius. The field has no operator UI and is
 		// no longer distance-gated, so seeding 10km implied a delivery
 		// limit that nothing enforces.

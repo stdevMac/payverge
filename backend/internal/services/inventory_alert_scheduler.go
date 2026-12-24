@@ -133,7 +133,8 @@ func (s *InventoryAlertScheduler) checkAlerts() {
 //
 // Businesses without a settings row are excluded by the INNER JOIN (equivalent
 // to inventory disabled, which is the correct default — inventory_enabled
-// defaults to false in InventorySettings).
+// defaults to false in InventorySettings). The join on businesses leaves out
+// suspended and closed venues, whose owner can no longer turn the alerts off.
 const lowStockQuery = `
 SELECT
     ii.business_id,
@@ -148,6 +149,10 @@ INNER JOIN inventory_settings iset
     ON iset.business_id             = ii.business_id
    AND iset.inventory_enabled       = true
    AND iset.low_stock_warnings_enabled = true
+INNER JOIN businesses b
+    ON b.id         = ii.business_id
+   AND b.is_active  = true
+   AND b.closed_at IS NULL
 WHERE ii.is_active = true
   AND ii.current_quantity <= ii.reorder_threshold
   AND ii.reorder_threshold > 0
@@ -271,7 +276,7 @@ func (s *InventoryAlertScheduler) sendAlertEmail(businessID uint, items []invent
 		ownerName = "Business Owner"
 	}
 
-	dashboardURL := BuildBusinessDashboardURL(&business)
+	dashboardURL := BuildBusinessDashboardURL(&business) + "?tab=inventory"
 	language := DetermineBusinessOwnerLanguage(&business)
 
 	emailItems := make([]map[string]interface{}, 0, len(items))

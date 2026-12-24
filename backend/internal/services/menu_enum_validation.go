@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
 // Canonical allergen IDs — must match frontend/src/constants/menu-tags.ts ALLERGENS.
@@ -174,6 +175,13 @@ func shortenMenuItemName(item *database.MenuItem, decision MenuSanitizeDecision,
 	r.Retained = append(r.Retained, decision)
 }
 
+func roundMenuItemPrices(item *database.MenuItem, currency string) {
+	item.Price = money.ChargeablePrice(item.Price, currency)
+	for i := range item.Options {
+		item.Options[i].PriceChange = money.ChargeablePrice(item.Options[i].PriceChange, currency)
+	}
+}
+
 // SanitizeMenuCategories is the shared menu-definition sanitizer used by both the
 // AI generation path (via sanitizeGeneratedMenu) and the AI import + wizard rails.
 // It drops items whose price is outside (0, MaxMenuItemPriceExclusive), shortens
@@ -182,7 +190,11 @@ func shortenMenuItemName(item *database.MenuItem, decision MenuSanitizeDecision,
 // map for near-miss extract IDs), returning the cleaned categories and a report
 // of values that could not be mapped and items that were dropped. Prices are
 // float64 major units (menu definitions), never cents — do not convert.
-func SanitizeMenuCategories(categories []database.MenuCategory) ([]database.MenuCategory, GeneratedMenuSanitizeReport) {
+//
+// Prices are rounded to what a bill can charge in currency, the one the venue
+// bills in: otherwise guests see 12.255 on the menu and pay 12.26. Pass "" when
+// it is unknown; that rounds to two decimals.
+func SanitizeMenuCategories(categories []database.MenuCategory, currency string) ([]database.MenuCategory, GeneratedMenuSanitizeReport) {
 	r := GeneratedMenuSanitizeReport{
 		Retained: make([]MenuSanitizeDecision, 0),
 		Dropped:  make([]MenuSanitizeDecision, 0),
@@ -190,6 +202,7 @@ func SanitizeMenuCategories(categories []database.MenuCategory) ([]database.Menu
 	for ci := range categories {
 		kept := make([]database.MenuItem, 0, len(categories[ci].Items))
 		for ii, item := range categories[ci].Items {
+			roundMenuItemPrices(&item, currency)
 			if !(item.Price > 0 && item.Price < MaxMenuItemPriceExclusive) {
 				r.DroppedItems++
 				r.Dropped = append(r.Dropped, MenuSanitizeDecision{
@@ -270,7 +283,7 @@ func sanitizeEnumValues(
 }
 
 func sanitizeGeneratedMenu(menu *GeneratedMenu) GeneratedMenuSanitizeReport {
-	cats, r := SanitizeMenuCategories(menu.Categories)
+	cats, r := SanitizeMenuCategories(menu.Categories, "")
 	menu.Categories = cats
 	return r
 }

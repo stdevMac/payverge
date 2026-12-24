@@ -38,7 +38,7 @@
     "save": "Guardar cambios"
   },
   "disableConfirmTitle": "Deshabilitar impresora",
-  "disableConfirmBody": "¿Deshabilitar «{name}»? Se queda en la lista pero no recibe trabajos nuevos. Puedes reactivarla cuando quieras.",
+  "disableConfirmBody": "¿Deshabilitar «{name}»? Se queda en la lista pero no recibe trabajos nuevos. Los tickets que aún esperan pasan a otra impresora que pueda imprimirlos. Puedes reactivarla cuando quieras.",
   "status": {
     "pending": "Pendiente",
     "queued": "En cola",
@@ -130,7 +130,7 @@
     "lastError": "Error: {error}",
     "dismissError": "Descartar error",
     "reconnect": "Reconectar ahora",
-    "setupHint": "Deja esta pestaña del navegador abierta. Los diálogos de impresión requieren confirmar Impreso / Reintentar / Cancelar — nunca se marcan impresos solos.",
+    "setupHint": "Deja esta pestaña del navegador abierta y a la vista: en segundo plano no imprime. Los diálogos de impresión requieren confirmar Impreso / Reintentar / Cancelar — nunca se marcan impresos solos.",
     "idle": "Inactivo",
     "confirmTitle": "Confirmar impresión",
     "confirmBody": "¿Se imprimió el recibo correctamente? Confirma solo después de ver la copia física.",

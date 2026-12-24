@@ -55,6 +55,26 @@ describe("ReservationDetailsPage locale resolution (F4)", () => {
     expect(await screen.findByText("Votre réservation")).toBeInTheDocument();
   });
 
+  it("keeps phone numbers and addresses in order on an Arabic page", async () => {
+    mockGet.mockImplementation((k: string) => (k === "lang" ? "ar" : null));
+    (guestReservationAPI.getReservation as jest.Mock).mockResolvedValue({
+      ...detailsResponse,
+      reservation: {
+        ...detailsResponse.reservation,
+        customer_phone: "+1 555 0100",
+      },
+      business_phone: "+1 555 0199",
+      business_address: "12 Main St, Springfield",
+    });
+    render(<ReservationDetailsPage />);
+    for (const phone of ["+1 555 0100", "+1 555 0199"]) {
+      const el = await screen.findByText(phone);
+      expect(el.tagName).toBe("BDI");
+      expect(el).toHaveAttribute("dir", "ltr");
+    }
+    expect(screen.getByText("12 Main St, Springfield").tagName).toBe("BDI");
+  });
+
   it("falls back to English when ?lang is missing or unsupported", async () => {
     mockGet.mockImplementation((k: string) =>
       k === "lang" ? "zz-not-a-locale" : null,

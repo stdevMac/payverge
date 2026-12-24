@@ -277,6 +277,9 @@
     "discardError": "Could not discard draft",
     "validate": "Validate",
     "backToSpaces": "Back to spaces",
+    "leaveTitle": "Leave without saving?",
+    "leaveBody": "Your latest changes could not be saved. If you leave now, they are lost.",
+    "leaveConfirm": "Leave without saving",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fitView": "Fit to view",
@@ -422,7 +425,8 @@
     "noTablesMatch": "No tables match these filters",
     "unplacedTitle": "Not on this layout",
     "unplacedBody": "Active tables that are not drawn on the published floor plan still appear here so you can open them.",
-    "unplacedEmpty": "Every active table is on this layout"
+    "unplacedEmpty": "Every active table is on this layout",
+    "noLiveData": "No live data"
   },
   "assign": {
     "title": "Unassigned tables",

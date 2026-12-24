@@ -37,6 +37,17 @@ describe("alertTabSpec", () => {
     ).toBe("bills?billId=42");
   });
 
+  it("opens the printers tab for a ticket that did not print", () => {
+    const stale = { alert_type: "print_queue_stale", resource_id: 9 } as const;
+    expect(alertTabSpec(alert({ ...stale, resource_type: "print_job" }))).toBe(
+      "printers",
+    );
+    // The paid-receipt alert shares the type but is about a bill.
+    expect(alertTabSpec(alert({ ...stale, resource_type: "bill" }))).toBe(
+      "bills?billId=9",
+    );
+  });
+
   it("never treats a webhook_event resource id as a bill id", () => {
     expect(
       alertTabSpec(
@@ -93,13 +104,36 @@ describe("alertTabSpec", () => {
   });
 
   it.each([
-    ["order_new", "bills?billId=5"],
+    ["order_new", "order"],
+    ["payment_requested", "alternative_payment"],
+    ["payment_received", "alternative_payment"],
+    ["payment_received", "payment"],
+    ["payment_refund_review", "payment_refund"],
+  ] as const)("opens the bill named by a %s alert on a %s", (type, resource) => {
+    const at = (metadata: Record<string, unknown>) =>
+      alertTabSpec(
+        alert({
+          alert_type: type,
+          resource_type: resource,
+          resource_id: 812,
+          metadata,
+        }),
+      );
+    expect(at({ bill_id: 640 })).toBe("bills?billId=640");
+    expect(at({ bill_id: "640" })).toBe("bills?billId=640");
+    expect(at({})).toBe("bills");
+    expect(at({ bill_id: "x" })).toBe("bills");
+    expect(at({ bill_id: 0 })).toBe("bills");
+  });
+
+  it.each([
+    ["order_new", "bills"],
     ["kitchen_order_ready", "kitchen"],
     ["reservation_new", "reservations?reservationId=5"],
     ["reservation_approval", "reservations?reservationId=5"],
     ["delivery_new", "delivery?sub=dispatch"],
-    ["payment_received", "bills?billId=5"],
-    ["payment_refund_review", "bills?billId=5"],
+    ["payment_received", "bills"],
+    ["payment_refund_review", "bills"],
     ["service_call", "tables?tableId=5"],
     ["ai_takeover", "ai-waiter"],
   ] as const)("%s → %s (with default resource_id)", (type, tab) => {

@@ -337,3 +337,22 @@ func TestManagerWithDelegatedRefundCanVoidAndRefund(t *testing.T) {
 		})
 	}
 }
+
+// The refund hands back the tip as well, so the audit entry must say so.
+func TestAlternativePaymentRefundAuditIncludesTip(t *testing.T) {
+	f := newReversalFixture(t)
+	bill, payment := f.paidBill(t)
+	require.NoError(t, database.GetDB().Model(payment).Updates(map[string]any{
+		"bill_amount_cents": 2500, "tip_amount_cents": 400,
+	}).Error)
+	require.NoError(t, database.GetDB().Model(bill).Update("tip_amount", 400).Error)
+	token := f.staffToken(t, f.staff(t, f.business.ID, database.StaffRoleManager, `["bills:refund"]`), time.Now().Add(time.Hour))
+
+	resp := f.post(t, bill.ID, "refund", token, refundBody(payment), nil)
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+
+	var audit database.CompVoidAudit
+	require.NoError(t, database.GetDB().Where("action = ?", "refund").First(&audit).Error)
+	require.NotNil(t, audit.AmountCents)
+	require.Equal(t, int64(2900), *audit.AmountCents)
+}

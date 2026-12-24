@@ -75,19 +75,6 @@ func TestDeliveryCapConcurrentGuestCheckouts(t *testing.T) {
 		DeliveryZones:               database.JSONRawMessage("[]"),
 	}
 	require.NoError(t, pg.DB.Create(settings).Error)
-	// GORM omits a false bool that carries default:true, so Postgres would
-	// turn delivery_hours_same_as_business back on and then fail closed
-	// without operating-hours rows. Force the stored window.
-	require.NoError(t, pg.DB.Model(settings).UpdateColumns(map[string]any{
-		"delivery_enabled":                true,
-		"in_house_delivery_enabled":       true,
-		"max_concurrent_deliveries":       2,
-		"delivery_hours_same_as_business": false,
-		"delivery_start_time":             "00:00",
-		"delivery_end_time":               "00:00",
-		"minimum_order_amount":            0,
-	}).Error)
-
 	require.NoError(t, pg.DB.Create(&database.DeliveryZone{
 		BusinessID:         business.ID,
 		Name:               "Everywhere",

@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "此更改与当前状态冲突。请刷新后重试。",
+  "NETWORK_ERROR": "无法连接到服务器。请检查网络连接后重试。",
   "SERVER_ERROR": "我们这边出了点问题。请重试。",
   "GENERIC_ERROR": "出了点问题。请重试。",
   "INVITE_EXPIRED": "此邀请已过期。请申请新的邀请。",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "这次到店尚未记录。请稍后再查看。",
   "request_id_required": "此请求缺少必要的标识。请重试。",
   "loyalty_discount_already_applied": "此账单已使用会员折扣。请先撤销，再重新兑换。",
+  "loyalty_bill_being_paid": "此账单正在付款中，暂时无法使用积分。请几分钟后重试。",
   "loyalty_undo_not_owner": "只有使用该会员折扣的顾客可以撤销。",
   "loyalty_not_enabled": "本店暂不提供会员奖励。",
   "loyalty_rate_not_configured": "本店尚未设置积分兑换。",
   "loyalty_points_too_small": "积分不足以抵扣折扣。",
-  "no_loyalty_discount": "此账单上没有可撤销的会员折扣。"
+  "no_loyalty_discount": "此账单上没有可撤销的会员折扣。",
+  "cash_session_required": "请先打开收银机再收取现金，然后重试。",
+  "payment_request_expired": "此付款请求已过期，无法确认。",
+  "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。"
 }

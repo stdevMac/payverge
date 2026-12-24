@@ -1,6 +1,12 @@
 package database
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/stdevmac/payverge/backend/internal/reporting"
+)
 
 // ClampServiceDayStartMinute keeps a service-day cutoff in [0, 1439].
 func ClampServiceDayStartMinute(minute int) int {
@@ -11,19 +17,18 @@ func ClampServiceDayStartMinute(minute int) int {
 }
 
 // ServiceDayStart returns the start instant of the service day containing t
-// in loc. When startMinute is 0 this is local midnight; when startMinute is
-// 240 (04:00), a 01:30 close still belongs to the previous service day.
+// in loc. The rule itself lives in reporting.ServiceDayStart.
 func ServiceDayStart(t time.Time, loc *time.Location, startMinute int) time.Time {
-	if loc == nil {
-		loc = time.UTC
+	return reporting.ServiceDayStart(t, loc, startMinute)
+}
+
+// ServiceDayStartMinute reads only a venue's cutoff, for callers that have no
+// loaded business. An unknown venue uses midnight.
+func ServiceDayStartMinute(db *gorm.DB, businessID uint) int {
+	var minutes []int
+	if err := db.Model(&Business{}).Where("id = ?", businessID).
+		Limit(1).Pluck("service_day_start_minute", &minutes).Error; err != nil || len(minutes) == 0 {
+		return 0
 	}
-	startMinute = ClampServiceDayStartMinute(startMinute)
-	local := t.In(loc)
-	hour := startMinute / 60
-	min := startMinute % 60
-	start := time.Date(local.Year(), local.Month(), local.Day(), hour, min, 0, 0, loc)
-	if local.Before(start) {
-		start = start.AddDate(0, 0, -1)
-	}
-	return start
+	return ClampServiceDayStartMinute(minutes[0])
 }

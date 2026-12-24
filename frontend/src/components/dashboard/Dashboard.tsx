@@ -56,6 +56,8 @@ interface DashboardProps {
   // back to their own single fetch.
   currency?: string;
   businessTimezone?: string | null;
+  /** Minutes after midnight when the venue's day starts. */
+  serviceDayStartMinute?: number;
   /** Business address ISO country; threaded to bill drawers for fiscal capture. */
   country?: string | null;
   /** Wave 4: cross-tab drill-in (e.g. analytics item → Menu Builder). */
@@ -69,6 +71,7 @@ export default function Dashboard({
   businessId,
   currency,
   businessTimezone,
+  serviceDayStartMinute,
   country,
   onNavigateToTab,
 }: DashboardProps) {
@@ -87,6 +90,10 @@ export default function Dashboard({
   };
 
   const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
+  const venueDay = {
+    timezone: businessTimezone,
+    service_day_start_minute: serviceDayStartMinute,
+  };
 
   // Deep-link the active panel via &sub= only (Task 31). Unknown keys
   // surface not-found.
@@ -133,6 +140,7 @@ export default function Dashboard({
           businessId={businessId}
           currency={currency}
           businessTimezone={businessTimezone}
+          serviceDayStartMinute={serviceDayStartMinute}
           country={country}
         />
       ),
@@ -172,6 +180,7 @@ export default function Dashboard({
       component: (
         <RevenuePanel
           businessId={businessId}
+          venueDay={venueDay}
           currency={currency}
           period={effectivePeriod}
           onPeriodChange={handlePeriodChange}
@@ -199,6 +208,7 @@ export default function Dashboard({
       component: (
         <ServiceTipsPanel
           businessId={businessId}
+          venueDay={venueDay}
           currency={currency}
           period={effectivePeriod}
           onPeriodChange={handlePeriodChange}

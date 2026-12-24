@@ -18,7 +18,10 @@
     "completed": "Payment completed.",
     "cancelled": "Charge was cancelled or failed.",
     "expired": "The QR charge expired.",
-    "failed": "Charge failed."
+    "failed": "Charge failed.",
+    "refunded": "The bill could not take this payment, so the money was sent back to the customer.",
+    "recording": "Paid. Adding the payment to the bill…",
+    "checking": "Time is up. Checking for a last-minute payment…"
   },
   "toasts": {
     "charged": "QR ready — show it to the customer",
@@ -28,7 +31,7 @@
     "chargeFailed": "Could not create the QR charge"
   },
   "errors": {
-    "amountInvalid": "Enter a valid amount greater than zero.",
+    "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
     "amountTooHigh": "Amount exceeds the remaining balance.",
     "pendingConflict": "A Mercado Pago charge is already pending for this bill.",
     "otherDevice": "A charge is already in progress on another device — cancel to retry."

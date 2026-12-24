@@ -63,15 +63,14 @@ func TestSeedAssetsCoverEverySeededImageURL(t *testing.T) {
 }
 
 // TestDemoAssetURLsFollowTheStorageDriver pins the URL contract: on local
-// storage (no CDN) seeded images are same-origin /media URLs under
-// PUBLIC_URL, behind a CDN they are "<cdn>/demo-arg/assets/...". Neither may
+// storage (no CDN) seeded images are same-origin relative /media URLs, behind a CDN they are "<cdn>/demo-arg/assets/...". Neither may
 // point at a hard-coded third-party host.
 func TestDemoAssetURLsFollowTheStorageDriver(t *testing.T) {
 	restore := s3.SetPublicURL("https://pos.example.test")
 	defer restore()
 
 	got := menuImage("demo-provoleta")
-	want := "https://pos.example.test/media/demo-arg/assets/carta/provoleta.jpg"
+	want := "/media/demo-arg/assets/carta/provoleta.jpg"
 	if got != want {
 		t.Fatalf("menuImage on local storage = %q, want %q", got, want)
 	}

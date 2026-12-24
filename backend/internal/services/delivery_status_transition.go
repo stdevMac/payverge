@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"gorm.io/gorm"
+
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
@@ -34,7 +36,8 @@ var ErrInvalidDeliveryTransition = errors.New("invalid delivery status transitio
 // In addition, validateOperatorFulfillmentTransition layers a payment-mode
 // guard on top of this map: pending + payment_mode_stored=online cannot
 // advance into fulfillment at all (must Accept → confirmed → pay first). COD
-// and legacy empty mode keep the skip-tolerant pending edges below.
+// and legacy empty mode keep the skip-tolerant pending edges below once their
+// order is accepted (requireAcceptedOrderTx).
 //
 // Terminal states (delivered/cancelled/failed) are reachable from any
 // non-terminal state. cancelled/failed are routed through cancelDeliveryLinked
@@ -139,6 +142,23 @@ func validateOperatorFulfillmentTransition(d *database.DeliveryOrder, to databas
 	if deliveryRequiresAcceptBeforeFulfillment(d) {
 		return fmt.Errorf("%w: online prepay delivery must be accepted and paid before fulfillment (cannot transition from %q to %q)",
 			ErrInvalidDeliveryTransition, d.Status, to)
+	}
+	return nil
+}
+
+// requireAcceptedOrderTx refuses to move a pending delivery whose linked order
+// is still pending: that would skip Accept, so the kitchen would never see the
+// order and it would stay pending for good.
+func requireAcceptedOrderTx(tx *gorm.DB, d *database.DeliveryOrder) error {
+	if d.Status != database.DeliveryStatusPending || d.OrderID == nil {
+		return nil
+	}
+	var linkedOrder database.Order
+	if err := tx.Select("id", "status").First(&linkedOrder, *d.OrderID).Error; err != nil {
+		return fmt.Errorf("failed to load linked order: %w", err)
+	}
+	if linkedOrder.Status == database.OrderStatusPending {
+		return fmt.Errorf("%w: the order must be accepted first", ErrInvalidDeliveryTransition)
 	}
 	return nil
 }

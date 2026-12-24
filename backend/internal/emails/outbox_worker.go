@@ -90,7 +90,7 @@ func (w *OutboxWorker) ProcessDue(ctx context.Context) (int, error) {
 }
 
 func (w *OutboxWorker) deliver(ctx context.Context, row EmailOutbox) {
-	if expiresAt := row.Payload.ExpiresAt; expiresAt != nil && !w.now().Before(*expiresAt) {
+	if !w.now().Before(w.deadline(row)) {
 		w.markTerminal(ctx, row, OutboxStatusDropped, "expired", "the message expired before it could be sent; last error: "+row.LastErrorMessage, w.now())
 		metrics.EmailOutboxDropped.WithLabelValues(row.TemplateName, "expired").Inc()
 		logger.Logger.Warnf("Email outbox: row %d (%s) expired before it could be sent", row.ID, row.TemplateName)
@@ -162,15 +162,35 @@ func (w *OutboxWorker) recordQueueDepthIfDue(ctx context.Context, now time.Time)
 	w.lastQueueDepthAt = now
 }
 
+// legacyValidity is how long the code or link of a message works. 1.0.3 queued
+// messages without an expiry.
+var legacyValidity = map[string]time.Duration{
+	"staff_login_code":   10 * time.Minute,
+	"password_reset":     time.Hour,
+	"email_verification": 24 * time.Hour,
+}
+
+// deadline returns when a row must no longer be sent: the TTL, or the expiry of
+// the message when that comes first.
+func (w *OutboxWorker) deadline(row EmailOutbox) time.Time {
+	deadline := row.CreatedAt.Add(w.ttl())
+	expiresAt := row.Payload.ExpiresAt
+	if validity, ok := legacyValidity[row.TemplateName]; ok && expiresAt == nil {
+		until := row.CreatedAt.Add(validity)
+		expiresAt = &until
+	}
+	if expiresAt != nil && expiresAt.Before(deadline) {
+		return *expiresAt
+	}
+	return deadline
+}
+
 // nextAttempt returns when to retry a row that just failed, or false when its
-// time is up: the TTL, or the expiry of the message. When the usual wait
+// time is up (see deadline). When the usual wait
 // would pass that limit, the retries come closer together instead, so that a
 // server that is back shortly before the limit still gets the message.
 func (w *OutboxWorker) nextAttempt(row EmailOutbox, now time.Time) (time.Time, bool) {
-	deadline := row.CreatedAt.Add(w.ttl())
-	if expiresAt := row.Payload.ExpiresAt; expiresAt != nil && expiresAt.Before(deadline) {
-		deadline = *expiresAt
-	}
+	deadline := w.deadline(row)
 	next := now.Add(w.backoffForAttempt(row.AttemptCount))
 	if next.Before(deadline) {
 		return next, true

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 )
 
@@ -80,6 +81,19 @@ func TestBuildReceiptInputAttachesAuthorizedFiscalReceipt(t *testing.T) {
 	if !strings.HasPrefix(string(in.Fiscal.QRDataURI), "data:image/png;base64,") {
 		t.Errorf("QRDataURI = %q", in.Fiscal.QRDataURI)
 	}
+
+	// A receipt that stored what it declared prints that tax, not 21%.
+	if err := db.Model(&database.FiscalReceipt{BusinessID: business.ID}).Where("bill_id = ?", bill.ID).
+		Updates(&database.FiscalReceipt{RawRequest: display.DeclaredSplit{VATRate: 10.5, NetCents: 100000, VATCents: 10500, ExemptCents: 10500}.RawRequest()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	in, err = buildReceiptInputFromBill(context.Background(), db, bill.ID, business.ID, "es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Fiscal.IVAContained != "ARS 105,00" {
+		t.Errorf("IVAContained = %q, want the declared tax", in.Fiscal.IVAContained)
+	}
 }
 
 // No authorized receipt (none, or only pending/rejected) → plain courtesy
@@ -126,11 +140,11 @@ func TestFiscalTicketMonotributoLegendAndIssuingPointOfSale(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	num, providerID, condition := "00000042", "1-3-42", "monotributo"
+	num, providerID, condition, issuer := "00000042", "1-3-42", "monotributo", "20111111112"
 	if err := db.Create(&database.FiscalReceipt{
 		BusinessID: business.ID, SettingsID: 1, BillID: bill.ID, Country: "AR", Provider: "arca",
 		Action: "issue", ReceiptType: "factura_a", ReceiptNumber: &num, ProviderReceiptID: &providerID,
-		CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
+		IssuerTaxID: &issuer, CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
 		Status: database.FiscalStatusAuthorized,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -145,6 +159,9 @@ func TestFiscalTicketMonotributoLegendAndIssuingPointOfSale(t *testing.T) {
 	}
 	if in.Fiscal.ReceiptNumber != "0003-00000042" {
 		t.Errorf("ReceiptNumber = %q, want the issuing point of sale", in.Fiscal.ReceiptNumber)
+	}
+	if in.Fiscal.EmitterCUIT != issuer {
+		t.Errorf("EmitterCUIT = %q, want the issuing tax id", in.Fiscal.EmitterCUIT)
 	}
 	html, err := formatters.Receipt(in, 80)
 	if err != nil {

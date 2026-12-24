@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} verwijderen"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nVoeg {names} toe via het menu.",
     "addedChat": "\n\n✅ Ik heb {qty} × {name} aan je winkelwagen toegevoegd.",
     "addedToast": "{qty} × {name} toegevoegd aan winkelwagen!",
     "addItemAria": "{name} aan je bestelling toevoegen",
@@ -180,7 +181,6 @@
     "orderSummary": "Bestellingsoverzicht",
     "orderTime": "Besteld om {time}",
     "paid": "Betaald",
-    "paidAtCashier": "Betaald aan de kassa",
     "payExactAmount": "Exact bedrag betalen",
     "payNow": "Nu betalen",
     "payWithCashier": "Betalen bij kassa (Contant/Kaart)",
@@ -245,7 +245,7 @@
     "unknownItem": "Onbekend artikel",
     "waitingApproval": "Wacht op goedkeuring",
     "activeOrders": "Actieve bestellingen",
-    "activeOrdersNote": "Deze bestellingen worden bereid. U ziet ze op uw rekening wanneer ze klaar zijn.",
+    "activeOrdersNote": "Deze bestellingen zijn in behandeling. Een bestelling komt op uw rekening zodra het restaurant die accepteert.",
     "splitLiveTitle": "Splits en betaal jouw deel",
     "splitLiveDescription": "Reserveer het bedrag dat je wilt betalen en reken het daarna af met je voorkeursmethode.",
     "splitChooseMethod": "Kies hoe je wilt splitsen",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Jouw deel (incl. btw)",
     "splitSelectedItemsTotal": "Geselecteerde items",
     "splitAmountOverRemaining": "Dat is meer dan het resterende saldo — je deel wordt begrensd tot wat over is.",
+    "amountUnclear": "Vul het bedrag in zonder scheidingsteken voor duizendtallen, bijvoorbeeld 1500 of 1500,50.",
     "splitAmountNonPositive": "Voer een positief bedrag in om te reserveren.",
     "splitPeopleOutOfRange": "Voer tussen {min} en {max} personen in.",
     "splitSharesOutOfRange": "Je kunt tussen {min} en {max} delen dekken.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Voeg {amount} meer toe om het minimum bestelbedrag te halen.",
       "belowMinimum": "Bestelsubtotaal ({subtotal}) is onder het minimum bestelbedrag ({minimum}).",
       "feeChanged": "Je bestelling is gewijzigd; controleer de bijgewerkte bezorgkosten ({fee}) en klik opnieuw op Bestelling plaatsen om te bevestigen.",
+      "totalChanged": "Het totaal is nu {total}. Controleer het en klik opnieuw op Bestelling plaatsen.",
       "feeLabel": "Kosten",
       "updated": "bijgewerkt",
       "nameRequired": "Voer je naam in.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Reservering bevestigd.",
         "pleaseNote": "Let op:",
         "confirmationRequired": "Je reservering wordt bevestigd door het restaurant",
-        "arriveTime": "Arriveer binnen 15 minuten van je reserveringstijd",
+        "arriveTime": "Arriveer binnen {minutes} minuten van je reserveringstijd",
         "cancellationPolicy": "Annuleringen moeten minimaal {hours} uur van tevoren worden doorgegeven",
         "modal": {
           "title": "Reservering aangevraagd!",
@@ -647,7 +649,7 @@
           "time": "Tijd",
           "party": "Aantal personen",
           "important": "Belangrijk:",
-          "importantDesc": "Arriveer binnen 15 minuten van je reserveringstijd. Je tafel wordt 15 minuten na je reserveringstijd vrijgegeven.",
+          "importantDesc": "Arriveer binnen {minutes} minuten van je reserveringstijd. Je tafel wordt {minutes} minuten na je reserveringstijd vrijgegeven.",
           "importantWaitlistDesc": "Kom niet naar het restaurant tot dit wachtlijstverzoek is bevestigd. Het restaurant neemt contact op als er een tafel vrijkomt.",
           "viewInfo": "Bekijk restaurantinfo",
           "checkMenu": "Bekijk menu"
@@ -787,6 +789,9 @@
       "readMore": "Lees meer",
       "viewOriginal": "Origineel bekijken",
       "viewOnGoogle": "Bekijk op Google",
+      "previousReview": "Vorige review",
+      "nextReview": "Volgende review",
+      "goToReview": "Ga naar review {n}",
       "viewAllReviews": "Alle reviews bekijken"
     },
     "reviewsBadge": "Testimonials",
@@ -800,6 +805,7 @@
     "whenOpen": "Wanneer we open zijn",
     "whyChooseUs": "Waarom voor ons kiezen",
     "announcement": {
+      "closed": "Gesloten",
       "specialHours": "Aangepaste openingstijden",
       "dismiss": "Melding sluiten"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "We konden deze bezorging niet vinden. Controleer je link.",
     "cancelledReasonPaymentExpired": "De betalingstermijn is verstreken voordat de bestelling was betaald.",
     "cancelledReasonFromRestaurant": "Reden van het restaurant: {reason}",
+    "cancelledPaid": "U heeft {amount} betaald. Het restaurant neemt contact met u op over dit bedrag.",
     "courierPickedUpAnnouncement": "De koerier heeft je bestelling opgehaald",
     "couriersNamed": "Bezorgpartners: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Zuivelvrij",
       "nut-free": "Notenvrij",
       "mild": "Mild",
+      "spicy": "Pittig",
       "low-sodium": "Laag zoutgehalte"
     },
     "each": "elk",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "Een item in uw winkelwagen is niet langer beschikbaar. Controleer uw winkelwagen en probeer het opnieuw.",
     "orderErrorOptionNotFound": "Een van de geselecteerde opties is niet langer beschikbaar. Verwijder deze en probeer het opnieuw.",
     "orderErrorQuantityExceeded": "Het maximum per item is {max}. Verlaag het aantal en probeer het opnieuw.",
+    "orderErrorInsufficientStock": "Er is niet genoeg over voor het gekozen aantal. Verlaag het aantal en probeer het opnieuw.",
+    "orderErrorInsufficientStockNamed": "{name}: Er is niet genoeg over voor het gekozen aantal. Verlaag het aantal en probeer het opnieuw.",
     "orderErrorTooManyItems": "Uw bestelling heeft te veel regels (max {max}). Splits het in kleinere bestellingen.",
     "orderErrorTextTooLong": "Een notitie bij uw bestelling is te lang (max {max} tekens). Maak deze korter en probeer het opnieuw.",
     "orderErrorGeneric": "Uw bestelling is niet geplaatst. Probeer het opnieuw of vraag het personeel om hulp.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "We konden deze overboeking niet automatisch aan de rekening toevoegen. Laat het personeel de transactiehash hieronder zien. Betaal niet opnieuw.",
     "noBrowserWallet": "Er is geen wallet gevonden in deze browser. Open deze pagina in de browser van je wallet-app of kies een andere betaalmethode.",
     "walletConnectRejected": "De verbinding met de wallet is geweigerd. Probeer het opnieuw wanneer je klaar bent.",
-    "walletConnectFailed": "Kan geen verbinding maken met je wallet. Probeer het opnieuw."
+    "walletConnectFailed": "Kan geen verbinding maken met je wallet. Probeer het opnieuw.",
+    "walletWrongNetwork": "Je wallet staat op een ander netwerk. Schakel over naar {network} en probeer het opnieuw."
   },
   "paymentStatus": {
     "cancelledBody": "Je {method}-betaling is geannuleerd.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Statuscontroles",
     "takingLongerBody": "Sommige betaalmethoden kunnen enkele minuten duren. U kunt dit venster sluiten en later terugkomen.",
     "takingLongerTitle": "Duurt het langer dan verwacht?",
-    "timedOutBody": "We konden je {method}-betaling niet binnen 5 minuten bevestigen. Bekijk je betalingsgeschiedenis of neem contact op met support.",
+    "timedOutBody": "Het bevestigen van je {method}-betaling duurt langer dan normaal. We blijven op de achtergrond controleren en je rekening wordt automatisch bijgewerkt zodra de betaling is bevestigd. Je kunt dit venster gerust sluiten. Komt de bevestiging niet snel, vraag het dan aan het personeel.",
     "timedOutTitle": "Verificatie verlopen",
     "title": "Betalingsstatus",
     "tryAgain": "Opnieuw proberen",

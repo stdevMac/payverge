@@ -69,7 +69,7 @@ var demoEditableBusinessFields = map[string]struct{}{
 // request sets. An unchanged value passes, because the settings form re-sends
 // every field on save.
 var demoFrozenBusinessFields = map[string]func(*UpdateBusinessRequest, *database.Business) bool{
-	"name":    func(r *UpdateBusinessRequest, b *database.Business) bool { return r.Name != b.Name },
+	"name":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Name != b.Name },
 	"logo":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Logo != b.Logo },
 	"address": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Address != b.Address },
 	"settlement_address": func(r *UpdateBusinessRequest, b *database.Business) bool {

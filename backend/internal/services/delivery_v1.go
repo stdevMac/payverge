@@ -93,8 +93,21 @@ type UpdateDeliverySettingsInput struct {
 }
 
 type DeliveryQuoteRequest struct {
-	OrderSubtotal   float64                  `json:"order_subtotal"`
-	DeliveryAddress database.DeliveryAddress `json:"delivery_address" binding:"required"`
+	// OrderSubtotal is the subtotal before discounts. Items, when sent, replace it.
+	OrderSubtotal   float64                     `json:"order_subtotal"`
+	DeliveryAddress database.DeliveryAddress    `json:"delivery_address" binding:"required"`
+	Items           []DeliveryCheckoutItemInput `json:"items"`
+	PromoCode       string                      `json:"promo_code"`
+}
+
+// DeliveryPricingDTO is what checkout would bill for the quoted items, before
+// the delivery fee and driver tip.
+type DeliveryPricingDTO struct {
+	Subtotal    float64 `json:"subtotal"`
+	Discount    float64 `json:"discount"`
+	NetSubtotal float64 `json:"net_subtotal"`
+	Tax         float64 `json:"tax"`
+	ServiceFee  float64 `json:"service_fee"`
 }
 
 type DeliveryQuoteDTO struct {
@@ -115,6 +128,8 @@ type DeliveryQuoteDTO struct {
 	FulfillmentMode          string           `json:"fulfillment_mode"`
 	PartnerFallbackAvailable bool             `json:"partner_fallback_available"`
 	ExternalPartnerLinks     json.RawMessage  `json:"external_partner_links"`
+	// Pricing is present when the request carried items.
+	Pricing *DeliveryPricingDTO `json:"pricing,omitempty"`
 }
 
 type DeliveryCheckoutItemInput struct {
@@ -357,6 +372,71 @@ func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input Updat
 	return s.GetDeliverySettingsDTO(businessID, false)
 }
 
+// priceDeliveryItems prices guest-sent delivery lines the same way for the
+// quote and the checkout.
+func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCheckoutItemInput, promoCode string) (PromotionResult, *database.Business, error) {
+	input := make([]PromotionInputLine, 0, len(items))
+	for _, item := range items {
+		input = append(input, PromotionInputLine{
+			Name:            item.MenuItemName,
+			MenuItemID:      item.MenuItemID,
+			Quantity:        item.Quantity,
+			UnitPrice:       item.Price,
+			Options:         item.Options,
+			SpecialRequests: item.SpecialRequests,
+			ItemType:        item.ItemType,
+			BundleID:        item.BundleID,
+			ParentBundleID:  item.ParentBundleID,
+			SourceOfferID:   item.SourceOfferID,
+		})
+	}
+	priced, business, err := PriceOrderInputsByBusinessIDWithPromo(businessID, input, strings.TrimSpace(promoCode))
+	if errors.Is(err, ErrPricingDataUnavailable) {
+		return PromotionResult{}, nil, err // a server fault, not the guest's
+	}
+	if err != nil {
+		// Pricing errors are user-facing (unknown items, invalid quantities, etc.)
+		// and safe to surface as validation failures.
+		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrDeliveryValidation, err)
+	}
+	if err := s.requireDeliveryStock(business, priced.Lines); err != nil {
+		return PromotionResult{}, nil, err
+	}
+	return priced, business, nil
+}
+
+// requireDeliveryStock applies the stock rules of a table order to a delivery:
+// pricing alone only knows the dishes that were switched off by hand.
+func (s *DeliveryService) requireDeliveryStock(business *database.Business, lines []database.OrderItem) error {
+	snap, err := getPricingSnapshot(business.ID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPricingDataUnavailable, err)
+	}
+	err = ValidateOperatorOrderableLinesTx(s.db, business, snap.categories, lines)
+	var blocked *ItemNotOrderableError
+	if !errors.As(err, &blocked) || len(blocked.Items) == 0 {
+		return err
+	}
+	first := blocked.Items[0]
+	name := first.MenuItemID
+	for _, line := range lines {
+		if line.MenuItemID == first.MenuItemID && line.MenuItemName != "" {
+			name = line.MenuItemName
+		}
+	}
+	if first.Reason == OrderabilityInsufficientStock {
+		return fmt.Errorf("%w: not enough of menu item '%s' left for this quantity", ErrDeliveryValidation, name)
+	}
+	return fmt.Errorf("%w: menu item '%s' is currently unavailable", ErrDeliveryValidation, name)
+}
+
+// deliveryThresholdSubtotal is the subtotal that counts towards the order
+// minimum and free delivery: before discounts, so an offer never pushes an
+// order below the minimum. Tax is still charged on the discounted subtotal.
+func deliveryThresholdSubtotal(priced PromotionResult) float64 {
+	return minorToMajor(majorToMinor(PromotionLinesSubtotal(priced.Lines)) + majorToMinor(priced.DiscountTotal))
+}
+
 func (s *DeliveryService) QuoteDelivery(businessID uint, request DeliveryQuoteRequest) (*DeliveryQuoteDTO, error) {
 	business, err := s.getPublicDeliveryBusiness(businessID)
 	if err != nil {
@@ -366,8 +446,23 @@ func (s *DeliveryService) QuoteDelivery(businessID uint, request DeliveryQuoteRe
 	if err != nil {
 		return nil, err
 	}
+	var pricing *DeliveryPricingDTO
+	if len(request.Items) > 0 {
+		priced, pricedBusiness, err := s.priceDeliveryItems(businessID, request.Items, request.PromoCode)
+		if err != nil {
+			return nil, err
+		}
+		net := PromotionLinesSubtotal(priced.Lines)
+		request.OrderSubtotal = deliveryThresholdSubtotal(priced)
+		tax, serviceFee, _ := ComputeBillTotals(net, pricedBusiness.TaxRate, pricedBusiness.ServiceFeeRate, pricedBusiness.DefaultCurrency)
+		pricing = &DeliveryPricingDTO{
+			Subtotal: request.OrderSubtotal, Discount: priced.DiscountTotal, NetSubtotal: net,
+			Tax: tax, ServiceFee: serviceFee,
+		}
+	}
 	fallbackLinks := SanitizeExternalPartnerLinks(json.RawMessage(settings.ExternalPartnerLinks))
 	quote := &DeliveryQuoteDTO{
+		Pricing:             pricing,
 		Eligible:            false,
 		FulfillmentMode:     "delivery",
 		OrderSubtotal:       request.OrderSubtotal,
@@ -442,7 +537,7 @@ func (s *DeliveryService) QuoteDelivery(businessID uint, request DeliveryQuoteRe
 		// DEL-GT-5: carry the business currency — a bare amount reads as the
 		// wrong currency for every non-USD business. The frontend localizes by
 		// the stable reason_code; this message is the readable fallback.
-		quote.Message = fmt.Sprintf("Minimum delivery order is %s %.2f", deliveryDisplayCurrency(business), quote.MinimumOrderAmount)
+		quote.Message = fmt.Sprintf("Minimum delivery order is %s %.2f", database.BusinessBillingCurrency(business), quote.MinimumOrderAmount)
 	}
 
 	// Address is in a valid zone and capacity is available — from here on it is
@@ -539,27 +634,9 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		return nil, fmt.Errorf("%w: %s", ErrDeliveryValidation, err.Error())
 	}
 
-	promotionInput := make([]PromotionInputLine, 0, len(request.Items))
-	for _, itemReq := range request.Items {
-		promotionInput = append(promotionInput, PromotionInputLine{
-			Name:            itemReq.MenuItemName,
-			MenuItemID:      itemReq.MenuItemID,
-			Quantity:        itemReq.Quantity,
-			UnitPrice:       itemReq.Price,
-			Options:         itemReq.Options,
-			SpecialRequests: itemReq.SpecialRequests,
-			ItemType:        itemReq.ItemType,
-			BundleID:        itemReq.BundleID,
-			ParentBundleID:  itemReq.ParentBundleID,
-			SourceOfferID:   itemReq.SourceOfferID,
-		})
-	}
-
-	pricedOrder, business, err := PriceOrderInputsByBusinessIDWithPromo(businessID, promotionInput, strings.TrimSpace(request.PromoCode))
+	pricedOrder, business, err := s.priceDeliveryItems(businessID, request.Items, request.PromoCode)
 	if err != nil {
-		// Pricing errors are user-facing (unknown items, invalid quantities, etc.)
-		// and safe to surface as validation failures.
-		return nil, fmt.Errorf("%w: %s", ErrDeliveryValidation, err.Error())
+		return nil, err
 	}
 
 	subtotal := PromotionLinesSubtotal(pricedOrder.Lines)
@@ -573,12 +650,13 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 	}
 
 	quote, err := s.QuoteDelivery(businessID, DeliveryQuoteRequest{
-		OrderSubtotal:   subtotal,
+		OrderSubtotal:   deliveryThresholdSubtotal(pricedOrder),
 		DeliveryAddress: request.DeliveryAddress,
 	})
 	if err != nil {
 		return nil, err
 	}
+	quote.OrderSubtotal = subtotal // the dispatch card shows what is billed
 	if !quote.Eligible {
 		return nil, fmt.Errorf("%w: %s", ErrDeliveryValidation, quote.Message)
 	}
@@ -795,9 +873,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 	)
 	// The recipient was typed by an anonymous caller: the confirmation goes
 	// through the guest lane of the venue's tenant mail budget.
-	s.sendDeliveryNotificationToEmail(
-		deliveryCustomerMailOrigin(result.DeliveryOrder, emails.MailPurposeGuestDeliveryRequest),
-		result.DeliveryOrder.CustomerEmail, result.DeliveryOrder.CustomerName, title, body, guestLocale)
+	s.sendDeliveryCustomerEmail(result.DeliveryOrder, business, emails.MailPurposeGuestDeliveryRequest, title, body, guestLocale)
 
 	return result, nil
 }
@@ -857,7 +933,9 @@ func isDuplicateKeyError(err error) bool {
 func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bill database.Bill, business *database.Business, items []database.OrderItem) error {
 	var itemCount int
 	for _, item := range items {
-		itemCount += item.Quantity
+		if database.IsKitchenOrderItem(item) {
+			itemCount += item.Quantity
+		}
 	}
 	// Bill.TotalAmount is already canonical cents (items + tax/service +
 	// delivery fee + driver tip + platform fee). The shared Telegram template
@@ -866,10 +944,7 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 	totalCents := bill.TotalAmount
 	currency := ""
 	if business != nil {
-		currency = business.DisplayCurrency
-		if currency == "" {
-			currency = business.DefaultCurrency
-		}
+		currency = database.BusinessBillingCurrency(business)
 	}
 	payload := map[string]interface{}{
 		"order_id":     order.ID,
@@ -877,7 +952,7 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 		"bill_id":      order.BillID,
 		"bill_number":  bill.BillNumber,
 		"table_id":     bill.TableID,
-		"table_name":   "Unassigned", // guest delivery bills never have a table
+		"table_name":   "", // guest delivery bills never have a table; the template says so in the venue's language
 		"item_count":   itemCount,
 		"total_cents":  totalCents,
 		"currency":     currency,
@@ -951,7 +1026,9 @@ func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID 
 	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy)
 }
 
-func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverID uint) error {
+// AssignDriverByBusiness gives the order to a driver of the venue. To change the
+// driver of an order that has one, replaceDriverID names the one it has now.
+func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
@@ -959,7 +1036,7 @@ func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverI
 	if err != nil {
 		return err
 	}
-	return s.AssignDriver(deliveryID, driver.ID)
+	return s.assignDriver(deliveryID, driver.ID, replaceDriverID, changedBy)
 }
 
 func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string) error {
@@ -1139,11 +1216,22 @@ func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs
 		}
 		keepIDs = append(keepIDs, zone.ID)
 	}
-	cleanup := tx.Where("business_id = ?", businessID)
-	if len(keepIDs) > 0 {
-		cleanup = cleanup.Where("id NOT IN ?", keepIDs)
+	removed := func() *gorm.DB {
+		zones := tx.Model(&database.DeliveryZone{}).Where("business_id = ?", businessID)
+		if len(keepIDs) > 0 {
+			zones = zones.Where("id NOT IN ?", keepIDs)
+		}
+		return zones
 	}
-	if err := cleanup.Delete(&database.DeliveryZone{}).Error; err != nil {
+	// Orders reference their zone without an ON DELETE action, so unlink them
+	// first. quote_metadata keeps the zone as it was quoted. UpdateColumn leaves
+	// updated_at alone: delivery lists filter and sort by it.
+	if err := tx.Model(&database.DeliveryOrder{}).
+		Where("business_id = ? AND zone_id IN (?)", businessID, removed().Select("id")).
+		UpdateColumn("zone_id", nil).Error; err != nil {
+		return nil, err
+	}
+	if err := removed().Delete(&database.DeliveryZone{}).Error; err != nil {
 		return nil, err
 	}
 	// Use tx for the final read so the serialized snapshot reflects the
@@ -1570,19 +1658,6 @@ func parseSimpleClock(date time.Time, raw string, loc *time.Location) (time.Time
 		return time.Time{}, err
 	}
 	return time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, loc), nil
-}
-
-// deliveryDisplayCurrency resolves the currency code guest-facing delivery
-// copy should carry: display currency when set, else the business default,
-// else USD (matching the platform-wide display-currency fallback).
-func deliveryDisplayCurrency(business *database.Business) string {
-	if code := strings.TrimSpace(business.DisplayCurrency); code != "" {
-		return code
-	}
-	if code := strings.TrimSpace(business.DefaultCurrency); code != "" {
-		return code
-	}
-	return "USD"
 }
 
 func defaultString(value, fallback string) string {

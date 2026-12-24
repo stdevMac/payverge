@@ -29,6 +29,8 @@ import { formatControlName } from "@/components/ui/namedControl";
 
 interface MenuItemCardProps {
     item: MenuItem;
+    /** The venue's currency: all its prices are in it, whatever a dish says. */
+    currency: string;
     originalCategoryIndex: number;
     originalItemIndex: number;
     tString: (key: string) => string;
@@ -265,6 +267,7 @@ const eightySixBtnClass =
 
 export function MenuItemCard({
     item,
+    currency,
     originalCategoryIndex,
     originalItemIndex,
     tString,
@@ -477,7 +480,7 @@ export function MenuItemCard({
                             {item.name}
                         </h4>
                         <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-950">
-                            {formatCurrency(item.price || 0, item.currency || "USD", undefined, intlLocale)}
+                            {formatCurrency(item.price || 0, currency, undefined, intlLocale)}
                         </span>
                     </div>
                     {chips.length > 0 && (
@@ -579,7 +582,7 @@ export function MenuItemCard({
             </div>
 
             <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-950">
-                {formatCurrency(item.price || 0, item.currency || "USD", undefined, intlLocale)}
+                {formatCurrency(item.price || 0, currency, undefined, intlLocale)}
             </span>
 
             {/* Persistently visible list actions. Delete in overflow (#116). */}

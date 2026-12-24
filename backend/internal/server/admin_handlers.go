@@ -11,6 +11,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // AdminStats represents comprehensive admin dashboard statistics
@@ -266,8 +267,8 @@ func getPaymentMetrics(stats *AdminStats) error {
 	return nil
 }
 
-// paymentVolumeCurrencies returns the distinct resolved currencies (display,
-// then default, then USD) of venues that have at least one bill, sorted.
+// paymentVolumeCurrencies returns the distinct resolved currencies (see
+// database.BusinessBillingCurrency) of venues that have at least one bill, sorted.
 func paymentVolumeCurrencies() ([]string, error) {
 	db := database.GetDB()
 	var rows []database.Business
@@ -281,7 +282,7 @@ func paymentVolumeCurrencies() ([]string, error) {
 	seen := make(map[string]struct{}, len(rows))
 	out := make([]string, 0, len(rows))
 	for i := range rows {
-		code := strings.ToUpper(strings.TrimSpace(database.BusinessDisplayCurrency(&rows[i])))
+		code := strings.ToUpper(strings.TrimSpace(database.BusinessBillingCurrency(&rows[i])))
 		if _, dup := seen[code]; dup {
 			continue
 		}
@@ -560,7 +561,9 @@ func GetUserList(c *gin.Context) {
 	var total int64
 	countQuery := query
 	if joinBusinesses {
-		countQuery = query.Distinct("users.id")
+		// A separate session: Distinct on query itself would stay on it and turn
+		// the list below into SELECT DISTINCT users.id, which Postgres refuses.
+		countQuery = query.Session(&gorm.Session{}).Distinct("users.id")
 	}
 	if err := countQuery.Count(&total).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count users"})

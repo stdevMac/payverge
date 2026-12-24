@@ -3,7 +3,9 @@ import { validatePaymentHistoryResponse } from './schemas/payments';
 import type { Dollars } from '@/types/money';
 
 export interface PaymentHistoryItem {
+  /** Unique only together with `source`: each kind of payment counts its own. */
   id: number;
+  source?: string;
   bill_id: number;
   bill_number: string;
   table_name: string;

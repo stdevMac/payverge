@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import * as Sentry from "@sentry/nextjs";
+import { retryAfterError } from "@/utils/chunkLoadError";
 
 // Inline styles are intentional — this component renders when the root layout
 // (including Tailwind and all providers) is broken, so no CSS framework is
@@ -52,7 +53,7 @@ export default function GlobalError({
             We are working to fix this. Please try again.
           </p>
           <button
-            onClick={reset}
+            onClick={() => retryAfterError(error, reset)}
             style={{
               padding: "10px 24px",
               backgroundColor: "#1a6b6a",

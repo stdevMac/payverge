@@ -1,6 +1,11 @@
 /** @jest-environment jsdom */
-import { render, fireEvent, screen } from "@testing-library/react";
+import { render, fireEvent, screen, waitFor } from "@testing-library/react";
 import TableRow from "../TableRow";
+import { downloadTableQR } from "../qrDownload";
+
+jest.mock("../qrDownload", () => ({
+  downloadTableQR: jest.fn(() => Promise.resolve()),
+}));
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -69,6 +74,31 @@ describe("TableRow", () => {
     // Seated + last-seen both use relative age for an open bill.
     expect(screen.getAllByText(/2 min ago/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Alex Server")).toBeInTheDocument();
+  });
+
+  it("dates the next booking unless it is today", () => {
+    const at = (time: number) => ({
+      ...baseTable,
+      status: "available" as const,
+      active_bill: null,
+      next_reservation: {
+        id: 5,
+        customer_name: "Ada",
+        party_size: 2,
+        reservation_time: new Date(time).toISOString(),
+      },
+    });
+    const day = 24 * 60 * 60 * 1000;
+    const later = Date.now() + 4 * day;
+    const month = new Intl.DateTimeFormat("en", {
+      month: "short",
+      timeZone: "UTC",
+    }).format(later);
+    const { unmount } = renderRow(at(later) as unknown as typeof baseTable);
+    expect(document.body.textContent).toContain(month);
+    unmount();
+    renderRow(at(Date.now()) as unknown as typeof baseTable);
+    expect(document.body.textContent).not.toContain(month);
   });
 
   it("formats bill item counts without prepared-units jargon", () => {
@@ -339,5 +369,48 @@ describe("TableRow", () => {
       />,
     );
     expect(screen.getByTestId("table-host-actions")).toBeInTheDocument();
+  });
+
+  it("downloads the code in the saved style, else in the venue's", async () => {
+    const venue = { qr_logo_url: "/venue.png", qr_show_table_name: true };
+    const row = (table: React.ComponentProps<typeof TableRow>["table"]) => (
+      <table>
+        <tbody>
+          <TableRow
+            table={table}
+            onSelect={jest.fn()}
+            qrFallback={venue}
+            businessName="Casa Pepa"
+          />
+        </tbody>
+      </table>
+    );
+    const { rerender } = render(row(baseTable));
+    const click = async () => {
+      fireEvent.click(await screen.findByTitle(/download qr/i));
+      const call = (downloadTableQR as jest.Mock).mock.calls.pop();
+      await waitFor(() =>
+        expect(screen.getByTitle(/download qr/i)).toBeEnabled(),
+      );
+      return call;
+    };
+    expect(await click()).toEqual([
+      "AI-T01",
+      expect.objectContaining({
+        businessName: "Casa Pepa",
+        tableName: "Main Room 1",
+        style: expect.objectContaining({
+          logoUrl: "/venue.png",
+          showTableName: true,
+        }),
+      }),
+    ]);
+    rerender(
+      row({ ...baseTable, qr_logo_url: "/own.png", qr_show_table_name: false }),
+    );
+    expect((await click())[1].style).toMatchObject({
+      logoUrl: "/own.png",
+      showTableName: false,
+    });
   });
 });

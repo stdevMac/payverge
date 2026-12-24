@@ -9,12 +9,30 @@ import GuestDeliveryOrder, {
 } from "./GuestDeliveryOrder";
 import { DeliveryQuoteDto, DeliverySettingsDto } from "@/api/delivery";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
+import { instantToWallTime } from "@/utils/zonedDateTime";
 import { GuestTranslationContext } from "@/i18n/GuestTranslationProvider";
 
 const ADDRESS_QUOTE_REASONS = new Set(["quote_available", "below_minimum"]);
 
 function isAddressSpecificQuote(quote?: DeliveryQuoteDto | null): boolean {
   return Boolean(quote && ADDRESS_QUOTE_REASONS.has(quote.reason_code));
+}
+
+/** Minutes since midnight at the venue; the device clock without a usable zone. */
+function minutesNow(timezone?: string): number {
+  const now = new Date();
+  try {
+    if (timezone) {
+      const [hours, minutes] = instantToWallTime(now, timezone)
+        .slice(-5)
+        .split(":")
+        .map(Number);
+      return hours * 60 + minutes;
+    }
+  } catch {
+    // An unknown zone name must not take the page down.
+  }
+  return now.getHours() * 60 + now.getMinutes();
 }
 
 interface DesignSettings {
@@ -39,6 +57,8 @@ interface DeliveryAvailableCardProps {
   currency?: string;
   /** Business address country, pre-filled into the address form. */
   defaultCountry?: string;
+  /** Venue IANA timezone: delivery hours are in venue time. */
+  timezone?: string;
   /**
    * When delivery hours match business hours (the common default), the card
    * must not claim "Delivery available" while the restaurant is closed.
@@ -73,6 +93,7 @@ export default function DeliveryAvailableCard({
   designSettings = { primary_color: "#1a6b6a", secondary_color: "#2a8b8a" },
   currency = "USD",
   defaultCountry = "",
+  timezone,
   isBusinessOpen,
   fulfillmentContext = null,
   openAddressEditorToken = 0,
@@ -134,15 +155,14 @@ export default function DeliveryAvailableCard({
     const endMin = toMinutes(end);
     if (startMin === null || endMin === null || startMin === endMin)
       return null;
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const nowMin = minutesNow(timezone);
     // Overnight windows (e.g. 18:00–02:00) wrap past midnight.
     const withinWindow =
       startMin < endMin
         ? nowMin >= startMin && nowMin < endMin
         : nowMin >= startMin || nowMin < endMin;
     return { start, end, withinWindow };
-  }, [deliverySettings]);
+  }, [deliverySettings, timezone]);
 
   // Accepting orders right now? Prefer custom delivery window; otherwise use
   // business open status when hours match the restaurant schedule.
@@ -178,9 +198,19 @@ export default function DeliveryAvailableCard({
   }
 
   const liveQuote = hasLiveQuote ? fulfillmentContext?.quote : null;
+  // A matched zone's fee replaces the flat fee, so without a quote the starting
+  // fee is the lowest zone fee; "free" is only true when every zone is free.
+  const zoneFees = (deliverySettings.zones ?? [])
+    .filter((zone) => zone.is_active)
+    .map((zone) => zone.delivery_fee);
   const deliveryFee = liveQuote
     ? liveQuote.delivery_fee
-    : deliverySettings.flat_delivery_fee;
+    : zoneFees.length > 0
+      ? Math.min(...zoneFees)
+      : deliverySettings.flat_delivery_fee;
+  const isFreeDelivery = liveQuote
+    ? deliveryFee === 0
+    : deliveryFee === 0 && zoneFees.every((fee) => fee === 0);
   const minTravelMinutes = liveQuote
     ? liveQuote.estimated_total_minutes
     : deliverySettings.estimated_delivery_minutes ||
@@ -315,7 +345,7 @@ export default function DeliveryAvailableCard({
               </div>
               <div>
                 <p className="text-sm font-medium">
-                  {deliveryFee === 0
+                  {isFreeDelivery
                     ? t("businessPage.delivery.freeDelivery") || "Free delivery"
                     : hasLiveQuote
                       ? t("businessPage.delivery.feeWithAmount", {

@@ -116,7 +116,6 @@ export function resolveStaffTabs(
       hasPerm(permissions, "orders:kitchen") &&
       !hasPerm(permissions, "bills:create");
     tabs = tabs.filter((t) => {
-      if (t === "bills" && !canActivate) return false;
       if (t === "kitchen" && !canActivate && !isKitchenOnlySurface) return false;
       return true;
     });

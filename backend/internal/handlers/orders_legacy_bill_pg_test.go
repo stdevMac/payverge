@@ -508,7 +508,7 @@ func TestLegacyOrders_Postgres(t *testing.T) {
 		v.t = t
 		bill := v.staffBill(true, wine(1))
 		order := v.pendingOrder(bill.ID, legacyOrderStaff, 0, wine(1))
-		_, _, err := database.UpdateBillWithHistoryFn(bill.ID, func(locked *database.Bill, items []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+		_, _, err := database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, items []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 			locked.Subtotal, locked.TotalAmount = 1800, 1800
 			return append(items, database.BillItem{MenuItemID: "wine", Name: "Wine", Price: 9, Quantity: 1, Subtotal: 9, ItemType: "menu_item"}), nil, nil
 		})

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -504,6 +505,17 @@ func GetMenuExtractionJob(c *gin.Context) {
 	c.JSON(http.StatusOK, job)
 }
 
+// stampMenuCurrency sets the venue currency on imported items. What the AI
+// returns is the symbol printed on the menu, and prices are charged in the
+// venue currency anyway.
+func stampMenuCurrency(categories []database.MenuCategory, currency string) {
+	for i := range categories {
+		for j := range categories[i].Items {
+			categories[i].Items[j].Currency = currency
+		}
+	}
+}
+
 // ImportExtractedMenu imports an extracted menu to the database
 // POST /api/business/:id/ai/import-extracted-menu
 func ImportExtractedMenu(c *gin.Context) {
@@ -518,7 +530,7 @@ func ImportExtractedMenu(c *gin.Context) {
 		return
 	}
 
-	sanitized, report := services.SanitizeMenuCategories(req.Categories)
+	sanitized, report := services.SanitizeMenuCategories(req.Categories, business.DefaultCurrency)
 	if refuseDemoMenuImages(c, business.ID, sanitized) {
 		return
 	}
@@ -534,6 +546,7 @@ func ImportExtractedMenu(c *gin.Context) {
 		})
 		return
 	}
+	stampMenuCurrency(sanitized, business.DefaultCurrency)
 	newVersion, err := database.AppendMenuCategories(business.ID, sanitized)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})
@@ -738,6 +751,10 @@ func GenerateMenuFromWizard(c *gin.Context) {
 	menu, err := service.GenerateMenuFromWizard(c.Request.Context(), uint(sessionID))
 	if err != nil {
 		log.Printf("AI menu wizard: GenerateMenuFromWizard failed (session=%d): %v", sessionID, err)
+		if errors.Is(err, services.ErrGeneratedMenuTooLarge) {
+			RespondWithError(c, http.StatusUnprocessableEntity, AICodeMenuTooLarge, "This menu is too large to create in one go. Ask for fewer dishes and try again.")
+			return
+		}
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not generate menu")
 		return
 	}
@@ -788,7 +805,7 @@ func ImportWizardMenu(c *gin.Context) {
 		return
 	}
 
-	sanitized, report := services.SanitizeMenuCategories(generatedMenu.Categories)
+	sanitized, report := services.SanitizeMenuCategories(generatedMenu.Categories, business.DefaultCurrency)
 	if refuseDemoMenuImages(c, business.ID, sanitized) {
 		return
 	}
@@ -804,6 +821,7 @@ func ImportWizardMenu(c *gin.Context) {
 		})
 		return
 	}
+	stampMenuCurrency(sanitized, business.DefaultCurrency)
 	newVersion, err := database.AppendMenuCategories(business.ID, sanitized)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})

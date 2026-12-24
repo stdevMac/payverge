@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,4 +58,20 @@ func TestRegisterPersistsSignupSource(t *testing.T) {
 
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+}
+
+// The account page must show the daily briefing's switch on, because it is sent.
+func TestRegisterStartsWithReportsOn(t *testing.T) {
+	h, db, _ := newRegisterSessionHandler(t)
+	require.NoError(t, db.AutoMigrate(&database.User{}))
+	w, c := postJSON(t, map[string]string{
+		"email": "prefs@example.com", "password": "password123", "name": "Prefs",
+	})
+	h.Register(c)
+	require.Equal(t, http.StatusCreated, w.Code, "body=%s", w.Body.String())
+
+	var user database.User
+	require.NoError(t, db.Where("email = ?", "prefs@example.com").First(&user).Error)
+	assert.Equal(t, structs.NewAccountNotificationPreferences(), user.NotificationPreferences)
+	assert.True(t, user.NotificationPreferences.ReportsEnabled)
 }

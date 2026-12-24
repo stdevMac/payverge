@@ -200,11 +200,12 @@ func UpdateTable(c *gin.Context) {
 	}
 
 	// Update table fields
-	if req.Name != "" {
-		table.Name = req.Name
+	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
+	if name := strings.TrimSpace(req.Name); name != "" {
+		table.Name = name
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
-		table.Capacity = *req.Capacity
+		seatsChanged = table.SetSeats(*req.Capacity)
 	}
 	// Only toggle activation when the client explicitly sent is_active. A
 	// partial body must not silently deactivate the table (R3-OK-1, mirrored
@@ -244,7 +245,7 @@ func UpdateTable(c *gin.Context) {
 
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTable(table); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update table"})
 		return
 	}
@@ -273,6 +274,16 @@ func CreateTableWithQR(c *gin.Context) {
 	var req CreateTableRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		RespondBindError(c, err)
+		return
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+		return
+	}
+	if req.Capacity < 0 {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The number of seats must be 1 or more")
 		return
 	}
 
@@ -370,18 +381,28 @@ func UpdateTableDetails(c *gin.Context) {
 	}
 
 	// Update only the fields explicitly present in the request.
-	if req.Name != nil && *req.Name != "" {
-		table.Name = *req.Name
+	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+			return
+		}
+		table.Name = name
 	}
-	if req.Capacity != nil && *req.Capacity > 0 {
-		table.Capacity = *req.Capacity
+	if req.Capacity != nil {
+		if *req.Capacity < 1 {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The number of seats must be 1 or more")
+			return
+		}
+		seatsChanged = table.SetSeats(*req.Capacity)
 	}
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
 	}
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTable(table); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update table")
 		return
 	}

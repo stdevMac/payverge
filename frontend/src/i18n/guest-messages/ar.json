@@ -19,6 +19,7 @@
     "removeNamedItem": "إزالة {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nيرجى إضافة {names} من القائمة.",
     "addedChat": "\n\n✅ أضفت {qty} × {name} إلى سلتك.",
     "addedToast": "تمت إضافة {qty} × {name} إلى السلة!",
     "addItemAria": "أضف {name} إلى طلبك",
@@ -180,7 +181,6 @@
     "orderSummary": "ملخص الطلب",
     "orderTime": "تم الطلب في {time}",
     "paid": "مدفوع",
-    "paidAtCashier": "تم الدفع عند الصندوق",
     "payExactAmount": "دفع المبلغ الدقيق",
     "payNow": "ادفع الآن",
     "payWithCashier": "ادفع عند الصراف (نقداً/بطاقة)",
@@ -245,7 +245,7 @@
     "unknownItem": "عنصر غير معروف",
     "waitingApproval": "في انتظار الموافقة",
     "activeOrders": "الطلبات النشطة",
-    "activeOrdersNote": "يتم تحضير هذه الطلبات. ستراها في فاتورتك عندما تكون جاهزة.",
+    "activeOrdersNote": "هذه الطلبات قيد التنفيذ. يُضاف كل طلب إلى فاتورتك فور قبول المطعم له.",
     "splitLiveTitle": "قسّم وادفع حصتك",
     "splitLiveDescription": "احجز المبلغ الذي تريد تغطيته، ثم ادفعه بالطريقة التي تفضلها.",
     "splitChooseMethod": "اختر طريقة التقسيم",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "حصتك (مع الضريبة)",
     "splitSelectedItemsTotal": "العناصر المحددة",
     "splitAmountOverRemaining": "هذا أكثر من الرصيد المتبقي — تُحدَّد حصتك بما تبقّى.",
+    "amountUnclear": "اكتب المبلغ بدون فاصلة للآلاف، مثل 1500 أو 1500.50.",
     "splitAmountNonPositive": "أدخل مبلغًا موجبًا للحجز.",
     "splitPeopleOutOfRange": "أدخل بين {min} و{max} أشخاص.",
     "splitSharesOutOfRange": "يمكنك تغطية بين {min} و{max} حصص.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "أضف {amount} للوصول إلى الحد الأدنى للطلب.",
       "belowMinimum": "إجمالي الطلب ({subtotal}) أقل من الحد الأدنى للتوصيل ({minimum}).",
       "feeChanged": "لقد تغير طلبك؛ يرجى مراجعة رسوم التوصيل المحدثة ({fee}) والنقر على تقديم الطلب مرة أخرى للتأكيد.",
+      "totalChanged": "تغيّر الإجمالي إلى {total}. راجعه ثم اضغط على تأكيد الطلب مرة أخرى.",
       "feeLabel": "الرسوم",
       "updated": "تم التحديث",
       "nameRequired": "الاسم مطلوب.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "تم تأكيد الحجز.",
         "pleaseNote": "ملاحظة:",
         "confirmationRequired": "سيتم تأكيد حجزك من قِبَل المطعم",
-        "arriveTime": "يرجى الوصول خلال 15 دقيقة من وقت الحجز",
+        "arriveTime": "يرجى الوصول خلال {minutes} دقيقة من وقت الحجز",
         "cancellationPolicy": "تتطلب الإلغاءات إشعاراً قبل {hours} ساعة",
         "modal": {
           "title": "تم تقديم طلب الحجز!",
@@ -647,7 +649,7 @@
           "time": "الوقت",
           "party": "حجم المجموعة",
           "important": "مهم:",
-          "importantDesc": "يرجى الوصول خلال 15 دقيقة من وقت الحجز. سنحتفظ بطاولتك لمدة 15 دقيقة.",
+          "importantDesc": "يرجى الوصول خلال {minutes} دقيقة من وقت الحجز. سنحتفظ بطاولتك لمدة {minutes} دقيقة.",
           "importantWaitlistDesc": "لا تأتِ إلى المطعم حتى يتم تأكيد طلب قائمة الانتظار. سيتواصل المطعم معك إذا توفرت طاولة.",
           "viewInfo": "عرض معلومات المطعم",
           "checkMenu": "عرض القائمة"
@@ -787,6 +789,9 @@
       "readMore": "اقرأ المزيد",
       "viewOriginal": "عرض الأصلي",
       "viewOnGoogle": "عرض على Google",
+      "previousReview": "التقييم السابق",
+      "nextReview": "التقييم التالي",
+      "goToReview": "الانتقال إلى التقييم {n}",
       "viewAllReviews": "عرض كل التقييمات"
     },
     "reviewsBadge": "الشهادات",
@@ -800,6 +805,7 @@
     "whenOpen": "متى نحن مفتوحون",
     "whyChooseUs": "لماذا تختارنا",
     "announcement": {
+      "closed": "مغلق",
       "specialHours": "ساعات عمل خاصة",
       "dismiss": "إغلاق الإعلان"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "لم نعثر على هذا الطلب. يرجى التحقق من الرابط.",
     "cancelledReasonPaymentExpired": "انتهت مهلة الدفع قبل سداد الطلب.",
     "cancelledReasonFromRestaurant": "السبب من المطعم: {reason}",
+    "cancelledPaid": "لقد دفعت {amount}. سيتواصل معك المطعم بشأن هذا المبلغ.",
     "courierPickedUpAnnouncement": "استلم المندوب طلبك",
     "couriersNamed": "الشركاء: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "خالٍ من الألبان",
       "nut-free": "خالٍ من المكسرات",
       "mild": "خفيف",
+      "spicy": "حار",
       "low-sodium": "قليل الصوديوم"
     },
     "each": "كل",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "أحد العناصر في سلة التسوق لم يعد متوفرًا. يرجى مراجعة سلة التسوق والمحاولة مرة أخرى.",
     "orderErrorOptionNotFound": "أحد الإضافات المحددة لم تعد متوفرة. يرجى إزالتها والمحاولة مرة أخرى.",
     "orderErrorQuantityExceeded": "الحد الأقصى لكل عنصر هو {max}. يرجى تقليل الكمية والمحاولة مرة أخرى.",
+    "orderErrorInsufficientStock": "الكمية المتبقية لا تكفي للعدد الذي اخترته. يرجى تقليل الكمية والمحاولة مرة أخرى.",
+    "orderErrorInsufficientStockNamed": "{name}: الكمية المتبقية لا تكفي للعدد الذي اخترته. يرجى تقليل الكمية والمحاولة مرة أخرى.",
     "orderErrorTooManyItems": "طلبك يحتوي على عدد كبير جدًا من البنود (الحد الأقصى {max}). يرجى تقسيمه إلى طلبات أصغر.",
     "orderErrorTextTooLong": "ملاحظة في طلبك طويلة جدًا (الحد الأقصى {max} حرفًا). يرجى تقصيرها والمحاولة مرة أخرى.",
     "orderErrorGeneric": "لم يتم تقديم طلبك. يرجى المحاولة مرة أخرى أو طلب المساعدة من الموظفين.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "لم نتمكن من إضافة هذا التحويل إلى الفاتورة تلقائيًا. اعرض تجزئة المعاملة أدناه على الموظفين. لا تدفع مرة أخرى.",
     "noBrowserWallet": "لم يتم العثور على محفظة في هذا المتصفح. افتح هذه الصفحة في متصفح تطبيق محفظتك أو اختر طريقة دفع أخرى.",
     "walletConnectRejected": "تم رفض الاتصال بالمحفظة. حاول مرة أخرى عندما تكون جاهزًا.",
-    "walletConnectFailed": "تعذر الاتصال بمحفظتك. يرجى المحاولة مرة أخرى."
+    "walletConnectFailed": "تعذر الاتصال بمحفظتك. يرجى المحاولة مرة أخرى.",
+    "walletWrongNetwork": "محفظتك على شبكة أخرى. بدّلها إلى {network} ثم حاول مرة أخرى."
   },
   "paymentStatus": {
     "cancelledBody": "تم إلغاء دفعك عبر {method}.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "فحوصات الحالة",
     "takingLongerBody": "قد تستغرق بعض طرق الدفع عدة دقائق. يمكنك إغلاق هذه النافذة والعودة لاحقاً.",
     "takingLongerTitle": "هل يستغرق وقتاً أطول من المتوقع؟",
-    "timedOutBody": "لم نتمكن من تأكيد دفعك عبر {method} خلال 5 دقائق. يرجى مراجعة سجل المدفوعات أو التواصل مع الدعم.",
+    "timedOutBody": "يستغرق تأكيد دفعك عبر {method} وقتًا أطول من المعتاد. ما زلنا نتحقق منه في الخلفية، وسيتم تحديث فاتورتك تلقائيًا فور تأكيده. يمكنك إغلاق هذه النافذة بأمان، وإذا لم يتم التأكيد قريبًا، يرجى مراجعة طاقم المطعم.",
     "timedOutTitle": "انتهت مهلة التحقق",
     "title": "حالة الدفع",
     "tryAgain": "حاول مرة أخرى",

@@ -68,9 +68,14 @@ func seedCRMRows(t *testing.T, db *database.DB, bizID uint) {
 		{CustomerID: 8, BusinessID: bizID, TotalSpent: 80, VisitCount: 1, FirstVisitAt: now.AddDate(0, 0, -2), CreatedAt: now.AddDate(0, 0, -2)},
 		{CustomerID: 9, BusinessID: bizID, TotalSpent: 120, VisitCount: 2, FirstVisitAt: now.AddDate(0, 0, -10), CreatedAt: now.AddDate(0, 0, -10)},
 
+		// Opted in on the link, but the guest has since turned promotions off.
+		{CustomerID: 11, BusinessID: bizID, TotalSpent: 200, VisitCount: 3, OptInMarketing: true, FirstVisitAt: now.AddDate(0, -3, 0), CreatedAt: now.AddDate(0, -3, 0)},
+
 		// Opt-in marketing.
 		{CustomerID: 10, BusinessID: bizID, TotalSpent: 200, VisitCount: 3, OptInMarketing: true, FirstVisitAt: now.AddDate(0, -3, 0), CreatedAt: now.AddDate(0, -3, 0)},
 	}
+	require.NoError(t, gormDB.Create(&database.CustomerPreferences{CustomerID: 10, ReceivePromotions: true}).Error)
+	require.NoError(t, gormDB.Create(&database.CustomerPreferences{CustomerID: 11}).Error)
 	for _, r := range rows {
 		require.NoError(t, gormDB.Create(&r).Error)
 	}
@@ -185,6 +190,7 @@ func TestCRMSegmentTool_RecencyOmittedWhenNoVisitRecorded(t *testing.T) {
 		CustomerID: 41, BusinessID: bizID, TotalSpent: 90, VisitCount: 1,
 		OptInMarketing: true, FirstVisitAt: now.AddDate(0, 0, -3), CreatedAt: now.AddDate(0, 0, -3),
 	}).Error)
+	require.NoError(t, gormDB.Create(&database.CustomerPreferences{CustomerID: 41, ReceivePromotions: true}).Error)
 
 	tool := &CRMSegmentTool{}
 	env := ToolEnv{BusinessID: bizID, Locale: "en", DB: db}

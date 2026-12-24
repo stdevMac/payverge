@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "การเปลี่ยนแปลงนี้ขัดแย้งกับสถานะปัจจุบัน โปรดรีเฟรชแล้วลองอีกครั้ง",
+  "NETWORK_ERROR": "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   "SERVER_ERROR": "เกิดข้อผิดพลาดฝั่งเรา โปรดลองอีกครั้ง",
   "GENERIC_ERROR": "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
   "INVITE_EXPIRED": "คำเชิญนี้หมดอายุแล้ว ขอคำเชิญใหม่",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "การมาครั้งนี้ยังไม่ถูกบันทึก โปรดกลับมาตรวจสอบอีกครั้งในอีกสักครู่",
   "request_id_required": "คำขอนี้ไม่มีตัวระบุที่จำเป็น โปรดลองอีกครั้ง",
   "loyalty_discount_already_applied": "บิลนี้มีส่วนลดจากแต้มสะสมอยู่แล้ว โปรดยกเลิกก่อนแลกอีกครั้ง",
+  "loyalty_bill_being_paid": "บิลนี้กำลังอยู่ระหว่างการชำระเงิน จึงยังใช้คะแนนไม่ได้ กรุณาลองอีกครั้งในอีกไม่กี่นาที",
   "loyalty_undo_not_owner": "เฉพาะแขกที่ใส่ส่วนลดจากแต้มสะสมนี้เท่านั้นที่ยกเลิกได้",
   "loyalty_not_enabled": "ร้านนี้ไม่มีรางวัลสะสมแต้ม",
   "loyalty_rate_not_configured": "ร้านนี้ยังไม่ได้ตั้งค่าการแลกแต้มสะสม",
   "loyalty_points_too_small": "แต้มไม่พอสำหรับใช้เป็นส่วนลด",
-  "no_loyalty_discount": "บิลนี้ไม่มีส่วนลดจากแต้มสะสมให้ยกเลิก"
+  "no_loyalty_discount": "บิลนี้ไม่มีส่วนลดจากแต้มสะสมให้ยกเลิก",
+  "cash_session_required": "เปิดลิ้นชักเก็บเงินก่อนรับเงินสด แล้วลองอีกครั้ง",
+  "payment_request_expired": "คำขอชำระเงินนี้หมดอายุแล้วและยืนยันไม่ได้",
+  "image_dimensions_too_large": "รูปภาพนี้มีพิกเซลมากเกินไป ใช้รูปที่แต่ละด้านไม่เกิน {max_side} พิกเซล และไม่เกิน {max_megapixels} เมกะพิกเซล",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "บทบาทนี้มีสิทธิ์ที่คุณไม่มี โปรดขอให้เจ้าของดำเนินการ"
 }

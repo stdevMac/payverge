@@ -18,7 +18,10 @@
     "completed": "Pago completado.",
     "cancelled": "El cobro fue cancelado o falló.",
     "expired": "El cobro con QR expiró.",
-    "failed": "El cobro falló."
+    "failed": "El cobro falló.",
+    "refunded": "La cuenta no pudo recibir este pago y el dinero se devolvió al cliente.",
+    "recording": "Pagado. Agregando el pago a la cuenta…",
+    "checking": "Se acabó el tiempo. Comprobando si llegó un pago a último momento…"
   },
   "toasts": {
     "charged": "QR listo — muéstraselo al cliente",
@@ -28,7 +31,7 @@
     "chargeFailed": "No se pudo crear el cobro con QR"
   },
   "errors": {
-    "amountInvalid": "Ingresa un monto válido mayor que cero.",
+    "amountInvalid": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
     "amountTooHigh": "El monto supera el saldo pendiente.",
     "pendingConflict": "Ya hay un cobro de Mercado Pago pendiente en esta cuenta.",
     "otherDevice": "Ya hay un cobro en curso en otro dispositivo — cancela para reintentar."

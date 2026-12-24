@@ -77,7 +77,7 @@ func setupTelegramPluginSenderTest(t *testing.T, connected bool) (*TelegramPlugi
 func TestTelegramBusinessNotificationContext_ThreadsLanguage(t *testing.T) {
 	plugin, business, _ := setupTelegramPluginSenderTest(t, true)
 	business.Timezone = "America/New_York"
-	business.DisplayCurrency = "EUR"
+	business.DefaultCurrency = "EUR" // amounts are sent unconverted; DisplayCurrency stays USD
 	business.DefaultLanguage = "es-AR"
 	require.NoError(t, database.UpdateBusiness(business))
 

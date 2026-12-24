@@ -30,7 +30,7 @@ describe("HybridAuthProvider — guest-route guard on /auth/refresh", () => {
     expect(SOURCE).toMatch(/from\s+["']@\/utils\/refreshAuth["']/);
     expect(SOURCE).toContain("await refreshAuthSession(apiUrl)");
     expect(SOURCE).toMatch(
-      /onSessionExpired:[\s\S]{0,200}localStorage\.removeItem\(SESSION_HINT_KEY\)/,
+      /onSessionExpired:[\s\S]{0,200}markSessionHintExpired\(\)/,
     );
   });
 

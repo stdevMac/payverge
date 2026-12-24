@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
   ModalContent,
@@ -84,6 +84,8 @@ interface AddItemModalProps {
   isGeneratingPhoto?: boolean;
   isEnhancing?: boolean;
   isSaving?: boolean;
+  onUploadStart: () => (url: string | null) => void;
+  isUploading?: boolean;
   dailyLimitReached?: DailyLimitInfo | null;
 }
 
@@ -133,6 +135,8 @@ export default function AddItemModal({
   isGeneratingPhoto = false,
   isEnhancing = false,
   isSaving = false,
+  onUploadStart,
+  isUploading = false,
   dailyLimitReached,
 }: AddItemModalProps) {
   // An AI photo takes up to a minute; add it to the images as they are then.
@@ -141,11 +145,17 @@ export default function AddItemModal({
   // L3-2: tryParseLocaleDecimal returns null for garbage ("abc", "USD12.50").
   // parseLocaleDecimal returned 0 for garbage, so priceValid was true and a
   // $0.00 menu item saved.
-  const parsedPrice = tryParseLocaleDecimal(itemPrice);
-  const priceValid = parsedPrice !== null && parsedPrice >= 0;
+  const parsedPrice = tryParseLocaleDecimal(itemPrice, {
+    currency: defaultCurrency,
+  });
+  // The server refuses a dish without a price above 0.
+  const priceValid = parsedPrice !== null && parsedPrice > 0;
   // A3b: optional COGS — empty is fine; garbage / negative must show an error
   // (same class as NR-1/NR-2 silent-dead-end).
-  const parsedCogs = tryParseLocaleDecimal(itemCogs);
+  const parsedCogs = tryParseLocaleDecimal(itemCogs, {
+    currency: defaultCurrency,
+    allowDecimals: true,
+  });
   const cogsInvalid =
     itemCogs.trim() !== "" &&
     (parsedCogs === null || parsedCogs < 0);
@@ -154,11 +164,24 @@ export default function AddItemModal({
   // handler then silently discarded the option with no feedback. Gate on a
   // finite, non-negative parse instead, and surface inline feedback only once
   // the operator has actually typed something invalid (not on a pristine field).
-  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice);
+  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice, {
+    currency: defaultCurrency,
+  });
   const optionPriceValid =
     parsedOptionPrice !== null && parsedOptionPrice >= 0;
   const optionPriceInvalid =
     newOptionPrice.trim() !== "" && !optionPriceValid;
+  // Saving takes in a typed add-on that was not added yet, but not half of one.
+  const optionUnfinished =
+    !newOptionName.trim() !== !newOptionPrice.trim() || optionPriceInvalid;
+  const [showUnfinishedOption, setShowUnfinishedOption] = useState(false);
+  const optionRowRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!optionUnfinished) setShowUnfinishedOption(false);
+    else if (showUnfinishedOption) {
+      optionRowRef.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [optionUnfinished, showUnfinishedOption]);
   // L3-13: remount the form body on each open so exit-fade cannot resurrect
   // values. Do not key ModalContent — that remount races NextUI header/input
   // ids and leaves the dialog and textboxes unnamed (#389).
@@ -226,10 +249,15 @@ export default function AddItemModal({
                   // native type=number/step/min English bubbles in es UI.
                   isRequired
                   min={0}
+                  currency={defaultCurrency}
                   isInvalid={itemPrice.trim() !== "" && !priceValid}
                   errorMessage={
                     itemPrice.trim() !== "" && !priceValid
-                      ? tString("validation.invalidPrice")
+                      ? tString(
+                          parsedPrice === 0
+                            ? "validation.priceAboveZero"
+                            : "validation.invalidPrice",
+                        )
                       : undefined
                   }
                   variant="bordered"
@@ -252,6 +280,8 @@ export default function AddItemModal({
                   value={itemCogs}
                   onValueChange={setItemCogs}
                   min={0}
+                  currency={defaultCurrency}
+                  allowDecimals
                   isInvalid={cogsInvalid}
                   errorMessage={
                     cogsInvalid
@@ -300,6 +330,7 @@ export default function AddItemModal({
               <MultipleImageUpload
                 images={itemImages}
                 onImagesChange={setItemImages}
+                onUploadStart={onUploadStart}
                 maxImages={5}
                 businessId={businessId}
               />
@@ -367,6 +398,7 @@ export default function AddItemModal({
                     value={newOptionPrice}
                     onValueChange={setNewOptionPrice}
                     min={0}
+                    currency={defaultCurrency}
                     variant="bordered"
                     size="sm"
                     isInvalid={optionPriceInvalid}
@@ -395,6 +427,15 @@ export default function AddItemModal({
                     {tString("items.addOptionShort")}
                   </Button>
                 </div>
+                {showUnfinishedOption && (
+                  <p
+                    ref={optionRowRef}
+                    role="alert"
+                    className="text-xs font-medium text-rose-700"
+                  >
+                    {tString("items.optionUnfinished")}
+                  </p>
+                )}
                 {itemOptions.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {itemOptions.map((option, index) => (
@@ -472,15 +513,19 @@ export default function AddItemModal({
               </button>
               <button
                 type="button"
-                onClick={onAddItem}
+                onClick={() =>
+                  optionUnfinished ? setShowUnfinishedOption(true) : onAddItem()
+                }
                 disabled={
-                  !itemName.trim() || !priceValid || cogsInvalid || isSaving
+                  !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
                 }
                 className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSaving
                   ? tString("buttons.saving")
-                  : tString("buttons.createItem")}
+                  : isUploading
+                    ? tString("buttons.uploadingPhoto")
+                    : tString("buttons.createItem")}
               </button>
             </ModalFooter>
           </>

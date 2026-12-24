@@ -4,6 +4,7 @@ import React from "react";
 import GuestReservationForm from "./GuestReservationForm";
 import SectionHeader from "./SectionHeader";
 import PartnerLinkRow from "./PartnerLinkRow";
+import StorefrontLoadError from "./StorefrontLoadError";
 import { getSectionPadding } from "./designClasses";
 import {
   withResolvedIcon,
@@ -18,6 +19,9 @@ interface BusinessReservationsTabProps {
   reservationsEnabled: boolean;
   reservationPartnerLinks: ExternalPartnerLink[];
   reservationLoading?: boolean;
+  /** The reservation settings could not be loaded. */
+  reservationFailed?: boolean;
+  onRetry?: () => void;
   designSettings: any;
   t: (key: string, params?: Record<string, string | number>) => string;
   /** Switch the storefront to the menu tab (post-booking cross-sell CTA). */
@@ -31,6 +35,8 @@ export default function BusinessReservationsTab({
   reservationsEnabled,
   reservationPartnerLinks,
   reservationLoading = false,
+  reservationFailed = false,
+  onRetry,
   designSettings,
   t,
   onViewMenu,
@@ -51,6 +57,21 @@ export default function BusinessReservationsTab({
               {t("businessPage.loadingAria")}
             </p>
           </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (reservationFailed) {
+    return (
+      <div
+        role="tabpanel"
+        id="tabpanel-reservations"
+        aria-labelledby="tab-reservations"
+        tabIndex={-1}
+      >
+        <section className={`${sectionPadding} relative z-10`}>
+          <StorefrontLoadError t={t} onRetry={onRetry} />
         </section>
       </div>
     );

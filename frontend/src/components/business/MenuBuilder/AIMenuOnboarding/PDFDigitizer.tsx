@@ -12,12 +12,14 @@ import {
     ExtractedMenu
 } from "@/api/business";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
-import { errMessage, getApiErrorStatus } from "@/utils/apiError";
+import { errMessage, getApiErrorStatus, uploadErrorMessage } from "@/utils/apiError";
 import { PremiumPanel } from "../../premium";
 
 interface PDFDigitizerProps {
     businessId: number;
     onExtracted: (menu: ExtractedMenu) => void;
+    /** True while a file is being read by the AI. */
+    onBusyChange?: (busy: boolean) => void;
 }
 
 interface PageImage {
@@ -31,16 +33,24 @@ type ProcessingStep = "idle" | "loading-pdf" | "converting" | "uploading" | "ext
 // F14: bound the input so a huge multi-page menu PDF can't freeze/OOM the tab
 // (operators are often on tablets/phones). The dropzone copy already advertises
 // "up to 12 pages", so 12 is the page cap; 15 MB covers a generous scanned menu.
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // error_message on a failed job is a stable code from the extraction worker.
 const JOB_ERROR_KEYS: Record<string, string> = {
     load_inputs_failed: "error.loadInputsFailed",
     provider_failed: "error.providerFailed",
     empty_result: "error.emptyResult",
+    menu_too_large: "error.menuTooLarge",
     max_attempts_exceeded: "error.providerFailed",
 };
 
-const MAX_FILE_MB = 15;
+const MAX_PDF_MB = 15;
+// An image is uploaded as it is, and the server takes 10 MB per page.
+const MAX_IMAGE_MB = 10;
+const MENU_FILE_TYPES = new Set([
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+]);
 const MAX_PDF_PAGES = 12;
 
 type SelectedMenuFile = {
@@ -86,6 +96,7 @@ function readBlobBytes(file: Blob): Promise<ArrayBuffer> {
 export default function PDFDigitizer({
     businessId,
     onExtracted,
+    onBusyChange,
 }: PDFDigitizerProps) {
     const [selected, setSelected] = useState<SelectedMenuFile | null>(null);
     const [isReadingFile, setIsReadingFile] = useState(false);
@@ -121,14 +132,25 @@ export default function PDFDigitizer({
         };
     }, []);
 
+    const isBusy = !["idle", "complete", "error"].includes(step);
+    useEffect(() => {
+        onBusyChange?.(isBusy);
+        return () => onBusyChange?.(false);
+    }, [isBusy, onBusyChange]);
+
     const isRunActive = (runGeneration: number) =>
         isMountedRef.current && runGenerationRef.current === runGeneration;
 
     // F14: reject oversized files / over-long PDFs at selection time, before any
     // canvas rendering or upload happens. Returns true when the file is OK.
     const validateFile = (candidate: File): boolean => {
-        if (candidate.size > MAX_FILE_BYTES) {
-            setError(t("error.fileTooLarge", { max: MAX_FILE_MB }) as string);
+        if (!MENU_FILE_TYPES.has(candidate.type)) {
+            setError(t("error.invalidFile") as string);
+            return false;
+        }
+        const max = candidate.type === "application/pdf" ? MAX_PDF_MB : MAX_IMAGE_MB;
+        if (candidate.size > max * 1024 * 1024) {
+            setError(t("error.fileTooLarge", { max }) as string);
             return false;
         }
         return true;
@@ -177,7 +199,7 @@ export default function PDFDigitizer({
         e.preventDefault();
         setIsDragging(false);
         const droppedFile = e.dataTransfer.files[0];
-        if (droppedFile && (droppedFile.type === "application/pdf" || droppedFile.type.startsWith("image/"))) {
+        if (droppedFile) {
             void snapshotSelectedFile(droppedFile);
         } else {
             setError(t("error.invalidFile") as string);
@@ -240,7 +262,7 @@ export default function PDFDigitizer({
         if (isBrowserFileReadError(err)) {
             return t("error.fileUnreadable") as string;
         }
-        const raw = errMessage(err) ?? "";
+        const raw = uploadErrorMessage(err, locale, errMessage(err) ?? "");
         if (/NotFoundError|NotReadableError/i.test(raw)) {
             return t("error.fileUnreadable") as string;
         }
@@ -430,7 +452,7 @@ export default function PDFDigitizer({
                         >
                             <input
                                 type="file"
-                                accept=".pdf,image/*"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp"
                                 className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                                 onChange={handleFileSelect}
                             />

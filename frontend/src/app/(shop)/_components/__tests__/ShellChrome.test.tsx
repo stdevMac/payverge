@@ -67,6 +67,17 @@ describe("ShellChrome", () => {
     expect(screen.queryByTestId("public-footer")).toBeNull();
   });
 
+  it("suppresses Footer in the staff portal", () => {
+    mockPathname.mockReturnValue("/staff/home");
+    render(
+      <ShellChrome>
+        <p>content</p>
+      </ShellChrome>,
+    );
+    expect(screen.getByTestId("top-menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("public-footer")).toBeNull();
+  });
+
   it("suppresses Footer on the root portfolio dashboard", () => {
     mockPathname.mockReturnValue("/dashboard");
     render(

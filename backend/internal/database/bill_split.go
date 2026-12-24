@@ -1217,6 +1217,27 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 	return created, state, nil
 }
 
+// FindBillSplitShareSettledBy returns this guest's share of the bill when it was
+// settled with the given idempotency key, and nil when it was not.
+func FindBillSplitShareSettledBy(shareID, billID uint, guestSessionID, idempotencyKey string) (*BillSplitShare, error) {
+	guestSessionID = strings.TrimSpace(guestSessionID)
+	idempotencyKey = normalizeSplitIdempotencyKey(idempotencyKey)
+	if shareID == 0 || guestSessionID == "" || idempotencyKey == "" {
+		return nil, nil
+	}
+	var shares []BillSplitShare
+	if err := db.
+		Where("id = ? AND bill_id = ? AND guest_session_id = ? AND status = ? AND settlement_idempotency_key = ?",
+			shareID, billID, guestSessionID, BillSplitShareStatusSettled, idempotencyKey).
+		Limit(1).Find(&shares).Error; err != nil {
+		return nil, err
+	}
+	if len(shares) == 0 {
+		return nil, nil
+	}
+	return &shares[0], nil
+}
+
 func ExtendBillSplitShareHoldForGuest(shareID, billID uint, guestSessionID string, now time.Time, ttl time.Duration) (*BillSplitShare, error) {
 	guestSessionID = strings.TrimSpace(guestSessionID)
 	if guestSessionID == "" {

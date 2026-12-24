@@ -18,12 +18,13 @@ import type { DashboardSummary } from "@/api/analytics";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { intlLocaleFor } from "@/utils/intlLocale";
-import { localDateKey } from "@/lib/localDate";
+import { completedServiceDays } from "@/utils/businessTime";
 import { getBusinessDashboardPath } from "@/utils/businessUrl";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import { TrendChart } from "./charts/TrendChart";
 import { MetricStat } from "./charts/MetricStat";
-import { weekOverWeekDelta } from "./weekOverWeekDelta";
+import { averageTicketWeekOverWeekDelta, weekOverWeekDelta } from "./weekOverWeekDelta";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewPanelProps {
   business: Business;
@@ -46,9 +47,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
   const [period, setPeriod] = useState<PeriodKey>("30d");
 
   const days = PERIODS.find((p) => p.key === period)!.days;
-  const now = Date.now();
-  const from = localDateKey(new Date(now - days * 864e5));
-  const to = localDateKey(new Date(now - 864e5));
+  const { from, to } = completedServiceDays(days, business);
 
   // Fetch only while open — the hook disables on an undefined id.
   const { series, loading, error } = useAnalyticsTimeseries(
@@ -56,7 +55,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
     { from, to },
   );
   const buckets = series?.buckets ?? [];
-  const currency = business.default_currency || "USD";
+  const currency = billingCurrency(business) || "USD";
   const fmt = (n: number) => formatCurrencyIntl(n, currency, undefined, intlLocale);
 
   // Trend points: null out no-activity days so the line breaks instead of
@@ -69,7 +68,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
   const avgTicketSpark = buckets.map((b) => b.average_ticket as number);
 
   const tipsDelta = weekOverWeekDelta(buckets, (b) => b.tips as number);
-  const avgTicketDelta = weekOverWeekDelta(buckets, (b) => b.average_ticket as number);
+  const avgTicketDelta = averageTicketWeekOverWeekDelta(buckets);
 
   const body = (
     <div className="border-t border-warm-100 bg-warm-50/40 p-5">

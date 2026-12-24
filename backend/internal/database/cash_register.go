@@ -29,6 +29,11 @@ type CashRegisterTotals struct {
 	CashOutCents     int64
 }
 
+// AlternativePaymentTotalCents is all the money a tender moved: bill plus tip.
+func AlternativePaymentTotalCents(payment AlternativePayment) int64 {
+	return alternativePaymentTotalCashCents(payment)
+}
+
 func alternativePaymentTotalCashCents(payment AlternativePayment) int64 {
 	if payment.BillAmountCents > 0 || payment.TipAmountCents > 0 {
 		return payment.BillAmountCents + payment.TipAmountCents
@@ -183,57 +188,70 @@ func incrementOpenCashRegisterSessionTotalTx(tx *gorm.DB, sessionID uint, moveme
 		Update(column, gorm.Expr(column+" + ?", amountCents)).Error
 }
 
+const (
+	UnassignedCashKindSale   = "sale"
+	UnassignedCashKindRefund = "refund"
+)
+
+// unassignedCashEventsSQL lists the cash that moved outside any register
+// session: a sale with no cash_sale movement, and a refund (negative) with no
+// cash_refund movement. The summary and the list both read it, so the list
+// always explains the count. A payment taken and refunded without a session
+// gives two rows with the same id. Bind the sales arguments, then the refunds.
+var (
+	unassignedCashSalesSQL   = unassignedCashLegSQL(UnassignedCashKindSale, "", "ap.created_at", "ap.status IN (?, ?)")
+	unassignedCashRefundsSQL = unassignedCashLegSQL(UnassignedCashKindRefund, "-", "ap.updated_at", "ap.status = ?")
+	unassignedCashEventsSQL  = unassignedCashSalesSQL + " UNION ALL " + unassignedCashRefundsSQL
+)
+
+func unassignedCashLegSQL(kind, sign, occurredAt, status string) string {
+	return `
+		SELECT ap.id AS id,
+			'` + kind + `' AS kind,
+			ap.bill_id AS bill_id,
+			COALESCE(b.bill_number, '') AS bill_number,
+			COALESCE(ap.participant_name, '') AS participant_name,
+			` + sign + `CASE
+				WHEN COALESCE(ap.bill_amount_cents, 0) > 0 OR COALESCE(ap.tip_amount_cents, 0) > 0
+				THEN COALESCE(ap.bill_amount_cents, 0) + COALESCE(ap.tip_amount_cents, 0)
+				ELSE ap.amount
+			END AS amount_cents,
+			ap.status AS status,
+			` + occurredAt + ` AS created_at
+		FROM alternative_payments ap
+		JOIN bills b ON b.id = ap.bill_id
+		LEFT JOIN cash_register_movements crm
+		  ON crm.alternative_payment_id = ap.id
+		 AND crm.movement_type = ?
+		 AND crm.business_id = b.business_id
+		WHERE b.business_id = ?
+		  AND ap.payment_method = ?
+		  AND ` + status + `
+		  AND crm.id IS NULL`
+}
+
+func unassignedCashSalesArgs(businessID uint) []any {
+	return []any{CashRegisterMovementTypeCashSale, businessID, PaymentMethodCash, AltPaymentStatusConfirmed, AltPaymentStatusRefunded}
+}
+
+func unassignedCashRefundsArgs(businessID uint) []any {
+	return []any{CashRegisterMovementTypeCashRefund, businessID, PaymentMethodCash, AltPaymentStatusRefunded}
+}
+
 func UnassignedCashAlternativePaymentSummary(db *gorm.DB, businessID uint) (count int64, totalCents int64, err error) {
-	row := db.Raw(`
-		SELECT COUNT(*), COALESCE(SUM(cash_amount_cents), 0)
-		FROM (
-			SELECT
-				CASE
-					WHEN COALESCE(ap.bill_amount_cents, 0) > 0 OR COALESCE(ap.tip_amount_cents, 0) > 0
-					THEN COALESCE(ap.bill_amount_cents, 0) + COALESCE(ap.tip_amount_cents, 0)
-					ELSE ap.amount
-				END AS cash_amount_cents
-			FROM alternative_payments ap
-			JOIN bills b ON b.id = ap.bill_id
-			LEFT JOIN cash_register_movements crm
-			  ON crm.alternative_payment_id = ap.id
-			 AND crm.movement_type = ?
-			 AND crm.business_id = b.business_id
-			WHERE b.business_id = ?
-			  AND ap.payment_method = ?
-			  AND ap.status IN (?, ?)
-			  AND crm.id IS NULL
-
-			UNION ALL
-
-			SELECT
-				-CASE
-					WHEN COALESCE(ap.bill_amount_cents, 0) > 0 OR COALESCE(ap.tip_amount_cents, 0) > 0
-					THEN COALESCE(ap.bill_amount_cents, 0) + COALESCE(ap.tip_amount_cents, 0)
-					ELSE ap.amount
-				END AS cash_amount_cents
-			FROM alternative_payments ap
-			JOIN bills b ON b.id = ap.bill_id
-			LEFT JOIN cash_register_movements crm
-			  ON crm.alternative_payment_id = ap.id
-			 AND crm.movement_type = ?
-			 AND crm.business_id = b.business_id
-			WHERE b.business_id = ?
-			  AND ap.payment_method = ?
-			  AND ap.status = ?
-			  AND crm.id IS NULL
-		) unassigned_cash_events
-	`, CashRegisterMovementTypeCashSale, businessID, PaymentMethodCash, AltPaymentStatusConfirmed, AltPaymentStatusRefunded,
-		CashRegisterMovementTypeCashRefund, businessID, PaymentMethodCash, AltPaymentStatusRefunded).Row()
+	row := db.Raw("SELECT COUNT(*), COALESCE(SUM(amount_cents), 0) FROM ("+unassignedCashEventsSQL+") unassigned_cash_events",
+		append(unassignedCashSalesArgs(businessID), unassignedCashRefundsArgs(businessID)...)...).Row()
 	err = row.Scan(&count, &totalCents)
 	return count, totalCents, err
 }
 
 // UnassignedCashAlternativePaymentItem is one inspectable line of the unassigned
-// cash panel: a confirmed cash tender whose cash-sale hasn't been recorded in a
-// register session. AmountCents is the cash value of that tender.
+// cash panel: cash taken (Kind "sale") or given back (Kind "refund", with a
+// negative AmountCents) while no register session recorded it. CreatedAt is
+// when that happened.
 type UnassignedCashAlternativePaymentItem struct {
 	ID              uint      `json:"id"`
+	Kind            string    `json:"kind"`
 	BillID          uint      `json:"bill_id"`
 	BillNumber      string    `json:"bill_number"`
 	TableName       string    `json:"table_name"`
@@ -243,12 +261,9 @@ type UnassignedCashAlternativePaymentItem struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
-// ListUnassignedCashAlternativePayments returns the individual confirmed cash
-// tenders that have not yet been recorded as a cash-sale in any register session
-// (the "cash-in" leg of the unassigned-cash summary), newest first, bounded by
-// limit/offset. It mirrors the confirmed-cash-sale branch of the summary query
-// so the list and the count stay consistent. Returns the page plus the total
-// matching row count.
+// ListUnassignedCashAlternativePayments returns the rows behind
+// UnassignedCashAlternativePaymentSummary, newest first, bounded by
+// limit/offset, plus the total row count.
 func ListUnassignedCashAlternativePayments(db *gorm.DB, businessID uint, limit, offset int) ([]UnassignedCashAlternativePaymentItem, int64, error) {
 	if limit <= 0 {
 		limit = 50
@@ -260,45 +275,26 @@ func ListUnassignedCashAlternativePayments(db *gorm.DB, businessID uint, limit, 
 		offset = 0
 	}
 
-	// Base builder: confirmed/refunded cash alt-payments on this business's bills
-	// with NO cash-sale movement recorded (the unassigned cash-in leg). Mirrors
-	// the summary query's predicates so the list and count stay consistent.
-	base := db.
-		Table("alternative_payments AS ap").
-		Joins("JOIN bills b ON b.id = ap.bill_id").
-		Joins(`LEFT JOIN cash_register_movements crm
-			ON crm.alternative_payment_id = ap.id
-			AND crm.movement_type = ?
-			AND crm.business_id = b.business_id`, CashRegisterMovementTypeCashSale).
-		Where("b.business_id = ?", businessID).
-		Where("ap.payment_method = ?", PaymentMethodCash).
-		Where("ap.status IN (?, ?)", AltPaymentStatusConfirmed, AltPaymentStatusRefunded).
-		Where("crm.id IS NULL")
-
-	var total int64
-	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+	total, _, err := UnassignedCashAlternativePaymentSummary(db, businessID)
+	if err != nil {
 		return nil, 0, err
 	}
 
+	// Each half is cut to the rows this page can reach before the two are
+	// merged, so the page does not sort every unassigned payment twice.
+	reach := offset + limit
+	args := append(unassignedCashSalesArgs(businessID), reach)
+	args = append(args, unassignedCashRefundsArgs(businessID)...)
+	args = append(args, reach, limit, offset)
 	var items []UnassignedCashAlternativePaymentItem
-	err := base.Session(&gorm.Session{}).
-		Select(`
-			ap.id AS id,
-			ap.bill_id AS bill_id,
-			COALESCE(b.bill_number, '') AS bill_number,
-			'' AS table_name,
-			COALESCE(ap.participant_name, '') AS participant_name,
-			CASE
-				WHEN COALESCE(ap.bill_amount_cents, 0) > 0 OR COALESCE(ap.tip_amount_cents, 0) > 0
-				THEN COALESCE(ap.bill_amount_cents, 0) + COALESCE(ap.tip_amount_cents, 0)
-				ELSE ap.amount
-			END AS amount_cents,
-			ap.status AS status,
-			ap.created_at AS created_at
-		`).
-		Order("ap.created_at DESC, ap.id DESC").
-		Limit(limit).
-		Offset(offset).
+	err = db.Raw(`
+		SELECT * FROM (
+			SELECT * FROM (`+unassignedCashSalesSQL+` ORDER BY ap.created_at DESC, ap.id DESC LIMIT ?) sales
+			UNION ALL
+			SELECT * FROM (`+unassignedCashRefundsSQL+` ORDER BY ap.updated_at DESC, ap.id DESC LIMIT ?) refunds
+		) unassigned_cash_events
+		ORDER BY created_at DESC, id DESC, kind
+		LIMIT ? OFFSET ?`, args...).
 		Scan(&items).Error
 	if err != nil {
 		return nil, 0, err

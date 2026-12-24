@@ -116,7 +116,9 @@ function NumberField({
  * ScheduleSettingsModal is the manager editor (schedule:write) for the
  * per-business scheduling defaults the rest of the loop reads: week start,
  * default shift length, reminder lead + quiet hours (what Phase 3 delivers on),
- * the overtime threshold, publish-ahead lead, and the minor curfew. Money-free.
+ * the overtime threshold and publish-ahead lead. Money-free. There is no minor
+ * curfew control: nothing marks a staff member as a minor, so it would promise a
+ * check that never runs. A saved value is sent back unchanged.
  * The server is the real gate; a non-writer's PUT 403s and surfaces as an error
  * toast.
  */
@@ -405,24 +407,6 @@ export default function ScheduleSettingsModal({
                   onValidityChange={(v) => setFieldValid("postedLeadDays", v)}
                   testId="schedule-posted-lead"
                 />
-                <Switch
-                  isSelected={form.minorEnabled}
-                  onValueChange={(v) => upd({ minorEnabled: v })}
-                  size="sm"
-                  classNames={{ label: "text-sm font-medium text-ink-700" }}
-                >
-                  {t("minorCurfew")}
-                </Switch>
-                {form.minorEnabled ? (
-                  <div className="space-y-2 pl-1">
-                    <TimeField
-                      label={t("noShiftsPast")}
-                      value={form.minorCutoff}
-                      onChange={(v) => upd({ minorCutoff: v })}
-                    />
-                    <p className="text-xs text-ink-500">{t("minorHint")}</p>
-                  </div>
-                ) : null}
               </fieldset>
             </div>
 

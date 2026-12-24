@@ -354,6 +354,9 @@ func (s *RBACService) DeactivateStaff(staffID uint, deactivatedBy string, reason
 		if err := tx.Omit(clause.Associations).Save(staff).Error; err != nil {
 			return database.RBACAuditLog{}, fmt.Errorf("failed to deactivate staff: %w", err)
 		}
+		if err := database.ReleaseFutureShiftsTx(tx, staffID); err != nil {
+			return database.RBACAuditLog{}, fmt.Errorf("failed to release the future shifts: %w", err)
+		}
 
 		return database.RBACAuditLog{
 			StaffID:    staffID,

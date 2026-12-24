@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import CurrencySettings, {
@@ -31,6 +31,16 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   getTranslation: jest.requireActual("@/i18n/getTranslation").getTranslation,
 }));
+
+// NextUI virtualizes long lists, and jsdom has no layout to show any row of one.
+jest.mock("@/components/ui/LabelledSelect", () => {
+  const actual = jest.requireActual("@/components/ui/LabelledSelect");
+  return {
+    LabelledSelect: (props: object) => (
+      <actual.LabelledSelect {...props} isVirtualized={false} />
+    ),
+  };
+});
 
 const getBusiness = businessApi.getBusiness as jest.Mock;
 
@@ -68,5 +78,45 @@ describe("CurrencySettings load and save", () => {
     expect(mockUpdateLanguages).toHaveBeenCalled();
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     expect(await screen.findByText(/failed to save language/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["America/Bogota", "Bogotá"],
+    ["Pacific/Easter", "Pacific/Easter"],
+  ])("shows the saved timezone %s", async (timezone, label) => {
+    getBusiness.mockResolvedValue({
+      default_currency: "USD",
+      display_currency: "USD",
+      timezone,
+    });
+    render(<CurrencySettings businessId={1} />);
+    expect(await screen.findByTestId("venue-timezone-select")).toHaveTextContent(
+      label,
+    );
+  });
+
+  it("still offers an unlisted zone after another one is picked and saved", async () => {
+    getBusiness.mockResolvedValue({
+      default_currency: "USD",
+      display_currency: "USD",
+      timezone: "Pacific/Easter",
+    });
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    const pick = async (zone: string) => {
+      fireEvent.click(await screen.findByTestId("venue-timezone-select"));
+      fireEvent.click(await screen.findByRole("option", { name: zone }));
+      await waitFor(() =>
+        expect(screen.getByTestId("venue-timezone-select")).toHaveTextContent(
+          zone,
+        ),
+      );
+    };
+
+    await pick("Bogotá");
+    await act(async () => {
+      await ref.current?.save();
+    });
+    await pick("Pacific/Easter");
   });
 });

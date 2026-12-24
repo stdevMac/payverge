@@ -50,6 +50,8 @@ func (h *ChatHandler) chatError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, database.ErrChatChannelNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Channel not found")
+	case errors.Is(err, database.ErrChatRecipientNotFound):
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
 	default:
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Chat operation failed")
 	}
@@ -300,7 +302,7 @@ func (h *ChatHandler) CreateAnnouncement(c *gin.Context) {
 	events.GetHub().PublishJSON(businessID, "chat.announcement", gin.H{"announcement_id": ann.ID})
 	audience, _ := h.db.ListAnnouncementAudienceStaffIDs(businessID, ann.ID)
 	notifyStaff(h.db, businessID, excludeStaffID(audience, callerStaffID(c)), "chat.announcement",
-		services.PushKeyAnnouncement, services.PushArgs{Title: ann.Title}, "/staff/home?tab=chat")
+		services.PushKeyAnnouncement, services.PushArgs{Title: ann.Title}, "/staff/home?tab=announcements")
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": ann})
 }
 

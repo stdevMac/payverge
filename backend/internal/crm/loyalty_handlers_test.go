@@ -629,3 +629,29 @@ func TestGetLoyaltyHandler_NoProgramReturnsEmptyTierList(t *testing.T) {
 	require.JSONEq(t, "[]", string(resp["tiers"]))
 	require.Equal(t, "true", string(resp["valid"]))
 }
+
+// The first save creates the row. A switched-off draft must be stored as sent,
+// not with the column defaults (enabled, 1 point per $, 100 points = $1).
+func TestPutLoyaltyHandler_FirstSaveKeepsProgramOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, handler := setupLoyaltyHandlerDB(t)
+	seedLoyaltyTestBusiness(t, db, 48)
+
+	body := []byte(`{"enabled":false,"points_per_dollar":0,"redemption_points_per_dollar":0,
+		"tiers":[{"name":"Bronze","min_lifetime_spent":0,"sort_order":0}]}`)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: "48"}}
+	c.Request = httptest.NewRequest(http.MethodPut, "/businesses/48/crm/loyalty", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	handler.PutLoyalty(c)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var saved database.LoyaltyProgram
+	require.NoError(t, db.Preload("Tiers").Where("business_id = ?", 48).First(&saved).Error)
+	require.False(t, saved.Enabled)
+	require.Zero(t, saved.PointsPerDollar)
+	require.Zero(t, saved.RedemptionPointsPerDollar)
+	require.Len(t, saved.Tiers, 1)
+}

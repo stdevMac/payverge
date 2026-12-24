@@ -26,6 +26,7 @@
       "generateMenu": "Failed to generate menu",
       "generationCancelled": "Generation cancelled. Tap Generate Menu to try again.",
       "generateRetry": "Generation failed. Tap Generate Menu to try again.",
+      "menuTooLarge": "This menu is too large to create in one go. Ask for fewer dishes, then tap Generate Menu again.",
       "structuredOutput": "The AI response was incomplete. Your answers are saved; retry this response.",
       "replyDelayed": "This reply is taking longer than usual. Your message is saved and the reply is still being prepared — retry to fetch it without re-typing."
     },
@@ -46,7 +47,7 @@
     "description": "Upload your PDF menu and let AI automatically extract all items, prices, and descriptions. Save hours of manual data entry!",
     "dropzone": {
       "title": "Drop your menu PDF or image here",
-      "subtitle": "Supports PDF, PNG, JPG (up to 12 pages)"
+      "subtitle": "Supports PDF, PNG, JPG, WebP (up to 12 pages)"
     },
     "processing": {
       "loadingPdf": "Loading PDF library...",
@@ -62,7 +63,7 @@
     "error": {
       "title": "Processing Failed",
       "tryAgain": "Try Again",
-      "invalidFile": "Please upload a PDF or image file",
+      "invalidFile": "Please upload a PDF, PNG, JPG or WebP file",
       "fileTooLarge": "That file is too large. Please upload a menu under {max} MB.",
       "tooManyPages": "That PDF has too many pages. Please upload a menu with {max} pages or fewer.",
       "parseExtractedMenu": "Failed to parse extracted menu",
@@ -73,7 +74,8 @@
       "fileUnreadable": "We couldn't read this file. Please select it again from your computer.",
       "loadInputsFailed": "We couldn't read the uploaded pages. Select the file again.",
       "providerFailed": "The AI service could not process this menu. Try again in a few minutes, or ask your administrator to check the AI settings.",
-      "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text."
+      "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text.",
+      "menuTooLarge": "This menu is too long to read in one go. Import it in parts, with fewer pages each time."
     },
     "success": {
       "title": "Menu Extracted Successfully!",
@@ -132,7 +134,8 @@
     },
     "errors": {
       "generateImage": "Failed to generate image",
-      "importMenu": "Failed to import menu"
+      "importMenu": "Failed to import menu",
+      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
     },
     "deleteTypes": {
       "category": "category",

@@ -46,6 +46,7 @@ import LoyaltyEarnedCard from "../../../../components/guest/LoyaltyEarnedCard";
 import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalReceiptCard";
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
+import { guestBillStatusKey } from "../../../../components/guest/guestLandingBill";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
@@ -53,6 +54,7 @@ import { useGuestBillSync } from "@/hooks/useGuestBillSync";
 import { formatEntityName } from "@/lib/tableLabel";
 import {
   formatGuestCurrency,
+  formatGuestRate,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
 import {
@@ -935,7 +937,8 @@ function GuestBillPageContent() {
               </p>
             ) : (
               <p className="text-body-sm text-ink-500">
-                {t("bill.paidAtCashier")}
+                {/* Paid at the counter or from another phone: this page cannot tell. */}
+                {t("bill.billPaid")}
               </p>
             )}
           </div>
@@ -1001,7 +1004,14 @@ function GuestBillPageContent() {
               </div>
               {paidBill.bill.tax_amount > 0 && (
                 <div className="flex justify-between">
-                  <dt className="text-ink-600">{t("bill.tax")}</dt>
+                  <dt className="text-ink-600">
+                    {t("bill.tax", {
+                      rate: formatGuestRate(
+                        enhancedBusiness.tax_rate,
+                        moneyLocale,
+                      ),
+                    })}
+                  </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
                       amount={paidBill.bill.tax_amount}
@@ -1014,7 +1024,14 @@ function GuestBillPageContent() {
               )}
               {paidBill.bill.service_fee_amount > 0 && (
                 <div className="flex justify-between">
-                  <dt className="text-ink-600">{t("bill.serviceFee")}</dt>
+                  <dt className="text-ink-600">
+                    {t("bill.serviceFee", {
+                      rate: formatGuestRate(
+                        enhancedBusiness.service_fee_rate,
+                        moneyLocale,
+                      ),
+                    })}
+                  </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
                       amount={paidBill.bill.service_fee_amount}
@@ -1446,7 +1463,7 @@ function GuestBillPageContent() {
                       : "bg-warm-200 text-ink-700"
               }`}
             >
-              {t(`bill.billStatus.${currentBill.bill.status}`)}
+              {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
             </span>
           </div>
         </section>

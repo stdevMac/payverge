@@ -57,6 +57,7 @@ beforeEach(() => {
   mockedStaff.mockResolvedValue({
     staff: [
       { id: 7, name: "Dana", email: "d@x.co", role: "server", business_id: 42, created_at: "", updated_at: "" },
+      { id: 8, name: "Danilo", email: "l@x.co", role: "server", business_id: 42, is_active: false, created_at: "", updated_at: "" },
     ],
     pending_invitations: [],
   });
@@ -82,9 +83,9 @@ describe("ChecklistTemplateComposer", () => {
       "dashboard.engagement.checklists.assignStaff",
     );
     await userEvent.click(staffInput);
-    await userEvent.type(staffInput, "Dana");
-    const option = await screen.findByRole("option", { name: /Dana/ });
-    await userEvent.click(option);
+    await userEvent.type(staffInput, "Dan");
+    expect(await screen.findAllByRole("option")).toHaveLength(1); // not Danilo, who left
+    await userEvent.click(await screen.findByRole("option", { name: /Dana/ }));
 
     await userEvent.click(
       within(dialog).getByRole("button", {
@@ -119,7 +120,7 @@ describe("ChecklistTemplateComposer", () => {
     renderComposer();
     // The run's template name + assignee + status chip all render.
     expect(await screen.findAllByText("Opening")).not.toHaveLength(0);
-    expect(screen.getByText("Dana")).toBeInTheDocument();
+    expect(screen.getByText("Dana · Jul 20")).toBeInTheDocument();
     expect(
       screen.getByText("dashboard.engagement.checklists.runStatus.in_progress"),
     ).toBeInTheDocument();

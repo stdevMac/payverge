@@ -12,6 +12,7 @@ import { intlLocaleFor } from "@/utils/intlLocale";
 import { groupSummariesByCurrency } from "./currencyAggregation";
 import { BusinessOverviewPanel } from "./BusinessOverviewPanel";
 import { CombinedOverviewPanel } from "./CombinedOverviewPanel";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewListProps {
   businesses: Business[];
@@ -24,7 +25,7 @@ interface BusinessOverviewListProps {
   onRetryStats?: () => void;
   onManage: (business: Business) => void;
   navigatingBusinessId: number | null;
-  t: (key: string) => string;
+  t: (key: string, params?: Record<string, string | number>) => string;
   /**
    * Numeric id of the signed-in account, when the session has one (email/OAuth
    * owners). Undefined for web3 sessions, where the backend lists by wallet and
@@ -111,6 +112,12 @@ export function BusinessOverviewList({
       ),
     [businesses, viewerUserId],
   );
+  // The server refuses analytics for a suspended venue, which would turn the
+  // whole combined chart into an error.
+  const chartedBusinesses = useMemo(
+    () => ownedBusinesses.filter((business) => business.is_active !== false),
+    [ownedBusinesses],
+  );
   const adminScopedBusinesses = useMemo(
     () =>
       businesses.filter((business) =>
@@ -131,7 +138,7 @@ export function BusinessOverviewList({
         const summary = stats[business.id];
         return summary
           ? {
-              currency: business.default_currency || "USD",
+              currency: billingCurrency(business) || "USD",
               summary,
             }
           : null;
@@ -158,7 +165,7 @@ export function BusinessOverviewList({
 
   const renderVenueRow = (business: Business) => {
     const summary = stats[business.id];
-    const currency = business.default_currency || "USD";
+    const currency = billingCurrency(business) || "USD";
     const isSelected = selectedBusinessId === business.id;
     const adminScoped = isAdminScopedVenue(business, viewerUserId);
     // Screen readers get the scope in the same breath as the name, so two
@@ -224,6 +231,14 @@ export function BusinessOverviewList({
                 className="mt-1 inline-flex w-fit items-center rounded-full border border-warm-300 bg-warm-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-500"
               >
                 {t("overview.scope.adminChip")}
+              </span>
+            ) : null}
+            {business.is_active === false ? (
+              <span
+                data-testid="portfolio-row-suspended-chip"
+                className="mt-1 inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-amber-900"
+              >
+                {t("overview.suspendedChip")}
               </span>
             ) : null}
             <span className="mt-0.5 flex flex-col gap-0.5 text-xs text-ink-500">
@@ -503,7 +518,7 @@ export function BusinessOverviewList({
             </div>
 
             <CombinedOverviewPanel
-              businesses={ownedBusinesses}
+              businesses={chartedBusinesses}
               todayHasActivity={todayHasActivity}
               statsLoading={statsLoading}
               t={t}

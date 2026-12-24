@@ -411,6 +411,14 @@ func TestSubmitTxHashUniqueAndConfirmAppliesLedgerOnce(t *testing.T) {
 	require.NotNil(t, refund.LedgerAppliedAt)
 	require.Equal(t, int64(0), bill.PaidAmount)
 
+	// The bill history carries dollars, like a card or cash refund.
+	history, err := GetBillHistoryByBillID(billID)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	require.Equal(t, float64(pay.Amount)/100, history[0].Details["amount"])
+	require.Equal(t, float64(pay.Amount)/100, history[0].Details["paid_before"])
+	require.Equal(t, 0.0, history[0].Details["paid_after"])
+
 	// Idempotent re-confirm does not double-apply.
 	_, pay2, refund2, err := ConfirmCryptoRefundAndApplyLedgerWithHook(r.ID, *submitted.SubmittedTxHash, 5, "worker", nil)
 	require.NoError(t, err)
@@ -526,4 +534,29 @@ func TestRequestCryptoRefund_RefusesTestnetEvidenceInProduction(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&PaymentRefund{}).Where("payment_id = ?", payID).Count(&count).Error)
 	require.Zero(t, count, "a refused testnet refund must not persist a request row")
+}
+
+// Releases up to 1.1.0 stored cents in on-chain refund events. Those rows stay
+// as they are and must read as dollars; every other row is left alone.
+func TestBillHistory_OldCryptoRefundAmountsReadAsDollars(t *testing.T) {
+	setupCryptoRefundTestDB(t)
+	require.NoError(t, db.Create(&[]BillHistoryEvent{
+		{BillID: 1, BusinessID: 1, EventType: BillHistoryEventPaymentRefunded, Details: map[string]interface{}{
+			"amount": 2500, "tip_amount": 150, "paid_before": 2500, "paid_after": 0, "crypto_on_chain": true,
+		}},
+		{BillID: 2, BusinessID: 1, EventType: BillHistoryEventPaymentRefunded, Details: map[string]interface{}{
+			"amount": 25.0, "payment_method": "card",
+		}},
+	}).Error)
+
+	old, _, err := GetBillHistoryByBillIDLimited(1, 10)
+	require.NoError(t, err)
+	require.Equal(t, 25.0, old[0].Details["amount"])
+	require.Equal(t, 1.5, old[0].Details["tip_amount"])
+	require.Equal(t, 25.0, old[0].Details["paid_before"])
+	require.Equal(t, 0.0, old[0].Details["paid_after"])
+
+	card, err := GetBillHistoryByBillID(2)
+	require.NoError(t, err)
+	require.Equal(t, 25.0, card[0].Details["amount"])
 }

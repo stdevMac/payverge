@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@nextui-org/react";
+import { Button, Chip } from "@nextui-org/react";
 import { SkeletonLine } from "@/components/ui/skeletons";
 import {
   ArrowLeftRight,
@@ -22,6 +22,7 @@ import { chatApi } from "@/api/chat";
 import { queryKeys } from "@/api/queryKeys";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { localDateKey } from "@/lib/localDate";
+import { businessDateKey } from "@/utils/businessTime";
 import {
   resolveWeekStartDay,
   weekStartKey,
@@ -30,6 +31,7 @@ import {
 import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import { useToast } from "@/contexts/ToastContext";
 import type { StaffData } from "@/utils/staffAuth";
+import StaffLoadError from "./StaffLoadError";
 import TodayCard, { type TodayCardLabels } from "./TodayCard";
 import { type Section } from "./StaffMore";
 import {
@@ -38,6 +40,7 @@ import {
   isInProgress,
   latestAnnouncement,
   minutesUntilStart,
+  pendingClaimShiftIds,
   pendingRequestSummary,
   pickNextShift,
   todayChecklistRuns,
@@ -61,6 +64,7 @@ export interface StaffTodayHomeLabels {
   openShiftsTitle: string;
   claim: string;
   claiming: string;
+  claimPending: string;
   claimSuccess: string;
   seeAllOpen: string;
   // Pending requests
@@ -128,12 +132,13 @@ export default function StaffTodayHome({
     retry: false,
   });
   const weekStartDay = resolveWeekStartDay(settingsQuery.data?.week_start_day);
+  const venueTimeZone = settingsQuery.data?.timezone || undefined;
   // This week + next week cover the "next shift" horizon; a shift further out
   // isn't next-shift urgency. Keys match the operator builder + MyScheduleView
   // exactly so the cache is shared, not duplicated.
   const thisWeekKey = useMemo(
-    () => weekStartKey(new Date(), weekStartDay),
-    [weekStartDay],
+    () => weekStartKey(new Date(), weekStartDay, venueTimeZone),
+    [weekStartDay, venueTimeZone],
   );
   const nextWeekKey = useMemo(() => shiftWeekKey(thisWeekKey, 1), [thisWeekKey]);
   const thisWeekQueryKey = queryKeys.schedule.week(businessId, thisWeekKey);
@@ -186,6 +191,11 @@ export default function StaffTodayHome({
     void queryClient.invalidateQueries({ queryKey: openKey });
     void queryClient.invalidateQueries({ queryKey: mineKey });
   }, [queryClient, openKey, mineKey]);
+  // A decided swap or claim can hand a shift to me, or take one away.
+  const invalidateScheduleAndCoverage = useCallback(() => {
+    invalidateSchedule();
+    invalidateCoverage();
+  }, [invalidateSchedule, invalidateCoverage]);
 
   // Live-refresh the home the same way the dedicated surfaces do: a published /
   // moved shift or any coverage event changes what's shown here too.
@@ -195,15 +205,12 @@ export default function StaffTodayHome({
     onShiftAssigned: invalidateSchedule,
     onShiftUpdated: invalidateSchedule,
     onOpenShiftClaimed: invalidateCoverage,
-    onOpenShiftDecided: invalidateCoverage,
+    onOpenShiftDecided: invalidateScheduleAndCoverage,
     onSwapRequested: invalidateCoverage,
     onSwapAccepted: invalidateCoverage,
-    onSwapDecided: invalidateCoverage,
+    onSwapDecided: invalidateScheduleAndCoverage,
     // Events emitted during an SSE gap were never delivered — resync both feeds.
-    onReconnect: () => {
-      invalidateSchedule();
-      invalidateCoverage();
-    },
+    onReconnect: invalidateScheduleAndCoverage,
   });
 
   const positionsById = useMemo(() => {
@@ -252,8 +259,9 @@ export default function StaffTodayHome({
       new Intl.DateTimeFormat(intlLocale, {
         hour: "numeric",
         minute: "2-digit",
+        timeZone: venueTimeZone,
       }).format(new Date(iso)),
-    [intlLocale],
+    [intlLocale, venueTimeZone],
   );
   const formatRange = useCallback(
     (shift: Shift) => `${formatTime(shift.starts_at)} – ${formatTime(shift.ends_at)}`,
@@ -265,8 +273,9 @@ export default function StaffTodayHome({
         weekday: "long",
         month: "short",
         day: "numeric",
+        timeZone: venueTimeZone,
       }).format(new Date(iso)),
-    [intlLocale],
+    [intlLocale, venueTimeZone],
   );
 
   // The single "when" phrase for the next-shift hero: in-progress > minute
@@ -279,7 +288,7 @@ export default function StaffTodayHome({
       if (mins < 60) {
         return labels.startsInMinutes.replace("{minutes}", String(Math.max(0, mins)));
       }
-      const delta = calendarDayDelta(startMs, now);
+      const delta = calendarDayDelta(startMs, now, venueTimeZone);
       if (delta === 0) {
         return labels.startsInHours
           .replace("{hours}", String(Math.floor(mins / 60)))
@@ -290,17 +299,27 @@ export default function StaffTodayHome({
       }
       return formatDay(shift.starts_at);
     },
-    [now, labels, formatTime, formatDay],
+    [now, labels, formatTime, formatDay, venueTimeZone],
   );
 
   const scheduleLoading =
     settingsQuery.isLoading || thisWeekQuery.isLoading || nextWeekQuery.isLoading;
 
+  // Without this week there is no telling which shift is next; without next week,
+  // only that nothing is left this week.
+  const failed = (query: typeof thisWeekQuery) => query.isError && !query.data;
+  const failedWeeks = [thisWeekQuery, nextWeekQuery].filter(failed);
+  const nextShiftUnknown =
+    failed(thisWeekQuery) || (failed(nextWeekQuery) && !nextShift);
+
   const pending = pendingRequestSummary(mineQuery.data ?? null, timeOffQuery.data ?? []);
   const openShifts = openQuery.data?.open_shifts ?? [];
+  const claimedShiftIds = pendingClaimShiftIds(mineQuery.data ?? null);
   const todayRuns = todayChecklistRuns(
     runsQuery.data ?? [],
-    localDateKey(new Date(now)),
+    venueTimeZone
+      ? businessDateKey(now, venueTimeZone)
+      : localDateKey(new Date(now)),
   );
   const remainingRuns = incompleteRunCount(todayRuns);
   const announcement = latestAnnouncement(announcementsQuery.data ?? null);
@@ -315,7 +334,12 @@ export default function StaffTodayHome({
           out, take a break") sits above the fold on phones. TodayCard is already
           state-aware: clocked-out surfaces a primary "Clock in"; clocked-in shows
           the running elapsed timer with break / clock-out controls. */}
-      <TodayCard staff={staff} locale={locale} labels={clockLabels} />
+      <TodayCard
+        staff={staff}
+        locale={locale}
+        labels={clockLabels}
+        timeZone={venueTimeZone}
+      />
 
       {/* Next shift — a secondary card now. Answers "when am I next in?" but no
           longer buries the clock-in action below the fold. Always present (with a
@@ -333,6 +357,11 @@ export default function StaffTodayHome({
               <SkeletonLine width="40%" height="0.75rem" />
             </div>
           </div>
+        ) : nextShiftUnknown ? (
+          <StaffLoadError
+            onRetry={() => failedWeeks.forEach((query) => void query.refetch())}
+            retrying={failedWeeks.some((query) => query.isFetching)}
+          />
         ) : nextShift ? (
           <div className="mt-3 space-y-3">
             <div className="rounded-lg bg-brand-50 px-4 py-3">
@@ -358,7 +387,7 @@ export default function StaffTodayHome({
                   />
                   {positionName(nextShift.position_id)}
                 </span>
-                <span className="text-brand-500">· {formatDay(nextShift.starts_at)}</span>
+                <span className="text-brand-700">· {formatDay(nextShift.starts_at)}</span>
               </div>
             </div>
 
@@ -429,16 +458,22 @@ export default function StaffTodayHome({
                     {formatTime(o.ends_at)}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  color="primary"
-                  variant="flat"
-                  isLoading={claimBusyId === o.shift_id}
-                  isDisabled={claimMutation.isPending}
-                  onPress={() => claimMutation.mutate(o.shift_id)}
-                >
-                  {claimBusyId === o.shift_id ? labels.claiming : labels.claim}
-                </Button>
+                {claimedShiftIds.has(o.shift_id) ? (
+                  <Chip size="sm" variant="flat" color="warning" className="shrink-0">
+                    {labels.claimPending}
+                  </Chip>
+                ) : (
+                  <Button
+                    size="sm"
+                    color="primary"
+                    variant="flat"
+                    isLoading={claimBusyId === o.shift_id}
+                    isDisabled={claimMutation.isPending}
+                    onPress={() => claimMutation.mutate(o.shift_id)}
+                  >
+                    {claimBusyId === o.shift_id ? labels.claiming : labels.claim}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

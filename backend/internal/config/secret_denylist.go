@@ -47,6 +47,11 @@ var knownPublicSecretDigests = map[string]string{
 	// scripts/verify-backend.sh hermetic test PLUGIN_SECRET_KEY (valid 32-byte raw key).
 	"adb4d2f0c72c1f71458bad67b5b1b6b8a664737e3647545ef83d5369cfe5bd39": "hermetic test PLUGIN_SECRET_KEY",
 
+	// scripts/ci/deploy_drill_contract.test.mjs live-server fixture.
+	"7bdc25d1694ef984782a16f6f1710c1c6bc83ba7a131b515baf532bea021d011": "restore drill DB_PASSWORD",
+	"fc93cb07e1ad92898527100e58a1cf1d1e7f65e9a266a6f87f3c84feb541c7b3": "restore drill JWT_SECRET_KEY",
+	"5e689e2b01672bf33996e75d5e372ff60c536ce1599a1458e867cd8f4bef5160": "restore drill PLUGIN_SECRET_KEY",
+
 	// scripts/validate-production-config.test.mjs release fixture.
 	"128edc14c328adb8904f8d4aa111bd6a05200e400b44024f101515f73a8dece2": "release-config test DB_PASSWORD",
 	"2692f68ac2ad35074dcf7bf514afc98ee9a91d9ace9edb46adbf1838f91d6358": "release-config test JWT_SECRET_KEY",

@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Thay đổi này xung đột với trạng thái hiện tại. Làm mới và thử lại.",
+  "NETWORK_ERROR": "Không thể kết nối với máy chủ. Vui lòng kiểm tra kết nối và thử lại.",
   "SERVER_ERROR": "Đã xảy ra lỗi phía chúng tôi. Vui lòng thử lại.",
   "GENERIC_ERROR": "Đã xảy ra lỗi. Vui lòng thử lại.",
   "INVITE_EXPIRED": "Lời mời này đã hết hạn. Hãy yêu cầu lời mời mới.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Lần ghé này chưa được ghi nhận. Vui lòng kiểm tra lại sau giây lát.",
   "request_id_required": "Yêu cầu này thiếu mã định danh bắt buộc. Vui lòng thử lại.",
   "loyalty_discount_already_applied": "Hóa đơn này đã có giảm giá thành viên. Hãy hoàn tác trước khi đổi lại.",
+  "loyalty_bill_being_paid": "Hóa đơn này đang được thanh toán nên chưa thể dùng điểm. Vui lòng thử lại sau vài phút.",
   "loyalty_undo_not_owner": "Chỉ khách đã áp dụng giảm giá thành viên này mới có thể hoàn tác.",
   "loyalty_not_enabled": "Nhà hàng này không có phần thưởng thành viên.",
   "loyalty_rate_not_configured": "Nhà hàng này chưa thiết lập đổi điểm thành viên.",
   "loyalty_points_too_small": "Số điểm này không đủ để áp dụng giảm giá.",
-  "no_loyalty_discount": "Hóa đơn này không có giảm giá thành viên để hoàn tác."
+  "no_loyalty_discount": "Hóa đơn này không có giảm giá thành viên để hoàn tác.",
+  "cash_session_required": "Hãy mở két trước khi nhận tiền mặt, rồi thử lại.",
+  "payment_request_expired": "Yêu cầu thanh toán này đã hết hạn và không thể xác nhận.",
+  "image_dimensions_too_large": "Hình ảnh này có quá nhiều điểm ảnh. Hãy dùng ảnh tối đa {max_side} điểm ảnh mỗi cạnh và {max_megapixels} megapixel.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Vai trò này có những quyền mà bạn không có. Hãy nhờ chủ quán thực hiện."
 }

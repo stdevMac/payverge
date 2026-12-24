@@ -39,9 +39,7 @@ describe("CartModal promo error announcement", () => {
     (validatePromoCode as jest.Mock).mockReset();
   });
 
-  it("announces an invalid promo code and points the input at the alert", async () => {
-    (validatePromoCode as jest.Mock).mockRejectedValue(new Error("invalid"));
-
+  const renderCart = (props: { unavailableLines?: number[] } = {}) =>
     render(
       <CartModal
         isOpen
@@ -77,15 +75,45 @@ describe("CartModal promo error announcement", () => {
           default_currency: "USD",
           display_currency: "USD",
         }}
+        {...props}
       />,
     );
-
+  const applyCode = () => {
     fireEvent.click(screen.getByText("menu.promoCode"));
     fireEvent.change(
       screen.getByRole("textbox", { name: "menu.promoCodePlaceholder" }),
       { target: { value: "NOPE" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "menu.applyPromo" }));
+  };
+
+  it.each([
+    ["a lost connection", new Error("Network Error")],
+    ["a rate limit", Object.assign(new Error("busy"), { status: 429 })],
+    ["a server error", Object.assign(new Error("oops"), { status: 500 })],
+  ])("does not call the code invalid after %s", async (_name, error) => {
+    (validatePromoCode as jest.Mock).mockRejectedValue(error);
+    renderCart();
+    applyCode();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "payment.errors.generic",
+    );
+  });
+
+  it("marks only the lines that can no longer be ordered", () => {
+    const { rerender } = renderCart();
+    expect(screen.queryByText("menu.currentlyUnavailable")).toBeNull();
+    rerender(<></>);
+    renderCart({ unavailableLines: [0] });
+    expect(screen.getByText("menu.currentlyUnavailable")).toBeInTheDocument();
+  });
+
+  it("announces an invalid promo code and points the input at the alert", async () => {
+    (validatePromoCode as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("Invalid or expired code"), { status: 404 }),
+    );
+    renderCart();
+    applyCode();
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("menu.promoInvalid");

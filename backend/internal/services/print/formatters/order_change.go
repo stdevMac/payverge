@@ -7,9 +7,8 @@ import (
 )
 
 var orderChangeTemplateCompiled = template.Must(template.New("order_change").Funcs(template.FuncMap{
-	"entityName": EntityName,
-	"section":    func(l printLabels, items []KitchenLineItem) itemSection { return itemSection{l, items} },
-}).Parse(orderChangeTemplate))
+	"section": func(l printLabels, items []KitchenLineItem) itemSection { return itemSection{l, items} },
+}).Funcs(locationFuncs).Parse(orderChangeTemplate))
 
 // itemSection is the argument of the shared "items" template.
 type itemSection struct {
@@ -22,13 +21,17 @@ type itemSection struct {
 type OrderChangeTicketInput struct {
 	BusinessName string
 	TableName    string
-	BillNumber   string
-	OrderNumber  string
-	ChangedAt    string
-	Reason       string
-	Cancelled    []KitchenLineItem // stop preparing these
-	Remaining    []KitchenLineItem // still to prepare; ModifyTicket only
-	Language     string
+	CounterName  string
+	// DeliveryNumber and CustomerName are set for a delivery.
+	DeliveryNumber string
+	CustomerName   string
+	BillNumber     string
+	OrderNumber    string
+	ChangedAt      string
+	Reason         string
+	Cancelled      []KitchenLineItem // stop preparing these
+	Remaining      []KitchenLineItem // still to prepare; ModifyTicket only
+	Language       string
 }
 
 // VoidTicket renders the ticket for an order that was cancelled as a whole.
@@ -92,8 +95,9 @@ const orderChangeTemplate = `{{define "items"}}{{$l := .L}}{{range .Items}}<div 
 <div class="meta">{{.BusinessName}}</div>
 <div class="sep"></div>
 <div class="meta">{{.L.OrderNum}}{{.OrderNumber}} &middot; {{.L.Bill}} {{.BillNumber}}</div>
-<div class="meta">{{entityName .L.Table .TableName}} &middot; {{.ChangedAt}}</div>
-<div class="sep"></div>
+<div class="meta">{{with location .L .TableName .CounterName .DeliveryNumber}}{{.}} &middot; {{end}}{{.ChangedAt}}</div>
+{{if .CustomerName}}<div class="meta">{{.CustomerName}}</div>
+{{end}}<div class="sep"></div>
 {{if .Reason}}<div class="reason">{{.L.Reason}}: {{.Reason}}</div>{{end}}
 <div class="cancelled"><h2>{{.L.Cancelled}}</h2>{{template "items" (section .L .Cancelled)}}</div>
 {{if .Remaining}}<div class="sep"></div>

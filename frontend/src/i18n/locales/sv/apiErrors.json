@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Den här ändringen står i konflikt med aktuellt läge. Uppdatera och försök igen.",
+  "NETWORK_ERROR": "Det gick inte att nå servern. Kontrollera anslutningen och försök igen.",
   "SERVER_ERROR": "Något gick fel hos oss. Försök igen.",
   "GENERIC_ERROR": "Något gick fel. Försök igen.",
   "INVITE_EXPIRED": "Denna inbjudan har gått ut. Be om en ny inbjudan.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Det här besöket har inte registrerats än. Titta igen om en stund.",
   "request_id_required": "Den här begäran saknar en obligatorisk identifierare. Försök igen.",
   "loyalty_discount_already_applied": "Det finns redan en lojalitetsrabatt på den här notan. Ångra den innan du löser in igen.",
+  "loyalty_bill_being_paid": "Denna nota betalas just nu, så poäng kan inte användas än. Försök igen om några minuter.",
   "loyalty_undo_not_owner": "Bara gästen som lade till den här lojalitetsrabatten kan ångra den.",
   "loyalty_not_enabled": "Lojalitetsbelöningar finns inte på den här restaurangen.",
   "loyalty_rate_not_configured": "Inlösen av lojalitetspoäng är inte inställd på den här restaurangen än.",
   "loyalty_points_too_small": "Det räcker inte med poäng för att ge rabatt.",
-  "no_loyalty_discount": "Det finns ingen lojalitetsrabatt att ångra på den här notan."
+  "no_loyalty_discount": "Det finns ingen lojalitetsrabatt att ångra på den här notan.",
+  "cash_session_required": "Öppna kassan innan du tar emot kontanter och försök igen.",
+  "payment_request_expired": "Den här betalningsförfrågan har gått ut och kan inte bekräftas.",
+  "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Den här rollen har behörigheter som du inte har. Be ägaren att göra det."
 }

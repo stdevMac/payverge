@@ -5,6 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
@@ -49,4 +53,93 @@ func receiptEmailMoney(cents int64, currency string) string {
 		c = "USD"
 	}
 	return c + " " + money.MajorUnitString(cents, c)
+}
+
+// receiptEmailItems builds the receipt lines from bill items. Item.Price leaves
+// out paid options and bundle contents keep their full menu price, so each line
+// shows its subtotal and bundle contents are left out: the lines then add up to
+// the bill subtotal.
+func receiptEmailItems(items []database.BillItem, currency string) []map[string]interface{} {
+	lines := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		if money.IsInformationalBillLine(item.ItemType) {
+			continue
+		}
+		lines = append(lines, map[string]interface{}{
+			"name":       item.Name,
+			"quantity":   item.Quantity,
+			"line_total": receiptEmailMoney(receiptLineCents(item), currency),
+		})
+	}
+	return lines
+}
+
+func receiptLineCents(item database.BillItem) int64 {
+	if lineCents := money.CentsFromMajor(item.Subtotal); lineCents != 0 {
+		return lineCents
+	}
+	// Old rows may not carry a subtotal.
+	options := make([]money.OptionSurcharge, len(item.Options))
+	for i, option := range item.Options {
+		options[i].PriceChange = option.PriceChange
+	}
+	return money.LineSubtotalCents(item.ItemType, item.Price, item.Quantity, options, item.Subtotal)
+}
+
+// receiptEmailRows builds every row of the receipt and its total: the items,
+// then each charge that is not zero (see SendPaymentReceiptEmail), so that the
+// rows add up to the total. The tip is paid on top of the bill total, so it is
+// part of both. bill needs all its amounts.
+func receiptEmailRows(db *gorm.DB, bill *database.Bill, items []database.BillItem, currency string) ([]map[string]interface{}, string) {
+	rows := receiptEmailItems(items, currency)
+	add := func(charge string, cents int64) {
+		if cents != 0 {
+			rows = append(rows, map[string]interface{}{"charge": charge, "amount": receiptEmailMoney(cents, currency)})
+		}
+	}
+	var subtotal int64
+	if len(rows) == 0 {
+		subtotal = bill.Subtotal
+		add("subtotal", subtotal)
+	}
+	for _, item := range items {
+		if !money.IsInformationalBillLine(item.ItemType) {
+			subtotal += receiptLineCents(item)
+		}
+	}
+	gross := subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	net := database.NetBillTotalCents(gross, bill.LoyaltyDiscountCents)
+	add("tax", bill.TaxAmount)
+	add("service_fee", bill.ServiceFeeAmount)
+
+	// The bill has no field for the delivery fee and the driver tip: they are only
+	// in its total.
+	rest := bill.TotalAmount - net
+	if rest > 0 && db != nil {
+		var deliveries []database.DeliveryOrder
+		if err := db.Select("id", "status", "delivery_fee", "driver_tip").
+			Where("bill_id = ?", bill.ID).Order("id").Find(&deliveries).Error; err != nil {
+			logger.Logger.Warnf("Receipt of bill %d: failed to load delivery charges: %v", bill.ID, err)
+		}
+		fee, tip := database.SplitDeliveryCharges(bill, deliveries)
+		rest -= fee + tip
+		add("delivery_fee", fee)
+		add("driver_tip", tip)
+	}
+	add("other", rest)
+	add("loyalty_discount", net-gross)
+	add("tip", bill.TipAmount)
+	return rows, receiptEmailMoney(bill.TotalAmount+bill.TipAmount, currency)
+}
+
+// receiptPaymentTime is when the bill was paid, for a receipt that is asked for
+// later.
+func receiptPaymentTime(bill *database.Bill) time.Time {
+	switch {
+	case bill.SettledAt != nil:
+		return *bill.SettledAt
+	case bill.ClosedAt != nil:
+		return *bill.ClosedAt
+	}
+	return time.Now()
 }

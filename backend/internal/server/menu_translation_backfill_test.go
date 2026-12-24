@@ -2,6 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -170,4 +174,83 @@ func TestTranslateBusinessMenuForLanguages_DisabledServiceErrors(t *testing.T) {
 		TranslateBusinessMenuForLanguages(business.ID, []string{"es"}),
 		"translation service is not enabled",
 	)
+}
+
+// stubFailingTranslate makes the provider reject every text for which fail
+// returns true and counts the calls.
+func stubFailingTranslate(t *testing.T, fail func(text string) bool) *atomic.Int64 {
+	t.Helper()
+	installGoogleTranslateStub(t)
+	working := http.DefaultTransport
+	var calls atomic.Int64
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		var payload struct{ Q string }
+		if err := json.NewDecoder(body).Decode(&payload); err != nil {
+			return nil, err
+		}
+		if fail(payload.Q) {
+			return nil, errors.New("provider says no")
+		}
+		return working.RoundTrip(req)
+	})
+	return &calls
+}
+
+func TestTranslateBusinessMenuForLanguages_ReportsPartialFailure(t *testing.T) {
+	setupTranslationHandlerTestDB(t)
+	resetTranslationJobs()
+	configureBatchTranslationService(t, "test-api-key")
+	business := seedBackfillMenu(t)
+	stubFailingTranslate(t, func(text string) bool { return text == "Soup" })
+
+	err := TranslateBusinessMenuForLanguages(business.ID, []string{"es"})
+	require.ErrorIs(t, err, errMenuTranslationIncomplete)
+
+	// What did work stays saved.
+	var saved []string
+	require.NoError(t, database.GetDB().Model(&database.Translation{}).
+		Where("business_id = ? AND language_code = ?", business.ID, "es").
+		Pluck("original_text", &saved).Error)
+	assert.ElementsMatch(t, []string{"Starters", "Begin here", "Warm bowl"}, saved)
+}
+
+func TestTranslateBusinessMenuForLanguages_StopsWhenNothingWorks(t *testing.T) {
+	setupTranslationHandlerTestDB(t)
+	resetTranslationJobs()
+	configureBatchTranslationService(t, "test-api-key")
+	business := seedBackfillMenu(t)
+
+	items := make([]database.MenuItem, 40)
+	for i := range items {
+		items[i] = database.MenuItem{ID: "i", Name: "Dish " + strings.Repeat("x", i+1), IsAvailable: true}
+	}
+	payload, err := json.Marshal([]database.MenuCategory{{ID: "cat-0", Name: "Mains", Items: items}})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(&database.Menu{}).
+		Where("business_id = ?", business.ID).Update("categories", string(payload)).Error)
+	calls := stubFailingTranslate(t, func(string) bool { return true })
+
+	require.ErrorIs(t, TranslateBusinessMenuForLanguages(business.ID, []string{"es"}), errMenuTranslationIncomplete)
+	assert.EqualValues(t, 5, calls.Load(), "a rejected key must not be retried for every dish")
+}
+
+// A venue that never saved its languages has no default row: the language on
+// the business is the one the menu is written in.
+func TestTranslateBusinessMenuForLanguages_NeverTargetsTheMenusOwnLanguage(t *testing.T) {
+	setupTranslationHandlerTestDB(t)
+	resetTranslationJobs()
+	configureBatchTranslationService(t, "test-api-key")
+	business := seedBackfillMenu(t)
+	require.NoError(t, database.GetDB().Where("business_id = ?", business.ID).
+		Delete(&database.BusinessLanguage{}).Error)
+	require.NoError(t, database.GetDB().Model(business).Update("default_language", "es").Error)
+	calls := stubFailingTranslate(t, func(string) bool { return false })
+
+	require.NoError(t, TranslateBusinessMenuForLanguages(business.ID, []string{"ES", "es"}))
+	assert.Zero(t, calls.Load())
 }

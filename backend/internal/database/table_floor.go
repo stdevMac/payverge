@@ -17,19 +17,20 @@ import (
 // Live View can show restaurant-operator copy (seat / clear / transfer / merge)
 // without parsing free-form error strings.
 var (
-	ErrFloorTableNotFound       = errors.New("table not found")
-	ErrFloorTableInactive       = errors.New("table is inactive")
-	ErrFloorTableOccupied       = errors.New("table already has an open check")
-	ErrFloorNoActiveBill        = errors.New("table has no open check")
-	ErrFloorSettleRequired      = errors.New("settle the open check before clearing")
-	ErrFloorTargetOccupied      = errors.New("target table already has an open check")
-	ErrFloorTargetSame          = errors.New("source and target tables must differ")
-	ErrFloorBusinessMismatch    = errors.New("table does not belong to this business")
-	ErrFloorMergePaymentsBlock  = errors.New("cannot merge checks that already have payments")
-	ErrFloorBillNotTransferable = errors.New("only open or partial checks can be moved")
-	ErrFloorLiveKitchenTickets  = errors.New("table still has live kitchen tickets")
-	ErrFloorPendingOrders       = errors.New("table still has guest orders awaiting approval")
-	ErrFloorMergeLoyaltyBlock   = errors.New("cannot merge: both checks carry a loyalty discount that cannot be returned")
+	ErrFloorTableNotFound        = errors.New("table not found")
+	ErrFloorTableInactive        = errors.New("table is inactive")
+	ErrFloorTableOccupied        = errors.New("table already has an open check")
+	ErrFloorNoActiveBill         = errors.New("table has no open check")
+	ErrFloorSettleRequired       = errors.New("settle the open check before clearing")
+	ErrFloorTargetOccupied       = errors.New("target table already has an open check")
+	ErrFloorTargetSame           = errors.New("source and target tables must differ")
+	ErrFloorBusinessMismatch     = errors.New("table does not belong to this business")
+	ErrFloorMergePaymentsBlock   = errors.New("cannot merge checks that already have payments")
+	ErrFloorBillNotTransferable  = errors.New("only open or partial checks can be moved")
+	ErrFloorLiveKitchenTickets   = errors.New("table still has live kitchen tickets")
+	ErrFloorPendingOrders        = errors.New("table still has guest orders awaiting approval")
+	ErrFloorMergePaymentOnItsWay = errors.New("a guest is paying this check right now")
+	ErrFloorMergeLoyaltyBlock    = errors.New("cannot merge: both checks carry a loyalty discount that cannot be returned")
 )
 
 // SeatWalkInInput opens an empty walk-in check on a free table.
@@ -408,6 +409,15 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		if srcBill.Status != BillStatusOpen || tgtBill.Status != BillStatusOpen {
 			return ErrFloorMergePaymentsBlock
 		}
+		// A USDC transfer is tied to the bill it was quoted for and cannot be
+		// taken back, so it would reach a voided check.
+		paying, err := CryptoQuotePaymentInProgressTx(tx, srcBill.ID, nil, time.Now())
+		if err != nil {
+			return err
+		}
+		if paying {
+			return ErrFloorMergePaymentOnItsWay
+		}
 
 		// Waiting orders from 1.0.3 are recognised by what their own bill
 		// holds, so link them before the two are mixed.
@@ -453,6 +463,9 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			}
 			usedIDs[movedItem.ID] = struct{}{}
 			movedItem.BillID = tgtBill.ID
+			if movedItem.OrderID == nil && movedItem.DiscountGroup == "" {
+				movedItem.DiscountGroup = fmt.Sprintf("bill:%d", srcBill.ID)
+			}
 			merged = append(merged, movedItem)
 		}
 		// Free the source rows' primary keys before the target rewrites its
@@ -464,6 +477,16 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		var business Business
 		if err := tx.First(&business, input.BusinessID).Error; err != nil {
 			return err
+		}
+
+		// A delivery made from either check stays charged on the merged one.
+		var deliveryCharges int64
+		for _, bill := range []*Bill{srcBill, tgtBill} {
+			charges, err := BillDeliveryChargesTx(tx, bill)
+			if err != nil {
+				return err
+			}
+			deliveryCharges += charges
 		}
 
 		// Source redemption moves onto a clear target; otherwise the points go back.
@@ -498,6 +521,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		}
 
 		applyBillTotals(tgtBill, merged, &business)
+		tgtBill.TotalAmount += deliveryCharges
 
 		if err := updateBillTx(tx, tgtBill, merged); err != nil {
 			return err
@@ -509,6 +533,13 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 				"loyalty_redeemed_by_customer_id": tgtBill.LoyaltyRedeemedByCustomerID,
 			}).Error; err != nil {
 				return err
+			}
+		}
+
+		customer, customerDetails := mergedBillCustomer(srcBill, tgtBill)
+		if len(customer) > 0 {
+			if err := tx.Model(&Bill{}).Where("id = ?", tgtBill.ID).Updates(customer).Error; err != nil {
+				return fmt.Errorf("failed to move the guest onto the merged check: %w", err)
 			}
 		}
 
@@ -526,6 +557,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			"loyalty_discount_cents":          int64(0),
 			"loyalty_points_redeemed":         0,
 			"loyalty_redeemed_by_customer_id": nil,
+			"crm_customer_id":                 nil,
 			"closed_at":                       &now,
 			"updated_at":                      now,
 		}).Error; err != nil {
@@ -546,6 +578,13 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		if ordersMoved.Error != nil {
 			return fmt.Errorf("failed to move orders onto the merged check: %w", ordersMoved.Error)
 		}
+		// So does the delivery of one of those orders: its fee is charged there,
+		// and paying that check is what releases it.
+		if err := tx.Model(&DeliveryOrder{}).
+			Where("bill_id = ?", srcBill.ID).
+			Updates(map[string]interface{}{"bill_id": tgtBill.ID, "updated_at": now}).Error; err != nil {
+			return fmt.Errorf("failed to move deliveries onto the merged check: %w", err)
+		}
 
 		targetDetails := map[string]interface{}{
 			"source":            "live_view_merge",
@@ -553,6 +592,9 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			"merged_from_table": source.ID,
 			"items_moved":       len(srcItems),
 			"orders_moved":      ordersMoved.RowsAffected,
+		}
+		for key, value := range customerDetails {
+			targetDetails[key] = value
 		}
 		if loyaltyMoved {
 			targetDetails["loyalty_moved"] = true
@@ -602,6 +644,62 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		return nil
 	})
 	return targetBill, sourceBill, err
+}
+
+// mergedBillCustomer returns the target columns that take over the source
+// check's rewards member and invoice identity, and what to note in the history.
+// Each moves only onto a target that has none. The identity moves as one set,
+// with the guest session that entered it, so two identities never mix and a
+// guest's entry does not pass for one made by staff.
+func mergedBillCustomer(source, target *Bill) (columns, details map[string]interface{}) {
+	columns = map[string]interface{}{}
+	details = map[string]interface{}{}
+	if source.CRMCustomerID != nil {
+		switch {
+		case target.CRMCustomerID == nil:
+			columns["crm_customer_id"] = *source.CRMCustomerID
+			details["member_moved"] = true
+		case *target.CRMCustomerID != *source.CRMCustomerID:
+			details["member_not_moved"] = *source.CRMCustomerID
+		}
+	}
+
+	identity := func(b *Bill) map[string]*string {
+		return map[string]*string{
+			"fiscal_customer_doc_type":      b.FiscalCustomerDocType,
+			"fiscal_customer_doc_number":    b.FiscalCustomerDocNumber,
+			"fiscal_customer_tax_condition": b.FiscalCustomerTaxCondition,
+			"fiscal_customer_name":          b.FiscalCustomerName,
+			"fiscal_customer_email":         b.FiscalCustomerEmail,
+			"fiscal_customer_guest_session": b.FiscalCustomerGuestSession,
+		}
+	}
+	text := func(v *string) string {
+		if v == nil {
+			return ""
+		}
+		return strings.TrimSpace(*v)
+	}
+	sourceSet, targetSet, differ := false, false, false
+	sourceIdentity, targetIdentity := identity(source), identity(target)
+	for column, value := range sourceIdentity {
+		if column == "fiscal_customer_guest_session" {
+			continue
+		}
+		sourceSet = sourceSet || text(value) != ""
+		targetSet = targetSet || text(targetIdentity[column]) != ""
+		differ = differ || text(value) != text(targetIdentity[column])
+	}
+	switch {
+	case sourceSet && !targetSet:
+		for column, value := range sourceIdentity {
+			columns[column] = value
+		}
+		details["invoice_details_moved"] = true
+	case sourceSet && differ:
+		details["invoice_details_not_moved"] = true
+	}
+	return columns, details
 }
 
 func transferBillTx(tx *gorm.DB, bill *Bill, fromTableID, toTableID uint, actor string) (*Bill, error) {

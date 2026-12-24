@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -525,12 +526,13 @@ func GenerateMarketingCaption(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_marketing_caption"})
 		return
 	}
-	if !marketingCaptionSubjectOnMenu(business, req.ItemName) {
+	scheduledOffers := marketingScheduledOffers(business, req.Play)
+	if !marketingCaptionSubjectOnMenu(business, req.ItemName, scheduledOffers) {
 		log.Printf("GenerateMarketingCaption: subject %q is not on business %s menu", req.ItemName, business.BusinessId)
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
-	if marketingCaptionTargetUnsellable(business, req) {
+	if marketingCaptionTargetUnsellable(business, req, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -591,10 +593,10 @@ func GenerateMarketingCaption(c *gin.Context) {
 
 	if cached, ok := globalMarketingCaptionCache.get(cacheKey); ok {
 		cached = services.StripDemoMarketingBranding(cached)
-		if !marketingCaptionTextUnsellable(business, cached) {
+		if !marketingCaptionTextUnsellable(business, cached, scheduledOffers) {
 			if cleaned, safe := services.SanitizeMarketingCaptionClaims(cached, claimFacts); safe {
 				cleaned = services.StripDemoMarketingBranding(cleaned)
-				if cleaned != "" && !marketingCaptionTextUnsellable(business, cleaned) {
+				if cleaned != "" && !marketingCaptionTextUnsellable(business, cleaned, scheduledOffers) {
 					c.JSON(http.StatusOK, gin.H{"caption": cleaned, "cached": true})
 					return
 				}
@@ -646,7 +648,7 @@ func GenerateMarketingCaption(c *gin.Context) {
 		})
 		return
 	}
-	if marketingCaptionTextUnsellable(business, caption) {
+	if marketingCaptionTextUnsellable(business, caption, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -678,7 +680,7 @@ func GenerateMarketingCaption(c *gin.Context) {
 		})
 		return
 	}
-	if marketingCaptionTextUnsellable(business, cleaned) {
+	if marketingCaptionTextUnsellable(business, cleaned, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -694,13 +696,31 @@ func refuseUnsellableMarketingCaption(c *gin.Context) {
 	})
 }
 
-func marketingCaptionTargetUnsellable(business *database.Business, req marketingCaptionRequest) bool {
+// marketingScheduledOffers returns the offers a happy-hour caption may name.
+// That idea advertises the offer of the next quiet window, so it is usually not
+// running at this minute, and the menu snapshot holds only offers that are.
+func marketingScheduledOffers(business *database.Business, play string) []database.Offer {
+	if business == nil || strings.TrimSpace(play) != string(marketing.PlayHappyHour) {
+		return nil
+	}
+	offers, err := database.GetOffersByBusinessID(business.ID)
+	if err != nil {
+		log.Printf("marketingScheduledOffers: offers for business %d: %v", business.ID, err)
+		return nil
+	}
+	now := database.ScheduleNow()
+	return slices.DeleteFunc(services.AutoApplyOffers(offers), func(o database.Offer) bool {
+		return !o.IsActive || (o.EndDate != nil && o.EndDate.Before(now))
+	})
+}
+
+func marketingCaptionTargetUnsellable(business *database.Business, req marketingCaptionRequest, scheduled []database.Offer) bool {
 	hidden, categories, bundles, offers := loadMarketingUnsellableCatalog(business)
 	if len(hidden) == 0 {
 		return false
 	}
 	haystack := strings.Join([]string{req.ItemName, req.Angle, req.WhyData}, "\n")
-	return marketingHaystackHitsUnsellable(haystack, hidden, categories, bundles, offers)
+	return marketingHaystackHitsUnsellable(haystack, hidden, categories, bundles, slices.Concat(offers, scheduled))
 }
 
 // marketingCaptionSubjectOnMenu reports whether the caption subject names
@@ -713,7 +733,7 @@ func marketingCaptionTargetUnsellable(business *database.Business, req marketing
 // the venue's own name: resolveCaptionSubject falls back to business.name when
 // a play has no dish target (win_back with no hero item, happy_hour with no
 // live offer).
-func marketingCaptionSubjectOnMenu(business *database.Business, subject string) bool {
+func marketingCaptionSubjectOnMenu(business *database.Business, subject string, scheduled []database.Offer) bool {
 	if business == nil {
 		return false
 	}
@@ -756,7 +776,7 @@ func marketingCaptionSubjectOnMenu(business *database.Business, subject string) 
 			return true
 		}
 	}
-	for _, offer := range offers {
+	for _, offer := range slices.Concat(offers, scheduled) {
 		if match(offer.Name) {
 			return true
 		}
@@ -786,12 +806,12 @@ func marketingCaptionSubjectMatches(subjectKey, candidate string) bool {
 		strings.HasPrefix(key, subjectKey)
 }
 
-func marketingCaptionTextUnsellable(business *database.Business, caption string) bool {
+func marketingCaptionTextUnsellable(business *database.Business, caption string, scheduled []database.Offer) bool {
 	hidden, categories, bundles, offers := loadMarketingUnsellableCatalog(business)
 	if len(hidden) == 0 {
 		return false
 	}
-	return marketingHaystackHitsUnsellable(caption, hidden, categories, bundles, offers)
+	return marketingHaystackHitsUnsellable(caption, hidden, categories, bundles, slices.Concat(offers, scheduled))
 }
 
 // loadMarketingUnsellableCatalog is the item-level 86 set for public captions.
@@ -837,40 +857,120 @@ func marketingHaystackHitsUnsellable(
 	bundles []database.Bundle,
 	offers []database.Offer,
 ) bool {
-	haystack = strings.TrimSpace(haystack)
+	haystack = norm.NFC.String(strings.TrimSpace(haystack))
 	if haystack == "" || len(hidden) == 0 {
 		return false
 	}
+	var itemNames, bundleNames, offerNames []string
+	var blockedItems, blockedBundles, blockedOffers []string
+	text := marketingUnsellableText{full: haystack}
 	for _, category := range categories {
 		for _, item := range category.Items {
+			itemNames = append(itemNames, item.Name)
 			id := strings.TrimSpace(item.ID)
 			if !hidden[id] {
+				text.addSellable(item.Name)
 				continue
 			}
-			if marketingNameMentioned(haystack, item.Name) || marketingNameMentioned(haystack, id) {
+			if marketingLineIs(haystack, id) {
 				return true
 			}
+			blockedItems = append(blockedItems, item.Name)
 		}
 	}
 	for _, bundle := range bundles {
+		bundleNames = append(bundleNames, bundle.Name)
 		if len(filterBundlesByHiddenItems([]database.Bundle{bundle}, hidden)) != 0 {
+			text.addSellable(bundle.Name)
 			continue
 		}
-		if marketingNameMentioned(haystack, bundle.Name) ||
-			marketingNameMentioned(haystack, fmt.Sprintf("%d", bundle.ID)) {
+		if marketingLineIs(haystack, fmt.Sprintf("%d", bundle.ID)) {
+			return true
+		}
+		blockedBundles = append(blockedBundles, bundle.Name)
+	}
+	for _, offer := range offers {
+		offerNames = append(offerNames, offer.Name)
+		if offerTargetsHiddenMenuItem(offer, hidden) {
+			blockedOffers = append(blockedOffers, offer.Name)
+		}
+	}
+	for _, name := range blockedItems {
+		if text.mentions(name, itemNames) {
 			return true
 		}
 	}
-	for _, offer := range offers {
-		name := strings.TrimSpace(offer.Name)
-		if name == "" || !marketingNameMentioned(haystack, name) {
-			continue
+	for _, name := range blockedBundles {
+		if text.mentions(name, itemNames, bundleNames) {
+			return true
 		}
-		if offerTargetsHiddenMenuItem(offer, hidden) {
+	}
+	for _, name := range blockedOffers {
+		if text.mentions(name, itemNames, offerNames) {
 			return true
 		}
 	}
 	return false
+}
+
+// marketingUnsellableText is a caption (or caption request) with the names of
+// dishes and bundles on sale that it mentions. Those names are never a mention
+// of a sold-out dish that shares words with them.
+type marketingUnsellableText struct {
+	full     string
+	sellable []string
+}
+
+func (t *marketingUnsellableText) addSellable(name string) {
+	name = norm.NFC.String(strings.TrimSpace(name))
+	if key := marketingFoldedAlnum(name); key != "" && strings.Contains(marketingFoldedAlnum(t.full), key) {
+		t.sellable = append(t.sellable, name)
+	}
+}
+
+// without blanks the sellable names that keep accepts, longest first.
+func (t *marketingUnsellableText) without(keep func(key string) bool) string {
+	names := slices.Clone(t.sellable)
+	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
+	text := t.full
+	for _, name := range names {
+		if !keep(marketingFoldedAlnum(name)) {
+			continue
+		}
+		re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(name) + `($|[^\p{L}\p{N}])`)
+		// The 0 keeps the words on both sides from reading as one name. Two
+		// passes, because names in a row share the separator between them.
+		for range 2 {
+			text = re.ReplaceAllString(text, "${1}0${2}")
+		}
+	}
+	return text
+}
+
+// mentions reports whether the text names the sold-out dish, bundle or offer.
+// catalogs are the names among which its first word must be unique to count.
+func (t *marketingUnsellableText) mentions(name string, catalogs ...[]string) bool {
+	key := marketingFoldedAlnum(name)
+	if key == "" {
+		return false
+	}
+	// "Caesar Salad" is not mentioned by "Chicken Caesar Salad" when that is on sale.
+	longer := t.without(func(k string) bool { return k != key && strings.Contains(k, key) })
+	if strings.Contains(marketingFoldedAlnum(longer), key) {
+		return true
+	}
+	rest := t.without(func(k string) bool { return k != key })
+	if marketingShortNameMentioned(rest, name) {
+		return true
+	}
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool {
+		return r == '\n' || r == ',' || r == ';'
+	}) {
+		if marketingShortNameMentioned(part, name) {
+			return true
+		}
+	}
+	return marketingFirstWordMentioned(rest, name, catalogs)
 }
 
 func offerTargetsHiddenMenuItem(offer database.Offer, hidden map[string]bool) bool {
@@ -911,49 +1011,34 @@ func marketingFoldedAlnum(s string) string {
 	return b.String()
 }
 
-func marketingNameMentioned(haystack, name string) bool {
-	name = strings.TrimSpace(name)
-	haystack = strings.TrimSpace(haystack)
-	if name == "" || haystack == "" {
+// marketingLineIs reports whether one line of the text is exactly this id.
+func marketingLineIs(text, id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
 		return false
 	}
-	if marketingNameMentionedOne(haystack, name) {
-		return true
-	}
-	for _, part := range strings.FieldsFunc(haystack, func(r rune) bool {
-		return r == '\n' || r == ',' || r == ';'
-	}) {
-		if marketingNameMentionedOne(part, name) {
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.EqualFold(strings.TrimSpace(line), id) {
 			return true
 		}
 	}
 	return false
 }
 
-func marketingNameMentionedOne(haystack, name string) bool {
-	haystack = strings.TrimSpace(haystack)
-	name = strings.TrimSpace(name)
-	if name == "" || haystack == "" {
-		return false
-	}
-	if strings.EqualFold(haystack, name) {
-		return true
-	}
-	foldedHay := marketingFoldedAlnum(haystack)
-	foldedName := marketingFoldedAlnum(name)
-	if foldedHay == "" || foldedName == "" {
-		return false
-	}
-	if foldedHay == foldedName || strings.Contains(foldedHay, foldedName) {
-		return true
-	}
-	// "Date Night" refers to "Date Night for Two".
-	if utf8.RuneCountInString(name) >= 8 &&
-		utf8.RuneCountInString(haystack) >= 8 &&
-		(strings.HasPrefix(foldedName, foldedHay) || strings.Contains(foldedName, foldedHay)) {
-		return true
-	}
-	fields := strings.Fields(name)
+// marketingShortNameMentioned: "Date Night" refers to "Date Night for Two".
+func marketingShortNameMentioned(text, name string) bool {
+	text = strings.TrimSpace(text)
+	key := marketingFoldedAlnum(text)
+	return key != "" &&
+		utf8.RuneCountInString(strings.TrimSpace(name)) >= 8 &&
+		utf8.RuneCountInString(text) >= 8 &&
+		strings.Contains(marketingFoldedAlnum(name), key)
+}
+
+// marketingFirstWordMentioned: "steak" refers to "Steak Plate", unless another
+// name in the catalogs has that word too.
+func marketingFirstWordMentioned(text, name string, catalogs [][]string) bool {
+	fields := strings.Fields(norm.NFC.String(name))
 	if len(fields) == 0 {
 		return false
 	}
@@ -962,7 +1047,18 @@ func marketingNameMentionedOne(haystack, name string) bool {
 		return false
 	}
 	pattern := regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_#])` + regexp.QuoteMeta(token) + `(?:$|[^\p{L}\p{N}_])`)
-	return pattern.MatchString(haystack)
+	if !pattern.MatchString(text) {
+		return false
+	}
+	key := marketingFoldedAlnum(name)
+	for _, names := range catalogs {
+		for _, other := range names {
+			if marketingFoldedAlnum(other) != key && pattern.MatchString(norm.NFC.String(other)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // loadMarketingClaimFacts builds the ground-truth snapshot used by the
@@ -1128,6 +1224,9 @@ func marketingSocialHandle(raw string) string {
 			return ""
 		}
 		value = decoded
+		if strings.HasSuffix(strings.ToLower(parsed.Hostname()), "facebook.com") && facebookNonHandles[strings.ToLower(value)] {
+			return ""
+		}
 	} else if strings.Contains(value, "/") {
 		return ""
 	}
@@ -1139,6 +1238,17 @@ func marketingSocialHandle(raw string) string {
 }
 
 var marketingSocialHandlePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,30}$`)
+
+// facebookNonHandles are the first path segments of Facebook pages that have no
+// vanity name. Keep in step with useSuggestionCaptions.ts.
+var facebookNonHandles = map[string]bool{
+	"profile.php": true,
+	"people":      true,
+	"p":           true,
+	"pages":       true,
+	"groups":      true,
+	"share":       true,
+}
 
 func isRecognizedMarketingSocialHost(host string) bool {
 	switch strings.ToLower(strings.TrimSpace(host)) {

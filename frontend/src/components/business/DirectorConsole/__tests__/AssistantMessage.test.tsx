@@ -208,6 +208,10 @@ describe("L4-15 — regenerate is offered only on the trailing assistant turn", 
     expect(screen.queryByLabelText(regenerateLabel)).not.toBeInTheDocument();
     // The rest of the action row survives.
     expect(screen.getByLabelText("directorConsole.actions.copy")).toBeInTheDocument();
+    // The row is also shown on touch screens, where nothing hovers.
+    expect(
+      screen.getByLabelText("directorConsole.actions.copy").parentElement,
+    ).toHaveClass("[@media(hover:none)]:opacity-100");
   });
 
   it("hides the regenerate affordance on a non-trailing plain-content message", () => {

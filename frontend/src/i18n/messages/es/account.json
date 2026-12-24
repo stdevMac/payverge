@@ -31,7 +31,7 @@
       },
       "reports": {
         "label": "Informes y analíticas",
-        "description": "Resúmenes de rendimiento diarios y periódicos."
+        "description": "El correo diario con el resumen de cada uno de tus negocios."
       }
     }
   },
@@ -65,6 +65,7 @@
     "modalConfirm": "Eliminar mi cuenta",
     "modalConfirming": "Programando eliminación…",
     "modalError": "La eliminación falló. Asegúrate de que la confirmación coincida e intenta de nuevo.",
+    "modalLastAdminError": "Eres el único administrador de este servidor. Crea otro administrador primero y luego elimina esta cuenta.",
     "modalSuccess": "Cuenta desactivada. Tus datos personales se borrarán en 30 días. Cerrando sesión…"
   }
 }

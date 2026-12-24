@@ -13,14 +13,18 @@
         <td style="padding:6px 0; color:#6b6b6b;">Fecha</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_date }}</td>
     </tr>
+    {{ if .payment_method }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">Método de pago</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_method }}</td>
     </tr>
+    {{ end }}
+    {{ if .transaction_id }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">ID de transacción</td>
         <td style="padding:6px 0; text-align:right;">{{ .transaction_id }}</td>
     </tr>
+    {{ end }}
 </table>
 
 <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0; font-size:15px;">
@@ -35,6 +39,13 @@
     {{ else }}
     <tr>
         <td style="padding:8px 0; color:#6b6b6b;" colspan="3">Sin artículos</td>
+    </tr>
+    {{ end }}
+    {{ range .charges }}
+    <tr>
+        <td style="padding:8px 0; color:#6b6b6b;">{{ if eq .charge "subtotal" }}Subtotal{{ else if eq .charge "tax" }}Impuestos{{ else if eq .charge "service_fee" }}Cargo por servicio{{ else if eq .charge "delivery_fee" }}Costo de envío{{ else if eq .charge "driver_tip" }}Propina del repartidor{{ else if eq .charge "loyalty_discount" }}Descuento de fidelidad{{ else if eq .charge "other" }}Otros cargos{{ else if eq .charge "tip" }}Propina{{ end }}</td>
+        <td style="padding:8px 0;"></td>
+        <td style="padding:8px 0; text-align:right;">{{ .amount }}</td>
     </tr>
     {{ end }}
     <tr>

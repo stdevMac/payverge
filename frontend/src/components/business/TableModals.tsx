@@ -64,7 +64,7 @@ export default function TableModals({
   return (
     <>
       {/* Create Table Modal */}
-      <Modal isOpen={isCreateOpen} onOpenChange={onCreateOpenChange}>
+      <Modal scrollBehavior="inside" isOpen={isCreateOpen} onOpenChange={onCreateOpenChange}>
         <ModalContent>
           {(onClose) => (
             <>

@@ -33,7 +33,8 @@
   "row": {
     "swap": "Trade request",
     "giveup": "Hand-back request",
-    "claim": "Open-shift pickup"
+    "claim": "Open-shift pickup",
+    "covering": "Trade you accepted"
   },
   "empty": {
     "openTitle": "No open shifts to pick up",

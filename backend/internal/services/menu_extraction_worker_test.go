@@ -289,6 +289,38 @@ func TestMenuExtractionWorker_RetriesOnlyWhatCanRecoverInTime(t *testing.T) {
 	}
 }
 
+// The same pages are cut at the same place, so a second call only costs money.
+func TestMenuExtractionWorker_CutOutputIsNotRetried(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text, finish, wantCode string
+		wantRetry              bool
+	}{
+		"cut":             {`{"restaurantName":"R","categories":[{"name":"Pla`, "length", MenuExtractionErrTooLarge, false},
+		"cut, no text":    {"", "length", MenuExtractionErrTooLarge, false},
+		"broken, not cut": {`{"restaurantName":`, "stop", MenuExtractionErrProvider, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupExtractionWorkerDB(t)
+			job := seedWorkerJob(t, database.ExtractionStatusUploading)
+			provider := &countingExtractionProvider{resp: &llm.Response{Text: tc.text, FinishReason: tc.finish}}
+			w := NewMenuExtractionWorker(NewMenuAIService(provider, llm.ModelConfig{Menu: "m", Image: "i"}),
+				func([]database.MenuExtractionImage) ([]MenuExtractionInput, error) {
+					return []MenuExtractionInput{{Name: "p", MIMEType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}}, nil
+				},
+				func([]database.MenuExtractionImage) {},
+			)
+			w.ProcessOne(context.Background(), job.ID)
+
+			reloaded, err := database.GetExtractionJobByID(job.ID)
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), provider.calls.Load())
+			assert.Equal(t, database.ExtractionStatusFailed, reloaded.Status)
+			assert.Equal(t, tc.wantCode, reloaded.ErrorMessage)
+			assert.Equal(t, tc.wantRetry, reloaded.NextAttemptAt != nil)
+		})
+	}
+}
+
 func TestListMenuExtractionJobs_SkipsExhaustedAndAbandoned(t *testing.T) {
 	setupExtractionWorkerDB(t)
 	now := time.Now().UTC()

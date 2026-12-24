@@ -105,7 +105,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
       {/* Success Animation */}
       {isAnimating && (
         <div className="absolute inset-0 bg-emerald-500/10 flex items-center justify-center z-20">
-          <div className="bg-emerald-600 text-white px-3 py-1.5 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
+          <div className="bg-emerald-700 text-white px-3 py-1.5 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
             <Check className="w-4 h-4" />
             <span className="text-sm font-medium">
               {t("menu.itemAdded", { quantity })}

@@ -8,10 +8,22 @@
  * to guest translation keys instead.
  */
 
-type TranslateFn = (key: string) => unknown;
+type TranslateFn = (
+  key: string,
+  params?: Record<string, string | number>,
+) => unknown;
 
-/** Backend error-message patterns → guest translation keys. */
+/** Backend error-message patterns → guest translation keys. A group is {name}. */
 const BACKEND_ERROR_KEYS: Array<[RegExp, string]> = [
+  // First: the dish name in it may contain any word matched below.
+  [
+    /^(?:menu item|bundle) .*(?:unavailable|not found)/i,
+    "menu.orderErrorItemUnavailableGeneric",
+  ],
+  [
+    /^not enough of menu item '(.+)' left/i,
+    "menu.orderErrorInsufficientStockNamed",
+  ],
   [/email is required/i, "businessPage.guestDelivery.emailRequired"],
   [/capacity/i, "businessPage.deliveryQuote.capacityFull"],
   [/outside.*delivery area|zone/i, "businessPage.deliveryQuote.outsideArea"],
@@ -29,7 +41,8 @@ export function localizeBackendError(
   fallbackKey = "businessPage.checkout.errorFallback",
 ): string {
   for (const [pattern, key] of BACKEND_ERROR_KEYS) {
-    if (pattern.test(message)) return t(key) as string;
+    const match = pattern.exec(message);
+    if (match) return t(key, match[1] ? { name: match[1] } : undefined) as string;
   }
   return t(fallbackKey) as string;
 }

@@ -121,9 +121,9 @@ function DashboardInner() {
 
   // Translation helper
   const tString = useCallback(
-    (key: string): string => {
+    (key: string, params?: Record<string, string | number>): string => {
       const fullKey = `dashboard.${key}`;
-      const result = getTranslation(fullKey, locale);
+      const result = getTranslation(fullKey, locale, params);
       return Array.isArray(result) ? result[0] || key : (result as string);
     },
     [locale],
@@ -290,8 +290,9 @@ function DashboardInner() {
       setLoadedOk(true);
 
       // Load stats for each business
-      if (data.length > 0) {
-        loadStatsForBusinesses(data);
+      const open = data.filter((b) => b.is_active !== false);
+      if (open.length > 0) {
+        loadStatsForBusinesses(open);
       }
     } catch (err: unknown) {
       if (stale()) return;
@@ -740,8 +741,9 @@ function DashboardInner() {
               statsLoading={statsLoading}
               statsError={statsError}
               onRetryStats={() => {
-                if (businesses.length > 0) {
-                  void loadStatsForBusinesses(businesses);
+                const open = businesses.filter((b) => b.is_active !== false);
+                if (open.length > 0) {
+                  void loadStatsForBusinesses(open);
                 }
               }}
               onManage={handleManageBusiness}

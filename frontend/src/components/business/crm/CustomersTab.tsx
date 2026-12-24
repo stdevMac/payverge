@@ -36,7 +36,7 @@ import {
   AlertTriangle,
   UserMinus,
 } from "lucide-react";
-import { isValidEmail, isValidPhone } from "@/lib/fieldValidation";
+import { isValidEmail } from "@/lib/fieldValidation";
 import {
   businessCRMAPI,
   CustomerBusiness,
@@ -299,7 +299,7 @@ export default function CustomersTab({
   const [tagsModal, setTagsModal] = useState(false);
   const [tags, setTags] = useState("");
   const [addModal, setAddModal] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: "", email: "", phone: "" });
+  const [newCustomer, setNewCustomer] = useState({ name: "", email: "" });
   const [addFieldError, setAddFieldError] = useState<string | null>(null);
   const [addLoading, setAddLoading] = useState(false);
   const [notesSaving, setNotesSaving] = useState(false);
@@ -423,8 +423,14 @@ export default function CustomersTab({
       );
       // Discard stale responses — only the latest in-flight request wins.
       if (requestId !== requestIdRef.current) return;
+      const lastPage = Math.max(1, response.total_pages || 1);
+      if (page > lastPage) {
+        // The open page is gone, for example after removing its only customer.
+        setPage(lastPage);
+        return;
+      }
       setCustomers(response.customers || []);
-      setTotalPages(response.total_pages || 1);
+      setTotalPages(lastPage);
       setSummary(response.summary ?? null);
       setLoadError(false);
     } catch (error) {
@@ -471,7 +477,7 @@ export default function CustomersTab({
   // L5-5: clear add-customer fields whenever the modal closes or (re)opens so
   // values never resurrect during the exit fade / next open.
   const resetNewCustomerForm = () => {
-    setNewCustomer({ name: "", email: "", phone: "" });
+    setNewCustomer({ name: "", email: "" });
     setAddFieldError(null);
   };
   const setAddOpen = (open: boolean) => {
@@ -678,15 +684,6 @@ export default function CustomersTab({
       setAddFieldError(t("validation.emailInvalid"));
       return;
     }
-    if (
-      newCustomer.phone.trim() &&
-      !isValidPhone(newCustomer.phone)
-    ) {
-      setAddFieldError(
-        t("validation.phoneInvalid"),
-      );
-      return;
-    }
     setAddFieldError(null);
     // L5-4: omit success toast here — branch created-vs-linked after response.
     const result = await runWithFeedback(
@@ -694,7 +691,6 @@ export default function CustomersTab({
         businessCRMAPI.addCustomer(businessId, {
           name: newCustomer.name.trim(),
           email: newCustomer.email.trim(),
-          phone: newCustomer.phone.trim() || undefined,
         }),
       {
         error: t("toasts.addCustomerError"),
@@ -1651,26 +1647,6 @@ export default function CustomersTab({
                     : undefined
                 }
                 data-testid="crm-add-email"
-              />
-              <Input
-                label={t("phone")}
-                type="tel"
-                inputMode="tel"
-                placeholder={t("phonePlaceholder")}
-                value={newCustomer.phone}
-                onValueChange={(v) => setNewCustomer((p) => ({ ...p, phone: v }))}
-                isInvalid={
-                  newCustomer.phone.trim() !== "" &&
-                  !isValidPhone(newCustomer.phone)
-                }
-                errorMessage={
-                  newCustomer.phone.trim() !== "" &&
-                  !isValidPhone(newCustomer.phone)
-                    ? t("validation.phoneInvalid") ||
-                      "Enter a valid phone number."
-                    : undefined
-                }
-                data-testid="crm-add-phone"
               />
               {(!newCustomer.name.trim() || !newCustomer.email.trim()) && (
                 <p className="text-xs text-ink-500" data-testid="crm-add-required-hint">

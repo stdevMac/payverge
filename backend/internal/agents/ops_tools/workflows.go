@@ -8,7 +8,6 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/agents"
 	"github.com/stdevmac/payverge/backend/internal/agents/ops_guides"
-	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/llm"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/services/director_tools"
@@ -162,7 +161,7 @@ func (t *SupportEscalationTool) Run(_ context.Context, args map[string]any, env 
 			"<p><strong>Role:</strong> " + html.EscapeString(env.StaffRole) + "</p>" +
 			"<p><strong>Issue:</strong> " + html.EscapeString(issue) + "</p>" +
 			"<p><strong>Transcript:</strong> " + html.EscapeString(transcript) + "</p>"
-		emailErr = env.EmailServer.SendCustomEmail(emails.AdminsEmails, subject, htmlBody, issue)
+		emailErr = env.EmailServer.SendCustomAdminEmail(subject, htmlBody, issue)
 	}
 	if emailErr != nil {
 		logger.Logger.Warnf("ops escalation: admin email failed (business %d), escalation still recorded: %v", env.BusinessID, emailErr)

@@ -38,7 +38,7 @@ func TestBuildReceiptInput_LocalizesMethodAndDate(t *testing.T) {
 	if in.PaymentMethod != "Efectivo" {
 		t.Fatalf("PaymentMethod: want localized \"Efectivo\", got %q", in.PaymentMethod)
 	}
-	wantDate := formatters.FormatTicketTime("es", bill.CreatedAt)
+	wantDate := formatters.FormatTicketTime("es", bill.CreatedAt, time.UTC)
 	if in.CreatedAt != wantDate {
 		t.Fatalf("CreatedAt: want %q, got %q", wantDate, in.CreatedAt)
 	}
@@ -53,7 +53,7 @@ func TestBuildBillInput_EnglishDateLayoutUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := bill.CreatedAt.Format("2006-01-02 15:04"); in.CreatedAt != want {
+	if want := bill.CreatedAt.UTC().Format("2006-01-02 15:04"); in.CreatedAt != want {
 		t.Fatalf("en CreatedAt layout regressed: want %q, got %q", want, in.CreatedAt)
 	}
 }

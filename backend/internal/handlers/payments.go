@@ -76,6 +76,14 @@ func createPaymentReceivedOperationalAlert(ctx context.Context, bill *database.B
 	createPaymentReceivedOperationalAlertForResource(ctx, bill, database.OperationalAlertResourceTypePayment, resourceID, metadata)
 }
 
+// resolvePaymentRequestedOperationalAlert is best effort: the periodic sweep
+// closes what it misses.
+func resolvePaymentRequestedOperationalAlert(ctx context.Context, businessID, requestID uint, resolvedBy, reason string) {
+	if err := operational_alerts.NewService(database.GetDB()).ResolvePaymentRequestedAlert(ctx, businessID, requestID, operational_alerts.Actor{Name: resolvedBy}, reason); err != nil {
+		log.Printf("failed to resolve payment-request alert: business_id=%d request_id=%d error=%v", businessID, requestID, err)
+	}
+}
+
 func createPaymentReceivedOperationalAlertForResource(ctx context.Context, bill *database.Bill, resourceType database.OperationalAlertResourceType, resourceID uint, metadata map[string]any) {
 	if bill == nil {
 		return
@@ -321,11 +329,12 @@ func resolveQuoteSecret() []byte {
 }
 
 // defaultMaxPaymentAmountCents is the global sanity ceiling on a single payment:
-// $1,000,000 expressed in integer cents. Settlement amounts are the
+// 1,000,000,000 in the venue's currency, expressed in integer cents (about
+// USD 60,000 in rupiah, so a large bill passes in every currency). Settlement amounts are the
 // integer-cents unit contract (DB stores int64 cents; see models_json.go).
 // A caller that mistakenly sends dollars-as-int would 100x-overstate the
 // amount; this ceiling turns that silent corruption into a hard rejection.
-const defaultMaxPaymentAmountCents int64 = 100_000_000
+const defaultMaxPaymentAmountCents int64 = 100_000_000_000
 
 // resolveMaxPaymentAmountCents reads MAX_PAYMENT_AMOUNT_CENTS once. A missing,
 // blank, non-numeric, or non-positive value falls back to the default so a
@@ -618,6 +627,8 @@ func paymentWriteError(err error) (int, string) {
 		return http.StatusBadRequest, "Payment amount must be greater than zero"
 	case errors.Is(err, database.ErrInvalidTipAmount):
 		return http.StatusBadRequest, "Tip amount cannot be negative"
+	case errors.Is(err, database.ErrAmountHasDecimals):
+		return http.StatusBadRequest, "Amounts in this currency cannot have decimals"
 	default:
 		return http.StatusInternalServerError, "Failed to update bill"
 	}
@@ -645,7 +656,8 @@ func paymentWriteErrorCode(err error) string {
 		return "crypto_quote_used"
 	case errors.Is(err, database.ErrSplitShareNotFound),
 		errors.Is(err, database.ErrInvalidPaymentAmount),
-		errors.Is(err, database.ErrInvalidTipAmount):
+		errors.Is(err, database.ErrInvalidTipAmount),
+		errors.Is(err, database.ErrAmountHasDecimals):
 		return server.ErrCodeInvalidInput
 	default:
 		return ""
@@ -684,16 +696,28 @@ func publishGuestSplitStateForBill(bill *database.Bill) {
 // its own MarshalJSON (money wire contract), so no double conversion happens.
 // Call this AFTER the DB write has committed.
 func publishRecordedPaymentSSE(bill *database.Bill, amountCents, tipCents int64, method string) {
+	publishConfirmedRequestSSE(bill, 0, amountCents, tipCents, method)
+}
+
+// publishConfirmedRequestSSE is publishRecordedPaymentSSE for a payment that
+// answers a guest's payment request: payment.received then carries request_id,
+// so dashboards stop waiting for that request and no other.
+func publishConfirmedRequestSSE(bill *database.Bill, requestID uint, amountCents, tipCents int64, method string) {
 	if bill == nil {
 		return
 	}
-	hub := events.GetHub()
-	hub.PublishJSON(bill.BusinessID, "payment.received", gin.H{
+	received := gin.H{
 		"bill_id":    bill.ID,
 		"amount":     centsToDollars(amountCents),
 		"tip_amount": centsToDollars(tipCents),
 		"method":     method,
-	})
+	}
+	if requestID != 0 {
+		received["request_id"] = requestID
+	}
+	database.LabelBillCurrency(bill)
+	hub := events.GetHub()
+	hub.PublishJSON(bill.BusinessID, "payment.received", received)
 	hub.PublishJSON(bill.BusinessID, "bill.updated", gin.H{
 		"bill_id": bill.ID,
 		"status":  string(bill.Status),
@@ -709,6 +733,7 @@ func publishBillUpdatedSSE(bill *database.Bill) {
 	if bill == nil {
 		return
 	}
+	database.LabelBillCurrency(bill)
 	events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{
 		"bill_id": bill.ID,
 		"status":  string(bill.Status),
@@ -843,7 +868,8 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		publishGuestSplitStateForBill(updatedBill)
 		// The payment row is now CONFIRMED — this is where operators learn
 		// money actually arrived (the request only emitted payment.pending).
-		publishRecordedPaymentSSE(updatedBill, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod))
+		publishConfirmedRequestSSE(updatedBill, altPayment.ID, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod))
+		resolvePaymentRequestedOperationalAlert(c.Request.Context(), updatedBill.BusinessID, altPayment.ID, confirmedBy, string(database.AltPaymentStatusConfirmed))
 		createPaymentReceivedOperationalAlertForResource(c.Request.Context(), updatedBill, database.OperationalAlertResourceTypeAltPayment, altPayment.ID, map[string]any{
 			"alternative_payment_id": altPayment.ID,
 			"amount_cents":           altPayment.Amount,
@@ -1098,6 +1124,8 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 		case errors.Is(err, database.ErrSplitHoldExpired), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitAmountUnavailable):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
+		case errors.Is(err, database.ErrAmountHasDecimals):
+			respondPaymentWriteError(c, err)
 		default:
 			server.RespondWithError(c, http.StatusInternalServerError, "payment_request_failed", "Failed to save payment request")
 		}
@@ -1129,9 +1157,10 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	// confirmation time (MarkAlternativePayment).
 	if !replayed {
 		events.GetHub().PublishJSON(bill.BusinessID, "payment.pending", gin.H{
-			"bill_id": bill.ID,
-			"amount":  centsToDollars(amountCents),
-			"method":  req.PaymentMethod,
+			"bill_id":    bill.ID,
+			"request_id": altPayment.ID,
+			"amount":     centsToDollars(amountCents),
+			"method":     req.PaymentMethod,
 		})
 	}
 
@@ -1251,6 +1280,7 @@ func (h *PaymentHandler) resolvePendingAlternativePayment(c *gin.Context, target
 		metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestCancelled)
 	}
 	publishGuestSplitStateForBill(bill)
+	resolvePaymentRequestedOperationalAlert(c.Request.Context(), bill.BusinessID, resolved.ID, resolvedBy, string(resolved.Status))
 	if hub := events.GetHub(); hub != nil {
 		hub.PublishJSON(bill.BusinessID, "payment.request.resolved", gin.H{
 			"bill_id":    bill.ID,
@@ -1555,7 +1585,7 @@ func firstNonEmptyString(values ...string) string {
 var errInvalidBillIdentifier = errors.New("invalid bill identifier")
 
 func (h *PaymentHandler) resolveBillPaymentSummary(c *gin.Context, fallback string) (*database.Bill, error) {
-	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status")
+	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
 	var bill database.Bill
 	// Public guest routes bind :bill_token (public_token capability only).
 	if token := strings.TrimSpace(c.Param("bill_token")); token != "" {
@@ -1623,11 +1653,14 @@ func normalizeContextUint(value interface{}) (uint, bool) {
 	return 0, false
 }
 
-// CryptoPaymentRequest represents a crypto payment request
+// CryptoPaymentRequest represents a crypto payment request. Amounts are in the
+// venue's currency, so the lte caps here and on the quote only keep cents and
+// USDC micro-units inside int64 (a dinner costs millions of rupiah). The real
+// limits are the balance left on the bill and guardCryptoTip, at quote time.
 type CryptoPaymentRequest struct {
 	TransactionHash   string  `json:"transaction_hash" binding:"required"`
-	AmountPaid        float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount         float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid        float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount         float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	PaymentMethod     string  `json:"payment_method" binding:"required"`
 	BlockchainNetwork string  `json:"blockchain_network"`
 	QuoteToken        string  `json:"quote_token" binding:"required"`
@@ -1645,6 +1678,8 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 		Select(
 			"id",
 			"business_id",
+			"table_id",
+			"counter_id",
 			"bill_number",
 			"total_amount",
 			"paid_amount",
@@ -1663,8 +1698,8 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 // cryptoQuoteRequest is the input to the quote endpoint: the local-currency
 // amount and tip the guest intends to pay (dollars).
 type cryptoQuoteRequest struct {
-	AmountPaid    float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount     float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid    float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount     float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	SplitShareID  *uint   `json:"split_share_id"`
 	PaymentMethod string  `json:"payment_method"`
 }
@@ -1760,6 +1795,12 @@ func (h *PaymentHandler) currentGuestSettlementContract(c *gin.Context, bill *da
 		return contract, false
 	}
 	chainID := provider.ChainID()
+	if chainID == 0 {
+		// The RPC has not answered since startup. Nothing was sent yet, so the
+		// guest copy is "temporarily unavailable"; 503 marks it retryable.
+		server.RespondWithError(c, http.StatusServiceUnavailable, "plugin_unavailable", "Crypto payments are temporarily unavailable")
+		return contract, false
+	}
 	token := strings.ToUpper(strings.TrimSpace(provider.TokenSymbolForChain()))
 	if !guestSettlementChainSupported(chainID, method) || token != "USDC" {
 		server.RespondWithError(c, http.StatusUnprocessableEntity, "plugin_unavailable", "Crypto settlement configuration is unsupported")
@@ -1776,6 +1817,20 @@ func (h *PaymentHandler) currentGuestSettlementContract(c *gin.Context, bill *da
 		Token:         token,
 		PaymentMethod: method,
 	}, true
+}
+
+// refuseWhileChainUnknown answers a reported transfer with a retryable 503
+// while the RPC has not told the backend which chain it serves (it was
+// unreachable at startup and is being retried). It runs before every check that
+// could refuse the report for good: neither the quote nor a refusal can be
+// checked against the chain yet, and the guest has already paid.
+func (h *PaymentHandler) refuseWhileChainUnknown(c *gin.Context) bool {
+	provider, ok := h.verifier.(guestSettlementContractProvider)
+	if !ok || provider.ChainID() != 0 {
+		return false
+	}
+	server.RespondWithError(c, http.StatusServiceUnavailable, "verification_unavailable", "Payment verification temporarily unavailable")
+	return true
 }
 
 // guestSettlementChainSupported reports whether guest crypto settlement may
@@ -1857,6 +1912,26 @@ func reserveGuestPaymentSplitShare(c *gin.Context, bill *database.Bill, splitSha
 	return share, true
 }
 
+// reserveGuestCryptoSettlementShare is reserveGuestPaymentSplitShare for a guest
+// reporting a transfer. When this transfer already settled the share, the
+// guest is retrying after a lost reply: the share is returned as it is, so the
+// settlement answers "already processed" instead of a conflict.
+func reserveGuestCryptoSettlementShare(c *gin.Context, bill *database.Bill, splitShareID *uint, txHash string) (*database.BillSplitShare, bool) {
+	if bill != nil && splitShareID != nil {
+		if guestSessionID, ok := getExistingGuestSession(c); ok {
+			share, err := database.FindBillSplitShareSettledBy(*splitShareID, bill.ID, guestSessionID, txHash)
+			if err != nil {
+				server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to reserve split share")
+				return nil, false
+			}
+			if share != nil {
+				return share, true
+			}
+		}
+	}
+	return reserveGuestPaymentSplitShare(c, bill, splitShareID)
+}
+
 // guardCryptoPaymentAmountWithinRemaining rejects an amount that exceeds the
 // cashier remaining: total − paid − pending payments of others − held split
 // shares (same definition as CreatePendingRequest). reservedByThisQuote
@@ -1884,12 +1959,29 @@ func guardCryptoPaymentAmountWithinRemaining(c *gin.Context, bill *database.Bill
 	return true
 }
 
+// maxCryptoTipFloorCents is the tip any bill may carry, in the venue's
+// currency. Above it a tip is compared with the bill.
+const maxCryptoTipFloorCents int64 = 10_000_000
+
+// guardCryptoTip refuses a mistyped tip before the guest sends USDC for it,
+// since a tip is not limited by the balance. It allows ten times the bill,
+// which holds in currencies where a normal tip is above 100,000.
+func guardCryptoTip(c *gin.Context, bill *database.Bill, tipCents int64) bool {
+	if tipCents <= maxCryptoTipFloorCents || tipCents/10 <= bill.TotalAmount {
+		return true
+	}
+	server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Tip is too large for this bill")
+	return false
+}
+
 // guardCryptoQuoteBillPayable rejects crypto-quote issuance for bills that can
 // no longer accept payment. USDC transfers are irreversible, so no signed
 // quote may be minted for a dead bill: (1) the bill itself is terminal
 // (paid/closed/voided), or (2) the bill belongs to a delivery order that is
 // cancelled/failed, or whose prepay payment window has already lapsed even if
 // the expiry sweeper has not cancelled it yet (delivery_lifecycle.go sweep).
+// The check of a table or counter goes on without its deliveries, so (2) does
+// not apply to it.
 // The delivery check is a single indexed lookup on delivery_orders.bill_id
 // projecting only status + payment_expires_at — never the full aggregate.
 // Returns false after writing the error response when the quote must not be
@@ -1900,6 +1992,9 @@ func (h *PaymentHandler) guardCryptoQuoteBillPayable(c *gin.Context, bill *datab
 		server.RespondWithError(c, http.StatusConflict, "payment_failed",
 			"This bill is no longer accepting payments")
 		return false
+	}
+	if bill.AtTableOrCounter() {
+		return true
 	}
 
 	var links []struct {
@@ -2021,6 +2116,10 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 		return
 	}
 
+	if !guardCryptoTip(c, bill, tipCents) {
+		return
+	}
+
 	localCents := amountCents + tipCents
 	currency := h.billCurrency(bill.BusinessID)
 	rate := 1.0
@@ -2112,6 +2211,10 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		return
 	}
 
+	if h.refuseWhileChainUnknown(c) {
+		return
+	}
+
 	// A guest can only report a transfer that already happened, so refusing
 	// the report never undoes the payment. If one of the checks below refuses
 	// it for good (venue suspended, wallet rotated, method switched off, split
@@ -2144,7 +2247,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 	}
 
 	var splitShare *database.BillSplitShare
-	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
+	if share, ok := reserveGuestCryptoSettlementShare(c, bill, req.SplitShareID, req.TransactionHash); !ok {
 		return
 	} else if share != nil {
 		splitShare = share
@@ -2358,8 +2461,8 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 // CrossChainPaymentRequest represents a cross-chain payment via LI.FI
 type CrossChainPaymentRequest struct {
 	TransactionHash string  `json:"transaction_hash" binding:"required"`
-	AmountPaid      float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount       float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid      float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount       float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	SourceChain     string  `json:"source_chain" binding:"required"`
 	SourceToken     string  `json:"source_token" binding:"required"`
 	LifiRouteId     string  `json:"lifi_route_id"`
@@ -2407,6 +2510,10 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		return
 	}
 
+	if h.refuseWhileChainUnknown(c) {
+		return
+	}
+
 	// Reject cross-chain settlement against suspended/closed businesses.
 	if billBusiness, err := h.getPaymentLockBusiness(bill.BusinessID); err != nil || billBusiness == nil || !database.IsBusinessOperational(billBusiness) {
 		c.JSON(http.StatusForbidden, gin.H{
@@ -2426,7 +2533,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 	}
 
 	var splitShare *database.BillSplitShare
-	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
+	if share, ok := reserveGuestCryptoSettlementShare(c, bill, req.SplitShareID, req.TransactionHash); !ok {
 		return
 	} else if share != nil {
 		splitShare = share
@@ -2698,7 +2805,7 @@ func enqueueFiscalJobForPaidBillWithAlternativePayment(bill *database.Bill, paym
 			Title:        "Fiscal receipt was not queued",
 			Body: fmt.Sprintf("Bill %s is paid but its fiscal receipt could not be queued: %v. Issue it manually from the bill.",
 				bill.BillNumber, err),
-			Metadata: map[string]any{"error": err.Error()},
+			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber},
 		}); alertErr != nil {
 			log.Printf("failed to raise fiscal-enqueue alert for bill %d: %v", bill.ID, alertErr)
 		}
@@ -2761,36 +2868,21 @@ func (h *PaymentHandler) sendPaymentCompletionEmails(bill *database.Bill, custom
 		items = []database.BillItem{} // Continue with empty items
 	}
 
-	// Resolve the business display currency for guest-facing amounts —
-	// hardcoded "$" previously mislabeled ARS/AED/JPY receipts.
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	// The stored amounts are not converted, so they carry the billing currency.
+	currency := database.BusinessBillingCurrency(business)
 
 	// Build structured items for the receipt template (engine escapes each field).
-	receiptItems := make([]map[string]interface{}, 0, len(items))
-	for _, item := range items {
-		lineCents := int64(math.Round(item.Price * float64(item.Quantity) * 100))
-		receiptItems = append(receiptItems, map[string]interface{}{
-			"name":       item.Name,
-			"quantity":   item.Quantity,
-			"line_total": receiptEmailMoney(lineCents, currency),
-		})
-	}
+	receiptRows, receiptTotal := receiptEmailRows(h.db.GetGorm(), bill, items, currency)
 
 	// Send payment receipt email
 	if err := emails.EmailServerInstance.ForReceipt(bill.BusinessID, bill.ID).SendPaymentReceiptEmail(
 		[]string{customer.Email},
 		business.Name,
-		receiptEmailDate(time.Now(), language),
+		receiptEmailDate(time.Now().In(database.ResolveBusinessLocation(business)), language),
 		paymentMethod,
 		transactionHash,
-		receiptItems,
-		receiptEmailMoney(bill.TotalAmount, currency),
+		receiptRows,
+		receiptTotal,
 		language,
 	); err != nil {
 		// Log error but don't fail the request

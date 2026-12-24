@@ -318,6 +318,49 @@ func TestFiscalHandlersIssueReceiptConflictsWhenBillAlreadyInvoiced(t *testing.T
 	require.Zero(t, jobs)
 }
 
+// Receiver problems are fixed by the cashier in the form, so each one carries a
+// code the console can translate.
+func TestFiscalHandlersIssueReceiptReceiverErrorsAreCoded(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("FISCAL_AR_CF_ID_THRESHOLD_CENTS", "1000")
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, migrateFiscalHandlerDB(db))
+	require.NoError(t, db.Create(&database.BusinessFiscalSettings{
+		BusinessID:  1,
+		Country:     "AR",
+		Provider:    "arca",
+		Mode:        database.FiscalModeManual,
+		Environment: "sandbox",
+		SetupStatus: "valid",
+	}).Error)
+	require.NoError(t, db.Create(&database.Bill{
+		ID:          89,
+		BusinessID:  1,
+		BillNumber:  "PV-89",
+		Status:      database.BillStatusPaid,
+		Items:       "[]",
+		TotalAmount: 2400,
+		PaidAmount:  2400,
+	}).Error)
+
+	h := NewFiscalHandlers(fiscal.NewService(db, fiscal.NewProviderRegistry()))
+	r := gin.New()
+	r.POST("/businesses/:id/fiscal/receipts/issue", h.IssueReceipt)
+
+	for body, code := range map[string]string{
+		`{"bill_id":89,"customer_doc_type":"DNI","customer_doc_number":"12"}`: server.ErrCodeFiscalReceiverInvalid,
+		`{"bill_id":89}`: server.ErrCodeFiscalReceiverIDRequired,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/businesses/1/fiscal/receipts/issue", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"code":"`+code+`"`)
+	}
+}
+
 func TestFiscalHandlersRetryReceiptRejectsDifferentBusinessReceipt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -898,13 +941,22 @@ func (s *credentialsErrStub) IssueReceipt(ctx context.Context, businessID, billI
 func (s *credentialsErrStub) IssueReceiptWithReceiver(ctx context.Context, businessID, billID uint, actor string, override *fiscal.ReceiverOverride) error {
 	return nil
 }
+func (s *credentialsErrStub) ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *fiscal.ReceiverOverride) error {
+	return nil
+}
+func (s *credentialsErrStub) ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	return nil
+}
+func (s *credentialsErrStub) RetryFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	return nil
+}
 func (s *credentialsErrStub) RetryReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	return nil
 }
 func (s *credentialsErrStub) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	return nil
 }
-func (s *credentialsErrStub) IssueCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, discriminator, reason, actor string) error {
+func (s *credentialsErrStub) IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error {
 	return nil
 }
 func (s *credentialsErrStub) SetCredentials(ctx context.Context, businessID uint, certPEM, keyPEM string) error {

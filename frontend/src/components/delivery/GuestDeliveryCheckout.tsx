@@ -19,19 +19,22 @@ import {
   Chip,
 } from "@nextui-org/react";
 import { ShoppingCart, MapPin, Truck, Clock, AlertCircle, CreditCard, Banknote } from "lucide-react";
-import { guestDeliveryApi, DeliveryCheckoutItemInput } from "@/api/delivery";
+import { guestDeliveryApi, type DeliveryQuoteDto } from "@/api/delivery";
 import { asDollars, roundDollars } from "@/types/money";
 import {
   chargesWholeUnits,
   formatGuestCurrency,
   percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { amountExampleFor } from "@/lib/currencyUnits";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import { useRouter } from "next/navigation";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 
+import { cartToCheckoutItems, type CartItem } from "./deliveryCart";
 import { localizeBackendError } from "./deliveryGuestLocalization";
 import {
   getOrCreateCheckoutRequestId,
@@ -40,18 +43,7 @@ import {
 } from "./checkoutRequestId";
 import { GuestDemoPersonalDataNotice } from "@/components/demo/DemoPersonalDataNotice";
 
-export interface CartItem {
-  /** Unique key for the cart line (item id + selected options hash) */
-  key: string;
-  menu_item_name: string;
-  menu_item_id?: string;
-  quantity: number;
-  unit_price: number;
-  item_type?: string;
-  bundle_id?: number;
-  options: Array<{ name: string; price_change: number }>;
-  special_requests?: string;
-}
+export type { CartItem };
 
 interface GuestDeliveryCheckoutProps {
   isOpen: boolean;
@@ -60,6 +52,8 @@ interface GuestDeliveryCheckoutProps {
   businessName: string;
   fulfillmentContext: FulfillmentContext;
   cart: CartItem[];
+  /** Server prices for this cart (useDeliveryCartQuote); null until known. */
+  cartQuote?: DeliveryQuoteDto | null;
   onSuccess?: () => void;
   /** Business default currency (ISO 4217); falls back to USD. */
   currency?: string;
@@ -69,19 +63,6 @@ interface GuestDeliveryCheckoutProps {
   taxRate?: number;
   /** Business service fee rate as a percent (e.g. 5 = 5%). Defaults to 0. */
   serviceFeeRate?: number;
-}
-
-function cartToCheckoutItems(cart: CartItem[]): DeliveryCheckoutItemInput[] {
-  return cart.map((item) => ({
-    menu_item_name: item.menu_item_name,
-    menu_item_id: item.menu_item_id,
-    quantity: item.quantity,
-    price: asDollars(item.unit_price + item.options.reduce((s, o) => s + o.price_change, 0)),
-    options: item.options.map((o) => ({ name: o.name, price_change: asDollars(o.price_change) })),
-    special_requests: item.special_requests,
-    item_type: item.item_type,
-    bundle_id: item.bundle_id,
-  }));
 }
 
 function cartSubtotal(cart: CartItem[]): number {
@@ -124,6 +105,7 @@ export default function GuestDeliveryCheckout({
   businessName,
   fulfillmentContext,
   cart,
+  cartQuote = null,
   onSuccess,
   currency = "USD",
   taxRate = 0,
@@ -131,6 +113,7 @@ export default function GuestDeliveryCheckout({
 }: GuestDeliveryCheckoutProps) {
   const router = useRouter();
   const { t, currentLanguage } = useGuestTranslation();
+  useSuppressCookieBanner(isOpen);
   const fmtCurrency = (amount: number, code: string) =>
     formatGuestCurrency(amount, code, currentLanguage);
   const [customerName, setCustomerName] = useState("");
@@ -172,12 +155,22 @@ export default function GuestDeliveryCheckout({
     void loadPaymentMode();
   }, [isOpen, loadPaymentMode]);
 
-  const subtotal = cartSubtotal(cart);
-  const [confirmedFee, setConfirmedFee] = useState<number | null>(null);
+  // The re-quote made when the guest places the order, for the cart it priced.
+  const [submitQuote, setSubmitQuote] = useState<{
+    cart: CartItem[];
+    quote: DeliveryQuoteDto;
+  } | null>(null);
+  const liveQuote = submitQuote?.cart === cart ? submitQuote.quote : cartQuote;
+  // Offers are applied by the server only. Until its prices are in, show the
+  // catalog ones; placing the order asks again and stops if the total is higher.
+  const pricing = liveQuote?.pricing;
+  const subtotal = pricing?.subtotal ?? cartSubtotal(cart);
+  const discount = pricing?.discount ?? 0;
   // feeJustChanged: tracks that we showed the fee-changed notice; the NEXT
   // submit should bypass the block and proceed to checkout.
   const feeJustChangedRef = useRef(false);
-  const [feeChanged, setFeeChanged] = useState(false);
+  const [changeNotice, setChangeNotice] = useState<"fee" | "total" | null>(null);
+  const feeChanged = changeNotice === "fee";
 
   // Apply free_delivery_minimum client-side so the displayed fee reflects the
   // real cart immediately — without waiting for the submit-time re-quote.
@@ -187,20 +180,32 @@ export default function GuestDeliveryCheckout({
   const { free_delivery_minimum, delivery_fee: quotedFee } = fulfillmentContext.quote;
   const effectiveBaseFee =
     free_delivery_minimum > 0 && subtotal >= free_delivery_minimum ? 0 : quotedFee;
-  const deliveryFee = confirmedFee ?? effectiveBaseFee;
+  const deliveryFee = liveQuote?.delivery_fee ?? effectiveBaseFee;
+  const minimumOrder =
+    liveQuote?.minimum_order_amount ??
+    fulfillmentContext.quote.minimum_order_amount;
   // Locale-safe parse so comma-decimal guests ("2,50") aren't truncated.
   // Clamped to >= 0 so a typed "-5" can never understate the displayed total
   // the guest commits to. (DLV-GUEST-4)
   const wholeUnits = chargesWholeUnits(currency);
-  const parsedTip = Math.max(0, parseLocaleDecimal(driverTip) || 0);
+  const typedTip = tryParseLocaleDecimal(driverTip, {
+    currency,
+    locale: currentLanguage,
+    roundWholeUnits: true,
+  });
+  const tipUnclear = driverTip.trim() !== "" && typedTip === null;
+  const parsedTip = Math.max(0, typedTip ?? 0);
   const tipAmount = wholeUnits ? Math.round(parsedTip) : parsedTip;
   // Mirror backend ComputeBillTotals: apply each rate to the whole-cent subtotal
   // and round to what the currency can be charged in.
-  const taxAmount = percentageCharge(subtotal, taxRate, currency);
-  const serviceFeeAmount = percentageCharge(subtotal, serviceFeeRate, currency);
-  const total = subtotal + taxAmount + serviceFeeAmount + deliveryFee + tipAmount;
+  const taxAmount = pricing?.tax ?? percentageCharge(subtotal, taxRate, currency);
+  const serviceFeeAmount =
+    pricing?.service_fee ?? percentageCharge(subtotal, serviceFeeRate, currency);
+  const total =
+    subtotal - discount + taxAmount + serviceFeeAmount + deliveryFee + tipAmount;
 
-  const meetsMinimum = subtotal >= fulfillmentContext.quote.minimum_order_amount;
+  // Before discounts, like the server: an offer never costs the guest the minimum.
+  const meetsMinimum = subtotal >= minimumOrder;
 
   const clearFieldError = (field: ContactField) => {
     setFieldErrors((prev) => {
@@ -236,13 +241,17 @@ export default function GuestDeliveryCheckout({
       return;
     }
     setFieldErrors({});
+    if (tipUnclear) {
+      setError(amountExampleFor(t("bill.amountUnclear"), currency));
+      return;
+    }
     if (!meetsMinimum) {
       setError(
         (t("businessPage.checkout.belowMinimum", {
           subtotal: fmtCurrency(subtotal, currency),
-          minimum: fmtCurrency(fulfillmentContext.quote.minimum_order_amount, currency),
+          minimum: fmtCurrency(minimumOrder, currency),
         }) as string) ||
-          `Order subtotal (${fmtCurrency(subtotal, currency)}) is below the delivery minimum (${fmtCurrency(fulfillmentContext.quote.minimum_order_amount, currency)}).`,
+          `Order subtotal (${fmtCurrency(subtotal, currency)}) is below the delivery minimum (${fmtCurrency(minimumOrder, currency)}).`,
       );
       return;
     }
@@ -263,9 +272,9 @@ export default function GuestDeliveryCheckout({
         const freshQuote = await guestDeliveryApi.quote(businessId, {
           order_subtotal: asDollars(subtotal),
           delivery_address: fulfillmentContext.delivery_address,
+          items: cartToCheckoutItems(cart),
         });
 
-        const currentDisplayedFee = confirmedFee ?? fulfillmentContext.quote.delivery_fee;
         const freshFee = freshQuote.delivery_fee;
 
         if (!freshQuote.eligible || !["quote_available", "below_minimum"].includes(freshQuote.reason_code)) {
@@ -274,35 +283,42 @@ export default function GuestDeliveryCheckout({
           return;
         }
 
-        if (Math.abs(freshFee - currentDisplayedFee) > 0.001) {
-          // Fee changed — update the confirmed fee so the display is accurate.
-          setConfirmedFee(freshFee);
+        // Keep the display accurate. Paying less than shown needs no
+        // confirmation; paying more does, and the NEXT submit proceeds.
+        setSubmitQuote({ cart, quote: freshQuote });
+        const fresh = freshQuote.pricing;
+        const freshTotal = fresh
+          ? fresh.net_subtotal + fresh.tax + fresh.service_fee + freshFee + tipAmount
+          : total;
 
-          if (freshFee < currentDisplayedFee) {
-            // Fee dropped (e.g. free-delivery threshold now met): update silently
-            // and continue to checkout.  No re-confirmation needed when the
-            // guest pays less than expected.
-            setFeeChanged(false);
-          } else {
-            // Fee increased — show notice and block; the NEXT submit will proceed.
-            setFeeChanged(true);
-            feeJustChangedRef.current = true;
-            setError(
-              (t("businessPage.guestDelivery.feeChangedNotice", {
+        if (freshFee - deliveryFee > 0.001) {
+          setChangeNotice("fee");
+          feeJustChangedRef.current = true;
+          setError(
+            (t("businessPage.guestDelivery.feeChangedNotice", {
+              fee: fmtCurrency(freshFee, currency),
+            }) as string) ||
+              (t("businessPage.checkout.feeChanged", {
                 fee: fmtCurrency(freshFee, currency),
               }) as string) ||
-                (t("businessPage.checkout.feeChanged", {
-                  fee: fmtCurrency(freshFee, currency),
-                }) as string) ||
-                `Your order has changed; please review the updated delivery fee (${fmtCurrency(freshFee, currency)}) and click Place Order again to confirm.`,
-            );
-            setPlacing(false);
-            return;
-          }
+              `Your order has changed; please review the updated delivery fee (${fmtCurrency(freshFee, currency)}) and click Place Order again to confirm.`,
+          );
+          setPlacing(false);
+          return;
+        }
+        if (freshTotal - total > 0.001) {
+          setChangeNotice("total");
+          feeJustChangedRef.current = true;
+          setError(
+            t("businessPage.checkout.totalChanged", {
+              total: fmtCurrency(freshTotal, currency),
+            }) as string,
+          );
+          setPlacing(false);
+          return;
         }
 
-        // Fee matches — clear any previous fee-changed notice and proceed.
-        setFeeChanged(false);
+        setChangeNotice(null);
       } catch (e) {
         console.error("Delivery quote re-fetch failed", e);
         // Re-quote network failure is non-fatal — proceed with the original fee.
@@ -311,7 +327,7 @@ export default function GuestDeliveryCheckout({
     } else {
       // Second submit after fee-changed notice — reset flag and clear notice, then proceed.
       feeJustChangedRef.current = false;
-      setFeeChanged(false);
+      setChangeNotice(null);
     }
 
     try {
@@ -368,8 +384,8 @@ export default function GuestDeliveryCheckout({
     if (placing) return;
     setError("");
     setFieldErrors({});
-    setFeeChanged(false);
-    setConfirmedFee(null);
+    setChangeNotice(null);
+    setSubmitQuote(null);
     feeJustChangedRef.current = false;
     onClose();
   };
@@ -403,7 +419,7 @@ export default function GuestDeliveryCheckout({
             <CardBody className="space-y-2 py-4">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-medium">
                 <MapPin className="w-4 h-4" />
-                <span>{fulfillmentContext.delivery_address.formatted_address}</span>
+                <bdi>{fulfillmentContext.delivery_address.formatted_address}</bdi>
               </div>
               {fulfillmentContext.quote.external_partner_links?.length ? (
                 <div className="text-sm text-ink-600" data-testid="checkout-couriers">
@@ -595,6 +611,8 @@ export default function GuestDeliveryCheckout({
               // Tips can't be negative — strip minus signs at the input so the
               // field can never display an understated total. (DLV-GUEST-4)
               onChange={(e) => setDriverTip(e.target.value.replace(/-/g, ""))}
+              isInvalid={tipUnclear}
+              errorMessage={amountExampleFor(t("bill.amountUnclear"), currency)}
               type="text"
               inputMode={wholeUnits ? "numeric" : "decimal"}
               startContent={
@@ -624,6 +642,15 @@ export default function GuestDeliveryCheckout({
                 <span>{t("businessPage.checkout.subtotal") || "Subtotal"}</span>
                 <span>{fmtCurrency(subtotal, currency)}</span>
               </div>
+              {discount > 0 && (
+                <div
+                  className="flex justify-between text-sm text-ink-700"
+                  data-testid="checkout-discount"
+                >
+                  <span>{t("bill.discount")}</span>
+                  <span>{fmtCurrency(-discount, currency)}</span>
+                </div>
+              )}
               {taxAmount > 0 && (
                 <div className="flex justify-between text-sm text-ink-700">
                   <span>{t("businessPage.checkout.tax") || "Tax"}</span>
@@ -658,12 +685,12 @@ export default function GuestDeliveryCheckout({
                 <p className="text-xs text-warning-700 mt-1">
                   {(t("businessPage.checkout.addMoreForMinimum", {
                     amount: fmtCurrency(
-                      fulfillmentContext.quote.minimum_order_amount - subtotal,
+                      minimumOrder - subtotal,
                       currency,
                     ),
                   }) as string) ||
                     `Add ${fmtCurrency(
-                      fulfillmentContext.quote.minimum_order_amount - subtotal,
+                      minimumOrder - subtotal,
                       currency,
                     )} more to meet the delivery minimum.`}
                 </p>
@@ -711,17 +738,17 @@ export default function GuestDeliveryCheckout({
           {error ? (
             <Card
               className={
-                feeChanged
+                changeNotice
                   ? "border border-warning-200 bg-warning-50"
                   : "border border-danger-200 bg-danger-50"
               }
-              role={feeChanged ? "status" : "alert"}
-              aria-live={feeChanged ? "polite" : "assertive"}
+              role={changeNotice ? "status" : "alert"}
+              aria-live={changeNotice ? "polite" : "assertive"}
               data-testid="delivery-checkout-error"
             >
               <CardBody
                 className={`flex flex-row items-center gap-3 py-3 ${
-                  feeChanged ? "text-warning-700" : "text-danger-700"
+                  changeNotice ? "text-warning-700" : "text-danger-700"
                 }`}
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />

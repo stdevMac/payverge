@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import MyScheduleView, { type MyScheduleViewLabels } from "./MyScheduleView";
 import { scheduleApi } from "@/api/schedule";
@@ -18,8 +18,12 @@ jest.mock("@/api/coverage", () => ({
 const mockToast = { showSuccess: jest.fn(), showError: jest.fn() };
 jest.mock("@/contexts/ToastContext", () => ({ useToast: () => mockToast }));
 // Mock the realtime hook so the test never opens an EventSource (jsdom has none).
+let mockRealtimeHandlers: Record<string, () => void> = {};
 jest.mock("@/hooks/useStaffRealtime", () => ({
-  useStaffRealtime: () => ({ degraded: false, blocked: false, reconnect: jest.fn() }),
+  useStaffRealtime: (handlers: Record<string, () => void>) => {
+    mockRealtimeHandlers = handlers;
+    return { degraded: false, blocked: false, reconnect: jest.fn() };
+  },
 }));
 
 const mockedSchedule = scheduleApi as unknown as { get: jest.Mock };
@@ -122,6 +126,16 @@ beforeEach(() => {
 });
 
 describe("MyScheduleView", () => {
+  it.each(["onSwapDecided", "onOpenShiftDecided", "onShiftUpdated"])(
+    "refetches the week on %s",
+    async (event) => {
+      renderView();
+      await waitFor(() => expect(mockedSchedule.get).toHaveBeenCalledTimes(1));
+      act(() => mockRealtimeHandlers[event]());
+      await waitFor(() => expect(mockedSchedule.get).toHaveBeenCalledTimes(2));
+    },
+  );
+
   it("renders the staff member's own shifts (hours only, no dollars)", async () => {
     mockedSchedule.get.mockResolvedValue({
       schedule: { id: 1, status: "published" },
@@ -196,6 +210,25 @@ describe("MyScheduleView", () => {
       }),
     );
     await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledWith("Shift given up"));
+  });
+
+  it("names the same day and time in the sheet as in the list, on the venue's clock", async () => {
+    mockedSettings.get.mockResolvedValue({ week_start_day: 1, timezone: "Asia/Tokyo" });
+    mockedSchedule.get.mockResolvedValue({
+      schedule: { id: 1, status: "published" },
+      shifts: [
+        {
+          ...futureShift(),
+          starts_at: "2099-01-15T20:00:00Z",
+          ends_at: "2099-01-16T02:00:00Z",
+        },
+      ],
+    });
+    renderView();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Offer shift" }));
+    // 2099-01-16 05:00 in Tokyo is a Friday; still the 15th in UTC.
+    expect(await screen.findByText(/16.* · 5:00/)).toBeInTheDocument();
   });
 
   it("offer-for-cover choice calls requestSwap(swap)", async () => {

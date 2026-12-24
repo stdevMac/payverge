@@ -1,6 +1,9 @@
 package services
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Web-push notification localization.
 //
@@ -28,6 +31,9 @@ const (
 	PushKeyShiftReminder     PushKey = "shift_reminder"
 	PushKeyCoverageOffer     PushKey = "coverage_offer"
 	PushKeyCoverageDecided   PushKey = "coverage_decided"
+	PushKeyShiftChanged      PushKey = "shift_changed"
+	PushKeyShiftRemoved      PushKey = "shift_removed"
+	PushKeyHoursRejected     PushKey = "hours_rejected"
 	PushKeyAnnouncement      PushKey = "announcement"
 	// Explicit claim steal (AI waiter conversation or delivery dispatch).
 	PushKeyClaimStolen PushKey = "claim_stolen"
@@ -36,15 +42,19 @@ const (
 // PushArgs carries the dynamic values interpolated into a localized push
 // title/body. Only the fields a given key needs are read; the rest stay zero.
 // Staff-tier fields are locale-neutral strings (ISO dates, plain titles) — no
-// money ever crosses this struct for staff notifications.
+// money ever crosses this struct for staff notifications. ShiftStartsAt is the
+// exception: it is never shown, it only expires an undelivered shift_reminder.
 type PushArgs struct {
 	OrderNumber  string // new_order / new_delivery_order body
 	CustomerName string // new_reservation body
-	ShiftDate    string // shift_assigned body — ISO date (YYYY-MM-DD)
+	ShiftDate    string // shift_* / hours_rejected body — ISO date (YYYY-MM-DD)
+	ShiftHours   string // shift_changed body — venue-local HH:MM-HH:MM
 	WeekOf       string // schedule_published body — ISO week-start date
 	Title        string // announcement body — the announcement title
 	StealerName  string // claim_stolen body — who took the claim
 	Resource     string // claim_stolen body — what was taken (chat / delivery #)
+
+	ShiftStartsAt time.Time // shift_reminder delivery deadline
 }
 
 // pushMessage is the localized title + a body template for one notification key
@@ -95,6 +105,20 @@ var pushMessagesByLocale = map[telegramLocale]map[PushKey]pushMessage{
 		PushKeyCoverageDecided: {
 			title: "Coverage update",
 			body:  func(a PushArgs) string { return "Your coverage request was updated" },
+		},
+		PushKeyShiftChanged: {
+			title: "Shift changed",
+			body:  func(a PushArgs) string { return fmt.Sprintf("Your shift is now on %s, %s", a.ShiftDate, a.ShiftHours) },
+		},
+		PushKeyShiftRemoved: {
+			title: "Shift removed",
+			body:  func(a PushArgs) string { return fmt.Sprintf("Your shift on %s was removed", a.ShiftDate) },
+		},
+		PushKeyHoursRejected: {
+			title: "Hours not approved",
+			body: func(a PushArgs) string {
+				return fmt.Sprintf("Your hours for %s were not approved. Details are in Hours.", a.ShiftDate)
+			},
 		},
 		PushKeyAnnouncement: {
 			title: "New announcement",
@@ -157,6 +181,20 @@ func spanishPushMessages(rioplatense bool) map[PushKey]pushMessage {
 		PushKeyCoverageDecided: {
 			title: "Novedad de cobertura",
 			body:  func(a PushArgs) string { return "Tu solicitud de cobertura se actualizó" },
+		},
+		PushKeyShiftChanged: {
+			title: "Cambió tu turno",
+			body:  func(a PushArgs) string { return fmt.Sprintf("Tu turno ahora es el %s, %s", a.ShiftDate, a.ShiftHours) },
+		},
+		PushKeyShiftRemoved: {
+			title: "Turno eliminado",
+			body:  func(a PushArgs) string { return fmt.Sprintf("Se eliminó tu turno del %s", a.ShiftDate) },
+		},
+		PushKeyHoursRejected: {
+			title: "Horas no aprobadas",
+			body: func(a PushArgs) string {
+				return fmt.Sprintf("Tus horas del %s no se aprobaron. Los detalles están en Horas.", a.ShiftDate)
+			},
 		},
 		PushKeyAnnouncement: {
 			title: "Nuevo anuncio",

@@ -67,6 +67,7 @@
     "businessTypes": "Tipos de Negocio:",
     "confirmButton": "Sí, Este Es Mi Negocio",
     "cancelButton": "Cancelar",
-    "linking": "Vinculando Negocio..."
+    "linking": "Vinculando Negocio...",
+    "description": "Comprueba que el nombre y la dirección coincidan con tu restaurante antes de vincularlo."
   }
 }

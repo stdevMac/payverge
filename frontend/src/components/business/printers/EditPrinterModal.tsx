@@ -84,7 +84,7 @@ export default function EditPrinterModal({
   }
 
   return (
-    <Modal isOpen={open} onClose={onClose}>
+    <Modal scrollBehavior="inside" isOpen={open} onClose={onClose}>
       <ModalContent>
         <ModalHeader>{t("edit.title")}</ModalHeader>
         <ModalBody className="space-y-4">

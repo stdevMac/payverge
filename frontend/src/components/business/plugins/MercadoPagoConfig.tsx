@@ -30,6 +30,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { businessPluginAPI } from "@/api/plugins";
+import { getPublicConfig } from "@/config/publicConfig";
 import { PLUGIN } from "@/constants/plugins";
 import {
   buildMercadoPagoInitialConfig,
@@ -45,6 +46,13 @@ function isValidHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Where the venue's Mercado Pago application has to send its notifications. */
+function mercadoPagoWebhookUrl(): string {
+  const { apiUrl, publicUrl } = getPublicConfig();
+  const path = `${apiUrl}/webhooks/mercadopago`;
+  return /^https?:\/\//.test(apiUrl) ? path : `${publicUrl}${path}`;
 }
 
 const COUNTRY_LABEL_KEYS: Record<string, string> = {
@@ -129,6 +137,18 @@ export default function MercadoPagoConfig({
   const [formData, setFormData] = useState(() =>
     buildMercadoPagoInitialConfig(config),
   );
+  const [savedPublicKey] = useState(() => config.public_key || "");
+  const [savedConnection] = useState(() => {
+    const saved = buildMercadoPagoInitialConfig(config);
+    return {
+      access_token: saved.access_token,
+      connection_mode: saved.connection_mode,
+      refresh_token: saved.refresh_token,
+      oauth_status: saved.oauth_status,
+      token_expires_at: saved.token_expires_at,
+      mp_user_id: saved.mp_user_id,
+    };
+  });
   const [isConnecting, setIsConnecting] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
@@ -146,6 +166,29 @@ export default function MercadoPagoConfig({
 
   const handleInputChange = (field: string, value: any) => {
     const newFormData = { ...formData, [field]: value };
+    if (
+      field === "access_token" &&
+      String(savedConnection.connection_mode).toLowerCase() === "oauth"
+    ) {
+      // Pasting a token replaces the connection. Emptying the field or typing
+      // the saved value again brings it back.
+      const pasted =
+        Boolean(value) &&
+        !isMaskedSecret(value) &&
+        value !== savedConnection.access_token;
+      Object.assign(
+        newFormData,
+        pasted
+          ? {
+              connection_mode: "manual",
+              refresh_token: "",
+              oauth_status: "",
+              token_expires_at: "",
+              mp_user_id: "",
+            }
+          : { ...savedConnection, access_token: value },
+      );
+    }
     setFormData(newFormData);
     onConfigChange(newFormData);
   };
@@ -165,16 +208,25 @@ export default function MercadoPagoConfig({
     ? isValidHttpUrl(formData.base_url)
     : null;
 
+  // The server drops the saved webhook secret when both keys change, because it
+  // belongs to the previous account.
+  const needsNewWebhookSecret =
+    Boolean(savedPublicKey) &&
+    Boolean(formData.public_key) &&
+    formData.public_key !== savedPublicKey &&
+    Boolean(formData.access_token) &&
+    !isMaskedSecret(formData.access_token) &&
+    isMaskedSecret(formData.webhook_secret);
+
   const credentialsValid = {
     accessToken: isSecretSatisfied(
       formData.access_token,
       validateMercadoPagoCredential,
     ),
     publicKey: publicKeyValid === true,
-    webhookSecret: isSecretSatisfied(
-      formData.webhook_secret,
-      (v) => v.trim().length > 0,
-    ),
+    webhookSecret:
+      !needsNewWebhookSecret &&
+      isSecretSatisfied(formData.webhook_secret, (v) => v.trim().length > 0),
     baseUrl: baseUrlValid === true,
   };
 
@@ -368,12 +420,24 @@ export default function MercadoPagoConfig({
         onValueChange={(value) => handleInputChange("webhook_secret", value)}
         variant="bordered"
         labelPlacement="outside"
+        isInvalid={needsNewWebhookSecret}
+        errorMessage={
+          needsNewWebhookSecret ? t("webhookSecretAccountChanged") : undefined
+        }
         description={
           isMaskedSecret(formData.webhook_secret)
             ? t("secretSavedHint")
             : t("webhookSecretDescription")
         }
       />
+
+      <div className="rounded-2xl border border-warm-200 bg-warm-50/70 p-3 text-xs text-ink-700">
+        <p className="mb-1 font-medium">{t("webhookUrl")}</p>
+        <code className="break-all" data-testid="mp-webhook-url">
+          {mercadoPagoWebhookUrl()}
+        </code>
+        <p className="mt-1">{t("webhookUrlHint")}</p>
+      </div>
 
       <Input
         type="url"
@@ -455,15 +519,25 @@ export default function MercadoPagoConfig({
               <p className="font-medium">{t("reauthBannerTitle")}</p>
               <p className="mt-1 text-amber-800/90">{t("reauthBannerBody")}</p>
             </div>
-            <Button
-              color="primary"
-              className="bg-brand text-white"
-              onPress={() => void handleConnectOAuth()}
-              isLoading={isConnecting}
-              startContent={!isConnecting ? <Link2 size={16} /> : undefined}
-            >
-              {t("reconnect")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                color="primary"
+                className="bg-brand text-white"
+                onPress={() => void handleConnectOAuth()}
+                isLoading={isConnecting}
+                startContent={!isConnecting ? <Link2 size={16} /> : undefined}
+              >
+                {t("reconnect")}
+              </Button>
+              <Button
+                variant="flat"
+                color="danger"
+                onPress={onDisconnectOpen}
+                startContent={<Unlink size={16} />}
+              >
+                {t("disconnect")}
+              </Button>
+            </div>
           </div>
         ) : isOAuthConnected ? (
           <div className="space-y-4">
@@ -607,6 +681,20 @@ export default function MercadoPagoConfig({
               {t("installments")}
             </p>
           </div>
+
+          <Input
+            label={t("externalPosId")}
+            aria-label={t("externalPosId")}
+            value={formData.mp_external_pos_id}
+            onValueChange={(value) =>
+              handleInputChange("mp_external_pos_id", value.trim())
+            }
+            variant="bordered"
+            labelPlacement="outside"
+            placeholder=" "
+            description={t("externalPosIdHint")}
+            className="max-w-md"
+          />
         </div>
       </div>
 

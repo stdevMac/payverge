@@ -122,8 +122,13 @@ func renderTelegramLowStock(payload map[string]interface{}, t telegramTemplates)
 }
 
 func renderTelegramDailySummary(payload map[string]interface{}, currency string, t telegramTemplates) string {
+	// The figures are for a finished day, so the title says which one.
+	title := t.dailySummaryTitle
+	if day := telegramStringValue(payload, "date", ""); day != "" {
+		title += " " + escapeTelegramHTML(formatTelegramDate(day, t.timeUnknown))
+	}
 	return strings.Join([]string{
-		t.dailySummaryTitle,
+		title,
 		t.dailyRevenueLabel + formatTelegramMoney(telegramInt64Value(payload, "revenue_cents", 0), telegramStringValue(payload, "currency", currency)),
 		fmt.Sprintf("%s%d", t.dailyOrdersLabel, telegramIntValue(payload, "order_count", 0)),
 		fmt.Sprintf("%s%d", t.dailyPaymentsLabel, telegramIntValue(payload, "payment_count", 0)),
@@ -472,7 +477,7 @@ var telegramTemplatesByLocale = map[telegramLocale]telegramTemplates{
 
 		dailySummaryTitle:      "Daily summary",
 		dailyRevenueLabel:      "Revenue: ",
-		dailyOrdersLabel:       "Orders: ",
+		dailyOrdersLabel:       "Bills: ",
 		dailyPaymentsLabel:     "Payments: ",
 		dailyReservationsLabel: "Reservations: ",
 
@@ -567,7 +572,7 @@ func spanishTelegramTemplates(rioplatense bool) telegramTemplates {
 
 		dailySummaryTitle:      "Resumen diario",
 		dailyRevenueLabel:      "Ingresos: ",
-		dailyOrdersLabel:       "Pedidos: ",
+		dailyOrdersLabel:       "Cuentas: ",
 		dailyPaymentsLabel:     "Pagos: ",
 		dailyReservationsLabel: reservationsCountLabel,
 

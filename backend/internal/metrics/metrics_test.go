@@ -319,6 +319,35 @@ func TestNoDeadCarFleetMetricsRegistered(t *testing.T) {
 	}
 }
 
+// Prometheus' increase() ignores the first value of a new series, so a counter
+// an alert rule watches must be exported at zero before its first failure.
+func TestAlertedCountersAreExportedAtZero(t *testing.T) {
+	Init()
+	mfs, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	exported := map[string]bool{}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			key := mf.GetName()
+			for _, label := range m.GetLabel() {
+				key += "|" + label.GetValue()
+			}
+			exported[key] = true
+		}
+	}
+	for _, want := range []string{
+		// Labels are sorted by name: action, plugin.
+		"payverge_payment_webhook_unsupported_actions_total|capture_pending.expired|stripe",
+		"payverge_payment_webhook_unsupported_actions_total|capture_pending.expired|paypal",
+		"payverge_payment_webhook_unsupported_actions_total|capture_pending.expired|mercadopago",
+		"payverge_fiscal_delivery_dead_letters_total|artifact",
+		"payverge_fiscal_delivery_dead_letters_total|email",
+		"payverge_fiscal_delivery_dead_letters_total|print",
+	} {
+		require.True(t, exported[want], "%s is not exported before its first failure", want)
+	}
+}
+
 func TestPaymentReconciliationMetricsRegistered(t *testing.T) {
 	Init()
 	PaymentReconciliationOutcomes.WithLabelValues("_test", "pending").Add(0)

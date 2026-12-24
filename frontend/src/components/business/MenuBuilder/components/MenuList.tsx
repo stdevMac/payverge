@@ -13,6 +13,8 @@ interface MenuListProps {
     setMenu: React.Dispatch<React.SetStateAction<MenuCategory[]>>;
     filteredMenu: MenuCategory[];
     businessId: number;
+    /** The venue's currency. */
+    currency: string;
     tString: (key: string) => string;
     searchQuery: string;
     searchFilter: "all" | "available" | "unavailable";
@@ -31,7 +33,7 @@ interface MenuListProps {
     // Optimistic-lock version + reload plumbing for the CAS-guarded reorder save.
     menuVersion: number;
     setMenuVersion: (version: number) => void;
-    loadMenu: (language?: string) => Promise<void>;
+    loadMenu: (language?: string) => Promise<unknown>;
     loadFailed?: boolean;
     currentViewLanguage?: string;
     // False while viewing a non-default language: structural mutations
@@ -55,6 +57,7 @@ export function MenuList({
     setMenu,
     filteredMenu,
     businessId,
+    currency,
     tString,
     searchQuery,
     searchFilter,
@@ -238,6 +241,7 @@ export function MenuList({
                                 category={category} // Pass filtered category items
                                 categoryIndex={categoryIndex}
                                 originalCategoryIndex={originalCategoryIndex}
+                                currency={currency}
                                 tString={tString}
                                 onAddItemOpen={onAddItemOpen}
                                 handleEditCategory={handleEditCategory}

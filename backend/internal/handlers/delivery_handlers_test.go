@@ -428,9 +428,9 @@ func TestGetDeliveryOrder_ProjectsBillTotalCurrencyAndCoords(t *testing.T) {
 
 // 896-B on the wire: businesses.default_currency has no DB default, so the
 // dispatch list used to emit a blank currency for every business that never
-// picked one — the exact symptom the issue reported. And a business that DID
-// set a display currency must see that currency here, not the default one.
-func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDisplay(t *testing.T) {
+// picked one — the exact symptom the issue reported. The totals are
+// stored in the default currency, so that one wins over the display currency.
+func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDefault(t *testing.T) {
 	setupHandlerTestDB(t)
 	business := createTestBusiness(t)
 	business.DisplayCurrency = ""
@@ -474,8 +474,8 @@ func TestGetBusinessDeliveries_CurrencyFloorsToUSDAndPrefersDisplay(t *testing.T
 
 	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
 		Updates(map[string]any{"default_currency": "ARS", "display_currency": "BRL"}).Error)
-	assert.Equal(t, "BRL", listCurrency(),
-		"display_currency must win over default_currency, matching bills/orders")
+	assert.Equal(t, "ARS", listCurrency(),
+		"default_currency must win over display_currency, matching bills/orders")
 }
 
 func TestGetBusinessDeliveries_RejectsUnknownStatusFilter(t *testing.T) {
@@ -513,7 +513,7 @@ func TestAssignDriver_RejectsAlreadyAssignedWith409(t *testing.T) {
 	second := makeDriver("5552220000")
 
 	service := services.NewDeliveryService(database.GetDB(), nil)
-	require.NoError(t, service.AssignDriverByBusiness(business.ID, deliveryOrder.ID, first.ID))
+	require.NoError(t, service.AssignDriverByBusiness(business.ID, deliveryOrder.ID, first.ID, nil, "staff:1"))
 	claimTestDelivery(t, business.ID, deliveryOrder.ID, 9)
 
 	w := httptest.NewRecorder()
@@ -531,6 +531,179 @@ func TestAssignDriver_RejectsAlreadyAssignedWith409(t *testing.T) {
 	NewDeliveryHandler(service).AssignDriver(c)
 	require.Equal(t, http.StatusConflict, w.Code)
 	assert.Contains(t, w.Body.String(), "already")
+
+	// Naming the driver it has now changes the driver.
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+		{Key: "delivery_id", Value: fmt.Sprintf("%d", deliveryOrder.ID)},
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, "/",
+		bytes.NewBufferString(fmt.Sprintf(`{"driver_id":%d,"replace_driver_id":%d}`, second.ID, first.ID)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("staff_id", uint(9))
+	c.Set("staff_name", "Test Staff")
+	c.Set("staff_role", "server")
+	NewDeliveryHandler(service).AssignDriver(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var row database.DeliveryOrder
+	require.NoError(t, database.GetDB().First(&row, deliveryOrder.ID).Error)
+	assert.Equal(t, second.ID, *row.DriverID)
+}
+
+func TestAssignDriver_RefusesUnknownOrBusyDriver(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	deliveryOrder := createTestDeliveryOrder(t, business.ID, bill.ID)
+	claimTestDelivery(t, business.ID, deliveryOrder.ID, 9)
+	other := deliveryOrder.ID + 100
+	busy := &database.DeliveryDriver{
+		BusinessID: business.ID, Name: "Busy", Phone: "5551110000",
+		Status: database.DriverStatusBusy, IsAvailable: true, IsActive: true,
+		VehicleType: database.VehicleTypeCar, CurrentDeliveryID: &other,
+	}
+	require.NoError(t, database.GetDB().Create(busy).Error)
+
+	for driverID, want := range map[uint]int{busy.ID: http.StatusConflict, 99999: http.StatusNotFound} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "delivery_id", Value: fmt.Sprintf("%d", deliveryOrder.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(fmt.Sprintf(`{"driver_id":%d}`, driverID)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("staff_id", uint(9))
+		c.Set("staff_name", "Test Staff")
+		c.Set("staff_role", "server")
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).AssignDriver(c)
+		require.Equal(t, want, w.Code, w.Body.String())
+	}
+}
+
+// The tracking page has the driver's name and phone only while they carry the
+// order, and says what a guest paid for an order that ended.
+func TestTrackDelivery_FinishedOrder(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	driver := &database.DeliveryDriver{BusinessID: business.ID, Name: "Dana Driver", Phone: "5552223333", IsActive: true}
+	require.NoError(t, db.Create(driver).Error)
+	require.NoError(t, db.Model(delivery).Update("driver_id", driver.ID).Error)
+
+	track := func(status database.DeliveryStatus, bill map[string]any) map[string]any {
+		t.Helper()
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("status", status).Error)
+		require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", delivery.BillID).Updates(bill).Error)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "delivery_number", Value: delivery.DeliveryNumber}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		NewDeliveryHandler(services.NewDeliveryService(db, nil)).TrackDelivery(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body
+	}
+
+	paid := map[string]any{"paid_amount": 2450, "table_id": 0}
+	carrying := track(database.DeliveryStatusNearby, paid)
+	assert.Equal(t, "Dana Driver", carrying["driver"].(map[string]any)["name"])
+	assert.Zero(t, carrying["held_amount"])
+	for _, status := range []database.DeliveryStatus{database.DeliveryStatusCancelled, database.DeliveryStatusFailed, database.DeliveryStatusDelivered} {
+		body := track(status, paid)
+		assert.Equal(t, map[string]any{"name": "", "phone": ""}, body["driver"], status)
+		if status == database.DeliveryStatusDelivered {
+			assert.Zero(t, body["held_amount"])
+		} else {
+			assert.Equal(t, 24.5, body["held_amount"])
+		}
+	}
+	// The check of a table goes on without the delivery.
+	assert.Zero(t, track(database.DeliveryStatusCancelled, map[string]any{"paid_amount": 2450, "table_id": 7})["held_amount"])
+}
+
+// Cancelling ends the new-order alert, not the reminder to settle the money of
+// a guest who had paid.
+func TestCancelDeliveryOrder_KeepsTheRefundReviewAlert(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(&database.OperationalAlert{}, &database.OperationalAlertEvent{}))
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", bill.ID).Updates(map[string]any{"paid_amount": 2450, "table_id": 0}).Error)
+	require.NoError(t, db.Create(&database.OperationalAlert{
+		BusinessID: business.ID, AlertType: database.OperationalAlertTypeDeliveryNew,
+		ResourceType: database.OperationalAlertResourceTypeDelivery, ResourceID: int64(delivery.ID),
+		Status: database.OperationalAlertStatusOpen, Priority: database.OperationalAlertPriorityUrgent,
+		Title: "New delivery", LastEventAt: time.Now(),
+	}).Error)
+	claimTestDelivery(t, business.ID, delivery.ID, 9)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+		{Key: "delivery_id", Value: fmt.Sprintf("%d", delivery.ID)},
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"reason":"Out of stock"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("staff_id", uint(9))
+	c.Set("staff_name", "Test Staff")
+	c.Set("staff_role", "server")
+	NewDeliveryHandler(services.NewDeliveryService(db, nil)).CancelDeliveryOrder(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var alerts []database.OperationalAlert
+	require.NoError(t, db.Where("business_id = ?", business.ID).Order("id").Find(&alerts).Error)
+	require.Len(t, alerts, 2)
+	assert.Equal(t, database.OperationalAlertStatusResolved, alerts[0].Status)
+	assert.Equal(t, database.OperationalAlertTypePaymentRefundReview, alerts[1].AlertType)
+	assert.Equal(t, database.OperationalAlertStatusOpen, alerts[1].Status)
+}
+
+// A cancel that arrives after the order was delivered must not answer that the
+// order was cancelled, whoever sends it. Delivering ended the claim.
+func TestCancelDeliveryOrder_DeliveredOrderAnswers409(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	business := createTestBusiness(t)
+	delivery := createTestDeliveryOrder(t, business.ID, createTestBill(t, business.ID).ID)
+	handler := NewDeliveryHandler(services.NewDeliveryService(db, nil))
+	for _, tc := range []struct {
+		stored database.DeliveryStatus
+		call   gin.HandlerFunc
+		body   string
+		want   int
+	}{
+		{database.DeliveryStatusDelivered, handler.CancelDeliveryOrder, `{"reason":"Too late"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"cancelled"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"failed"}`, http.StatusConflict},
+		{database.DeliveryStatusCancelled, handler.CancelDeliveryOrder, `{"reason":"Again"}`, http.StatusOK},
+	} {
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("status", tc.stored).Error)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "delivery_id", Value: fmt.Sprintf("%d", delivery.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(tc.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("staff_id", uint(2))
+		c.Set("staff_name", "Bob")
+		c.Set("staff_role", "server")
+		tc.call(c)
+		require.Equal(t, tc.want, w.Code, "%s %s: %s", tc.stored, tc.body, w.Body.String())
+		var row database.DeliveryOrder
+		require.NoError(t, db.First(&row, delivery.ID).Error)
+		assert.Equal(t, tc.stored, row.Status)
+	}
 }
 
 func TestCancelDeliveryOrder_PublishesDeliveryCancelledEvent(t *testing.T) {
@@ -738,6 +911,18 @@ func TestTrackDelivery_ExposesPublicTokenOnlyWhileAwaitingPayment(t *testing.T) 
 	// A free order has nothing to pay, so the guest gets no pay button.
 	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 0 WHERE id = ?", bill.ID).Error)
 	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"])
+
+	// The guest was told to pay online within the window. A venue that switches
+	// to cash meanwhile does not take the pay page away from them.
+	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 1700 WHERE id = ?", bill.ID).Error)
+	require.NoError(t, db.Create(&database.DeliverySettings{BusinessID: business.ID, DeliveryEnabled: true,
+		PaymentMode: string(database.DeliveryPaymentCashOnDelivery)}).Error)
+	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"], "no payment window: the current setting applies")
+	require.NoError(t, db.Exec("UPDATE delivery_orders SET payment_expires_at = ? WHERE delivery_number = ?",
+		time.Now().UTC().Add(10*time.Minute), "DEL-AWAIT-PAY").Error)
+	waiting := track("DEL-AWAIT-PAY")
+	assert.Equal(t, true, waiting["awaiting_payment"])
+	assert.Equal(t, "online", waiting["payment_mode"])
 
 	onRoute := track("DEL-ON-ROUTE")
 	assert.Equal(t, false, onRoute["awaiting_payment"])
@@ -1035,6 +1220,27 @@ func TestCreateDriver_RejectsUnknownVehicleType(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "invalid vehicle_type")
+}
+
+func TestCreateDriver_AvailabilityIsTakenAsSent(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	for body, want := range map[string]bool{
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car"}`:                      true,
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car","is_available":false}`: false,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).CreateDriver(c)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var driver database.DeliveryDriver
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &driver))
+		assert.Equal(t, want, driver.IsAvailable, body)
+	}
 }
 
 // L3-42: garbage phones like "abc" must not pass the create path.
@@ -1339,6 +1545,32 @@ func TestGuestDeliveryCheckout_InternalErrorDoesNotLeakRawMessage(t *testing.T) 
 	assert.NotContains(t, body2, "failed to get", "wrapped error prefix must not leak")
 }
 
+// A dish that sells out while the guest checks out is reported as such, by both
+// the cart quote and the checkout.
+func TestGuestDelivery_SoldOutDishReturnsItemUnavailable(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Menu{}, &database.DeliverySettings{}))
+	biz := createActivePublicBusiness(t)
+	require.NoError(t, database.GetDB().Create(&database.Menu{BusinessID: biz.ID, IsActive: true,
+		Categories: `[{"id":"c","name":"Mains","items":[{"id":"pie","name":"Pie","price":10,"is_available":false}]}]`}).Error)
+	body := `{"customer_name":"Alice","customer_phone":"5551112222","customer_email":"alice@example.com",
+		"delivery_address":{"street":"1 Main","city":"Anywhere","country":"US"},
+		"items":[{"menu_item_id":"pie","menu_item_name":"Pie","quantity":1,"price":10}]}`
+	handler := NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil))
+
+	for name, call := range map[string]gin.HandlerFunc{"quote": handler.QuoteDelivery, "checkout": handler.GuestDeliveryCheckout} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "business_id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		call(c)
+		assert.Equal(t, http.StatusBadRequest, w.Code, name)
+		assert.Contains(t, w.Body.String(), `"item_unavailable"`, name)
+		assert.Contains(t, w.Body.String(), "'Pie' is currently unavailable", name)
+	}
+}
+
 // --- Finding 2: CreateDriver must reject a staff_id from another business ---
 
 func TestCreateDriver_RejectsStaffFromAnotherBusiness(t *testing.T) {
@@ -1428,6 +1660,34 @@ func TestUpdateDeliverySettings_ValidationErrorReturnsSafeMessage(t *testing.T) 
 		"validation errors must stay 400")
 	assert.Contains(t, w.Body.String(), "invalid payment_mode",
 		"validation message must be forwarded to the operator")
+}
+
+// Custom hours without times, or with bad ones, are the owner's mistake: 400
+// with the code the dashboard has a text for, not a generic 500.
+func TestUpdateDeliverySettings_BadDeliveryHoursReturnTheHoursCode(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(
+		&database.DeliverySettings{}, &database.DeliveryZone{}))
+	biz := createTestBusiness(t)
+
+	for _, body := range []string{
+		`{"delivery_hours_same_as_business":false}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":""}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"25:00","delivery_end_time":"22:00"}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":"late"}`,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).UpdateDeliverySettings(c)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+		assert.Contains(t, w.Body.String(), "delivery_hours_invalid", body)
+	}
 }
 
 // --- DELIV-NOTIF-2: post-commit delivery order.created enqueue must be idempotent ---

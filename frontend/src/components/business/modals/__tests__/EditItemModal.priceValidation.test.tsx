@@ -34,6 +34,7 @@ const baseProps = {
   defaultCurrency: "USD",
   itemImages: [],
   setItemImages: jest.fn(),
+  onUploadStart: jest.fn(),
   itemAvailable: true,
   setItemAvailable: jest.fn(),
   businessId: 1,
@@ -95,6 +96,22 @@ describe("L3-5 EditItemModal locale decimal inputs (parity with AddItemModal)", 
     expect(saveButton()).toBeDisabled();
   });
 
+  it("waits for a running photo upload before it saves", () => {
+    render(<EditItemModal {...baseProps} isUploading />);
+    expect(
+      screen.getByText("buttons.uploadingPhoto").closest("button"),
+    ).toBeDisabled();
+  });
+
+  it.each([
+    ["0", "validation.priceAboveZero"],
+    ["15.000", "validation.invalidPrice"],
+  ])("refuses the price %p with a reason", (price, message) => {
+    render(<EditItemModal {...baseProps} itemPrice={price} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
   it("enables Save for a valid non-negative price", () => {
     render(<EditItemModal {...baseProps} itemPrice="12.50" itemName="Burger" />);
     expect(saveButton()).not.toBeDisabled();
@@ -151,4 +168,41 @@ describe("Edit Item progressive disclosure (#117 / #130 / #150)", () => {
     openDetails();
     expect(screen.getByTestId("edit-item-cogs")).toHaveValue("0.00");
   });
+});
+
+it.each([
+  ["Extra cheese", ""],
+  ["", "1.50"],
+  ["Extra cheese", "abc"],
+])("does not save half an add-on (%p, %p)", (newOptionName, newOptionPrice) => {
+  const onUpdateItem = jest.fn();
+  const props = { ...baseProps, onUpdateItem, newOptionName, newOptionPrice };
+  const { rerender } = render(<EditItemModal {...props} />);
+  fireEvent.click(screen.getByText("buttons.updateItem"));
+  expect(onUpdateItem).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("items.optionUnfinished");
+
+  rerender(
+    <EditItemModal {...props} newOptionName="Extra cheese" newOptionPrice="1.50" />,
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("buttons.updateItem"));
+  expect(onUpdateItem).toHaveBeenCalledTimes(1);
+});
+
+it("saves a yen dish that an older version stored with decimals", () => {
+  const onUpdateItem = jest.fn();
+  const props = {
+    ...baseProps,
+    onUpdateItem,
+    defaultCurrency: "JPY",
+    itemPrice: "12.50",
+    itemCogs: "312.50",
+  };
+  const { rerender } = render(<EditItemModal {...props} savedPrice={12.5} />);
+  fireEvent.click(saveButton());
+  expect(onUpdateItem).toHaveBeenCalledTimes(1);
+
+  rerender(<EditItemModal {...props} savedPrice={12.5} itemPrice="12.60" />);
+  expect(saveButton()).toBeDisabled();
 });

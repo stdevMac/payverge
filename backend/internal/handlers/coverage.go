@@ -88,6 +88,10 @@ func coverageError(c *gin.Context, err error) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "You are not eligible for this position")
 	case errors.Is(err, database.ErrSelfCoverage):
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Cannot cover your own shift")
+	case errors.Is(err, database.ErrNotYourShift):
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "This shift is not yours")
+	case errors.Is(err, database.ErrAlreadyRequested):
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You already asked for this shift to be covered")
 	case errors.Is(err, database.ErrAlreadyClaimed):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You already claimed this shift")
 	case errors.Is(err, database.ErrNotOwner):
@@ -163,14 +167,14 @@ func (h *CoverageHandler) RequestSwap(c *gin.Context) {
 		return
 	}
 	events.GetHub().PublishJSON(businessID, "shift.swap.requested", gin.H{"swap_id": sw.ID, "shift_id": shiftID, "kind": sw.Kind, "status": sw.Status})
-	var offerTargets []uint
-	if in.Target == database.SwapTargetSpecific && in.TargetStaffID != nil {
-		offerTargets = []uint{*in.TargetStaffID}
-	} else {
-		offerTargets, _ = h.db.ListEligibleStaffIDsForShift(businessID, shiftID)
+	// A give-up offers nothing yet: the shift opens only once a manager approves it.
+	if sw.Kind == database.SwapKindSwap {
+		if in.Target == database.SwapTargetSpecific && in.TargetStaffID != nil {
+			h.notifyCoverageOffer(businessID, []uint{*in.TargetStaffID}, staffID)
+		} else {
+			h.notifyShiftUpForGrabs(businessID, shiftID, staffID)
+		}
 	}
-	notifyStaff(h.db, businessID, excludeStaffID(offerTargets, staffID), "shift.swap.requested",
-		services.PushKeyCoverageOffer, services.PushArgs{}, "/staff/home?tab=coverage")
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": sw})
 }
 
@@ -236,6 +240,10 @@ func (h *CoverageHandler) Decide(c *gin.Context) {
 		h.notifyDecided(businessID, "shift.swap.decided", sw.ID, sw.RequestingStaffID, sw.Status)
 		notifyStaff(h.db, businessID, []uint{sw.RequestingStaffID}, "shift.swap.decided",
 			services.PushKeyCoverageDecided, services.PushArgs{}, "/staff/home?tab=coverage")
+		h.notifyAcceptingStaff(sw)
+		if approve && sw.Kind == database.SwapKindGiveup {
+			h.notifyShiftUpForGrabs(businessID, sw.ShiftID, sw.RequestingStaffID)
+		}
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": sw})
 	case "open_claim":
 		cl, err := h.db.DecideClaim(businessID, reqID, decider, approve, callerActor(c))
@@ -245,7 +253,7 @@ func (h *CoverageHandler) Decide(c *gin.Context) {
 		}
 		events.GetHub().PublishJSON(businessID, "openshift.decided", gin.H{"claim_id": cl.ID, "shift_id": cl.ShiftID, "status": cl.Status})
 		h.notifyDecided(businessID, "openshift.decided", cl.ID, cl.ClaimingStaffID, cl.Status)
-		notifyStaff(h.db, businessID, []uint{cl.ClaimingStaffID}, "openshift.decided",
+		notifyStaff(h.db, businessID, append([]uint{cl.ClaimingStaffID}, cl.AutoDeniedStaffIDs...), "openshift.decided",
 			services.PushKeyCoverageDecided, services.PushArgs{}, "/staff/home?tab=coverage")
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": cl})
 	default:
@@ -289,6 +297,7 @@ func (h *CoverageHandler) Cancel(c *gin.Context) {
 			return
 		}
 		events.GetHub().PublishJSON(businessID, "shift.swap.decided", gin.H{"swap_id": sw.ID, "shift_id": sw.ShiftID, "status": sw.Status})
+		h.notifyAcceptingStaff(sw)
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": sw})
 	case "open_claim":
 		cl, err := h.db.WithdrawClaim(businessID, reqID, staffID, callerActor(c))
@@ -380,6 +389,38 @@ func (h *CoverageHandler) notifyDecided(businessID uint, eventType string, event
 	}, "telegram"); err != nil {
 		log.Printf("Failed to enqueue Telegram coverage.decided notification for business_id=%d event=%s id=%d: %v", businessID, eventType, eventID, err)
 	}
+}
+
+// notifyShiftUpForGrabs offers a shift to everyone who can work it, except the
+// person giving it away.
+func (h *CoverageHandler) notifyShiftUpForGrabs(businessID, shiftID, requesterID uint) {
+	targets, err := h.db.ListEligibleStaffIDsForShift(businessID, shiftID)
+	if err != nil {
+		log.Printf("[coverage] eligible staff for business_id=%d shift_id=%d: %v", businessID, shiftID, err)
+		return
+	}
+	h.notifyCoverageOffer(businessID, targets, requesterID)
+}
+
+func (h *CoverageHandler) notifyCoverageOffer(businessID uint, targets []uint, requesterID uint) {
+	notifyStaff(h.db, businessID, excludeStaffID(targets, requesterID), "shift.swap.requested",
+		services.PushKeyCoverageOffer, services.PushArgs{}, "/staff/home?tab=coverage")
+}
+
+// notifyAcceptingStaff tells the coworker who took a swap what was decided: on
+// approval the shift is now theirs, on denial or cancellation it is not.
+func (h *CoverageHandler) notifyAcceptingStaff(sw *database.ShiftSwapRequest) {
+	if sw.AcceptingStaffID == nil {
+		return
+	}
+	key, args, url := services.PushKeyCoverageDecided, services.PushArgs{}, "/staff/home?tab=coverage"
+	if sw.Status == database.SwapStatusApproved {
+		if sh, err := h.db.GetShiftByID(sw.BusinessID, sw.ShiftID); err == nil {
+			key, url = services.PushKeyShiftAssigned, "/staff/home?tab=schedule"
+			args.ShiftDate = sh.StartsAt.In(venueLocation(h.db, sw.BusinessID)).Format("2006-01-02")
+		}
+	}
+	notifyStaff(h.db, sw.BusinessID, []uint{*sw.AcceptingStaffID}, "shift.swap.decided", key, args, url)
 }
 
 // excludeStaffID returns ids with the given staff id removed (the requester is

@@ -6,6 +6,7 @@ import (
 	"html"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/stdevmac/payverge/backend/internal/agents"
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -73,7 +74,7 @@ func (s *Service) notify(ev agents.EscalationEvent, row *database.Escalation) {
 		htmlBody := emailHTML(ev, row)
 		text := fmt.Sprintf("Escalation source=%s business=%v reason=%s issue=%s",
 			ev.Source, businessLabel(ev.BusinessID), ev.Reason, ev.Issue)
-		if err := s.email.SendCustomEmail(emails.AdminsEmails, subject, htmlBody, text); err != nil {
+		if err := s.email.SendCustomAdminEmail(subject, htmlBody, text); err != nil {
 			logger.Logger.Warnf("escalation: email send failed: %v", err)
 		}
 	}
@@ -105,10 +106,33 @@ func escalationTitle(ev agents.EscalationEvent) string {
 	if issue == "" {
 		issue = "(no issue text)"
 	}
-	if len(issue) > 60 {
-		issue = issue[:60] + "…"
+	if runes := []rune(issue); len(runes) > 60 {
+		issue = string(runes[:60]) + "…"
 	}
 	return issue
+}
+
+// maxTelegramDetailUnits caps the issue and transcript together. Telegram
+// refuses a message over 4096 UTF-16 units; the rest is the labels around them.
+const maxTelegramDetailUnits = 3400
+
+const telegramCutNote = "… (shortened, see the escalation record)"
+
+// cutTelegramText shortens text to limit UTF-16 units and says so. It also
+// returns the units it used.
+func cutTelegramText(text string, limit int) (string, int) {
+	used := 0
+	for i, r := range text {
+		size := utf16.RuneLen(r)
+		if size < 0 {
+			size = 1 // invalid bytes are sent as one replacement character
+		}
+		if used+size > limit {
+			return text[:i] + telegramCutNote, used
+		}
+		used += size
+	}
+	return text, used
 }
 
 func telegramText(ev agents.EscalationEvent, row *database.Escalation) string {
@@ -122,9 +146,11 @@ func telegramText(ev agents.EscalationEvent, row *database.Escalation) string {
 	if ev.ContactEmail != "" {
 		fmt.Fprintf(&b, "Contact: %s\n", ev.ContactEmail)
 	}
-	fmt.Fprintf(&b, "Issue: %s\n", ev.Issue)
+	issue, used := cutTelegramText(ev.Issue, maxTelegramDetailUnits)
+	fmt.Fprintf(&b, "Issue: %s\n", issue)
 	if strings.TrimSpace(ev.Transcript) != "" {
-		fmt.Fprintf(&b, "Transcript: %s\n", ev.Transcript)
+		transcript, _ := cutTelegramText(ev.Transcript, maxTelegramDetailUnits-used)
+		fmt.Fprintf(&b, "Transcript: %s\n", transcript)
 	}
 	if row != nil && row.ID != 0 {
 		fmt.Fprintf(&b, "Escalation #%d", row.ID)

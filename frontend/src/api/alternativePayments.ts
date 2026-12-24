@@ -1,5 +1,6 @@
 import { axiosInstance } from "@/api/tools/instance";
 import { logError } from "@/utils/errorLogger";
+import { getApiErrorStatus } from "@/utils/apiError";
 import { sanitizeError } from "@/utils/errorMessages";
 import { randomUUID } from "@/lib/randomUUID";
 import {
@@ -41,7 +42,9 @@ interface BackendAlternativePayment {
   bill_id: number | string;
   participant_name?: string;
   participant_address: string;
+  /** Dollars, without the tip. */
   amount: number | string;
+  tip_amount_cents?: number;
   payment_method: string;
   status:
     | "pending"
@@ -85,6 +88,18 @@ function randomGuestAlternativePaymentKey(): string {
 // received success retires the key so a second, genuinely separate tender of
 // the same amount mints a fresh key and is credited.
 const operatorAlternativePaymentAttempts = new Map<string, string>();
+
+// True when the server answered and recorded nothing. Timeouts, 425 (still in
+// progress), 429 and 5xx leave the outcome open, so those keep the key.
+function isDefiniteRefusal(error: unknown): boolean {
+  const status = getApiErrorStatus(error);
+  return (
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    ![408, 425, 429].includes(status)
+  );
+}
 
 function operatorAlternativePaymentFingerprint(
   request: AlternativePaymentRequest,
@@ -168,6 +183,9 @@ function mapPendingPayment(
     participantName: payment.participant_name || undefined,
     participantAddress: payment.participant_address,
     amount: dollarsToAmountMicro(payment.amount),
+    ...(payment.tip_amount_cents
+      ? { tipAmount: dollarsToAmountMicro(payment.tip_amount_cents / 100) }
+      : {}),
     paymentMethod: fromBackendPaymentMethod(payment.payment_method),
     timestamp: toTimestamp(payment.created_at),
     ...(payment.expires_at ? { expiresAt: payment.expires_at } : {}),
@@ -248,6 +266,11 @@ export async function markAlternativePayment(
       paymentBreakdown: mapBreakdown(response.data.payment_breakdown),
     };
   } catch (error) {
+    // A refusal (register closed, request expired) can stop applying, so the
+    // next submit must be a new attempt and not a replay of this answer.
+    if (attemptFingerprint && isDefiniteRefusal(error)) {
+      operatorAlternativePaymentAttempts.delete(attemptFingerprint);
+    }
     void logError(
       error instanceof Error ? error : String(error),
       "alternativePayments",

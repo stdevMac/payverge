@@ -333,7 +333,7 @@ func CreateBillByTableCode(c *gin.Context) {
 		// ARS venue serves on the first QR scan of an empty table claims USD,
 		// because publicBillCurrency finds neither bill.Currency nor a
 		// preloaded Business and falls through to its default (#852).
-		Currency: database.BusinessDisplayCurrency(business),
+		Currency: database.BusinessBillingCurrency(business),
 	}
 
 	err = database.CreateBill(bill, []database.BillItem{})
@@ -626,7 +626,8 @@ func CreateGuestOrder(c *gin.Context) {
 		input := services.GuestCheckoutInput{
 			TableCode: tableCode, BillID: requestedBillID,
 			ClientRequestID: requestID, Notes: req.Notes, PromoCode: req.PromoCode,
-			Items: make([]services.PromotionInputLine, 0, len(req.Items)),
+			Items:         make([]services.PromotionInputLine, 0, len(req.Items)),
+			CRMCustomerID: signedInMemberID(c, business),
 		}
 		for _, item := range req.Items {
 			input.Items = append(input.Items, services.PromotionInputLine{
@@ -697,7 +698,10 @@ func CreateGuestOrder(c *gin.Context) {
 		// rejects a bill from another business), so stamp the label here
 		// rather than widening the checkout read (#852).
 		if result.Bill.Currency == "" {
-			result.Bill.Currency = database.BusinessDisplayCurrency(business)
+			result.Bill.Currency = database.BusinessBillingCurrency(business)
+		}
+		if result.Order.Currency == "" {
+			result.Order.Currency = database.BusinessBillingCurrency(business)
 		}
 
 		status := http.StatusCreated
@@ -714,4 +718,28 @@ func CreateGuestOrder(c *gin.Context) {
 		return
 	}
 
+}
+
+// signedInMemberID returns the signed-in guest when they are a rewards member of
+// this venue, else 0. It never joins them: that is what check-in is for. A guest
+// without a session costs no query.
+func signedInMemberID(c *gin.Context, business *database.Business) uint {
+	if !business.CRMEnabled {
+		return 0
+	}
+	customer, ok := OptionalCustomerFromRequest(c)
+	if !ok {
+		return 0
+	}
+	var member int64
+	if err := database.GetDB().Model(&database.CustomerBusiness{}).
+		Where("customer_id = ? AND business_id = ? AND is_active = ?", customer.ID, business.ID, true).
+		Count(&member).Error; err != nil {
+		log.Printf("failed to check rewards membership: customer_id=%d business_id=%d error=%v", customer.ID, business.ID, err)
+		return 0
+	}
+	if member == 0 {
+		return 0
+	}
+	return customer.ID
 }

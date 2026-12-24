@@ -23,6 +23,8 @@ interface ZonesSectionProps {
   // Forwarded to ZoneEditor so per-zone fee inputs show the business's
   // currency instead of a hardcoded "$".
   currencyPrefix?: string;
+  currency?: string;
+  onMoneyInvalidChange?: (invalid: boolean) => void;
 }
 
 let zoneIdCounter = -1;
@@ -120,6 +122,8 @@ export function ZonesSection({
   onChange,
   tString,
   currencyPrefix,
+  currency,
+  onMoneyInvalidChange,
 }: ZonesSectionProps) {
   // L3-38: expand by stable zone id so BE re-sort after save keeps the same card open.
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -248,6 +252,8 @@ export function ZonesSection({
                     onChange={(updated) => updateZone(index, updated)}
                     tString={tString}
                     currencyPrefix={currencyPrefix}
+                    currency={currency}
+                    onMoneyInvalidChange={onMoneyInvalidChange}
                   />
                 </div>
               )}

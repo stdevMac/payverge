@@ -30,7 +30,8 @@ jest.mock("react-hot-toast", () => ({
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   // Echo the key so assertions can target the message key directly.
-  getTranslation: (key: string) => key,
+  getTranslation: (key: string) =>
+    key.endsWith("Named") ? `${key} {name}` : key,
 }));
 
 jest.mock("@/api/bills", () => ({
@@ -517,7 +518,10 @@ describe("BillCreator authoritative quote gate", () => {
     },
   );
 
-  it("visibly explains and blocks an authoritative orderability rejection", async () => {
+  it.each([
+    ["inventory_out", "billCreator.messages.quoteBlocked"],
+    ["insufficient_stock", "billCreator.messages.quoteInsufficientStockNamed Burger"],
+  ])("visibly explains and blocks an authoritative orderability rejection (%s)", async (state, message) => {
     primeHappyLoad([]);
     mockUseOrderQuote.mockReturnValue({
       quote: {
@@ -535,7 +539,7 @@ describe("BillCreator authoritative quote gate", () => {
             unit_price: 10,
             quantity: 1,
             subtotal: 10,
-            orderability: { state: "inventory_out", orderable: false },
+            orderability: { state, orderable: false },
           },
         ],
       },
@@ -549,7 +553,7 @@ describe("BillCreator authoritative quote gate", () => {
           unit_price: 10,
           quantity: 1,
           subtotal: 10,
-          orderability: { state: "inventory_out", orderable: false },
+          orderability: { state, orderable: false },
         },
       ],
       refresh: jest.fn(),
@@ -567,7 +571,7 @@ describe("BillCreator authoritative quote gate", () => {
 
     fireEvent.click(await screen.findByText("Burger"));
     expect(
-      screen.getByText("billCreator.messages.quoteBlocked"),
+      screen.getByText(message),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
@@ -711,4 +715,72 @@ it("keeps the cart and creates no order when the bill is refused offline", async
   expect(
     await screen.findByText(/billCreator\.buttons\.createBill/),
   ).toBeEnabled();
+});
+
+describe("BillCreator retry after a lost response", () => {
+  const start = async (props = {}) => {
+    primeHappyLoad([]);
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={8}
+        {...props}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+  };
+  const press = async (times: number) => {
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /billCreator\.buttons\.createBill/,
+      }),
+    );
+    await waitFor(() => expect(mockCreateBill).toHaveBeenCalledTimes(times));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(times));
+  };
+  const keyOf = (call: number) =>
+    mockCreateBill.mock.calls[call][2].idempotencyKey;
+
+  it("repeats the same bill with the same key", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ response: { status: 503 } });
+    await start();
+    await press(1);
+    await press(2);
+    expect(keyOf(0)).toEqual(expect.any(String));
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
+  it("sends the kitchen order once the retry returns the first bill", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce({ bill: { id: 55 } });
+    mockCreateOrder.mockResolvedValue({});
+    await start();
+    await press(1);
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: /billCreator\.buttons\.createBill/ }),
+    );
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalledTimes(1));
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ bill_id: 55 });
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
+  it("uses a new key for a changed bill and after a refusal", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ response: { status: 400 } })
+      .mockRejectedValueOnce(new Error("Network Error"));
+    await start();
+    await press(1);
+    fireEvent.click(screen.getAllByText("Burger")[0]);
+    await press(2);
+    await press(3);
+    expect(new Set([keyOf(0), keyOf(1), keyOf(2)]).size).toBe(3);
+  });
 });

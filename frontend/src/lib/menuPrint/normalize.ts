@@ -35,6 +35,7 @@ export function normalizeMenuForPrint(
   categories: MenuCategory[],
   business: PrintBusinessInput,
   options: MenuPrintOptions,
+  venueCurrency = "",
 ): PrintMenuModel {
   const includeUnavailable = options.includeUnavailable === true;
   const selected = options.selectedCategoryIds;
@@ -45,22 +46,19 @@ export function normalizeMenuForPrint(
   const orderedCategories = categories
     .filter((cat) => {
       if (selected === "all") return true;
-      const id = cat.id;
-      if (id === undefined || id === null || id === "") return false;
-      return selected.includes(String(id));
+      return selected.includes(sectionIdOf(cat));
     });
 
   const warnings: PrintWarning[] = [];
   const sections: PrintMenuSection[] = [];
-  let currency = "USD";
-  let currencyFound = false;
+  // Prices are charged in the venue currency. The code stored on an item can be
+  // old or, on imported menus, not a currency code at all.
+  let currency = trimOrEmpty(venueCurrency).toUpperCase() || "USD";
+  let currencyFound = trimOrEmpty(venueCurrency) !== "";
 
   for (const cat of orderedCategories) {
     const sectionName = trimOrEmpty(cat.name) || "Untitled";
-    const sectionId =
-      cat.id !== undefined && cat.id !== null && String(cat.id) !== ""
-        ? String(cat.id)
-        : sectionName;
+    const sectionId = sectionIdOf(cat);
 
     const orderedItems = (cat.items ?? [])
       .filter((item) => includeUnavailable || item.is_available !== false);
@@ -169,8 +167,14 @@ export function normalizeMenuForPrint(
     sections,
     currency,
     language: options.language,
+    markerLabels: options.markerLabels,
     warnings,
   };
+}
+
+/** Categories of old menus have no id; their name stands in for it. */
+function sectionIdOf(cat: MenuCategory): string {
+  return trimOrEmpty(cat.id) || trimOrEmpty(cat.name) || "Untitled";
 }
 
 function resolveImageCandidates(item: MenuItem): string[] {
@@ -200,7 +204,9 @@ function tagLookupKey(value: string): string {
  * Common spellings and near-synonyms that operators type by hand, mapped onto
  * the canonical ids the rest of the product stores. Only entries whose meaning
  * is unambiguous belong here — anything unrecognised is passed through so a
- * localized or bespoke tag still prints a marker instead of vanishing.
+ * localized or bespoke tag still prints a marker instead of vanishing. "Nuts"
+ * (peanuts too?) and "shellfish" (mussels too?) are left out on purpose: turning
+ * them into one allergen would print a name the operator did not write.
  */
 const TAG_SYNONYMS: Readonly<Record<string, string>> = {
   // Dietary
@@ -223,12 +229,9 @@ const TAG_SYNONYMS: Readonly<Record<string, string>> = {
   "tree nut": "treenuts",
   "tree nuts": "treenuts",
   "treenut": "treenuts",
-  "nut": "treenuts",
-  "nuts": "treenuts",
   "peanuts": "peanut",
   "groundnut": "peanut",
   "groundnuts": "peanut",
-  "shellfish": "crustaceans",
   "crustacean": "crustaceans",
   "shrimp": "crustaceans",
   "prawns": "crustaceans",
@@ -249,7 +252,6 @@ const TAG_SYNONYMS: Readonly<Record<string, string>> = {
   "celeriac": "celery",
   "lupine": "lupin",
   "lupins": "lupin",
-  "shell fish": "crustaceans",
 };
 
 const buildCanonicalIndex = (

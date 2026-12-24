@@ -28,7 +28,7 @@ import {
   X,
   LogOut,
 } from "lucide-react";
-import { Hash, createPublicClient, http } from "viem";
+import { Hash, createPublicClient, http, type WalletClient } from "viem";
 import { getNetwork } from "../../config/network";
 import { USDC_ADDRESSES } from "@/constants/usdc";
 import {
@@ -40,6 +40,8 @@ import {
   readCryptoInflight,
   writeCryptoInflight,
   clearCryptoInflight,
+  isWalletRejection,
+  rememberRefusedCryptoQuote,
   type CryptoInflight,
 } from "../../lib/cryptoPaymentResume";
 import { asDollars } from "@/types/money";
@@ -130,13 +132,11 @@ function PaymentProcessorInner({
     address,
     isConnected,
     isConnecting,
-    chainId,
-    walletClient,
     connectInjected,
     connectError,
     connectWalletConnect,
     disconnect,
-    switchChain,
+    walletClientOn,
     hasWalletConnect,
   } = useCrossChainWallet();
 
@@ -429,7 +429,7 @@ function PaymentProcessorInner({
       await resumeAttempt(sent);
       return;
     }
-    if (!walletClient || !address) {
+    if (!isConnected || !address) {
       setError(t("paymentProcessor.walletNotConnected"));
       setPaymentStep("error");
       return;
@@ -441,21 +441,27 @@ function PaymentProcessorInner({
     setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
+    let quoteId: number | null = null;
 
     try {
       // Get the target network from config
       const targetNetwork = getNetwork();
       const targetNetworkId = targetNetwork.id;
 
-      // Switch to the correct network if needed and verify the switch
-      if (chainId !== targetNetworkId) {
-        await switchChain(targetNetworkId);
-        const actualChainId = await walletClient.getChainId();
-        if (actualChainId !== targetNetworkId) {
-          throw new Error(
-            `Chain switch failed: wallet is on chain ${actualChainId}, expected ${targetNetworkId}`,
-          );
-        }
+      // Switch the wallet to the settlement network. The guest may refuse, or
+      // the wallet may not support it.
+      let walletClient: WalletClient;
+      try {
+        walletClient = await walletClientOn(targetNetworkId);
+      } catch (err: unknown) {
+        console.error("Wallet network switch failed:", err);
+        setError(
+          t("paymentProcessor.walletWrongNetwork", {
+            network: targetNetwork.name,
+          }) as string,
+        );
+        setPaymentStep("error");
+        return;
       }
 
       // Lock the USD settlement amount server-side (immune to FX drift between
@@ -480,6 +486,7 @@ function PaymentProcessorInner({
           t("paymentProcessor.currencyConversionUnavailable") as string,
         );
       }
+      quoteId = quote.quote_id;
       setQuotedMicrounits(quote.usd_microunits);
 
       // Get USDC contract address based on configured network
@@ -496,7 +503,6 @@ function PaymentProcessorInner({
       const amountInWei = BigInt(quote.usd_microunits);
 
       // Send USDC directly to business address
-      // Use targetNetwork directly instead of walletClient.chain (which may be stale after switchChain)
       if (!walletClient.account) {
         throw new Error(
           (t("paymentProcessor.walletAccountUnavailable") as string) ||
@@ -537,18 +543,20 @@ function PaymentProcessorInner({
       await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
+      if (quoteId !== null && isWalletRejection(err)) {
+        rememberRefusedCryptoQuote(billToken, quoteId);
+      }
       showPaymentError(err);
     } finally {
       busyRef.current = false;
     }
   }, [
-    walletClient,
+    isConnected,
     address,
     billToken,
     totalAmount,
     tipAmount,
-    chainId,
-    switchChain,
+    walletClientOn,
     resumeAttempt,
     rememberAttempt,
     confirmAndFinalize,

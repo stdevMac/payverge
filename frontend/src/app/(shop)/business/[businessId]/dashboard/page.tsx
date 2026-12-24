@@ -42,7 +42,13 @@ import toast from "react-hot-toast";
 // API imports for global polling
 import { Bill, isActiveBillStatus } from "../../../../../api/bills";
 import { fetchActiveBillsFeed } from "./activeBillsFeed";
-import { fetchActiveOrdersFeed, mergeActiveOrders } from "./activeOrdersFeed";
+import {
+  applyOrderUpdate,
+  dropSettledBillOrders,
+  fetchActiveOrdersFeed,
+  mergeActiveOrders,
+} from "./activeOrdersFeed";
+import { realtimeWarning } from "./realtimeWarning";
 import { asDollars } from "@/types/money";
 import {
   Order,
@@ -55,10 +61,12 @@ import { getKitchenOrdersStatus } from "../../../../../api/kitchenOrders";
 import { kitchenEnabledFromBusiness } from "@/components/business/kitchenEnabled";
 import { useSSEEvents, SSEEvent } from "../../../../../hooks/useSSEEvents";
 import {
+  billEventNeedsReload,
   isValidOrder,
   isValidBill,
   isValidReservation,
 } from "@/utils/sseValidation";
+import { billingCurrency } from "@/utils/billingCurrency";
 import { ordersMapEquals } from "@/utils/ordersMapEquals";
 import { billsEquals } from "@/utils/billsEquals";
 import { useToast } from "../../../../../contexts/ToastContext";
@@ -368,12 +376,17 @@ export default function BusinessDashboardPage({
   const [globalBillsFailed, setGlobalBillsFailed] = useState(false);
   const [globalOrders, setGlobalOrders] = useState<Record<number, Order[]>>({});
   const [globalOrdersCapped, setGlobalOrdersCapped] = useState(false);
+  const [liveOrdersCapped, setLiveOrdersCapped] = useState(false);
   // K-1: distinguishes "first poll not done yet" from "loaded and genuinely
   // empty" so Kitchen never falls back to its own per-tick API call when the
   // dashboard already owns the data.
   const [globalOrdersLoaded, setGlobalOrdersLoaded] = useState(false);
   // The last poll could not load every live status.
   const [globalOrdersFailed, setGlobalOrdersFailed] = useState(false);
+  // When every live status last loaded; the kitchen display shows it in a warning.
+  const [globalOrdersLoadedAt, setGlobalOrdersLoadedAt] = useState<
+    number | null
+  >(null);
   // Mesas occupancy from /tables/status — leftover-kitchen seats stay occupied
   // after the check is closed/abandoned. Must not reuse the kitchen
   // activeBillsOnly feed (#774).
@@ -433,9 +446,16 @@ export default function BusinessDashboardPage({
     isWeb3User,
     isStaffUser,
     isOAuthUser,
-    oauthData: _oauthData,
+    oauthData,
+    walletAddress,
     staffData,
   } = useAuth();
+  // Who is signed in, for what this tab remembers per person.
+  const viewerKey = staffData
+    ? `staff:${staffData.id}`
+    : oauthData
+      ? `user:${oauthData.userId}`
+      : walletAddress && `wallet:${walletAddress.toLowerCase()}`;
 
   // Analytics tracking
   usePageTracking();
@@ -450,7 +470,7 @@ export default function BusinessDashboardPage({
   // Distinguishes loading-with-no-data from error-with-no-data so the tab
   // filter can fail closed only on errors. Without this, a transient status
   // API outage would leave kitchenEnabled=null after the spinner clears,
-  // exposing the owner-only activation CTA inside Bills/Kitchen for
+  // exposing the owner-only activation CTA inside Kitchen for
   // non-manager staff.
   const [kitchenStatusError, setKitchenStatusError] = useState(false);
 
@@ -494,9 +514,9 @@ export default function BusinessDashboardPage({
 
   // Get allowed tabs based on user type and effective permissions.
   // Staff users get permission-resolved tabs filtered by business state —
-  // Bills/Kitchen are hidden from non-activators when kitchen/orders are off
+  // Kitchen is hidden from non-activators when kitchen/orders are off
   // (or when the status check failed) because the activation CTA inside is
-  // settings:write / owner only.
+  // settings:write / owner only. Bills stays: open bills still get paid.
   const allowedTabs = React.useMemo(() => {
     if (isStaffUser && staffData) {
       if (permsError) return ["overview"]; // fail closed
@@ -766,6 +786,9 @@ export default function BusinessDashboardPage({
           // (22:12 on EN/es) while es-AR still looks venue-local. Copy the
           // zone from the already-fetched business row when it lands.
           timezone: business?.timezone,
+          // Same for money: without these every amount reads as US dollars.
+          default_currency: business?.default_currency,
+          display_currency: business?.display_currency,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         } as unknown as Business)
@@ -862,16 +885,7 @@ export default function BusinessDashboardPage({
           if (!isValidOrder(data)) return;
           const order = data as unknown as Order;
           if (order.bill_id) {
-            setGlobalOrders((prev) => {
-              const existing = prev[order.bill_id] || [];
-              const found = existing.some((o) => o.id === order.id);
-              return {
-                ...prev,
-                [order.bill_id]: found
-                  ? existing.map((o) => (o.id === order.id ? order : o))
-                  : [...existing, order],
-              };
-            });
+            setGlobalOrders((prev) => applyOrderUpdate(prev, order));
           }
           // Invalidate React Query caches
           queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
@@ -920,6 +934,7 @@ export default function BusinessDashboardPage({
           break;
         }
         case "bill.created": {
+          if (billEventNeedsReload(type, data)) scheduleGlobalBillsReconcile();
           if (!isValidBill(data)) return;
           const bill = data as unknown as Bill;
           // Dedup by id (mirrors order.created): a double-dispatch or an event
@@ -938,6 +953,7 @@ export default function BusinessDashboardPage({
           break;
         }
         case "bill.updated": {
+          if (billEventNeedsReload(type, data)) scheduleGlobalBillsReconcile();
           // Support both the minimal payload ({bill_id, status}) that the plugin
           // payment webhook emits today and the full Bill shape emitted when a
           // staff edit triggers a recalc. publishBillUpdatedEvent nests the row
@@ -986,13 +1002,11 @@ export default function BusinessDashboardPage({
               }),
             );
             if (billData.status && !isActiveBillStatus(billData.status)) {
-              setGlobalOrders((prev) => {
-                const next = { ...prev };
-                delete next[targetId];
-                return next;
-              });
-              // Kitchen feed drops leftover tickets here; occupancy must not.
+              setGlobalOrders((prev) => dropSettledBillOrders(prev, targetId));
               loadFloorOccupancyRef.current();
+              // payment.received reloads too, but the kitchen role does not
+              // get that event.
+              scheduleGlobalBillsReconcile();
             }
           }
           // Invalidate React Query caches
@@ -1005,12 +1019,10 @@ export default function BusinessDashboardPage({
             setGlobalBills((prev) =>
               prev.filter((b) => b.id !== billData.bill_id),
             );
-            setGlobalOrders((prev) => {
-              const next = { ...prev };
-              delete next[billData.bill_id as number];
-              return next;
-            });
+            const billId = billData.bill_id;
+            setGlobalOrders((prev) => dropSettledBillOrders(prev, billId));
             loadFloorOccupancyRef.current();
+            scheduleGlobalBillsReconcile();
           }
           // Invalidate React Query caches
           queryClient.invalidateQueries({ queryKey: queryKeys.payments.all });
@@ -1118,6 +1130,8 @@ export default function BusinessDashboardPage({
           setUpcomingReservations((prev) =>
             prev.map((r) => (r.id === reservation.id ? reservation : r)),
           );
+          // Seating a reservation opens its bill without a bill event.
+          if (reservation.status === "seated") scheduleGlobalBillsReconcile();
           void queryClient.invalidateQueries({
             queryKey: queryKeys.notifications.dashboard(businessId),
           });
@@ -1215,6 +1229,12 @@ export default function BusinessDashboardPage({
     onConnectionChange: setSseConnected,
     onReconnect: handleSSEReconnect,
   });
+  const liveUpdatesWarning = realtimeWarning({
+    blocked: sseBlocked,
+    blockedReason: sseBlockedReason,
+    degraded: sseDegraded,
+    connected: sseConnected,
+  });
 
   // Seed ON from the already-loaded business row so a cold ?tab=kitchen
   // load can render the live board without waiting on kitchen-orders-status.
@@ -1285,13 +1305,17 @@ export default function BusinessDashboardPage({
     setGlobalOrdersCapped(
       (prev) => feed.capped || (feed.failure !== undefined && prev),
     );
+    setLiveOrdersCapped((prev) => feed.liveCapped || (!feed.liveLoaded && prev));
     // K-1: keep the reference stable when nothing board-relevant changed,
     // so child effects don't re-fire on every quiet 60s tick.
     setGlobalOrders((prev) => {
       const next = mergeActiveOrders(prev, feed);
       return ordersMapEquals(prev, next) ? prev : next;
     });
-    if (feed.liveLoaded) setGlobalOrdersLoaded(true);
+    if (feed.liveLoaded) {
+      setGlobalOrdersLoaded(true);
+      setGlobalOrdersLoadedAt(Date.now());
+    }
     setGlobalOrdersFailed(!feed.liveLoaded);
     if (!feed.failure) return { ok: true, rateLimited: false };
 
@@ -1504,6 +1528,7 @@ export default function BusinessDashboardPage({
     setGlobalBillsFailed(false);
     setGlobalOrders({});
     setGlobalOrdersCapped(false);
+    setLiveOrdersCapped(false);
     setGlobalOrdersLoaded(false);
     setGlobalOrdersFailed(false);
     setOccupiedTablesCount(0);
@@ -1711,8 +1736,9 @@ export default function BusinessDashboardPage({
         return (
           <Dashboard
             businessId={numericBusinessId.toString()}
-            currency={finalBusiness.default_currency}
+            currency={billingCurrency(finalBusiness)}
             businessTimezone={finalBusiness.timezone ?? null}
+            serviceDayStartMinute={finalBusiness.service_day_start_minute}
             country={finalBusiness.address?.country}
             onNavigateToTab={handleSetActiveTab}
           />
@@ -1724,7 +1750,10 @@ export default function BusinessDashboardPage({
           <AccountingDashboard
             businessId={numericBusinessId.toString()}
             businessTimezone={finalBusiness.timezone ?? null}
+            serviceDayStartMinute={finalBusiness.service_day_start_minute}
             country={finalBusiness.address?.country}
+            currency={billingCurrency(finalBusiness)}
+            businessName={finalBusiness.name}
             initialTab={
               accountingSubTab as
                 | "overview"
@@ -1808,7 +1837,7 @@ export default function BusinessDashboardPage({
             // timezone so CashRegisterDashboard skips its own getBusiness fetch
             // (it dedupes only when BOTH props are defined; finalBusiness is
             // guaranteed here — renderTabContent early-returns when it's null).
-            currency={finalBusiness.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             businessTimezone={finalBusiness.timezone ?? null}
           />
         );
@@ -1826,7 +1855,7 @@ export default function BusinessDashboardPage({
             canViewFinancials={
               !isStaffUser || hasStaffPermission(permissions, "financial")
             }
-            currency={finalBusiness?.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             businessTimezone={finalBusiness?.timezone ?? null}
             // Lets the cold-start setup checklist jump to Team → Positions.
             onNavigate={handleSetActiveTab}
@@ -1838,9 +1867,11 @@ export default function BusinessDashboardPage({
           <Kitchen
             businessId={numericBusinessId}
             globalOrders={globalOrders}
-            globalOrdersCapped={globalOrdersCapped}
+            globalOrdersCapped={liveOrdersCapped}
             globalOrdersLoaded={globalOrdersLoaded}
             globalOrdersFailed={globalOrdersFailed}
+            globalOrdersLoadedAt={globalOrdersLoadedAt}
+            realtimeWarning={liveUpdatesWarning}
             kitchenEnabled={kitchenEnabled}
             kitchenStatusLoading={kitchenStatusLoading}
             onKitchenStatusChange={setKitchenEnabled}
@@ -1863,7 +1894,7 @@ export default function BusinessDashboardPage({
             canViewTips={
               !isStaffUser || hasStaffPermission(permissions, "financial")
             }
-            currency={finalBusiness?.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             // Lets the cold-start setup checklist jump to the Schedule tab.
             onNavigate={handleSetActiveTab}
             // R17: render staff/invitation dates in the business wall-clock, not
@@ -1960,7 +1991,7 @@ export default function BusinessDashboardPage({
 
   return (
     <ToastProvider>
-      <MoneyMomentsProvider currency={finalBusiness?.default_currency ?? "USD"}>
+      <MoneyMomentsProvider currency={billingCurrency(finalBusiness) ?? "USD"}>
         <ManagerPinProvider>
           <SSEToastBridge listenerRef={sseEventListenerRef} />
           <StaffPermissionsProvider
@@ -2006,6 +2037,7 @@ export default function BusinessDashboardPage({
                 isConnected={isConnected}
                 allowedTabs={allowedTabs}
                 isStaffUser={isStaffUser}
+                viewerKey={viewerKey}
                 staffData={staffData}
                 globalOrders={globalOrders}
                 globalOrdersLoaded={globalOrdersLoaded}
@@ -2021,20 +2053,14 @@ export default function BusinessDashboardPage({
                   <div className="mx-4 mt-2 flex items-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                     <span>
                       {tString(
-                        sseBlockedReason === "business_suspended" ||
-                          sseBlockedReason === "business_closed"
-                          ? "dashboard.kitchenManager.warnings.realtimeBlocked"
-                          : sseBlockedReason === "access_denied"
-                            ? "dashboard.kitchenManager.warnings.realtimeAccessDenied"
-                            : "dashboard.kitchenManager.warnings.realtimeBlockedGeneric",
+                        `dashboard.kitchenManager.warnings.${liveUpdatesWarning}`,
                       )}
                     </span>
                   </div>
                 ) : (
                   /* SSE disconnected banner — shown while the stream is down past the
              grace window; auto-clears when the connection self-heals. */
-                  sseDegraded &&
-                  !sseConnected && (
+                  liveUpdatesWarning && (
                     <div className="mx-4 mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                       <span>
                         {tString(

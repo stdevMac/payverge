@@ -45,7 +45,8 @@ type ItemMargin struct {
 	MenuItemID      string  `json:"menu_item_id"`
 	MenuItemName    string  `json:"menu_item_name"`
 	UnitCost        float64 `json:"unit_cost"`
-	AvgPrice        float64 `json:"avg_price"`
+	AvgPrice        float64 `json:"avg_price"`     // per unit sold on its own; 0 when sold only in combos
+	Revenue         float64 `json:"revenue"`       // not AvgPrice*QtySold: combo units carry no price
 	FoodCostPct     float64 `json:"food_cost_pct"` // 0..1; 0 when AvgPrice == 0
 	MarginPerUnit   float64 `json:"margin_per_unit"`
 	QtySold         int     `json:"qty_sold"`
@@ -86,9 +87,9 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 	switch period {
 	case "":
 		period = "week"
-	case "day", "week", "month":
+	case "day", "week", "month", "30d":
 	default:
-		return Report{}, fmt.Errorf("%w %q (allowed: day, week, month)", ErrUnsupportedPeriod, period)
+		return Report{}, fmt.Errorf("%w %q (allowed: day, week, month, 30d)", ErrUnsupportedPeriod, period)
 	}
 
 	// Analytics uses "today" for the day window.
@@ -236,6 +237,7 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 		recognizedQty := 0.0
 		if sold {
 			m.AvgPrice = s.AveragePrice
+			m.Revenue = s.Revenue
 			m.QtySold = s.TotalSold
 			recognizedQty = s.RecognizedQuantity
 		}
@@ -250,21 +252,30 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 		report.Items = append(report.Items, m)
 
 		// A complete recipe contributes ingredient cost for every recognized
-		// unit, even when the line's own price is 0 (combo component). Revenue
-		// still requires a positive average price and uses the float quantity.
+		// unit, even when the line's own price is 0 (combo component).
 		if a.complete && recognizedQty > 0 {
 			weightedCost += a.unitCost * recognizedQty
-			if m.AvgPrice > 0 {
-				weightedRevenue += m.AvgPrice * recognizedQty
-			}
+			weightedRevenue += s.Revenue
 		}
 	}
 
 	// Items that sold but have no recipe at all → coverage gap. They still
 	// belong in total_revenue so the headline % is of all sales, not the
 	// recipe-mapped slice (regression of #181 / #490).
+	var grossRevenue, discounts float64
 	for _, s := range stats {
+		// Offer discounts (negative) and combos count in revenue but are not
+		// dishes: a combo's cost comes from the dishes inside it.
+		if s.ItemType == analytics.ItemTypeDiscount {
+			discounts += s.Revenue
+			continue
+		}
+		grossRevenue += s.Revenue
 		if matchedStatKeys[s.ItemID] {
+			continue
+		}
+		weightedRevenue += s.Revenue
+		if s.ItemType == analytics.ItemTypeBundle {
 			continue
 		}
 		report.ItemsWithoutRecipe++
@@ -276,6 +287,7 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 			MenuItemID:      s.ItemID,
 			MenuItemName:    name,
 			AvgPrice:        s.AveragePrice,
+			Revenue:         s.Revenue,
 			QtySold:         s.TotalSold,
 			HasCompleteCost: false,
 		}
@@ -284,9 +296,11 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 			m.MarginPerUnit = m.AvgPrice
 		}
 		report.Items = append(report.Items, m)
-		if s.RecognizedQuantity > 0 && m.AvgPrice > 0 {
-			weightedRevenue += m.AvgPrice * s.RecognizedQuantity
-		}
+	}
+	// Dishes with an incomplete recipe are in neither cost nor revenue, so only
+	// the counted sales' share of the discounts comes off.
+	if grossRevenue > 0 {
+		weightedRevenue = max(weightedRevenue+discounts*weightedRevenue/grossRevenue, 0)
 	}
 
 	// Sold SKUs with unit cost 0 or unknown: incomplete recipe, no recipe,

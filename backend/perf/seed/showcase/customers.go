@@ -189,6 +189,20 @@ func seedCustomers(ctx context.Context, db *gorm.DB, bizID uint) error {
 		byEmail[c.Email] = c
 	}
 
+	// The opt-ins below only count while the guest's own preferences allow them.
+	prefs := make([]database.CustomerPreferences, 0, len(loaded))
+	for _, c := range loaded {
+		prefs = append(prefs, database.CustomerPreferences{CustomerID: c.ID, ReceivePromotions: true, ReceiveNewsletters: true})
+	}
+	if err := db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "customer_id"}},
+			DoNothing: true,
+		}).
+		CreateInBatches(prefs, 50).Error; err != nil {
+		return fmt.Errorf("create customer_preferences: %w", err)
+	}
+
 	connections := make([]database.CustomerBusiness, 0, len(specs))
 	for _, s := range specs {
 		c, ok := byEmail[s.Email]

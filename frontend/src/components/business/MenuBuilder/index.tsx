@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMenuData } from "./hooks/useMenuData";
-import { useMenuMutations } from "./hooks/useMenuMutations";
+import { useMenuMutations, type ManualMenuMutationKind } from "./hooks/useMenuMutations";
 import { countMenuSearchResults } from "./menuSearchStats";
 import { MenuPageHeader } from "./components/MenuPageHeader";
 import { LanguagesPopover } from "./components/LanguagesPopover";
@@ -50,7 +50,10 @@ import ConfirmationModal from "../modals/ConfirmationModal";
 import { MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+    parseChargedAmount,
+    tryParseLocaleDecimal,
+} from "@/lib/parseLocaleDecimal";
 import { interpolateTranslatedViewNotice } from "./translatedViewNotice";
 import { interpolateEditBlockedTooltip } from "./editBlockedTooltip";
 import toast from "react-hot-toast";
@@ -69,6 +72,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const canEditCategories = can("menu:categories");
     const canEditItems = can("menu:items");
     const canSeeEngineering = can("financial:read");
+    const canReadInventory = can("inventory:read");
 
     const {
         menu,
@@ -95,6 +99,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         currentViewLanguage,
         setCurrentViewLanguage,
         languagesLoaded,
+        isMenuTranslated,
         handleTranslateMenu,
         handleSyncAllTranslations,
         cancelSyncAllTranslations,
@@ -102,7 +107,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isTranslating,
         syncProgress,
         syncError,
-    } = useMenuData(businessId);
+    } = useMenuData(businessId, can("languages:read"));
 
     const {
         selectedCategoryIndex,
@@ -133,7 +138,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isConfirmingSanitization,
         confirmPendingSanitization,
         cancelPendingSanitization,
-    } = useMenuMutations({ businessId, menu, menuVersion, setMenuVersion, setMenu, loadMenu, setError, defaultCurrency, tString, currentViewLanguage, defaultLanguage });
+    } = useMenuMutations({ businessId, menu, menuVersion, setMenuVersion, setMenu, loadMenu, setError, defaultCurrency, tString, currentViewLanguage, defaultLanguage,
+        onItemEditRebased: (item) => fillItemForm(item),
+        onCategoryEditRebased: (category) => populateCategoryForm(category),
+        onEditTargetGone: (kind) => closeSavedForm(kind),
+    });
 
     // The only lock is the server administrator's lifecycle (suspended /
     // closed). Language and print controls stay read-only until the access
@@ -162,7 +171,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // toast points the operator to switch back. currentViewLanguage is "" until
     // languages load — treat that as the default (editable) view.
     const isDefaultLanguageView =
-        !currentViewLanguage || currentViewLanguage === defaultLanguage;
+        !isMenuTranslated &&
+        (!currentViewLanguage || currentViewLanguage === defaultLanguage);
     const defaultLanguageNativeName = useMemo(() => {
         const match = supportedLanguages.find((l) => l.code === defaultLanguage);
         return match?.native_name || defaultLanguage || "";
@@ -425,6 +435,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const [itemImages, setItemImages] = useState<string[]>([]);
     // Changes whenever the shared item form moves to another dish.
     const itemFormSession = useRef(0);
+    const [itemUploads, setItemUploads] = useState(0);
     const [itemAvailable, setItemAvailable] = useState(true);
     const [itemOptions, setItemOptions] = useState<MenuItemOption[]>([]);
     const [itemAllergens, setItemAllergens] = useState<string[]>([]);
@@ -453,6 +464,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const resetItemForm = () => {
         itemFormSession.current += 1;
+        setItemUploads(0);
         setItemName("");
         setItemDescription("");
         setItemPrice("");
@@ -471,6 +483,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const populateItemForm = (item: any) => {
         itemFormSession.current += 1;
+        setItemUploads(0);
+        fillItemForm(item);
+    };
+
+    const fillItemForm = (item: any) => {
         setItemName(item.name || "");
         setItemDescription(item.description || "");
         // #184: seed with fixed 2dp ("12.00") so the edit field matches list $12.00.
@@ -500,8 +517,24 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // dish persist a manual 86 that outlives the restock.
         setItemAvailable(menuItemManualAvailable(item));
         setItemOptions(item.options || []);
+        // Anything typed belongs to the dish shown before, or is already in this
+        // list after a version conflict. Left here, the next save would add it.
+        setNewOptionName("");
+        setNewOptionPrice("");
         setItemAllergens(item.allergens || []);
         setItemDietaryTags(item.dietary_tags || []);
+    };
+
+    // The same for an uploaded photo. It is added even when the operator only
+    // switched to another section of this dish, which unmounts the uploader.
+    const startItemUpload = () => {
+        const session = itemFormSession.current;
+        setItemUploads((count) => count + 1);
+        return (url: string | null) => {
+            if (session !== itemFormSession.current) return;
+            setItemUploads((count) => count - 1);
+            if (url) setItemImages((images) => (images.length < 5 ? [...images, url] : images));
+        };
     };
 
     // An AI photo can finish after the operator has moved on to another dish;
@@ -570,6 +603,33 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         onEditItemOpen();
     };
 
+    // The same reading the item modals validate against; null blocks the save.
+    const parseTypedMoney = (text: string) =>
+        tryParseLocaleDecimal(text, { currency: defaultCurrency });
+    const parseTypedCogs = (text: string) =>
+        tryParseLocaleDecimal(text, { currency: defaultCurrency, allowDecimals: true });
+
+    const buildTypedOption = (): MenuItemOption | null => {
+        if (!newOptionName.trim() || !newOptionPrice.trim()) return null;
+        const price = parseTypedMoney(newOptionPrice);
+        if (price === null || price < 0) return null;
+        return {
+            id: `option-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
+            name: newOptionName.trim(),
+            price_change: asDollars(price),
+            is_required: false,
+        };
+    };
+
+    // An add-on that was typed but not added yet is part of the dish. Half of
+    // one blocks the save: null. The fields stay filled until the save works, so
+    // a retry builds the same list again.
+    const optionsToSave = (): MenuItemOption[] | null => {
+        if (!newOptionName.trim() && !newOptionPrice.trim()) return itemOptions;
+        const typed = buildTypedOption();
+        return typed && [...itemOptions, typed];
+    };
+
     const onAddItemSubmit = async () => {
         // Keep the singular `image` in sync with the first entry of `images`
         // so consumers that only read one or the other still see the upload.
@@ -578,22 +638,22 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // must clear too — otherwise a stale legacy `itemImage` resurrects the
         // just-removed photo (R3-MB-6).
         const primaryImage = itemImages[0] || "";
-        const parsedCogs = parseLocaleDecimal(itemCogs);
+        const price = parseTypedMoney(itemPrice);
+        const options = optionsToSave();
+        if (price === null || options === null) return;
+        const parsedCogs = parseTypedCogs(itemCogs) ?? 0;
         const newItem = {
             name: itemName,
             description: itemDescription,
-            // parseLocaleDecimal (not parseFloat) so a comma-decimal operator
-            // ("5,50" in es/es-AR) saves $5.50 — parseFloat("5,50") === 5 would
-            // truncate the cents. Matches what the modal validates against.
-            price: asDollars(parseLocaleDecimal(itemPrice)),
+            price: asDollars(price),
             cogs:
-                itemCogs.trim() !== "" && Number.isFinite(parsedCogs) && parsedCogs > 0
+                parsedCogs > 0
                     ? asDollars(parsedCogs)
                     : asDollars(0),
             image: primaryImage,
             images: itemImages,
             is_available: itemAvailable,
-            options: itemOptions,
+            options,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
             currency: defaultCurrency,
@@ -609,23 +669,23 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // Solely from itemImages[0] — see onAddItemSubmit (R3-MB-6). Removing all
         // photos must clear the singular `image`, not fall back to the legacy one.
         const primaryImage = itemImages[0] || "";
-        const parsedCogs = parseLocaleDecimal(itemCogs);
+        const price = parseChargedAmount(itemPrice, defaultCurrency, editingItem?.price);
+        const options = optionsToSave();
+        if (price === null || options === null) return;
+        const parsedCogs = parseTypedCogs(itemCogs) ?? 0;
         const updatedItem = {
             ...editingItem!,
             name: itemName,
             description: itemDescription,
-            // parseLocaleDecimal (not parseFloat) so a comma-decimal operator
-            // ("5,50" in es/es-AR) saves $5.50 — parseFloat("5,50") === 5 would
-            // truncate the cents. Matches what the modal validates against.
-            price: asDollars(parseLocaleDecimal(itemPrice)),
+            price: asDollars(price),
             cogs:
-                itemCogs.trim() !== "" && Number.isFinite(parsedCogs) && parsedCogs > 0
+                parsedCogs > 0
                     ? asDollars(parsedCogs)
                     : asDollars(0),
             image: primaryImage,
             images: itemImages,
             is_available: itemAvailable,
-            options: itemOptions,
+            options,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
             currency: defaultCurrency,
@@ -637,9 +697,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         }
     };
 
-    const onConfirmManualSanitization = async () => {
-        const kind = await confirmPendingSanitization();
-        if (!kind) return;
+    const closeSavedForm = (kind: ManualMenuMutationKind) => {
         if (kind === "add-category") {
             resetCategoryForm();
             onAddCategoryOpenChange();
@@ -653,6 +711,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             resetItemForm();
             onEditItemOpenChange();
         }
+    };
+
+    const onConfirmManualSanitization = async () => {
+        const kind = await confirmPendingSanitization();
+        if (kind) closeSavedForm(kind);
     };
 
     const openAIFeature = (feature: "pdf" | "wizard") => {
@@ -722,6 +785,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     }, [orderableMenu, debouncedSearchQuery, searchFilter]);
 
     const loadInventoryStatuses = useCallback(async () => {
+        if (!canReadInventory) return;
         try {
             const summary = await inventoryApi.getSummary(businessId);
             setInventoryStatuses(
@@ -733,7 +797,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             console.error("Failed to load inventory statuses:", error);
             setInventoryStatuses({});
         }
-    }, [businessId]);
+    }, [businessId, canReadInventory]);
 
     useEffect(() => {
         loadInventoryStatuses().catch((err) => console.error("loadInventoryStatuses failed:", err));
@@ -748,6 +812,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     );
 
     const hasLanguageChanges = useMemo(() => {
+        // A venue that never saved its languages has just its own.
+        if (businessLanguages.length === 0) {
+            return selectedLanguages.some((code) => code !== defaultLanguage);
+        }
         const currentCodes = businessLanguages.map((bl) => bl.language_code).sort();
         const selectedCodes = selectedLanguages.slice().sort();
         const currentDefault = businessLanguages.find(
@@ -763,18 +831,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // Item Option Handlers
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
-        // surfaces inline feedback. This stays as a defensive backstop (locale-
-        // tolerant: comma-decimal locales type "5,50"); parseLocaleDecimal mirrors
-        // what the modal validated against, so a slipped-through "-5" still no-ops.
-        if (!newOptionName.trim() || !newOptionPrice.trim()) return;
-        const price = parseLocaleDecimal(newOptionPrice);
-        if (!Number.isFinite(price) || price < 0) return;
-        const option: MenuItemOption = {
-            id: `option-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
-            name: newOptionName.trim(),
-            price_change: asDollars(price),
-            is_required: false,
-        };
+        // surfaces inline feedback. This stays as a defensive backstop.
+        const option = buildTypedOption();
+        if (!option) return;
         setItemOptions([...itemOptions, option]);
         setNewOptionName("");
         setNewOptionPrice("");
@@ -977,6 +1036,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             setMenu={setMenu}
                             filteredMenu={filteredMenu}
                             businessId={businessId}
+                            currency={defaultCurrency}
                             tString={tString}
                             searchQuery={searchQuery}
                             searchFilter={searchFilter}
@@ -1072,6 +1132,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isOpen={aiOnboardingOpen}
                 onClose={() => setAiOnboardingOpen(false)}
                 businessId={businessId}
+                currency={defaultCurrency}
                 onImportComplete={() => {
                     loadMenu();
                     setSelectedTab("menu");
@@ -1186,6 +1247,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}
                 isSaving={isSavingItem}
+                onUploadStart={startItemUpload}
+                isUploading={itemUploads > 0}
                 dailyLimitReached={dailyLimitReached}
             />
 
@@ -1202,6 +1265,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setItemDescription={setItemDescription}
                 itemPrice={itemPrice}
                 setItemPrice={setItemPrice}
+                savedPrice={editingItem?.price}
                 itemCogs={itemCogs}
                 setItemCogs={setItemCogs}
                 itemImages={itemImages}
@@ -1235,6 +1299,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}
                 isSaving={isSavingItem}
+                onUploadStart={startItemUpload}
+                isUploading={itemUploads > 0}
                 dailyLimitReached={dailyLimitReached}
             />
 

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/spaces"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 )
@@ -155,6 +156,10 @@ func ListSpaces(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list spaces"})
 		return
 	}
+	if err := spaceDomainService.HideInactiveTables(business.ID, list); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list spaces"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"spaces": list})
 }
 
@@ -256,7 +261,11 @@ func GetSpace(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
 		return
 	}
-	tables, _ := database.ListTablesBySpace(business.ID, spaceID)
+	tables, err := database.ListActiveTablesBySpace(business.ID, spaceID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"space": space, "tables": tables})
 }
 
@@ -375,7 +384,15 @@ func ReorderSpaces(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reorder spaces"})
 		return
 	}
-	list, _ := database.ListRestaurantSpaces(business.ID, true)
+	list, err := database.ListRestaurantSpaces(business.ID, false)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list spaces"})
+		return
+	}
+	if err := spaceDomainService.HideInactiveTables(business.ID, list); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list spaces"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"spaces": list})
 }
 
@@ -438,11 +455,16 @@ func GetSpaceLayoutDraft(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
 		return
 	}
+	layout, err := spaceDomainService.EditableDraft(space)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"space_id":                space.ID,
 		"draft_revision":          space.DraftRevision,
 		"has_unpublished_changes": space.HasUnpublishedChanges,
-		"layout":                  json.RawMessage(space.DraftLayoutJSON),
+		"layout":                  json.RawMessage(layout),
 		"measurement_unit":        space.MeasurementUnit,
 		"width_mm":                space.WidthMm,
 		"height_mm":               space.HeightMm,
@@ -540,6 +562,7 @@ func PublishSpaceLayout(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to publish layout"})
 		return
 	}
+	services.InvalidatePublicGuestBusiness(business.ID)
 	invalidateReservationAvailability(business.ID)
 	c.JSON(http.StatusOK, gin.H{"space": space, "validation": res})
 }
@@ -588,7 +611,12 @@ func GetSpaceLayoutPublished(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
 		return
 	}
-	layout := space.PublishedLayoutJSON
+	shown := []database.RestaurantSpace{*space}
+	if err := spaceDomainService.HideInactiveTables(business.ID, shown); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load space"})
+		return
+	}
+	layout := shown[0].PublishedLayoutJSON
 	if len(layout) == 0 {
 		layout = database.JSONRawMessage(`{}`)
 	}
@@ -629,7 +657,7 @@ func AssignTablesToSpaceHandler(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to assign tables"})
 		return
 	}
-	tables, _ := database.ListTablesBySpace(business.ID, spaceID)
+	tables, _ := database.ListActiveTablesBySpace(business.ID, spaceID)
 	c.JSON(http.StatusOK, gin.H{"tables": tables})
 }
 

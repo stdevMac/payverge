@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
+	"github.com/stdevmac/payverge/backend/internal/services/labor"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -185,7 +187,7 @@ func TestBuildProactiveInsightsWithFood_ReusesPrecomputedReport(t *testing.T) {
 		BlendedFoodCostPct: 0.5,
 		TotalRevenue:       1000,
 		Items: []foodcost.ItemMargin{
-			{MenuItemName: "Lobster Roll", HasCompleteCost: true, QtySold: 10, AvgPrice: 30, FoodCostPct: 0.5},
+			{MenuItemName: "Lobster Roll", HasCompleteCost: true, QtySold: 10, AvgPrice: 30, Revenue: 300, FoodCostPct: 0.5},
 		},
 	}
 
@@ -222,4 +224,51 @@ func TestResolveBusinessLocation(t *testing.T) {
 
 	// Unrecognised zone negative-caches to UTC.
 	assert.Equal(t, time.UTC, resolveBusinessLocation(&database.Business{Timezone: "Not/AZone"}))
+}
+
+// The briefing (cached for a minute) reads the same service days as Overview.
+func TestBriefingProvidersFollowServiceDay(t *testing.T) {
+	setupStaffHandlerTestDB(t)
+	business := createBusinessHandlerTestBusiness(t, "0xOwnerA", "briefing-service-day")
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.AlternativePayment{}))
+	require.NoError(t, database.GetDB().Model(business).Update("service_day_start_minute", 240).Error)
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+
+	assert.Equal(t, 240, database.ServiceDayStartMinute(database.GetDB(), business.ID))
+	assert.Equal(t, 0, database.ServiceDayStartMinute(database.GetDB(), business.ID+1000))
+
+	report, err := newBriefingProviders(business.ID, loc, 240).WeekReport()
+	require.NoError(t, err)
+	assert.Equal(t, 4, report.StartDate.In(loc).Hour())
+	assert.Equal(t, time.Monday, report.StartDate.In(loc).Weekday())
+}
+
+// At 01:30 a bar's Friday is still running: compare it with Fridays, as a full day.
+func TestBriefingPaceAfterMidnightUsesServiceDay(t *testing.T) {
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	day := func(d int) time.Time { return time.Date(2026, 8, d, 0, 0, 0, 0, loc) }
+	briefing := assembleBriefing(1, loc, briefingProviders{
+		Now:                   func() time.Time { return time.Date(2026, 8, 15, 1, 30, 0, 0, loc) }, // Saturday
+		ServiceDayStartMinute: 240,
+		FoodCost:              func() (foodcost.Report, error) { return foodcost.Report{}, nil },
+		Labor:                 func() (labor.Report, error) { return labor.Report{}, nil },
+		TodayReport:           func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{TotalRevenue: 900}, nil },
+		WeekReport:            func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{}, nil },
+		DailyBuckets: func() ([]analyticsBucket, error) {
+			return []analyticsBucket{{Date: day(1), Revenue: 5000}, {Date: day(7).AddDate(0, 0, -7), Revenue: 1000}, {Date: day(7), Revenue: 1000}, {Date: day(8), Revenue: 5000}, {Date: day(14), Revenue: 900}}, nil
+		},
+		OpenTimePassed: func(dayStart, dayEnd, _ time.Time) (float64, float64) {
+			assert.Equal(t, "2026-08-14T04:00", dayStart.Format("2006-01-02T15:04"), "Friday's service day")
+			assert.Equal(t, "2026-08-15T04:00", dayEnd.Format("2006-01-02T15:04"))
+			return 1, 1
+		},
+		OpenBills: func() int { return 0 },
+		Insights:  func(*foodcost.Report, *labor.Report) []proactiveInsight { return nil },
+	})
+	require.NotNil(t, briefing.Pulse.TypicalDay)
+	assert.InDelta(t, 1000, *briefing.Pulse.TypicalDay, 0.001)
+	require.NotNil(t, briefing.Pulse.Projected)
+	assert.InDelta(t, 900, *briefing.Pulse.Projected, 0.001)
 }

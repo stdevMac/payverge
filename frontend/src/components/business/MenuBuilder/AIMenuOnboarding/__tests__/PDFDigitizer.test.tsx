@@ -184,12 +184,37 @@ describe("PDFDigitizer (L8)", () => {
 
         // The translated fileTooLarge error appears with the {max} param.
         expect(
-            screen.getByText(/aiMenuOnboarding\.pdfDigitizer\.error\.fileTooLarge\|max=15/),
+            screen.getByText(/aiMenuOnboarding\.pdfDigitizer\.error\.fileTooLarge\|max=10/),
         ).toBeInTheDocument();
         // The over-size file was NOT accepted (no extract button shown).
         expect(
             screen.queryByText(/aiMenuOnboarding\.pdfDigitizer\.extractButton/),
         ).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ["scan.png", "image/png", "fileTooLarge\\|max=10"],
+        ["photo.heic", "image/heic", "invalidFile"],
+        ["photo.gif", "image/gif", "invalidFile"],
+    ])("refuses a 12 MB %s, which the server would refuse", async (name, type, error) => {
+        renderDigitizer();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(input, { target: { files: [makeFile(name, type, 12 * 1024 * 1024)] } });
+        });
+        expect(screen.getByText(new RegExp(error))).toBeInTheDocument();
+        expect(screen.queryByText(/pdfDigitizer\.extractButton/)).not.toBeInTheDocument();
+    });
+
+    it("accepts a 12 MB PDF, which is uploaded page by page", async () => {
+        renderDigitizer();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(input, {
+                target: { files: [makeFile("menu.pdf", "application/pdf", 12 * 1024 * 1024)] },
+            });
+        });
+        expect(await screen.findByText(/pdfDigitizer\.extractButton/)).toBeInTheDocument();
     });
 
     it("F14: accepts an in-limit image file (shows the extract button)", async () => {
@@ -276,7 +301,10 @@ describe("PDFDigitizer (L8)", () => {
         expect(mockJob.mock.calls.length).toBe(callsBeforeUnmount);
     });
 
-    it("keeps polling while the server will retry, and translates the final error code", async () => {
+    it.each([
+        ["empty_result", "emptyResult"],
+        ["menu_too_large", "menuTooLarge"],
+    ])("keeps polling while the server will retry, and translates the final error code %s", async (code, key) => {
         jest.useFakeTimers();
         mockStart.mockResolvedValue({ job_id: "job-1" });
         mockUpload.mockResolvedValue({});
@@ -287,7 +315,7 @@ describe("PDFDigitizer (L8)", () => {
                 error_message: "provider_failed",
                 next_attempt_at: "2026-12-01T00:00:30Z",
             })
-            .mockResolvedValue({ status: "failed", error_message: "empty_result" });
+            .mockResolvedValue({ status: "failed", error_message: code });
 
         renderDigitizer();
         const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -312,9 +340,9 @@ describe("PDFDigitizer (L8)", () => {
         expect(screen.queryByText(/pdfDigitizer\.error\./)).not.toBeInTheDocument();
         await tick();
         expect(
-            await screen.findByText("aiMenuOnboarding.pdfDigitizer.error.emptyResult"),
+            await screen.findByText(`aiMenuOnboarding.pdfDigitizer.error.${key}`),
         ).toBeInTheDocument();
-        expect(screen.queryByText("empty_result")).not.toBeInTheDocument();
+        expect(screen.queryByText(code)).not.toBeInTheDocument();
         jest.useRealTimers();
     });
 

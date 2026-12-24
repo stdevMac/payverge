@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Spinner } from "@nextui-org/react";
+import { readSessionHint } from "@/components/auth/AuthGate";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useUserStore } from "@/store/useUserStore";
 import { isAdminRole, resolveAdminRole } from "@/utils/auth";
@@ -33,21 +34,33 @@ export default function AdminLayoutClient({
   children: React.ReactNode;
 }>) {
   const router = useRouter();
-  const { isInitialized, isLoading, oauthData, staffData } = useAuth();
+  const { isInitialized, isLoading, oauthData, sessionInfoError, staffData } =
+    useAuth();
   const { user } = useUserStore();
   // Match AuthenticationAdminMiddleware: only user/web3 principals with
   // role=admin. Staff tokens with role=admin are API-rejected.
   const role = resolveAdminRole(oauthData?.role, undefined, user?.role);
   const isAdmin = isAdminRole(role) && !staffData;
 
+  // The session could not be checked and the provider is still retrying: wait on
+  // this page instead of leaving it.
+  const isPending =
+    !isInitialized ||
+    isLoading ||
+    (sessionInfoError &&
+      !isAdmin &&
+      !oauthData &&
+      !staffData &&
+      readSessionHint());
+
   useEffect(() => {
-    if (!isInitialized || isLoading) return;
+    if (isPending) return;
     if (!isAdmin) {
       router.replace("/dashboard");
     }
-  }, [isInitialized, isLoading, isAdmin, router]);
+  }, [isPending, isAdmin, router]);
 
-  if (!isInitialized || isLoading) {
+  if (isPending) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <Spinner role="status" size="lg" color="primary" aria-label="Loading session" />

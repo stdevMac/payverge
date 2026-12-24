@@ -31,6 +31,7 @@ import {
   formatBusinessDateTime,
   formatBusinessTime,
 } from "@/utils/businessTime";
+import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { PaymentBlock } from "./_PaymentBlock";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import { deliveryStatusAnnouncement } from "./deliveryStatusAnnouncement";
@@ -165,7 +166,7 @@ function StageLadder({ activeStage, tString }: StageLadderProps) {
                 <div
                   className={`
                     flex h-9 w-9 items-center justify-center rounded-full border-2 transition-all
-                    ${isCompleted ? "border-emerald-500 bg-emerald-500 text-white" : ""}
+                    ${isCompleted ? "border-emerald-600 bg-emerald-600 text-white" : ""}
                     ${isCurrent ? "border-amber-400 bg-amber-400 text-ink-900 shadow-[0_0_12px_rgba(251,191,36,0.5)]" : ""}
                     ${isUpcoming ? "border-ink-200 bg-ink-50 text-ink-500" : ""}
                   `}
@@ -211,10 +212,17 @@ function StageLadder({ activeStage, tString }: StageLadderProps) {
 interface TerminalCardProps {
   status: string;
   cancellationReason?: string;
+  /** What the guest paid and has not got back, formatted. */
+  paidAmount?: string;
   tString: (key: string, vars?: Record<string, string | number>) => string;
 }
 
-function TerminalCard({ status, cancellationReason, tString }: TerminalCardProps) {
+function TerminalCard({
+  status,
+  cancellationReason,
+  paidAmount,
+  tString,
+}: TerminalCardProps) {
   const isFailed = status === "failed";
   const isCancelled = status === "cancelled";
 
@@ -253,6 +261,11 @@ function TerminalCard({ status, cancellationReason, tString }: TerminalCardProps
                   reason: cancellationReason,
                 });
           })()}
+        </p>
+      ) : null}
+      {paidAmount ? (
+        <p className="mt-2 text-sm text-ink-700">
+          {tString("deliveryTracking.cancelledPaid", { amount: paidAmount })}
         </p>
       ) : null}
     </div>
@@ -567,6 +580,17 @@ function DeliveryTrackingInner() {
                   <TerminalCard
                     status={tracking.status}
                     cancellationReason={tracking.cancellation_reason}
+                    paidAmount={
+                      tracking.held_amount
+                        ? formatGuestCurrency(
+                            tracking.held_amount,
+                            tracking.default_currency ||
+                              tracking.display_currency ||
+                              "USD",
+                            currentLanguage,
+                          )
+                        : undefined
+                    }
                     tString={tString}
                   />
                 ) : (

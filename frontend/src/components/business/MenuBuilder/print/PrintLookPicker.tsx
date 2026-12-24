@@ -421,18 +421,24 @@ export function PrintLookPicker({
   }, [orderedCandidates, selectedFamilyId, showAll]);
   const previews = useMemo(
     () =>
-      visibleCandidates.map((candidate) => {
+      visibleCandidates.flatMap((candidate) => {
         const cached = previewCache.get(candidate.family.id);
         if (
           cached &&
           cached.treatment === candidate.treatment &&
           cached.requestedFormat === candidate.outputFormat
         ) {
-          return cached;
+          return [cached];
         }
-        const preview = buildPreview(candidate, model, audit, paperFormat);
-        previewCache.set(candidate.family.id, preview);
-        return preview;
+        // One look that cannot be planned must not take the dashboard down.
+        try {
+          const preview = buildPreview(candidate, model, audit, paperFormat);
+          previewCache.set(candidate.family.id, preview);
+          return [preview];
+        } catch (error) {
+          console.error(`Print look ${candidate.family.id} failed:`, error);
+          return [];
+        }
       }),
     [audit, model, paperFormat, previewCache, visibleCandidates],
   );

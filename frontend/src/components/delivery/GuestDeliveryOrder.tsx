@@ -29,6 +29,7 @@ import { guestDeliveryApi, DeliveryQuoteDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import {
   localizeBackendError,
@@ -98,6 +99,7 @@ export default function GuestDeliveryOrder({
   initialContext = null,
 }: GuestDeliveryOrderProps) {
   const { t, currentLanguage } = useGuestTranslation();
+  useSuppressCookieBanner(isOpen);
   const fmtCurrency = (amount: number, code: string) =>
     formatGuestCurrency(amount, code, currentLanguage);
   const [loading, setLoading] = useState(false);

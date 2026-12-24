@@ -42,6 +42,7 @@ import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { BillRecordPayment } from "./BillRecordPayment";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
 import { StatusChip } from "../ui/StatusChip";
 import {
@@ -63,6 +64,7 @@ import {
   resolveBundleGroupKey,
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
+import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
 
 interface BillDetailsModalProps {
   isOpen: boolean;
@@ -70,7 +72,8 @@ interface BillDetailsModalProps {
   bill: BillWithItemsResponse | null;
   onCloseBill: (billId: number) => void;
   onBillUpdated: () => void;
-  /** Orders of this bill that still wait for approval, for the item editor. */
+  /** Orders of this bill that still wait for approval, for the item editor.
+   * Left out by screens without the live orders; the modal then loads them. */
   waitingOrderIds?: number[];
   businessId: number;
   tString: (key: string) => string;
@@ -112,6 +115,10 @@ interface BillSplitOperatorSummaryProps {
 }
 
 const getBillItemType = getSharedBillItemType;
+
+/** Everything that can own Escape, this dialog included. */
+const ESCAPE_LAYERS =
+  '[role="dialog"]:not([aria-modal="false"]):not([data-cookie-consent]), [role="alertdialog"], [role="listbox"]';
 
 /** Footer action row — stacked on narrow drawers so labels never clip. */
 export const BILL_DETAILS_FOOTER_ACTIONS_CLASS =
@@ -360,9 +367,20 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   // The bill stops being payable the moment it is paid in full, while the
   // "payment complete" step (receipt, close) is still on screen.
   const [settledStepOpen, setSettledStepOpen] = useState(false);
+  // Counts footer presses; each one opens this dialog's own payment form.
+  const [recordPaymentRequest, setRecordPaymentRequest] = useState(0);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
+  const loadedWaitingOrderIds = useWaitingOrderIds(
+    businessId,
+    bill,
+    waitingOrderIds === undefined &&
+      isOpen &&
+      isEditing &&
+      bill?.bill.status === "open" &&
+      (!isStaffUser || hasPerm(staffPermissions, "orders:read")),
+  );
 
   // Fiscal customer identity (AFIP/ARCA). Seeded from the bill and saved
   // explicitly via the dedicated endpoint so the fiscal worker emits the
@@ -463,17 +481,22 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     }
   }
 
+  // Escape closes the bill also when focus is outside the dialog (#106). A
+  // dialog or list on top of it owns the key, even when it refuses to close
+  // because a payment is being saved. So the Modal's own Escape handling is
+  // off: it would also get the keys that those bubble up.
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.isComposing) return;
+      if (document.querySelectorAll(ESCAPE_LAYERS).length > 1) return;
       event.preventDefault();
-      event.stopPropagation();
       setIsEditing(false);
       onClose();
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
 
   if (!bill) return null;
@@ -538,6 +561,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
       return acc;
     }, {});
 
+  const locationLabel = getBillLocationLabel(bill.bill, {
+    table: tString("table"),
+    counter: tString("counter"),
+    delivery: tString("delivery"),
+  });
   const isEditableBill = bill.bill.status === "open";
   // L6-3: fiscal write only while the bill is open. Operator mode (closed-bill
   // drilldowns) still shows identity read-only when present.
@@ -694,10 +722,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             tString("history.events.orderCancelledDescription"),
         };
       default:
-        return {
-          title: entry.event_type,
-          body: "",
-        };
+        return moneyHistoryCopy(entry, tString, formatCurrency);
     }
   };
 
@@ -715,7 +740,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
         onClose();
       }}
       isDismissable
-      isKeyboardDismissDisabled={false}
+      isKeyboardDismissDisabled
       size={isEditing ? "5xl" : "2xl"}
       scrollBehavior="inside"
       classNames={{
@@ -750,11 +775,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                 </div>
                 <div className="flex items-center gap-3 text-sm text-warm-700 mt-0.5">
                   <span>
-                    {getBillLocationLabel(bill.bill, {
-                      table: tString("table"),
-                      counter: tString("counter"),
-                      delivery: tString("delivery"),
-                    })}
+                    {locationLabel}
                   </span>
                   <span>&bull;</span>
                   <span>{formatDate(bill.bill.created_at)}</span>
@@ -919,7 +940,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   businessId={businessId}
                   currentItems={billItems}
                   onItemsChanged={onBillUpdated}
-                  waitingOrderIds={waitingOrderIds}
+                  waitingOrderIds={waitingOrderIds ?? loadedWaitingOrderIds}
                   tString={tString}
                   currency={currency}
                   locale={locale}
@@ -1030,6 +1051,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             <BillRecordPayment
               billId={billId}
               billNumber={bill.bill.bill_number}
+              locationLabel={locationLabel}
+              openRequest={recordPaymentRequest}
               billStatus={bill.bill.status}
               currency={currency}
               remainingAmount={remainingAmount}
@@ -1233,14 +1256,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               <Button
                 color="primary"
                 className={`${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`}
-                onPress={() => {
-                  // Prefer the in-card Record payment control when present; the
-                  // footer primary is the rush-path affordance (#99 / #104).
-                  const trigger = document.querySelector<HTMLButtonElement>(
-                    '[data-testid="bill-record-payment-open"]',
-                  );
-                  trigger?.click();
-                }}
+                onPress={() => setRecordPaymentRequest((n) => n + 1)}
               >
                 {tString("recordPayment.actions.record")}
               </Button>

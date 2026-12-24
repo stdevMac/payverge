@@ -19,9 +19,11 @@ const cacheReadFactor = 0.25
 // primary and fallback model must appear here (or via OPENROUTER_PRICES) or
 // startup / reserve fails closed (see ValidateConfiguredModelsPriced).
 var defaultPrices = map[string]modelPrice{
-	"google/gemini-2.0-flash-001":   {InputPerMTok: 0.10, OutputPerMTok: 0.40},
-	"google/gemini-2.5-flash":       {InputPerMTok: 0.30, OutputPerMTok: 2.50},
-	"google/gemini-2.5-flash-image": {InputPerMTok: 0.30, OutputPerMTok: 2.50},
+	"google/gemini-2.0-flash-001": {InputPerMTok: 0.10, OutputPerMTok: 0.40},
+	"google/gemini-2.5-flash":     {InputPerMTok: 0.30, OutputPerMTok: 2.50},
+	// Image output is billed at its own, higher rate: about 1290 tokens, or
+	// $0.039, per image.
+	"google/gemini-2.5-flash-image": {InputPerMTok: 0.30, OutputPerMTok: 30.00},
 	// Default guardrail primary (config.go); must stay priced so production
 	// ValidateConfiguredModelsPriced does not hard-fail on stock config.
 	"google/gemini-2.5-flash-lite": {InputPerMTok: 0.10, OutputPerMTok: 0.40},

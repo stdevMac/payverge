@@ -23,6 +23,7 @@ import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import { useToast } from "@/contexts/ToastContext";
 import type { StaffData } from "@/utils/staffAuth";
 import OfferCoverSheet, { type OfferCoverSheetLabels } from "./OfferCoverSheet";
+import { businessDateKey } from "@/utils/businessTime";
 
 // A swap/giveup is "still live" (occupying the shift) until it reaches a terminal
 // state — those are the requests that should show as "Requested" and suppress a
@@ -82,12 +83,24 @@ function formatDuration(shift: Shift, labels: MyScheduleViewLabels): string {
   return parts.join(" ");
 }
 
-function formatTimeRange(shift: Shift, locale: string): string {
+function formatTimeRange(
+  shift: Shift,
+  locale: string,
+  timeZone: string | undefined,
+): string {
   const fmt = new Intl.DateTimeFormat(intlLocaleFor(locale), {
     hour: "numeric",
     minute: "2-digit",
+    timeZone,
   });
   return `${fmt.format(new Date(shift.starts_at))} – ${fmt.format(new Date(shift.ends_at))}`;
+}
+
+/** The day a shift starts, on the same clock as formatTimeRange. */
+function shiftDateKey(shift: Shift, timeZone: string | undefined): string {
+  return timeZone
+    ? businessDateKey(shift.starts_at, timeZone)
+    : localDateKey(new Date(shift.starts_at));
 }
 
 function formatDayHeading(dateKey: string, locale: string): string {
@@ -122,9 +135,10 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
   // shifts".
   const settingsReady = settingsQuery.isSuccess;
   const weekStartDay = resolveWeekStartDay(settingsQuery.data?.week_start_day);
+  const timeZone = settingsQuery.data?.timezone || undefined;
   const weekKey = useMemo(
-    () => shiftWeekKey(weekStartKey(new Date(), weekStartDay), weekOffset),
-    [weekStartDay, weekOffset],
+    () => shiftWeekKey(weekStartKey(new Date(), weekStartDay, timeZone), weekOffset),
+    [weekStartDay, timeZone, weekOffset],
   );
   const weekQueryKey = queryKeys.schedule.week(businessId, weekKey);
 
@@ -158,19 +172,27 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
     void queryClient.invalidateQueries({ queryKey: queryKeys.coverage.open(businessId) });
   }, [queryClient, mineKey, businessId]);
 
+  // Both weeks of the toggle: a change can land in the one not on screen.
+  const invalidateWeeks = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["schedule", businessId, "week"] });
+  }, [queryClient, businessId]);
+  // A decided swap, give-up or claim can put a shift on, or take it off, my week.
+  const invalidateDecided = useCallback(() => {
+    invalidateWeeks();
+    invalidateCoverage();
+  }, [invalidateWeeks, invalidateCoverage]);
+
   useStaffRealtime({
     businessId: staff.business_id,
-    onSchedulePublished: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
-    onShiftAssigned: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
-    onShiftUpdated: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
+    onSchedulePublished: invalidateWeeks,
+    onShiftAssigned: invalidateWeeks,
+    onShiftUpdated: invalidateWeeks,
     onSwapRequested: invalidateCoverage,
-    onSwapDecided: invalidateCoverage,
+    onSwapDecided: invalidateDecided,
+    onOpenShiftDecided: invalidateDecided,
     // Events emitted during an SSE gap were never delivered — resync the week
     // grid and the coverage markers.
-    onReconnect: () => {
-      void queryClient.invalidateQueries({ queryKey: weekQueryKey });
-      invalidateCoverage();
-    },
+    onReconnect: invalidateDecided,
   });
 
   // Shift ids with a still-live (non-terminal) swap/giveup I requested.
@@ -213,13 +235,13 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
       .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
     const byDay = new Map<string, Shift[]>();
     for (const shift of own) {
-      const key = localDateKey(new Date(shift.starts_at));
+      const key = shiftDateKey(shift, timeZone);
       const bucket = byDay.get(key);
       if (bucket) bucket.push(shift);
       else byDay.set(key, [shift]);
     }
     return [...byDay.entries()].map(([dateKey, shifts]) => ({ dateKey, shifts }));
-  }, [scheduleQuery.data, staff.id]);
+  }, [scheduleQuery.data, staff.id, timeZone]);
 
   const weekRange = useMemo(() => {
     const days = weekDayKeys(weekKey);
@@ -335,7 +357,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-gray-900">
-                          {formatTimeRange(shift, locale)}
+                          {formatTimeRange(shift, locale, timeZone)}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
@@ -390,7 +412,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
 
       {sheetShift ? (
         <OfferCoverSheet
-          shiftLabel={`${formatDayHeading(localDateKey(new Date(sheetShift.starts_at)), locale)} · ${formatTimeRange(sheetShift, locale)}`}
+          shiftLabel={`${formatDayHeading(shiftDateKey(sheetShift, timeZone), locale)} · ${formatTimeRange(sheetShift, locale, timeZone)}`}
           busy={requestMutation.isPending}
           onOffer={() => requestMutation.mutate({ shiftId: sheetShift.id, kind: "swap" })}
           onGiveUp={() => requestMutation.mutate({ shiftId: sheetShift.id, kind: "giveup" })}

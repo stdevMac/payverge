@@ -41,6 +41,8 @@ func TestRepresentativeProtectedRouteAuthorizationMatrix(t *testing.T) {
 		{domain: "settings", method: "GET", path: "/api/v1/inside/businesses/:id/operating-hours", permission: "settings:read"},
 		{domain: "plugins", method: "POST", path: "/api/v1/inside/businesses/:id/plugins/:plugin_id/enable", permission: "plugins:write", operationalRequired: true},
 		{domain: "fiscal", method: "POST", path: "/api/v1/inside/businesses/:id/fiscal/receipts/issue", permission: "fiscal:issue", operationalRequired: true},
+		{domain: "fiscal", method: "POST", path: "/api/v1/inside/businesses/:id/fiscal/jobs/:jobId/retry", permission: "fiscal:retry", operationalRequired: true},
+		{domain: "fiscal", method: "POST", path: "/api/v1/inside/businesses/:id/fiscal/jobs/:jobId/resolve", permission: "fiscal:retry", operationalRequired: true},
 		{domain: "printing", method: "POST", path: "/api/v1/inside/businesses/:id/printers", permission: "printers:write", operationalRequired: true},
 		{domain: "crm", method: "POST", path: "/api/v1/inside/businesses/:id/crm/customers", permission: "crm:write", operationalRequired: true},
 		{domain: "inventory", method: "POST", path: "/api/v1/inside/businesses/:id/inventory/adjustments", permission: "inventory:adjust", operationalRequired: true},

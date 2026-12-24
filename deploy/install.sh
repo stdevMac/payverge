@@ -50,7 +50,7 @@ readonly DIE_STATUS=3
 
 # Files a release (or a checkout) provides. .env, backups/ and rclone/ are the
 # operator's and are never touched by an upgrade.
-readonly DEPLOY_FILES="docker-compose.yml docker-compose.build.yml Caddyfile Caddyfile.cloudflare payverge.caddy cloudflare-cidrs.caddy .env.example README.md install.sh upgrade-postgres.sh backup/backup.sh backup/restore.sh postgres/init-app-role.sql postgres/pg18-guard.sh monitoring/alerts.yml monitoring/alerts.test.yml"
+readonly DEPLOY_FILES="docker-compose.yml docker-compose.build.yml docker-compose.drill.yml Caddyfile Caddyfile.cloudflare payverge.caddy cloudflare-cidrs.caddy .env.example README.md install.sh upgrade-postgres.sh backup/backup.sh backup/restore.sh postgres/init-app-role.sql postgres/pg18-guard.sh monitoring/alerts.yml monitoring/alerts.test.yml"
 
 domain=${PAYVERGE_DOMAIN:-}
 admin_email=${PAYVERGE_ADMIN_EMAIL:-}
@@ -585,6 +585,35 @@ db_volume_exists() {
 	compose_volume_exists pgdata || compose_volume_exists db
 }
 
+# real_dir DIR: DIR with its links resolved, or as given when it cannot be entered.
+real_dir() {
+	(cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"
+}
+
+# refuse_second_install: without an .env here, a Payverge that already exists
+# on this host lives in another directory (the default one differs between root
+# and other users). Installing over it would clash with the running restaurant,
+# so say where it is before anything is downloaded or written. Never suggest
+# deleting its data. A deliberate second stack has its own COMPOSE_PROJECT_NAME.
+refuse_second_install() {
+	local dir here other="" flag=""
+	[[ $docker_up == 1 && ! -f $env_file ]] || return 0
+	here=$(real_dir "$install_dir")
+	while IFS= read -r dir; do
+		[[ -z $dir || $(real_dir "$dir") == "$here" ]] || other=$dir
+	done < <(docker ps -a --filter "label=com.docker.compose.project=$(project_name)" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null)
+	if [[ -n $other && -d $other ]]; then
+		[[ $version_requested != 1 ]] || flag=" --version $version"
+		die "Payverge is already installed in $other. Nothing was changed. To upgrade it, run its own installer as the user who installed it:
+    bash $(printf '%q' "$other")/install.sh$flag
+or pass --dir $(printf '%q' "$other"). (A separate second instance needs its own COMPOSE_PROJECT_NAME.)"
+	fi
+	if [[ -n $other ]]; then
+		die "this host already has Payverge containers, started from $other, but that directory is gone or this user cannot read it. Nothing was changed. Put it back, or run install.sh as the user who installed it: its .env holds the database password and the keys the data needs."
+	fi
+	! db_volume_exists || die "this host already has a Payverge database (Docker volumes of the project $(project_name)), but $env_file, which holds its password, does not exist. Nothing was changed. If Payverge was installed in another directory (the default is /opt/payverge for root and ~/payverge for other users), pass its directory with --dir. Otherwise put that .env back. Only if you are sure nobody needs that restaurant's data: \"Uninstall\" in https://github.com/$REPO/blob/main/deploy/README.md deletes it permanently."
+}
+
 # refuse_legacy_postgres: the release files now in place run PostgreSQL 18 on
 # the pgdata volume, while this install's data is still PostgreSQL 15 in the
 # db volume. Starting would only park postgres behind postgres/pg18-guard.sh,
@@ -646,11 +675,25 @@ no_release_hint() {
 	fi
 }
 
+# github_curl ARGS: a request to the releases page that survives a short drop.
+# The loop is here because curl's own --retry skips cut transfers and, in
+# 8.14.0 and 8.14.1, reports a failed download as a success.
+github_curl() {
+	local try status
+	for try in 1 2 3 4 5; do
+		status=0
+		curl -fsSL --proto '=https' --tlsv1.2 "$@" || status=$?
+		((status == 0)) && return 0
+		((try == 5)) || sleep 2
+	done
+	return "$status"
+}
+
 # latest_release: print the newest published version. Exits 1 when the
 # releases page cannot be reached and 2 when it has no published release.
 latest_release() {
 	local url
-	url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES_URL/latest") || return 1
+	url=$(github_curl -I -o /dev/null -w '%{url_effective}' "$RELEASES_URL/latest") || return 1
 	case $url in
 	*/releases/tag/v*) printf '%s' "${url##*/tag/v}" ;;
 	*) return 2 ;;
@@ -696,7 +739,7 @@ verify_release_signature() {
 			SHA256SUMS
 		return 0
 	fi
-	curl -fsSL --proto '=https' --tlsv1.2 -o SHA256SUMS.sigstore.json "$base/SHA256SUMS.sigstore.json" ||
+	github_curl -o SHA256SUMS.sigstore.json "$base/SHA256SUMS.sigstore.json" ||
 		die "download failed: $base/SHA256SUMS.sigstore.json"
 	cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 		--certificate-identity "$RELEASE_SIGNER" \
@@ -725,9 +768,9 @@ fetch_release() { # fetch_release VERSION
 	trap "rm -rf '$tmp'" EXIT
 	(
 		cd "$tmp"
-		curl -fsSL --proto '=https' --tlsv1.2 -o "$tarball" "$base/$tarball" ||
+		github_curl -o "$tarball" "$base/$tarball" ||
 			die "download failed: $base/$tarball"
-		curl -fsSL --proto '=https' --tlsv1.2 -o SHA256SUMS "$base/SHA256SUMS" ||
+		github_curl -o SHA256SUMS "$base/SHA256SUMS" ||
 			die "download failed: $base/SHA256SUMS"
 		verify_release_signature "$base"
 		awk -v f="$tarball" '$2 == f || $2 == "*" f' SHA256SUMS >one.sum
@@ -765,6 +808,23 @@ copy_checkout() {
 		run cp -p "$local_source/$f" "$install_dir/$f"
 	done
 	note "docker-compose.build.yml builds from ../backend and ../frontend; use it from the checkout itself."
+}
+
+# make_readable: a strict umask (027, 077) leaves the files a user downloads,
+# copies or clones readable by that user only. The containers read them as
+# someone else: postgres runs init-app-role.sql as its own user, and caddy's
+# root may not override file modes. Restore the modes they are shipped with
+# (644, and 755 for directories and scripts); git sees no change in a clone.
+# Only shipped files: never .env, backups/ or rclone/.
+make_readable() {
+	local f bad=""
+	[[ $dry_run != 1 ]] || return 0
+	for f in backup postgres monitoring demo demo/caddy demo/caddy/demo.caddy $DEPLOY_FILES; do
+		[[ -e $install_dir/$f ]] || continue
+		chmod u+rw,go+rX "$install_dir/$f" 2>/dev/null ||
+			[[ -n $(find -L "$install_dir/$f" -prune -perm -044 2>/dev/null) ]] || bad="$bad $f"
+	done
+	[[ -z $bad ]] || warn "could not make these files in $install_dir readable for the containers; run chmod go+rX on them:$bad"
 }
 
 # --- .env --------------------------------------------------------------------
@@ -1003,9 +1063,10 @@ network_hints() {
 # --- wait for the stack --------------------------------------------------------
 
 # wait_ready: return 0 once the backend answers /api/v1/health/ready.
-# Otherwise print its log, set ready_error and return 1.
+# Otherwise print its log, set ready_error and return 1. The check goes through
+# the caddy container, so a Caddy that keeps stopping is reported as such.
 wait_ready() {
-	local deadline state restarts=0
+	local deadline state restarts=0 caddy_restarts=0
 	ready_error=""
 	deadline=$((SECONDS + READY_TIMEOUT))
 	printf '    waiting for the backend (the first start runs the database migrations)'
@@ -1023,6 +1084,17 @@ wait_ready() {
 			printf '\n'
 			compose logs --tail 40 backend >&2 || true
 			ready_error="the backend keeps stopping. The log above names the problem; fix $env_file and run: docker compose up -d"
+			return 1
+		fi
+		state=$(compose ps -a --format '{{.State}}' caddy 2>/dev/null || true)
+		case $state in
+		restarting) caddy_restarts=$((caddy_restarts + 1)) ;;
+		exited | dead) caddy_restarts=99 ;;
+		esac
+		if ((caddy_restarts >= 3)); then
+			printf '\n'
+			compose logs --tail 40 caddy >&2 || true
+			ready_error="Caddy, the web server, keeps stopping. The log above names the problem (for example EDGE or TLS_TERMINATION in $env_file, or a file it cannot read). Fix it and run install.sh again."
 			return 1
 		fi
 		printf '.'
@@ -1291,6 +1363,8 @@ main() {
 		die "--build works from a clone of the repository, in place: ./deploy/install.sh --build (without --dir)"
 	fi
 
+	refuse_second_install
+
 	# Re-running without --version keeps the version pinned in .env.
 	previous_version=$(env_get PAYVERGE_VERSION "$env_file")
 	# An existing .env means an earlier run started the stack (see start_stack).
@@ -1362,6 +1436,7 @@ main() {
 	else
 		fetch_release "$version"
 	fi
+	make_readable
 
 	# Settings: reuse .env, or collect what a new one needs.
 	# admin_password: generated, shown once and taken out of .env again.
@@ -1453,8 +1528,6 @@ main() {
 			step "Rewriting .env (--force); the old one is kept as $(basename "$backup_env")"
 			note "${carried}DB_PASSWORD, JWT_SECRET_KEY, PLUGIN_SECRET_KEY and MINIO_ROOT_PASSWORD are carried over; copy any other custom settings back by hand"
 			run cp -p "$env_file" "$backup_env"
-		elif db_volume_exists; then
-			die "a database volume from an earlier install exists, but $env_file (with its password) does not. Put that .env back, or delete the old data with: docker compose -p $(project_name) down -v"
 		fi
 		[[ -n $db_password ]] || db_password=$(rand_hex 24)
 		[[ -n $jwt_secret ]] || jwt_secret=$(rand_b64 48)

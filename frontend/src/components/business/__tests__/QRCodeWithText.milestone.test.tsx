@@ -46,13 +46,7 @@ describe("QRCodeWithText first-value callback", () => {
   });
 
   it("fires onRendered only after a QR image is drawn to the canvas", async () => {
-    mockToDataURL.mockImplementation(
-      (
-        _value: string,
-        _options: unknown,
-        callback: (error: Error | null, url: string) => void,
-      ) => callback(null, "data:image/png;base64,valid"),
-    );
+    mockToDataURL.mockResolvedValue("data:image/png;base64,valid");
     const onRendered = jest.fn();
 
     render(
@@ -71,13 +65,7 @@ describe("QRCodeWithText first-value callback", () => {
 
   it("does not fire onRendered when QR generation fails", async () => {
     const error = new Error("invalid QR");
-    mockToDataURL.mockImplementation(
-      (
-        _value: string,
-        _options: unknown,
-        callback: (error: Error | null, url?: string) => void,
-      ) => callback(error),
-    );
+    mockToDataURL.mockRejectedValue(error);
     const consoleError = jest
       .spyOn(console, "error")
       .mockImplementation(() => {});

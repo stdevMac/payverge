@@ -297,3 +297,68 @@ func TestProcessCryptoPaymentRejectsExpiredSettlementQuote(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "crypto_quote_expired")
 	assert.Equal(t, int64(0), verifier.lastExpectedMicrounits)
 }
+
+// lateChainVerifier reports chain 0 until the RPC has answered.
+type lateChainVerifier struct {
+	configuredMockVerifier
+	down bool
+}
+
+func (v *lateChainVerifier) ChainID() int64 {
+	if v.down {
+		return 0
+	}
+	return v.configuredMockVerifier.ChainID()
+}
+
+// TestCryptoRoutesAreRetryableWhileTheChainIsUnknown: the RPC was unreachable
+// when the backend started. No quote may be issued, and a guest who already
+// sent the transfer must be told to retry, never that it was refused.
+func TestCryptoRoutesAreRetryableWhileTheChainIsUnknown(t *testing.T) {
+	enableGuestCrossChainSettlementForTest(t) // keep the dormant cross-chain rail covered
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "rpc-down-at-boot", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 10)
+	verifier := &lateChainVerifier{}
+	handler := newConfigurationQuoteHandler(verifier)
+	router := gin.New()
+	router.POST("/guest/bill/:bill_token/crypto-payment", handler.ProcessCryptoPayment)
+	router.POST("/guest/bill/:bill_token/cross-chain-payment", handler.ProcessCrossChainPayment)
+
+	for _, route := range []struct{ method, path string }{
+		{guestPaymentMethodUSDC, "crypto-payment"},
+		{guestPaymentMethodCrossChain, "cross-chain-payment"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			verifier.down = false
+			issued := issueConfigurationQuote(t, handler, bill, route.method)
+			require.Equal(t, http.StatusOK, issued.Code, issued.Body.String())
+			var quote struct {
+				Token string `json:"quote_token"`
+			}
+			require.NoError(t, json.Unmarshal(issued.Body.Bytes(), &quote))
+
+			verifier.down = true
+			refused := issueConfigurationQuote(t, handler, bill, route.method)
+			require.Equal(t, http.StatusServiceUnavailable, refused.Code, refused.Body.String())
+			assert.Contains(t, refused.Body.String(), "plugin_unavailable")
+
+			w := performPaymentRegressionRequest(t, router, http.MethodPost,
+				fmt.Sprintf("/guest/bill/%s/%s", bill.PublicToken, route.path),
+				map[string]any{
+					"transaction_hash": testEVMTxHash("tx-" + route.path),
+					"amount_paid":      10.0,
+					"tip_amount":       0.0,
+					"payment_method":   "USDC",
+					"quote_token":      quote.Token,
+					"source_token":     "USDC",
+					"source_chain":     "Base",
+				})
+			require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "verification_unavailable")
+		})
+	}
+}

@@ -68,6 +68,33 @@ func (d *DB) GetStaffPositionRates(businessID uint) (map[StaffPositionKey]int64,
 	return out, nil
 }
 
+// GetStaffFallbackRates returns, per staff member, the rate for shifts whose position
+// has no rate of its own: the rate of their primary position, else the hourly rate
+// saved on the staff member. Salaried staff may still hold an old hourly rate, so it
+// is ignored for them. Same order as GetApprovedWorkedMinutes, so planned and actual
+// labor cost agree. One query, bounded by team size.
+func (d *DB) GetStaffFallbackRates(businessID uint) (map[uint]int64, error) {
+	var rows []struct {
+		ID        uint
+		RateCents int64
+	}
+	if err := d.GetGorm().
+		Table("staff AS s").
+		Select("s.id AS id, COALESCE(NULLIF(sp.pay_rate_cents, 0), CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END, 0) AS rate_cents").
+		Joins("LEFT JOIN staff_positions sp ON sp.business_id = s.business_id AND sp.staff_id = s.id AND sp.is_primary = ?", true).
+		Where("s.business_id = ?", businessID).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int64, len(rows))
+	for _, r := range rows {
+		if r.RateCents > 0 {
+			out[r.ID] = r.RateCents
+		}
+	}
+	return out, nil
+}
+
 // IsMinor reports whether a staff member is flagged as a scheduled-as-minor.
 // Slice 6 adds NO migration and no Staff.IsMinor column exists yet, so this
 // returns false for every staff today: the minor-late warning's COMPUTE path

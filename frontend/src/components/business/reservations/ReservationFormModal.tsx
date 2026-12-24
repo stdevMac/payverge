@@ -97,6 +97,7 @@ export function ReservationFormModal({
 
   return (
     <Modal
+      scrollBehavior="inside"
       isOpen={isOpen}
       onClose={onClose}
       size="3xl"

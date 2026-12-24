@@ -59,12 +59,10 @@ func DefaultStorageDir(production bool) string {
 	return DefaultStorageDirDevelopment
 }
 
-// ResolvePublicURL returns the absolute public origin used to build media
-// URLs: PUBLIC_URL when it is an absolute http(s) origin, else "" (relative
-// "/media/<key>" URLs). APP_BASE_URL is deliberately NOT consulted: media URLs are persisted in rows, and an
-// implicit absolute origin would pin them to whatever host was configured at
-// upload time. Relative URLs survive a host change; operators who need
-// absolute URLs opt in with PUBLIC_URL.
+// ResolvePublicURL returns the absolute public origin whose /media URLs are
+// recognised as our own: PUBLIC_URL when it is an absolute http(s) origin, else
+// "". APP_BASE_URL is deliberately NOT consulted. Stored media URLs are
+// relative ("/media/<key>") either way, so they survive a host change.
 func ResolvePublicURL() string {
 	return normalizePublicURL(os.Getenv(EnvPublicURL))
 }
@@ -112,7 +110,7 @@ func ConfigFromEnv(production bool, settings S3Settings) (Config, error) {
 	}
 	if raw := strings.TrimSpace(os.Getenv(EnvPublicURL)); raw != "" && cfg.PublicURL == "" {
 		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf(
-			"%s is not an absolute http(s) origin without credentials, query or fragment; media URLs stay relative (/media/<key>)",
+			"%s is not an absolute http(s) origin without credentials, query or fragment; absolute media URLs on it are not recognised as this instance's own",
 			EnvPublicURL))
 	}
 	return cfg, nil
@@ -237,7 +235,7 @@ func Init(ctx context.Context, cfg Config) (Report, error) {
 			rep.Warnings = append(rep.Warnings, err.Error())
 		}
 		if cdn == "" {
-			if w := directBucketURLWarning(ctx, pub, cfg.PublicURL, newProbeHTTPClient()); w != "" {
+			if w := directBucketURLWarning(ctx, pub, newProbeHTTPClient()); w != "" {
 				rep.Warnings = append(rep.Warnings, w)
 			}
 		}
@@ -264,7 +262,7 @@ const directBucketSampleSize = 20
 // (object-lock) buckets or under policies that deny DeleteObject: it lists one
 // page of existing public objects and HEADs one anonymously. An empty bucket
 // (a fresh install has no old URLs to keep) or a denied list stays quiet.
-func directBucketURLWarning(ctx context.Context, pub *S3Store, publicURL string, client httpDoer) string {
+func directBucketURLWarning(ctx context.Context, pub *S3Store, client httpDoer) string {
 	keys, err := pub.sampleObjectKeys(ctx, directBucketSampleSize)
 	if err != nil || len(keys) == 0 {
 		return ""
@@ -279,10 +277,10 @@ func directBucketURLWarning(ctx context.Context, pub *S3Store, publicURL string,
 		return ""
 	}
 	return fmt.Sprintf(
-		"S3_PUBLIC_BASE_URL is empty, so new public objects are proxied by the backend at %s%s<key>. "+
+		"S3_PUBLIC_BASE_URL is empty, so new public objects are proxied by the backend at %s<key>. "+
 			"Bucket %q is anonymously readable: to keep persisting direct bucket URLs as before this release "+
 			"(no proxy hop), set S3_PUBLIC_BASE_URL=%s. Existing rows keep working either way.",
-		publicURL, MediaPathPrefix, pub.bucket, base)
+		MediaPathPrefix, pub.bucket, base)
 }
 
 // installState replaces the whole storage wiring (Init is the only caller in

@@ -119,7 +119,7 @@ export function DriverEditorModal({
     : tString("drivers.modal.createTitle");
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} placement="center" size="md">
+    <Modal scrollBehavior="inside" isOpen={isOpen} onClose={onClose} placement="center" size="md">
       <ModalContent>
         <ModalHeader className="text-base font-semibold">{title}</ModalHeader>
         <ModalBody className="gap-3">

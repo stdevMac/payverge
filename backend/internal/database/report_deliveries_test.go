@@ -99,13 +99,13 @@ func TestReportDeliveryWindowUsesBusinessCalendarAcrossDST(t *testing.T) {
 	schedule := ReportSchedule{Frequency: ReportFrequencyDaily, Timezone: loc.String()}
 	// The report sent after spring-forward covers a 23-hour local day.
 	due := time.Date(2026, time.March, 9, 8, 0, 0, 0, loc)
-	start, end := ReportWindowForSchedule(&schedule, due)
+	start, end := ReportWindowForSchedule(&schedule, due, loc, 0)
 	require.Equal(t, time.Date(2026, time.March, 8, 0, 0, 0, 0, loc), start)
 	require.Equal(t, time.Date(2026, time.March, 9, 0, 0, 0, 0, loc), end)
 	require.Equal(t, 23*time.Hour, end.Sub(start))
 
 	schedule.Frequency = ReportFrequencyWeekly
-	start, end = ReportWindowForSchedule(&schedule, due)
+	start, end = ReportWindowForSchedule(&schedule, due, loc, 0)
 	require.Equal(t, time.Date(2026, time.March, 2, 0, 0, 0, 0, loc), start)
 	require.Equal(t, time.Date(2026, time.March, 9, 0, 0, 0, 0, loc), end)
 }
@@ -130,4 +130,33 @@ func TestReportDeliveryAcknowledgementPreservesNewerScheduleConfiguration(t *tes
 	require.NoError(t, err)
 	require.Equal(t, operatorNext, reloaded.NextSendAt)
 	require.NotNil(t, reloaded.LastSentAt)
+}
+
+// A daily report covers the last finished service day in the venue's timezone,
+// even when the schedule was saved with another one.
+func TestReportDeliveryWindowFollowsServiceDay(t *testing.T) {
+	db := setupReportDeliveryTestDB(t)
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	at := func(day, hour int) time.Time { return time.Date(2026, time.August, day, hour, 0, 0, 0, loc) }
+	schedule := createDueReportSchedule(t, db, at(17, 8).UTC())
+	require.NoError(t, db.conn.Model(&Business{}).Where("id = ?", schedule.BusinessID).
+		Updates(map[string]any{"timezone": loc.String(), "service_day_start_minute": 240}).Error)
+
+	for _, tc := range []struct {
+		frequency              ReportFrequency
+		due, wantStart, wantTo time.Time
+	}{
+		{ReportFrequencyDaily, at(17, 8), at(16, 4), at(17, 4)},
+		{ReportFrequencyDaily, at(18, 2), at(16, 4), at(17, 4)}, // the 17th is still open at 02:00
+		{ReportFrequencyWeekly, at(24, 8), at(17, 4), at(24, 4)},
+	} {
+		schedule.Frequency = tc.frequency
+		require.NoError(t, db.conn.Where("1 = 1").Delete(&ReportDelivery{}).Error)
+		delivery, created, err := db.EnsureReportDelivery(&schedule, tc.due.UTC())
+		require.NoError(t, err)
+		require.True(t, created)
+		require.True(t, tc.wantStart.Equal(delivery.WindowStart), delivery.WindowStart.In(loc).String())
+		require.True(t, tc.wantTo.Equal(delivery.WindowEnd), delivery.WindowEnd.In(loc).String())
+	}
 }

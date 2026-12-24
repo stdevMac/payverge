@@ -31,6 +31,8 @@ interface TimePeriod {
 
 interface DayHours {
   day_of_week: number;
+  /** False for a day the venue never saved; it is not sent either. */
+  is_set: boolean;
   is_closed: boolean;
   periods: TimePeriod[];
 }
@@ -56,14 +58,15 @@ function groupHoursByDay(hours: BusinessOperatingHours[]): DayHours[] {
     if (rows.length === 0) {
       days.push({
         day_of_week: day,
-        is_closed: false,
+        is_set: false,
+        is_closed: true,
         periods: [{ ...DEFAULT_PERIOD }],
       });
       continue;
     }
     const closed = rows.some((r) => r.is_closed);
     if (closed) {
-      days.push({ day_of_week: day, is_closed: true, periods: [{ ...DEFAULT_PERIOD }] });
+      days.push({ day_of_week: day, is_set: true, is_closed: true, periods: [{ ...DEFAULT_PERIOD }] });
       continue;
     }
     const periods = rows
@@ -76,6 +79,7 @@ function groupHoursByDay(hours: BusinessOperatingHours[]): DayHours[] {
       .slice(0, MAX_PERIODS);
     days.push({
       day_of_week: day,
+      is_set: true,
       is_closed: false,
       periods: periods.length > 0 ? periods : [{ ...DEFAULT_PERIOD }],
     });
@@ -86,6 +90,7 @@ function groupHoursByDay(hours: BusinessOperatingHours[]): DayHours[] {
 function flattenDays(days: DayHours[]): BusinessOperatingHours[] {
   const out: BusinessOperatingHours[] = [];
   for (const day of days) {
+    if (!day.is_set) continue;
     if (day.is_closed) {
       out.push({
         day_of_week: day.day_of_week,
@@ -166,6 +171,7 @@ export default function OperatingHoursEditor({
         day.day_of_week === dayOfWeek
           ? {
               ...day,
+              is_set: true,
               is_closed: isClosed,
               periods:
                 day.periods.length > 0 ? day.periods : [{ ...DEFAULT_PERIOD }],
@@ -234,6 +240,7 @@ export default function OperatingHoursEditor({
       if (!sourceDay) return;
       const next = dayHours.map((day) => ({
         ...day,
+        is_set: true,
         is_closed: sourceDay.is_closed,
         periods: sourceDay.periods.map((p) => ({ ...p })),
       }));
@@ -248,6 +255,7 @@ export default function OperatingHoursEditor({
         if (preset === "business") {
           return {
             ...day,
+            is_set: true,
             is_closed: day.day_of_week === 0 || day.day_of_week === 6,
             periods: [{ open_time: "09:00", close_time: "17:00" }],
           };
@@ -255,6 +263,7 @@ export default function OperatingHoursEditor({
         if (preset === "restaurant") {
           return {
             ...day,
+            is_set: true,
             is_closed: false,
             periods: [
               {
@@ -268,6 +277,7 @@ export default function OperatingHoursEditor({
         if (preset === "lunchDinner") {
           return {
             ...day,
+            is_set: true,
             is_closed: false,
             periods: [
               { open_time: "11:00", close_time: "15:00" },
@@ -281,6 +291,7 @@ export default function OperatingHoursEditor({
         }
         return {
           ...day,
+          is_set: true,
           is_closed: false,
           periods: [{ open_time: "00:00", close_time: "23:59" }],
         };
@@ -328,6 +339,14 @@ export default function OperatingHoursEditor({
   return (
     <div className="space-y-3">
       <p className="px-1 text-xs text-ink-600">{t("honestyNote")}</p>
+      {dayHours.some((day) => !day.is_set) ? (
+        <p
+          role="status"
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          {t(dayHours.some((day) => day.is_set) ? "someDaysNotSet" : "noHoursSet")}
+        </p>
+      ) : null}
       <div className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-sm shadow-warm-900/5">
         {dayHours.map((day, idx) => (
           <div
@@ -368,7 +387,11 @@ export default function OperatingHoursEditor({
                 }}
               />
               <span className="text-xs text-ink-700">
-                {day.is_closed ? t("closed") : t("open")}
+                {!day.is_set
+                  ? t("notSet")
+                  : day.is_closed
+                    ? t("closed")
+                    : t("open")}
               </span>
             </div>
 
@@ -483,18 +506,30 @@ export default function OperatingHoursEditor({
               </div>
             ) : (
               <span className="flex-1 text-xs italic text-ink-500 md:pt-1.5">
-                {t("closedAllDay")}
+                {day.is_set ? t("closedAllDay") : t("notSetHint")}
               </span>
             )}
 
-            <Button
-              size="sm"
-              variant="light"
-              onPress={() => copyToAllDays(day.day_of_week)}
-              className="font-semibold text-brand-dark hover:bg-brand/10 md:ml-auto md:pt-1"
-            >
-              {t("copyToAll")}
-            </Button>
+            {day.is_set ? (
+              <Button
+                size="sm"
+                variant="light"
+                onPress={() => copyToAllDays(day.day_of_week)}
+                className="font-semibold text-brand-dark hover:bg-brand/10 md:ml-auto md:pt-1"
+              >
+                {t("copyToAll")}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="light"
+                aria-label={`${getDayName(day.day_of_week, locale)} ${t("markClosed")}`}
+                onPress={() => updateDayClosed(day.day_of_week, true)}
+                className="font-semibold text-brand-dark hover:bg-brand/10 md:ml-auto md:pt-1"
+              >
+                {t("markClosed")}
+              </Button>
+            )}
           </div>
         ))}
       </div>

@@ -13,6 +13,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const translations: Record<string, string> = {
   "kitchenDisplay.launch": "Launch KDS Mode",
   "kitchenDisplay.title": "Kitchen Display System",
+  "kitchenDisplay.liveUpdates": "Live Updates",
+  "kitchenDisplay.lastUpdated": "Last updated {time}",
+  "common.retry": "Retry",
+  "businessDashboard.connectivity.offline": "You're offline.",
+  "businessDashboard.dashboard.kitchenManager.warnings.realtimeDisconnected":
+    "Real-time updates disconnected.",
+  "businessDashboard.dashboard.kitchenManager.warnings.staleData":
+    "The numbers shown may be out of date",
+  "businessDashboard.dashboard.kitchenManager.warnings.kitchenOrdersCapped":
+    "Showing the oldest live orders first.",
 };
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -26,6 +36,11 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
     hasAccess: true,
     isSuspended: false,
   }),
+}));
+
+let mockIsOnline = true;
+jest.mock("@/contexts/ConnectivityContext", () => ({
+  useConnectivity: () => ({ isOnline: mockIsOnline, since: null }),
 }));
 
 jest.mock("@/api/kitchenOrders", () => ({
@@ -109,4 +124,58 @@ it("keeps KitchenDisplayMode mounted across a poll tick delivering a new empty o
   expect(screen.getByText("Kitchen Display System")).toBeInTheDocument();
 
   expect(mockGetAllActiveOrders).not.toHaveBeenCalled();
+});
+
+it("says on the full-screen display when the board may be out of date", async () => {
+  const onRefreshOrders = jest.fn(() => Promise.resolve({ ok: true }));
+  const tree = (props: Partial<React.ComponentProps<typeof Kitchen>>) => (
+    <QueryClientProvider client={client}>
+      <Kitchen
+        businessId={1}
+        kitchenEnabled
+        kitchenStatusLoading={false}
+        onKitchenStatusChange={jest.fn()}
+        onOrderStatusChange={jest.fn()}
+        onRefreshOrders={onRefreshOrders}
+        globalOrders={board}
+        globalOrdersLoaded
+        {...props}
+      />
+    </QueryClientProvider>
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const board = {};
+  const { rerender } = render(tree({}));
+  if (!screen.queryByText("Kitchen Display System")) {
+    fireEvent.click((await screen.findAllByText("Launch KDS Mode"))[0]);
+  }
+  expect(await screen.findByText(/Live Updates/)).toBeInTheDocument();
+  expect(screen.queryByTestId("kds-warnings")).not.toBeInTheDocument();
+
+  for (const [props, text] of [
+    [{ realtimeWarning: "realtimeDisconnected" }, /disconnected/],
+    [{ globalOrdersFailed: true }, /out of date/],
+    [{ globalOrdersCapped: true }, /oldest live orders/],
+  ] as const) {
+    rerender(tree({ ...props, globalOrdersLoadedAt: Date.now() }));
+    expect(screen.getByTestId("kds-warnings")).toHaveTextContent(text);
+    expect(screen.getByText(/Last updated \d/)).toBeInTheDocument();
+    expect(screen.queryByText(/Live Updates/)).not.toBeInTheDocument();
+  }
+  // Offline is said at once, not after the polls have failed.
+  mockIsOnline = false;
+  rerender(tree({}));
+  expect(screen.getByTestId("kds-warnings")).toHaveTextContent("You're offline.");
+  expect(screen.queryByText(/Live Updates/)).not.toBeInTheDocument();
+  mockIsOnline = true;
+  rerender(tree({ globalOrdersFailed: true }));
+  await waitFor(() => expect(onRefreshOrders).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByText("Retry"));
+  await waitFor(() => expect(onRefreshOrders).toHaveBeenCalledTimes(2));
+
+  rerender(tree({}));
+  expect(screen.getByText(/Live Updates/)).toBeInTheDocument();
 });

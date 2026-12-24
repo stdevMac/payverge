@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { AlertTriangle, Maximize, Plus, X } from "lucide-react";
 import toast from "react-hot-toast";
+import { useTapGuard } from "@/hooks/useTapGuard";
 import {
   Modal,
   ModalContent,
@@ -61,6 +62,8 @@ import DashboardTabShell from "./shared/DashboardTabShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
 import { isForeignBill } from "@/utils/isForeignBill";
 import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { resolveBillsListHonesty } from "./billsListHonesty";
@@ -108,7 +111,13 @@ export const BillManager: React.FC<BillManagerProps> = ({
   onKitchenStatusChange,
   onOrderStatusChange,
 }) => {
-  const { canCreateBill } = useBillCapabilities();
+  const { canCreateBill: mayCreateBill } = useBillCapabilities();
+  // Ordering off stops new bills, never the ones guests still have to pay.
+  const canCreateBill = mayCreateBill && kitchenOrdersEnabled;
+  const { isStaff, permissions: staffPermissions } =
+    useStaffPermissionsContext();
+  const canActivateOrdering =
+    !isStaff || hasPerm(staffPermissions, "settings:write");
   const { locale: currentLocale } = useSimpleLocale();
   const operationalAlerts = useOptionalOperationalAlerts();
 
@@ -211,12 +220,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
     getBusiness(businessId)
       .then((biz) => {
         if (!cancelled) {
-          // display_currency is what the venue chose to show guests and
-          // operators; default_currency is only the settlement fallback.
-          // Reading default_currency alone labelled an ARS venue's peso
-          // totals USD whenever display_currency was the field it set (#852).
+          // Bills are stored in default_currency and shown here without
+          // conversion. display_currency is only for a venue that set nothing
+          // else (#852).
           const fallbackCurrency =
-            biz?.display_currency || biz?.default_currency;
+            biz?.default_currency || biz?.display_currency;
           if (fallbackCurrency) setBusinessCurrency(fallbackCurrency);
           setBusinessTimezone(biz?.timezone ?? null);
           setBusinessCountry(biz?.address?.country ?? "");
@@ -680,26 +688,43 @@ export const BillManager: React.FC<BillManagerProps> = ({
     };
   }, [globalBills, viewMode, loadRecentCompleted]);
 
-  // Strip ?billId= from the URL while preserving every other query param
-  // (tab, billPage, filters, …). Used when a deep-link points at a bill that
-  // does not belong to the business shell currently being viewed (L9-1).
-  const clearBillIdSearchParam = React.useCallback(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("billId")) return;
-    url.searchParams.delete("billId");
-    const nextUrl =
-      url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : "");
-    router.replace(nextUrl, { scroll: false });
-  }, [router]);
+  // Strip one deep-link param from the URL while preserving every other query
+  // param (tab, billPage, filters, …).
+  const clearSearchParam = React.useCallback(
+    (name: string) => {
+      if (typeof window === "undefined") return;
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has(name)) return;
+      url.searchParams.delete(name);
+      const nextUrl =
+        url.pathname +
+        (url.searchParams.toString() ? `?${url.searchParams}` : "");
+      router.replace(nextUrl, { scroll: false });
+    },
+    [router],
+  );
+  // Also used when a deep-link points at a bill that does not belong to the
+  // business shell currently being viewed (L9-1).
+  const clearBillIdSearchParam = React.useCallback(
+    () => clearSearchParam("billId"),
+    [clearSearchParam],
+  );
 
   // L9-3: write ?billId= so the open detail is addressable / refreshable.
   const writeBillIdSearchParam = React.useCallback(
     (billId: number) => {
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
-      if (url.searchParams.get("billId") === String(billId)) return;
+      if (
+        url.searchParams.get("billId") === String(billId) &&
+        !url.searchParams.has("tableId")
+      ) {
+        return;
+      }
       url.searchParams.set("billId", String(billId));
+      // "View bill" closes the new-bill form at the same moment, and the
+      // address may not have caught up with that yet.
+      url.searchParams.delete("tableId");
       const nextUrl =
         url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : "");
       router.replace(nextUrl, { scroll: false });
@@ -879,7 +904,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
     await loadBills();
   };
 
+  const acceptTap = useTapGuard();
   const handleApproveOrder = async (orderId: number) => {
+    if (!acceptTap()) return;
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -1048,8 +1075,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
   }, [bills]);
 
   const visibleBills = activeTab === "active" ? activeBills : historyBills;
-  // The bill payload carries the venue's resolved currency (display_currency,
-  // then default_currency, resolved backend-side). Prefer it over the separate
+  // The bill payload carries the venue's billing currency (default_currency,
+  // then display_currency, resolved backend-side). Prefer it over the separate
   // business fetch, which can still be in flight or have failed, so the money
   // a row shows is labelled by the same row that carries the amount (#852).
   // Every row in this list belongs to one business, so the first labelled row
@@ -1151,8 +1178,6 @@ export const BillManager: React.FC<BillManagerProps> = ({
       : Object.values(orders)
           .flat()
           .filter((order) => order.status === "pending").length;
-  const canUseBillActions =
-    (kitchenOrdersEnabled || !hasAccess || isSuspended) && hasAccess;
 
   // #793: the Cuentas rail badge counts pending approvals, so landing here
   // with a non-empty queue must surface the approval list. The decision is
@@ -1274,9 +1299,16 @@ export const BillManager: React.FC<BillManagerProps> = ({
 
       <BillCreator
         isOpen={showBillCreator}
-        onClose={() => setShowBillCreator(false)}
+        onClose={() => {
+          setShowBillCreator(false);
+          // Left behind, a reload would open the form on this table again.
+          clearSearchParam("tableId");
+        }}
         businessId={businessId}
-        onBillCreated={loadBills}
+        onBillCreated={() => {
+          clearSearchParam("tableId");
+          void loadBills();
+        }}
         initialTableId={deepLinkTableId}
         currency={billsCurrency}
         onViewBill={handleViewBill}
@@ -1304,7 +1336,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
           orders={orders}
           onExit={() => setViewMode("list")}
           onCloseBill={handleCloseBill}
-          onCreateBill={() => setShowBillCreator(true)}
+          onCreateBill={
+            canCreateBill ? () => setShowBillCreator(true) : undefined
+          }
           onBillUpdated={loadBills}
           businessId={businessId}
           tString={tString}
@@ -1345,7 +1379,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
               },
             ]
           : undefined,
-        actions: canUseBillActions ? (
+        actions: hasAccess ? (
           <>
             <Button
               variant="bordered"
@@ -1373,7 +1407,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
       {/* Kitchen & Orders Activation Card (only shows when disabled) — the
           Disable button moved to Settings → Business Profile (§B); this
           activation card stays so operators can re-enable from Bills. */}
-      {!listHonesty.showFailureState || listHonesty.keepLastKnownList ? (
+      {canActivateOrdering &&
+      (!listHonesty.showFailureState || listHonesty.keepLastKnownList) ? (
         <KitchenOrdersToggle
           businessId={businessId}
           isLocked={!hasAccess || isSuspended}
@@ -1411,12 +1446,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
         </div>
       ) : null}
 
-      {/* Only show content if kitchen/orders are enabled or still loading */}
-      {(!listHonesty.showFailureState || listHonesty.keepLastKnownList) &&
-        (kitchenOrdersEnabled ||
-        kitchenOrdersLoading ||
-        !hasAccess ||
-        isSuspended) && (
+      {/* Also with ordering off: open bills still have to be paid. */}
+      {(!listHonesty.showFailureState || listHonesty.keepLastKnownList) && (
         <>
           {/* Compact so Active rows stay on the first screen (issue 371). */}
           <div
@@ -1424,16 +1455,22 @@ export const BillManager: React.FC<BillManagerProps> = ({
             data-testid="pending-orders-anchor"
             className="scroll-mt-4"
           />
-          <PendingOrdersSection
-            compact
-            orders={orders}
-            actionLoading={actionLoading}
-            onApproveOrder={handleApproveOrder}
-            onRejectOrder={handleRejectOrder}
-            tString={tString}
-            isPollingActive={true}
-            businessTimezone={businessTimezone}
-          />
+          {/* Orders that came in before ordering was turned off still need an
+              answer. */}
+          {kitchenOrdersEnabled ||
+          kitchenOrdersLoading ||
+          pendingOrderCount > 0 ? (
+            <PendingOrdersSection
+              compact
+              orders={orders}
+              actionLoading={actionLoading}
+              onApproveOrder={handleApproveOrder}
+              onRejectOrder={handleRejectOrder}
+              tString={tString}
+              isPollingActive={true}
+              businessTimezone={businessTimezone}
+            />
+          ) : null}
 
           <Modal
             isOpen={cancelOrderConfirm !== null}
@@ -1561,7 +1598,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     loading={listFetching}
                     onViewBill={handleViewBill}
                     onCloseBill={handleCloseBill}
-                    onCreateBill={() => setShowBillCreator(true)}
+                    onCreateBill={
+                      canCreateBill ? () => setShowBillCreator(true) : undefined
+                    }
                     onResetFilters={resetActiveFilters}
                     tString={tString}
                     currency={billsCurrency}
@@ -1624,7 +1663,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     loading={listFetching}
                     onViewBill={handleViewBill}
                     onCloseBill={handleCloseBill}
-                    onCreateBill={() => setShowBillCreator(true)}
+                    onCreateBill={
+                      canCreateBill ? () => setShowBillCreator(true) : undefined
+                    }
                     onResetFilters={resetHistoryFilters}
                     tString={tString}
                     currency={billsCurrency}
@@ -1654,10 +1695,10 @@ export const BillManager: React.FC<BillManagerProps> = ({
             </div>
           </PremiumPanel>
           </DashboardTabTransition>
-
-          {dialogs}
         </>
       )}
+
+      {dialogs}
     </DashboardTabShell>
   );
 };

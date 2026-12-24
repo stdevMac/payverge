@@ -216,7 +216,12 @@ func TestPayPalHandleWebhook_CaptureRefundedUsesOriginalCaptureID(t *testing.T) 
 			"id":"REFUND-1",
 			"custom_id":"bill_42_business_7",
 			"amount":{"value":"33.50","currency_code":"USD"},
-			"supplementary_data":{"related_ids":{"capture_id":"CAPTURE-1"}}
+			"seller_payable_breakdown":{"total_refunded_amount":{"value":"40.00","currency_code":"USD"}},
+			"status":"COMPLETED",
+			"links":[
+				{"rel":"self","method":"GET","href":"https://api.paypal.com/v2/payments/refunds/REFUND-1"},
+				{"rel":"up","method":"GET","href":"https://api.paypal.com/v2/payments/captures/CAPTURE-1"}
+			]
 		}
 	}`), nil)
 	if err != nil {
@@ -234,6 +239,74 @@ func TestPayPalHandleWebhook_CaptureRefundedUsesOriginalCaptureID(t *testing.T) 
 	if response.TransactionID != "REFUND-1" {
 		t.Fatalf("expected refund transaction id, got %q", response.TransactionID)
 	}
+	require.NotNil(t, response.RefundedCumulativeCents, "PayPal says how much of the capture went back in total")
+	require.EqualValues(t, 4000, *response.RefundedCumulativeCents)
+}
+
+// A reversal carries a refund object too, and may cover only part of the capture.
+func TestPayPalHandleWebhook_ReversalUsesOriginalCaptureID(t *testing.T) {
+	response, err := (&PayPalPlugin{}).HandleWebhook(7, []byte(`{
+		"id":"WH-1",
+		"event_type":"PAYMENT.CAPTURE.REVERSED",
+		"resource":{
+			"id":"REFUND-1",
+			"custom_id":"bill_42_business_7",
+			"amount":{"value":"10.00","currency_code":"USD"},
+			"links":[{"rel":"up","href":"https://api.paypal.com/v2/payments/captures/CAPTURE-1"}]
+		}
+	}`), nil)
+	require.NoError(t, err)
+	require.Equal(t, "reversed", response.Status)
+	require.Equal(t, "CAPTURE-1", response.PaymentID)
+	require.Equal(t, "REFUND-1", response.TransactionID)
+	require.NotNil(t, response.RefundedAmountCents)
+	require.EqualValues(t, 1000, *response.RefundedAmountCents)
+}
+
+// PayPal signs the bytes it sent. Decoding and encoding the event again reorders
+// keys, drops whitespace, rewrites numbers and escapes & < >.
+func TestPayPalVerifyWebhookRequest_ForwardsTheEventByteForByte(t *testing.T) {
+	var sent []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/oauth2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"access-token"}`))
+			return
+		}
+		sent, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"verification_status":"SUCCESS"}`))
+	}))
+	defer server.Close()
+
+	verify := func(payload string) error {
+		return (&PayPalPlugin{}).VerifyWebhookRequest(plugins.WebhookVerificationRequest{
+			Payload: []byte(payload),
+			Headers: map[string]string{
+				"PayPal-Transmission-Id":   "transmission-id",
+				"PayPal-Transmission-Time": "2026-05-08T12:34:56Z",
+				"PayPal-Cert-Url":          "https://api-m.sandbox.paypal.com/certs/test.pem",
+				"PayPal-Auth-Algo":         "SHA256withRSA",
+				"PayPal-Transmission-Sig":  "transmission-signature",
+			},
+			Config: map[string]interface{}{
+				"client_id":     "client-id-12345678901234567890",
+				"client_secret": "client-secret-12345678901234567890",
+				"environment":   "sandbox",
+				"webhook_id":    "WH-123456789",
+				"api_base_url":  server.URL,
+			},
+		})
+	}
+	payload := `{"z":1, "event_type":"PAYMENT.CAPTURE.COMPLETED","note":"Fish & Chips <b>","rate":10.00,"big":12345678901234567890}`
+	require.NoError(t, verify(payload))
+	require.True(t, json.Valid(sent))
+	require.Contains(t, string(sent), `"webhook_event":`+payload+`}`)
+	require.Contains(t, string(sent), `"webhook_id":"WH-123456789"`)
+
+	sent = nil
+	for _, bad := range []string{``, `[]`, `{"a":1},"webhook_id":"OTHER"`, `{"a":1`} {
+		require.Error(t, verify(bad), bad)
+	}
+	require.Nil(t, sent, "a broken payload is never forwarded")
 }
 
 func TestPayPalHandleWebhook_LifecycleMappings(t *testing.T) {

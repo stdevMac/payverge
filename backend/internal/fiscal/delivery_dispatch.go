@@ -105,8 +105,11 @@ func (s *Service) deliverReceipt(ctx context.Context, receipt *database.FiscalRe
 	}
 
 	// 4) Best-effort print enqueue. A printer may not be configured; the print
-	// service leaves the job pending in that case. Never gates DeliveredAt.
-	if err := s.dispatcher.EnqueueReceiptPrint(ctx, jobCtx.Bill.BusinessID, jobCtx.Bill.ID, receiptEmailLanguage(jobCtx.Settings)); err != nil {
+	// service leaves the job pending in that case. Never gates DeliveredAt. The
+	// ticket is the bill's paid receipt, so a credit note has none.
+	if receipt.Action == ActionCreditNote {
+		// delivered by PDF and email only
+	} else if err := s.dispatcher.EnqueueReceiptPrint(ctx, jobCtx.Bill.BusinessID, jobCtx.Bill.ID, receiptEmailLanguage(jobCtx.Settings)); err != nil {
 		logger.Logger.Warnf("Fiscal delivery: enqueue print for receipt %d failed: %v", receipt.ID, err)
 	}
 

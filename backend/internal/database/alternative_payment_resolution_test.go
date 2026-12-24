@@ -183,3 +183,73 @@ func TestPayableRemainingCents_SubtractsPendingCashLikeCreatePendingRequest(t *t
 	require.NoError(t, err)
 	require.False(t, exceedsExact)
 }
+
+// The guest asked to pay the share in cash and then paid it by card. Staff must
+// still be able to dismiss the cash request, and the paid share stays paid.
+func TestRejectPendingAlternativePaymentWhoseShareIsNoLongerHeld(t *testing.T) {
+	for name, tc := range map[string]struct {
+		shareExists, expired bool
+	}{
+		"share settled another way":              {shareExists: true},
+		"share settled another way, request old": {shareExists: true, expired: true},
+		"share gone":                             {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, bill := setupPendingAlternativePaymentResolutionTest(t)
+			now := time.Now().UTC()
+			share := BillSplitShare{
+				BillID: bill.ID, GuestSessionID: "guest-session", DisplayName: "Guest", Mode: BillSplitModeCustom,
+				AmountCents: 4_000, Status: BillSplitShareStatusSettled, Tender: "card", SettledAt: &now,
+			}
+			if tc.shareExists {
+				require.NoError(t, db.Create(&share).Error)
+			} else {
+				share.ID = 9_999
+			}
+			expiresAt := now.Add(AlternativePaymentRequestTTL)
+			if tc.expired {
+				expiresAt = now.Add(-time.Minute)
+			}
+			payment := AlternativePayment{
+				BillID: bill.ID, ParticipantAddr: BillSplitAlternativePaymentParticipantAddr(share.ID),
+				Amount: share.AmountCents, PaymentMethod: PaymentMethodCash,
+				Status: AltPaymentStatusPending, ExpiresAt: &expiresAt,
+			}
+			require.NoError(t, db.Create(&payment).Error)
+
+			_, err := RejectPendingAlternativePayment(bill.ID, payment.ID, "owner", "paid by card", now)
+			wantStatus := AltPaymentStatusRejected
+			if tc.expired {
+				require.ErrorIs(t, err, ErrAlternativePaymentRequestExpired)
+				wantStatus = AltPaymentStatusExpired
+			} else {
+				require.NoError(t, err)
+			}
+			var stored AlternativePayment
+			require.NoError(t, db.First(&stored, payment.ID).Error)
+			require.Equal(t, wantStatus, stored.Status)
+			if tc.shareExists {
+				var kept BillSplitShare
+				require.NoError(t, db.First(&kept, share.ID).Error)
+				require.Equal(t, BillSplitShareStatusSettled, kept.Status)
+			}
+		})
+	}
+}
+
+func TestRejectPendingAlternativePaymentStillRefusesAnotherBillsShare(t *testing.T) {
+	_, bill := setupPendingAlternativePaymentResolutionTest(t)
+	share := BillSplitShare{
+		BillID: bill.ID + 1, GuestSessionID: "guest-session", DisplayName: "Guest", Mode: BillSplitModeCustom,
+		AmountCents: 4_000, Status: BillSplitShareStatusHeld,
+	}
+	require.NoError(t, db.Create(&share).Error)
+	payment := AlternativePayment{
+		BillID: bill.ID, ParticipantAddr: BillSplitAlternativePaymentParticipantAddr(share.ID),
+		Amount: share.AmountCents, PaymentMethod: PaymentMethodCash, Status: AltPaymentStatusPending,
+	}
+	require.NoError(t, db.Create(&payment).Error)
+
+	_, err := RejectPendingAlternativePayment(bill.ID, payment.ID, "owner", "", time.Now())
+	require.ErrorIs(t, err, ErrAlternativePaymentBillMismatch)
+}

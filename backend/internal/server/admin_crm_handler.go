@@ -65,15 +65,27 @@ func PatchAdminEscalation(c *gin.Context) {
 }
 
 // GetAdminOpsThreadMessages GET /api/v1/admin/ops-threads/:business_id/:thread_id/messages
+//
+// It serves the transcript behind a support request. A conversation that nobody
+// sent to support stays between its author and the venue's owner.
 func GetAdminOpsThreadMessages(c *gin.Context) {
-	businessID, err := strconv.ParseUint(c.Param("business_id"), 10, 64)
+	businessID, err := strconv.ParseUint(c.Param("business_id"), 10, 32)
 	if err != nil || businessID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business_id"})
 		return
 	}
-	threadID, err := strconv.ParseUint(c.Param("thread_id"), 10, 64)
+	threadID, err := strconv.ParseUint(c.Param("thread_id"), 10, 32)
 	if err != nil || threadID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid thread_id"})
+		return
+	}
+	escalated, err := database.OpsThreadWasEscalated(uint(businessID), uint(threadID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load transcript"})
+		return
+	}
+	if !escalated {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
 	msgs, err := database.ListOpsAssistantMessages(uint(businessID), uint(threadID), 200)

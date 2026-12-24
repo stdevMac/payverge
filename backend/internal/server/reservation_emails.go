@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -164,7 +165,10 @@ var reservationApprovalEmailHook = sendReservationApprovalOutcomeEmail
 //   - pending → confirmed: the standard confirmation email ("confirmed")
 //   - pending → cancelled: the declined email ("declined"), NOT the generic
 //     cancelled one — the guest never had a confirmed booking to cancel
-//   - anything else → cancelled: the generic cancelled email ("cancelled")
+//   - confirmed or waitlist → cancelled: the generic cancelled email
+//     ("cancelled")
+//   - seated → cancelled: none, the host is undoing a wrong check-in while the
+//     party is there
 func approvalOutcomeEmailKind(prevStatus string, reservation *database.TableReservation) string {
 	if reservation == nil || reservation.CustomerEmail == "" {
 		return ""
@@ -175,10 +179,39 @@ func approvalOutcomeEmailKind(prevStatus string, reservation *database.TableRese
 	if prevStatus == "pending" && reservation.Status == "cancelled" {
 		return "declined"
 	}
-	if reservation.Status == "cancelled" {
+	if reservation.Status == "cancelled" && (prevStatus == "confirmed" || prevStatus == "waitlist") {
 		return "cancelled"
 	}
 	return ""
+}
+
+// sendStaffBookingEmail tells the guest about a booking the staff entered or
+// confirmed from the waitlist by an edit, under the same "send confirmation
+// emails" setting as online bookings. Staff also enter parties that already arrived; those need no confirmation. The address
+// is not validated on staff bookings, so an unusable one is skipped.
+// It reports whether an email was handed over.
+func sendStaffBookingEmail(reservation *database.TableReservation) bool {
+	if !reservation.ReservationTime.After(time.Now()) {
+		return false
+	}
+	if _, err := services.ParseGuestReservationEmail(reservation.CustomerEmail); err != nil {
+		return false
+	}
+	settings, err := database.GetReservationSettingsForRead(reservation.BusinessID)
+	if err != nil || !settings.SendConfirmationEmail {
+		return false
+	}
+	business, err := database.GetBusinessByID(reservation.BusinessID)
+	if err != nil {
+		logger.Logger.WithError(err).Warn("Failed to get business for staff booking email")
+		return false
+	}
+	kind := "confirmed"
+	if reservation.Status == "waitlist" {
+		kind = "waitlist"
+	}
+	reservationApprovalEmailHook(kind, reservation, business)
+	return true
 }
 
 // businessPublicPageURL builds the guest-facing business page link (the
@@ -198,7 +231,8 @@ func businessPublicPageURL(business *database.Business) string {
 
 // sendReservationApprovalOutcomeEmail sends the guest email earned by an
 // approval decision: "confirmed" mirrors the CreatePublicReservation
-// confirmation send; "declined" uses the dedicated declined template.
+// confirmation send; "waitlist" says the request was received and is not
+// confirmed; "declined" uses the dedicated declined template.
 // Dispatched off the request path (see sendReservationCancellationEmail).
 func sendReservationApprovalOutcomeEmail(kind string, reservation *database.TableReservation, business *database.Business) {
 	if emails.EmailServerInstance == nil || business == nil || reservation == nil {
@@ -230,6 +264,22 @@ func sendReservationApprovalOutcomeEmail(kind string, reservation *database.Tabl
 				reservation.SpecialRequests,
 				detailsURL,
 				cancelURL,
+				reservation.CustomerPhone,
+				language,
+			)
+		case "waitlist":
+			err = emails.EmailServerInstance.ForReservation(business.ID, reservation.ID).SendReservationPendingEmail(
+				[]string{reservation.CustomerEmail},
+				reservation.CustomerName,
+				business.Name,
+				services.FormatBusinessAddress(business),
+				reservationDate,
+				reservationTime,
+				reservation.PartySize,
+				"",
+				reservation.SpecialRequests,
+				"",
+				services.BuildReservationCancellationURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language),
 				reservation.CustomerPhone,
 				language,
 			)

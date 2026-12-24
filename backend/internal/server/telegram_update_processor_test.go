@@ -431,3 +431,31 @@ func TestTelegramDefaultConnectionConfig_OnlyAdvertisesRenderableEvents(t *testi
 		assert.Truef(t, matched, "default config advertises notification key %q which maps to no renderable Telegram event", key)
 	}
 }
+
+// Telegram announces a group's upgrade to a supergroup in both chats. The link
+// must follow it, and nobody gets a "no connection command" reply.
+func TestTelegramUpdateProcessor_FollowsGroupUpgrade(t *testing.T) {
+	for name, msg := range map[string]*TelegramWebhookMessage{
+		"announced in the old group": {Chat: TelegramWebhookChat{ID: -42, Type: "group"}, MigrateToChatID: -10042},
+		"announced in the new group": {Chat: TelegramWebhookChat{ID: -10042, Type: "supergroup"}, MigrateFromChatID: -42},
+	} {
+		t.Run(name, func(t *testing.T) {
+			business, rawToken := setupTelegramUpdateProcessorTestDB(t)
+			replies := &recordingTelegramReplySender{}
+			processor := &TelegramUpdateProcessor{
+				ReplySender: replies,
+				Now:         func() time.Time { return time.Date(2026, 5, 11, 12, 5, 0, 0, time.UTC) },
+			}
+			require.NoError(t, processor.ProcessUpdate(context.Background(), TelegramWebhookUpdate{
+				UpdateID: 1,
+				Message:  &TelegramWebhookMessage{Text: "/start " + rawToken, Chat: TelegramWebhookChat{ID: -42, Type: "group"}},
+			}))
+			require.NoError(t, processor.ProcessUpdate(context.Background(), TelegramWebhookUpdate{UpdateID: 2, Message: msg}))
+
+			config, err := database.GetBusinessPluginConfig(business.ID, "telegram")
+			require.NoError(t, err)
+			assert.Equal(t, "-10042", config["chat_id"])
+			assert.Len(t, replies.messages, 1, "only the connection confirmation")
+		})
+	}
+}

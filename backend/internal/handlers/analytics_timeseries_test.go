@@ -154,6 +154,17 @@ func TestGetTimeseriesHonorsPeriodQuery(t *testing.T) {
 	require.NoError(t, json.Unmarshal(week.Body.Bytes(), &weekBody))
 	assert.Len(t, weekBody.Data.Buckets, 7, "period=7d must cover 7 local days, not 30")
 	assert.NotEqual(t, len(todayBody.Data.Buckets), len(weekBody.Data.Buckets))
+
+	// A venue whose service day starts at 04:00 gets the same single day.
+	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
+		Update("service_day_start_minute", 240).Error)
+	for period, days := range map[string]int{"today": 1, "yesterday": 1, "7d": 7} {
+		w := performAccountingRequest(t, router, http.MethodGet,
+			fmt.Sprintf("/inside/businesses/%d/analytics/timeseries?period=%s", business.ID, period), nil)
+		require.Equal(t, http.StatusOK, w.Code, "%s: %s", period, w.Body.String())
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &todayBody))
+		assert.Len(t, todayBody.Data.Buckets, days, period)
+	}
 }
 
 func TestGetTimeseriesHonorsMonthVsTodayPeriod(t *testing.T) {

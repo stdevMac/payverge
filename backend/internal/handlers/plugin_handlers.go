@@ -26,11 +26,13 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/locales"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	mercadopago "github.com/stdevmac/payverge/backend/internal/plugins/mercadopago"
+	"github.com/stdevmac/payverge/backend/internal/plugins/paypal"
 	"github.com/stdevmac/payverge/backend/internal/security"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -106,6 +108,14 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 	if !guestCardPluginHasCredentialShape(pluginName, config) {
 		return false
 	}
+	// The PayPal plugin refuses to charge a sandbox account on a live server.
+	if strings.EqualFold(strings.TrimSpace(pluginName), "paypal") &&
+		stringFromConfigMap(config, "environment") == "sandbox" && isLiveServer() {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(pluginName), "stripe") && isLiveServer() && stripeUsesOwnTestKey(config) {
+		return false
+	}
 	if value, exists := config["enabled"]; exists {
 		switch typed := value.(type) {
 		case bool:
@@ -118,6 +128,27 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 	}
 
 	return true
+}
+
+func isLiveServer() bool { return config.IsProductionMode(false) }
+
+// stripeUsesOwnTestKey reports a venue whose own secret key is a test key, which
+// the Stripe plugin refuses to charge with on a live server. The secret key is
+// encrypted in the guest listing, so it is only read when the publishable key,
+// stored in the clear, is a test key. That key alone does not block a charge.
+func stripeUsesOwnTestKey(config map[string]interface{}) bool {
+	if strings.EqualFold(stringFromConfigMap(config, "connection_mode"), "oauth") ||
+		!strings.HasPrefix(stringFromConfigMap(config, "publishable_key"), "pk_test_") {
+		return false
+	}
+	secret := stringFromConfigMap(config, "secret_key")
+	if strings.HasPrefix(secret, "v1:") {
+		var err error
+		if secret, err = security.DecryptSecret(secret); err != nil {
+			return false
+		}
+	}
+	return strings.HasPrefix(secret, "sk_test_") || strings.HasPrefix(secret, "rk_test_")
 }
 
 // configFieldIsEncryptedSecret reports whether one of the charge credentials
@@ -297,7 +328,12 @@ func publicPluginConfig(pluginName string, config map[string]interface{}) map[st
 			return provider.PublicConfig(config)
 		}
 	}
-	return maskSecretConfig(config)
+	masked := maskSecretConfig(config)
+	if lastError, ok := masked["last_error"].(string); ok {
+		// Telegram errors stored by older versions can hold the bot token.
+		masked["last_error"] = httpclientx.RedactTelegramToken(lastError)
+	}
+	return masked
 }
 
 // pluginManagesOwnSecrets reports whether a plugin masks its own config (and so
@@ -370,6 +406,105 @@ func restoreMaskedSecrets(incoming, existing map[string]interface{}) map[string]
 		}
 	}
 	return incoming
+}
+
+// restoreStoredPluginSecrets fills the secrets a save left blank or masked from
+// what is stored, also when the plugin was turned off in the meantime.
+func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map[string]interface{}) (map[string]interface{}, error) {
+	if pluginManagesOwnSecrets(pluginName) {
+		return incoming, nil
+	}
+	existing, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName)
+	if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
+		return incoming, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if pluginName == mpPointPluginName {
+		restoreMercadoPagoAccountFields(incoming, existing)
+	}
+	if providerAccountChanged(pluginName, incoming, existing) {
+		// The signing secrets belong to the previous account and would reject
+		// every webhook of the new one.
+		for _, key := range []string{"webhook_secret", "webhook_secret_previous"} {
+			if submitted := stringFromConfigMap(incoming, key); submitted == "" || submitted == maskedSecretValue {
+				delete(incoming, key)
+				delete(existing, key)
+			}
+		}
+	}
+	return restoreMaskedSecrets(incoming, existing), nil
+}
+
+// restoreMercadoPagoAccountFields keeps what the server learned about the
+// connected account, which the settings form does not send back, and drops all of
+// it when an access token was pasted over the old one. The pasted token also ends
+// an OAuth connection: its refresh would overwrite the token the venue just gave.
+func restoreMercadoPagoAccountFields(incoming, existing map[string]interface{}) {
+	if incoming == nil || existing == nil {
+		return
+	}
+	token := stringFromConfigMap(incoming, "access_token")
+	pasted := token != "" && token != maskedSecretValue && token != stringFromConfigMap(existing, "access_token")
+	wasOAuth := strings.EqualFold(stringFromConfigMap(existing, "connection_mode"), "oauth")
+	toManual := strings.EqualFold(stringFromConfigMap(incoming, "connection_mode"), "manual")
+	if wasOAuth && (pasted || toManual) {
+		incoming["connection_mode"] = "manual"
+		for _, key := range []string{"refresh_token", "token_expires_at", "oauth_status"} {
+			delete(incoming, key)
+			delete(existing, key) // or a blank refresh token is filled in again
+		}
+	}
+
+	storedPOS := stringFromConfigMap(existing, "mp_external_pos_id")
+	if _, submitted := incoming["mp_external_pos_id"]; !submitted && storedPOS != "" {
+		incoming["mp_external_pos_id"] = storedPOS
+	}
+	samePOS := stringFromConfigMap(incoming, "mp_external_pos_id") == storedPOS
+	if pasted {
+		for _, key := range []string{"mp_user_id", "mp_site_id", "mp_store_id"} {
+			delete(incoming, key)
+		}
+		// A POS registered by Payverge belongs to the old account; one the
+		// owner typed was not stored with a store.
+		if samePOS && stringFromConfigMap(existing, "mp_store_id") != "" {
+			delete(incoming, "mp_external_pos_id")
+		}
+		return
+	}
+	keys := []string{"mp_user_id", "mp_site_id"}
+	if samePOS {
+		keys = append(keys, "mp_store_id")
+	} else {
+		delete(incoming, "mp_store_id")
+	}
+	for _, key := range keys {
+		if value, ok := existing[key]; ok && stringFromConfigMap(incoming, key) == "" {
+			incoming[key] = value
+		}
+	}
+}
+
+// providerAccountKeys are the secret and the public key a venue pastes for its own
+// account, for the providers that sign webhooks with a separate secret.
+var providerAccountKeys = map[string][2]string{
+	"stripe":      {"secret_key", "publishable_key"},
+	"mercadopago": {"access_token", "public_key"},
+}
+
+// providerAccountChanged reports a save that replaces both the secret and the
+// public key: another account, or a move from test to live keys. A rolled secret
+// key keeps its public key.
+func providerAccountChanged(pluginName string, incoming, existing map[string]interface{}) bool {
+	keys, ok := providerAccountKeys[pluginName]
+	if !ok {
+		return false
+	}
+	secret := stringFromConfigMap(incoming, keys[0])
+	public := stringFromConfigMap(incoming, keys[1])
+	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, keys[0]) &&
+		public != "" && public != stringFromConfigMap(existing, keys[1])
 }
 
 func (ph *PluginHandlers) validatePluginConfiguration(pluginName string, config map[string]interface{}) error {
@@ -674,6 +809,12 @@ func (ph *PluginHandlers) GetPlugin(c *gin.Context) {
 	c.JSON(http.StatusOK, plugin)
 }
 
+// editablePluginColumns are the catalog fields an admin may change.
+var editablePluginColumns = []string{
+	"display_name", "description", "message", "image", "category", "version",
+	"features", "config_schema", "coming_soon", "is_active",
+}
+
 // UpdatePlugin updates a plugin (admin only)
 func (ph *PluginHandlers) UpdatePlugin(c *gin.Context) {
 	idStr := c.Param("id")
@@ -699,23 +840,31 @@ func (ph *PluginHandlers) UpdatePlugin(c *gin.Context) {
 		return
 	}
 
-	updatedPlugin, err := database.UpdatePlugin(uint(id), updates)
+	columns := make([]string, 0, len(raw))
+	for _, column := range editablePluginColumns {
+		value := raw[column]
+		// A plugin cannot lose its name or category.
+		if value == nil || (value == "" && (column == "display_name" || column == "category")) {
+			continue
+		}
+		columns = append(columns, column)
+	}
+	before, err := database.GetPluginByID(uint(id))
+	if err != nil {
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Plugin not found")
+		return
+	}
+	updatedPlugin, err := database.UpdatePlugin(uint(id), updates, columns)
 	if err != nil {
 		log.Printf("Failed to update plugin %d: %v", id, err)
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
 		return
 	}
 
-	if _, touched := raw["is_active"]; touched {
-		if err := database.GetDB().Model(&database.Plugin{}).Where("id = ?", id).
-			Update("admin_active_override", true).Error; err != nil {
-			log.Printf("Failed to mark plugin %d admin override: %v", id, err)
-		}
-	}
-
-	// If message was updated, automatically create/update translations
-	if updates.Message != "" {
-		ph.updatePluginTranslations(uint(id), updates.Message)
+	// The editor sends the message with every save. Only a new one is translated,
+	// or a translation written by hand would be lost.
+	if updatedPlugin.Message != before.Message {
+		ph.updatePluginTranslations(uint(id), updatedPlugin.Message)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"plugin": updatedPlugin})
@@ -749,29 +898,16 @@ func (ph *PluginHandlers) DeactivatePlugin(c *gin.Context) {
 		return
 	}
 
-	// Get the plugin first
-	plugin, err := database.GetPluginByID(uint(id))
-	if err != nil {
+	if _, err := database.GetPluginByID(uint(id)); err != nil {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
 		return
 	}
 
-	// Update the plugin to set is_active to false. UpdatePlugin uses GORM's
-	// Updates(struct), which silently SKIPS is_active=false (a zero value), so the
-	// old call was a no-op and the admin Deactivate button did nothing.
-	// UpdatePluginForSync writes is_active via an explicit Select so false actually
-	// persists (the other Selected columns are re-written with their current
-	// values, an idempotent no-op).
-	plugin.IsActive = false
-	updatedPlugin, err := database.UpdatePluginForSync(uint(id), *plugin)
+	updatedPlugin, err := database.SetPluginActive(uint(id), false)
 	if err != nil {
 		log.Printf("Failed to deactivate plugin %d: %v", id, err)
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
 		return
-	}
-	if err := database.GetDB().Model(&database.Plugin{}).Where("id = ?", id).
-		Update("admin_active_override", true).Error; err != nil {
-		log.Printf("Failed to mark plugin %d admin override: %v", id, err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -859,10 +995,11 @@ func (ph *PluginHandlers) EnableBusinessPlugin(c *gin.Context) {
 	// save that re-submits the masked ••••••••  sentinel) must not overwrite the
 	// real stored secret with the mask. This mirrors UpdateBusinessPluginConfig's
 	// restore (SEC-1); without it the enable round-trip silently corrupts creds.
-	if !pluginManagesOwnSecrets(plugin.Name) {
-		if existing, exErr := database.GetBusinessPluginConfig(businessID, plugin.Name); exErr == nil {
-			request.Config = restoreMaskedSecrets(request.Config, existing)
-		}
+	request.Config, err = restoreStoredPluginSecrets(businessID, plugin.Name, request.Config)
+	if err != nil {
+		log.Printf("Failed to load stored config of plugin %s for business %d: %v", plugin.Name, businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
+		return
 	}
 
 	normalizedConfig, err := ph.normalizePluginConfiguration(businessID, plugin.Name, request.Config)
@@ -989,10 +1126,11 @@ func (ph *PluginHandlers) UpdateBusinessPluginConfig(c *gin.Context) {
 	// Preserve stored secrets when the client round-trips a masked/blank secret
 	// (the read paths return secrets masked for plugins without their own
 	// masking, so the saved form re-submits the sentinel, not the real value). (SEC-1)
-	if !pluginManagesOwnSecrets(plugin.Name) {
-		if existing, exErr := database.GetBusinessPluginConfig(businessID, plugin.Name); exErr == nil {
-			request.Config = restoreMaskedSecrets(request.Config, existing)
-		}
+	request.Config, err = restoreStoredPluginSecrets(businessID, plugin.Name, request.Config)
+	if err != nil {
+		log.Printf("Failed to load stored config of plugin %s for business %d: %v", plugin.Name, businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
+		return
 	}
 
 	normalizedConfig, err := ph.normalizePluginConfiguration(businessID, plugin.Name, request.Config)
@@ -1060,7 +1198,15 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 		return
 	}
 
-	config, err := database.GetBusinessPluginConfig(businessID, plugin.Name)
+	// A plugin that is turned off keeps its settings, and the form shows them when
+	// it is turned on again. Plugins with their own connection state (Telegram)
+	// start over instead.
+	var config map[string]interface{}
+	if pluginManagesOwnSecrets(plugin.Name) {
+		config, err = database.GetBusinessPluginConfig(businessID, plugin.Name)
+	} else {
+		config, _, _, err = database.GetBusinessPluginConfigState(businessID, plugin.Name)
+	}
 	if err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not enabled for this business")
@@ -1080,6 +1226,13 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 
 // Helper function to update plugin translations
 func (ph *PluginHandlers) updatePluginTranslations(pluginID uint, message string) {
+	if message == "" {
+		if err := database.DeletePluginTranslations(pluginID, "message"); err != nil {
+			log.Printf("Failed to clear message translations for plugin %d: %v", pluginID, err)
+		}
+		return
+	}
+
 	// Create English translation (default)
 	err := database.CreateOrUpdatePluginTranslation(pluginID, "en", "message", message)
 	if err != nil {
@@ -1101,8 +1254,9 @@ func (ph *PluginHandlers) updatePluginTranslations(pluginID uint, message string
 			}
 		}
 	} else {
-		// Fallback: use the same message for Spanish if translation service is not available
-		err = database.CreateOrUpdatePluginTranslation(pluginID, "es", "message", message)
+		// Without a translator Spanish falls back to the English text, but never
+		// over a translation that is already there.
+		err = database.CreatePluginTranslationIfMissing(pluginID, "es", "message", message)
 		if err != nil {
 			log.Printf("Failed to create Spanish fallback translation for plugin %d: %v", pluginID, err)
 		}
@@ -1796,7 +1950,9 @@ func (ph *PluginHandlers) GetPluginPaymentStatus(c *gin.Context) {
 		return
 	}
 
-	if _, err := database.GetBusinessPluginConfig(businessID, pluginName); err != nil {
+	// The payment was already started, so it is followed even when the venue has
+	// turned the provider off since.
+	if _, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName); err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
 			return
@@ -2396,7 +2552,7 @@ func (ph *PluginHandlers) capturePayPalReturnPayment(c *gin.Context, billIDRaw s
 		log.Printf("PayPal return capture skipped: bill %s not found: %v", billIDRaw, err)
 		return "", false
 	}
-	if _, err := database.GetBusinessPluginConfig(bill.BusinessID, "paypal"); err != nil {
+	if _, _, _, err := database.GetBusinessPluginConfigState(bill.BusinessID, "paypal"); err != nil {
 		log.Printf("PayPal return capture skipped: paypal config unavailable for business %d: %v", bill.BusinessID, err)
 		return "", false
 	}
@@ -2612,7 +2768,7 @@ func (ph *PluginHandlers) captureMercadoPagoReturnPayment(c *gin.Context, billID
 		log.Printf("MercadoPago return capture skipped: bill %s not found: %v", billIDRaw, err)
 		return "", false
 	}
-	if _, err := database.GetBusinessPluginConfig(bill.BusinessID, "mercadopago"); err != nil {
+	if _, _, _, err := database.GetBusinessPluginConfigState(bill.BusinessID, "mercadopago"); err != nil {
 		log.Printf("MercadoPago return capture skipped: mercadopago config unavailable for business %d: %v", bill.BusinessID, err)
 		return "", false
 	}
@@ -2937,6 +3093,40 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		}
 	}
 
+	// Some refund and dispute events name neither the bill nor the venue. The
+	// payment they refer to does. This only picks whose secret must verify the
+	// event; nothing is written before that check.
+	unnamedStripeDispute := isStripe && businessID == 0 && stripeTenant.account == "" && isStripeDisputeEvent(eventType)
+	if businessID == 0 {
+		providerPaymentID := ""
+		if unnamedStripeDispute {
+			providerPaymentID = stripeDisputePaymentID(payloadData)
+		} else if pluginName == "paypal" {
+			providerPaymentID = paypal.EventCaptureID(payloadData)
+		}
+		if providerPaymentID != "" {
+			var lookupErr error
+			businessID, lookupErr = database.GetBusinessIDByPluginPayment(providerPaymentID, pluginName)
+			if lookupErr != nil {
+				log.Printf("Failed to look up the payment of a %s webhook: %v", pluginName, lookupErr)
+				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+				return
+			}
+		}
+		if unnamedStripeDispute && businessID == 0 {
+			rejectUnverifiedStripeDispute(c, payloadData, metrics.WebhookFailureBusinessUnresolved)
+			return
+		}
+	}
+
+	if businessID == 0 && strings.EqualFold(pluginName, "mercadopago") {
+		venue, answered := routeMercadoPagoPaymentNotice(c, paymentPlugin, payload, payloadData, headers, query)
+		if answered {
+			return
+		}
+		businessID = venue
+	}
+
 	// Verify signature BEFORE creating the idempotency row so that forged
 	// webhooks never touch the database. Resolve businessID first because
 	// the verification function needs it to look up the plugin secret.
@@ -2981,6 +3171,14 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		return
 	}
 	if err := verifyPluginWebhookSignature(paymentPlugin, pluginName, businessID, payload, headers, query); err != nil {
+		if unnamedStripeDispute {
+			reason := metrics.WebhookFailureSignatureInvalid
+			if errors.Is(err, errPluginWebhookSecretMissing) {
+				reason = metrics.WebhookFailureSecretMissing
+			}
+			rejectUnverifiedStripeDispute(c, payloadData, reason)
+			return
+		}
 		if errors.Is(err, errPluginWebhookSecretMissing) {
 			rejectPluginWebhookBeforeClaim(c, pluginName, metrics.WebhookFailureSecretMissing, http.StatusServiceUnavailable, "", "Webhook configuration unavailable")
 			return
@@ -3306,7 +3504,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 	//   - PayPal's capture-refund webhook sets response.Amount to the REFUNDED
 	//     amount in cents, so a partial refund yields 0 < refunded < captured.
 	//   - MercadoPago only maps a "refunded" status for FULL refunds (partial MP
-	//     refunds keep an "approved"/completed status) and sets response.Amount to
+	//     refunds keep an "approved"/"processed" status) and sets response.Amount to
 	//     the original captured amount, so refunded == captured and it
 	//     classifies as full — which is correct.
 	// The captured baseline is the FULL capture (bill + tip), NOT the bill-only
@@ -3412,24 +3610,33 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			// the PSP on an event we cannot attribute.
 			log.Printf("Refund/reversal %s webhook for payment %s has no resolvable bill or local payment — nothing to reverse", pluginName, response.PaymentID)
 		case response.DisputedCents != nil:
-			change, err := database.SetPluginDisputedCents(txHash, *response.DisputedCents)
-			if err != nil {
-				log.Printf("Failed to apply %s dispute amount for payment %s: %v", pluginName, response.PaymentID, err)
-				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+			// MercadoPago reports an earlier partial refund together with the
+			// chargeback of the rest. It is booked while the payment still
+			// holds money: before a withdrawal, after a reinstatement.
+			hasRefund := response.RefundedCumulativeCents != nil
+			if hasRefund && response.Status == "reversed" &&
+				!ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
 				return
 			}
-			if change != 0 {
-				ph.alertPluginProviderAdjustment(reversalBillID, txHash, response, map[string]any{
-					"disputed_cents":      *response.DisputedCents,
-					"ledger_change_cents": change,
-					"reconciliation_note": "provider dispute withdrawal/reinstatement applied to ledger",
-				})
+			change, ok := ph.applyPluginDispute(c, pluginName, reversalBillID, txHash, response)
+			if !ok {
+				return
+			}
+			if hasRefund && response.Status == "dispute_reinstated" &&
+				!ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
+				return
+			}
+			if response.Status == "dispute_reinstated" && change == 0 && reversalPayment != nil &&
+				reversalPayment.Status == database.PaymentStatusReversed && reversalPayment.ProviderDisputedCents == 0 {
+				// Taken off the bill before disputes were tracked by amount:
+				// nothing says how much to put back, so staff must do it.
+				alertMoneyBackAfterOldReversal(reversalBillID, txHash, response)
 			}
 		case response.Status == "dispute_reinstated":
 			// A reinstatement without an amount cannot be applied safely; the
 			// plugin contract is to always send DisputedCents with it.
 			log.Printf("%s dispute_reinstated for payment %s carried no disputed amount; ignored", pluginName, response.PaymentID)
-		case response.Status == "refunded" && response.RefundedCumulativeCents != nil:
+		case response.RefundedCumulativeCents != nil:
 			if !ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
 				return
 			}
@@ -3541,8 +3748,19 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		// this evaluates to nil and leaves ClosedByStaffID unset.
 		closingStaffID := server.ExtractStaffIDFromContext(c)
 
-		_, _, settlementErr := ph.updateBillPaymentStatus(effectiveBillID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID)
+		_, applied, settlementErr := ph.updateBillPaymentStatus(effectiveBillID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID)
 		err = settlementErr
+		if errors.Is(err, database.ErrPaymentTxHashConflict) && approvedAfterOldReversal(effectiveBillID, response) {
+			alertMoneyBackAfterOldReversal(effectiveBillID, "plugin_"+response.PaymentID, response)
+			if webhookID != "" {
+				if err := database.GetDBWrapper().MarkWebhookEventProcessed(providerKey, webhookID); err != nil {
+					log.Printf("Failed to mark webhook as processed for %s: %v", pluginName, err)
+				}
+			}
+			recordPluginWebhookSuccessHealth(businessID, pluginName)
+			c.JSON(http.StatusOK, gin.H{"message": "Payment was reversed earlier; staff alerted"})
+			return
+		}
 		if err != nil {
 			// The guest's money is already captured at the PSP but it cannot be
 			// applied to this bill — the bill went terminal (paid by cash
@@ -3568,6 +3786,19 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			log.Printf("Failed to update bill payment status: %v", err)
 			server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
 			return
+		}
+
+		// A payment recorded earlier may carry a chargeback the venue has won
+		// since. A payment recorded just now cannot.
+		if !applied && response.DisputedCents != nil {
+			if _, ok := ph.applyPluginDispute(c, pluginName, effectiveBillID, "plugin_"+response.PaymentID, response); !ok {
+				return
+			}
+		}
+		if response.RefundNeedsReview {
+			if bill, _, billErr := database.GetBillByIDLean(effectiveBillID); billErr == nil && bill != nil {
+				alertUnknownProviderRefund(bill, response, "plugin_webhook")
+			}
 		}
 
 		// A capture that the provider already partially refunded (MercadoPago
@@ -3615,6 +3846,53 @@ func (ph *PluginHandlers) applyPluginCumulativeRefund(c *gin.Context, pluginName
 	return true
 }
 
+// applyPluginDispute moves the ledger to the amount the provider holds back for a
+// dispute and alerts staff when that changed something. It responds 500 and
+// returns false when the ledger write fails so the provider retries.
+func (ph *PluginHandlers) applyPluginDispute(c *gin.Context, pluginName string, billID uint, txHash string, response *plugins.WebhookResponse) (int64, bool) {
+	change, err := database.SetPluginDisputedCents(txHash, *response.DisputedCents)
+	if err != nil {
+		log.Printf("Failed to apply %s dispute amount for payment %s: %v", pluginName, response.PaymentID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+		return 0, false
+	}
+	if change != 0 {
+		ph.alertPluginProviderAdjustment(billID, txHash, response, map[string]any{
+			"disputed_cents":      *response.DisputedCents,
+			"ledger_change_cents": change,
+			"reconciliation_note": "provider dispute withdrawal/reinstatement applied to ledger",
+		})
+	}
+	return change, true
+}
+
+// approvedAfterOldReversal reports a payment the provider holds as paid with no
+// money disputed, while an earlier version took all of it off the bill without
+// recording a disputed or refunded amount. Settling it is refused as a conflict.
+func approvedAfterOldReversal(billID uint, response *plugins.WebhookResponse) bool {
+	if response.DisputedCents == nil || *response.DisputedCents != 0 {
+		return false
+	}
+	payment, err := database.GetPaymentByTxHash("plugin_" + response.PaymentID)
+	return err == nil && payment.BillID == billID && payment.Status == database.PaymentStatusReversed &&
+		payment.ProviderDisputedCents == 0 && payment.ProviderRefundedCents == 0
+}
+
+// alertMoneyBackAfterOldReversal asks staff to correct a bill whose payment came
+// back after approvedAfterOldReversal's kind of reversal: nothing recorded says
+// how much to restore.
+func alertMoneyBackAfterOldReversal(billID uint, txHash string, response *plugins.WebhookResponse) {
+	if bill, _, err := database.GetBillByIDLean(billID); err == nil && bill != nil {
+		createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
+			"provider_payment_id": response.PaymentID,
+			"provider_status":     response.Status,
+			"settlement_source":   "plugin_webhook",
+			"ledger_applied":      false,
+			"reconciliation_note": "the provider gave the disputed money back, but this payment was reversed in full earlier; correct the bill by hand",
+		})
+	}
+}
+
 // alertPluginProviderAdjustment raises the refund-review alert for a provider
 // refund or dispute already applied to the ledger. Alert failures never fail
 // the webhook.
@@ -3651,6 +3929,102 @@ func rejectPluginWebhookBeforeClaim(c *gin.Context, pluginName, reason string, s
 		"status", status,
 	)
 	server.RespondWithError(c, status, code, message)
+}
+
+// routeMercadoPagoPaymentNotice finds the venue of a payment or chargeback notice
+// sent to the application's webhook URL, which names no venue. Like the lookups
+// above it only picks whose secret must verify the notice, except that it asks
+// MercadoPago about a payment only after a venue of that account verified it. It
+// returns 0 when the venue is not known, and true when it wrote the response.
+func routeMercadoPagoPaymentNotice(c *gin.Context, paymentPlugin plugins.PaymentPlugin, payload []byte, payloadData map[string]interface{}, headers map[string]string, query url.Values) (uint, bool) {
+	const pluginName = "mercadopago"
+	paymentID := mercadopago.EventPaymentID(payloadData)
+	if paymentID == "" {
+		return 0, false
+	}
+	fail := func(err error) (uint, bool) {
+		log.Printf("Failed to find the venue of a mercadopago notice for payment %s: %v", paymentID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+		return 0, true
+	}
+	acknowledge := func(action string) (uint, bool) {
+		metrics.PaymentWebhookUnsupportedActions.WithLabelValues(pluginName, action).Inc()
+		c.JSON(http.StatusOK, gin.H{"message": "Notification acknowledged; nothing to do"})
+		return 0, true
+	}
+
+	venue, err := database.GetBusinessIDByPluginPayment(paymentID, pluginName)
+	if err != nil {
+		return fail(err)
+	}
+	if venue != 0 {
+		return venue, false
+	}
+	venues, err := database.FindMercadoPagoAccountVenues(mercadopago.EventAccountID(payloadData))
+	if err != nil {
+		return fail(err)
+	}
+	isChargeback := mercadopago.IsChargebackEvent(payloadData)
+	for _, candidate := range venues {
+		if verifyPluginWebhookSignature(paymentPlugin, pluginName, candidate, payload, headers, query) != nil {
+			continue
+		}
+		if !isChargeback {
+			// A checkout sends its own notices to a URL that names the venue. What
+			// is left are the payments behind Point and QR orders, which settle
+			// under their order id: booking them here would count them twice.
+			return acknowledge("payment.application_notice")
+		}
+		lookup, ok := paymentPlugin.(interface {
+			PaymentVenue(businessID uint, paymentID string) (uint, error)
+		})
+		if !ok {
+			return 0, false
+		}
+		venue, err := lookup.PaymentVenue(candidate, paymentID)
+		if err != nil {
+			return fail(err)
+		}
+		if !slices.Contains(venues, venue) {
+			return acknowledge("chargeback.foreign_payment")
+		}
+		return venue, false
+	}
+	// Signed by this instance's own application for a seller that is not here.
+	if verifyPluginWebhookSignature(paymentPlugin, pluginName, 0, payload, headers, query) == nil {
+		if isChargeback {
+			log.Printf("MercadoPago chargeback notice for payment %s belongs to no known venue", paymentID)
+			return acknowledge("chargeback.unknown_account")
+		}
+		return acknowledge("payment.application_notice")
+	}
+	return 0, false
+}
+
+func isStripeDisputeEvent(eventType string) bool {
+	return strings.HasPrefix(eventType, "charge.dispute.")
+}
+
+// stripeDisputePaymentID returns the payment intent a dispute event is about.
+func stripeDisputePaymentID(payload map[string]interface{}) string {
+	data, _ := payload["data"].(map[string]interface{})
+	object, _ := data["object"].(map[string]interface{})
+	return strings.TrimSpace(stringFromAny(object["payment_intent"]))
+}
+
+// rejectUnverifiedStripeDispute answers a dispute sent to a venue's own endpoint
+// that cannot be verified. Stripe copies no metadata onto a dispute, so the venue
+// is only known once the disputed payment is recorded: Stripe is asked to retry
+// until the event is older than pluginCapturePendingMaxAge. An unknown payment
+// and a wrong signature get the same answer, so the endpoint does not tell
+// strangers which payments exist.
+func rejectUnverifiedStripeDispute(c *gin.Context, payload map[string]interface{}, reason string) {
+	if created, ok := extractPluginWebhookCreatedAt("stripe", payload); ok && time.Since(created) > pluginCapturePendingMaxAge {
+		rejectPluginWebhookBeforeClaim(c, "stripe", reason, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unable to match the dispute to a payment")
+		return
+	}
+	c.Header("Retry-After", strconv.Itoa(pluginCapturePendingRetryAfterSeconds))
+	rejectPluginWebhookBeforeClaim(c, "stripe", reason, http.StatusServiceUnavailable, "", "Unable to match the dispute to a payment yet; retry later")
 }
 
 func notePluginWebhookSettlementFailure(c *gin.Context, businessID uint, pluginName, msg string) {
@@ -3762,13 +4136,18 @@ func recordPluginWebhookSuccessHealth(businessID uint, pluginName string) {
 // only reports "refunded" for full refunds and sets it to the original capture.
 // Any provider that can report "refunded" for a partial MUST populate it with
 // the refunded portion, or partials misclassify as full. The decision is conservative:
-//   - status != "refunded"            -> full reversal (false)
+//   - status != "refunded"            -> full reversal (false), unless a
+//     "reversed" event declares RefundedAmountCents
 //   - refunded amount unknown/<=0      -> full reversal (false) [preserve safe default]
 //   - original payment not found       -> full reversal (false) [keep today's idempotent no-op path]
 //   - refunded >= full capture (bill+tip) -> full reversal (false)
 //   - 0 < refunded < full capture (bill+tip) -> PARTIAL (true)
 func (ph *PluginHandlers) isPartialPluginRefund(response *plugins.WebhookResponse, txHash string) bool {
-	if response == nil || response.Status != "refunded" {
+	if response == nil {
+		return false
+	}
+	// A reversal takes everything back unless the provider names a smaller amount.
+	if response.Status != "refunded" && (response.Status != "reversed" || response.RefundedAmountCents == nil) {
 		return false
 	}
 	payment, err := database.GetPaymentByTxHash(txHash)
@@ -3812,6 +4191,9 @@ type pluginWebhookConfig struct {
 	// envVars is an ordered list of environment variable names to try when
 	// the business plugin config does not supply a webhook_secret.
 	envVars []string
+	// previousEnvVars are the same secrets before a rotation. The names are
+	// written out so that the env inventory finds them.
+	previousEnvVars []string
 }
 
 var pluginWebhookConfigs = map[string]pluginWebhookConfig{
@@ -3820,7 +4202,8 @@ var pluginWebhookConfigs = map[string]pluginWebhookConfig{
 		// STRIPE_CONNECT_WEBHOOK_SECRET first: platform Connect endpoint for
 		// OAuth-connected accounts. Per-business webhook_secret (manual) still
 		// takes priority when present on the business config row.
-		envVars: []string{"STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_PLUGIN_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET"},
+		envVars:         []string{"STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_PLUGIN_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET"},
+		previousEnvVars: []string{"STRIPE_CONNECT_WEBHOOK_SECRET_PREVIOUS", "STRIPE_PLUGIN_WEBHOOK_SECRET_PREVIOUS", "STRIPE_WEBHOOK_SECRET_PREVIOUS"},
 	},
 	"paypal": {
 		// PayPal has no shared secret: each venue's webhook_id verifies its events.
@@ -3828,7 +4211,8 @@ var pluginWebhookConfigs = map[string]pluginWebhookConfig{
 	},
 	"mercadopago": {
 		signatureHeader: "x-signature",
-		envVars:         []string{"MERCADOPAGO_WEBHOOK_SECRET", "MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS"},
+		envVars:         []string{"MERCADOPAGO_WEBHOOK_SECRET"},
+		previousEnvVars: []string{"MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS"},
 	},
 }
 
@@ -3861,7 +4245,9 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 	// accepts any matching secret in the list.
 	oauthConnect := false
 	if businessID > 0 {
-		pluginConfig, dbErr := database.GetBusinessPluginConfig(businessID, pluginName)
+		// Notices about earlier payments keep arriving after the venue turns the
+		// provider off.
+		pluginConfig, _, _, dbErr := database.GetBusinessPluginConfigState(businessID, pluginName)
 		if dbErr != nil {
 			return "", nil, fmt.Errorf("failed to load %s plugin configuration: %w", pluginName, dbErr)
 		}
@@ -3874,8 +4260,8 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 					secrets = append(secrets, secret)
 				}
 			}
-			for _, envVar := range cfg.envVars {
-				if secret := strings.TrimSpace(os.Getenv(envVar + "_PREVIOUS")); secret != "" {
+			for _, envVar := range cfg.previousEnvVars {
+				if secret := strings.TrimSpace(os.Getenv(envVar)); secret != "" {
 					secrets = append(secrets, secret)
 				}
 			}
@@ -3899,8 +4285,8 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 				secrets = append(secrets, secret)
 			}
 		}
-		for _, envVar := range cfg.envVars {
-			if secret := strings.TrimSpace(os.Getenv(envVar + "_PREVIOUS")); secret != "" {
+		for _, envVar := range cfg.previousEnvVars {
+			if secret := strings.TrimSpace(os.Getenv(envVar)); secret != "" {
 				secrets = append(secrets, secret)
 			}
 		}
@@ -3958,7 +4344,7 @@ func verifyPluginWebhookSignature(paymentPlugin plugins.PaymentPlugin, pluginNam
 	if requestVerifier, ok := paymentPlugin.(plugins.WebhookRequestVerifier); ok {
 		pluginConfig := map[string]interface{}{}
 		if businessID > 0 {
-			cfg, err := database.GetBusinessPluginConfig(businessID, pluginName)
+			cfg, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName)
 			if err != nil {
 				return fmt.Errorf("failed to load %s plugin configuration: %w", pluginName, err)
 			}
@@ -4044,7 +4430,7 @@ func extractPluginWebhookEventType(pluginName string, payload map[string]interfa
 	case "paypal":
 		return stringFromAny(payload["event_type"])
 	case "mercadopago":
-		return stringFromAny(payload["action"])
+		return pluginFirstNonEmpty(stringFromAny(payload["action"]), stringFromAny(payload["type"]))
 	default:
 		return stringFromAny(payload["type"])
 	}
@@ -4198,7 +4584,9 @@ func resolveStripeWebhookTenant(payload map[string]interface{}) (stripeWebhookTe
 		return tenant, nil
 	}
 
-	ids, err := database.FindBusinessIDsByStripeUserID(tenant.account)
+	// A venue that turned Stripe off still owns the events of its earlier
+	// payments, but it never competes with one that has Stripe on.
+	enabledIDs, ids, err := database.FindStripeConnectOwners(tenant.account)
 	if err != nil {
 		return tenant, err
 	}
@@ -4217,6 +4605,20 @@ func resolveStripeWebhookTenant(payload map[string]interface{}) (stripeWebhookTe
 		}
 		tenant.metadataMismatch = true
 		return tenant, nil
+	}
+	if len(ids) > 1 && isStripeDisputeEvent(stringFromAny(payload["type"])) {
+		// A dispute carries no metadata, but the disputed payment has one owner.
+		owner, err := database.GetBusinessIDByPluginPayment(stripeDisputePaymentID(payload), "stripe")
+		if err != nil {
+			return tenant, err
+		}
+		if slices.Contains(ids, owner) {
+			tenant.businessID = owner
+			return tenant, nil
+		}
+	}
+	if len(enabledIDs) > 0 {
+		ids = enabledIDs
 	}
 	if len(ids) > 1 {
 		tenant.ambiguous = true
@@ -4772,7 +5174,28 @@ func (ph *PluginHandlers) settleReturnCapture(
 		}
 		return returnCaptureDeferred
 	}
+	if response.RefundNeedsReview {
+		alertUnknownProviderRefund(bill, response, source)
+	}
 	return returnCaptureSettled
+}
+
+// alertUnknownProviderRefund asks staff to check a capture that was already partly
+// refunded at the provider when it was booked in full. The amount is not known
+// here, and the provider's own refund notice may still arrive and be booked, so
+// the ledger is left alone.
+func alertUnknownProviderRefund(bill *database.Bill, response *plugins.WebhookResponse, source string) {
+	txHash := "plugin_" + response.PaymentID
+	if payment, err := database.GetPaymentByTxHash(txHash); err == nil && payment.ProviderRefundedCents > 0 {
+		return // the refund notice was booked first
+	}
+	createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
+		"provider_payment_id": response.PaymentID,
+		"provider_status":     response.Status,
+		"settlement_source":   source,
+		"ledger_applied":      false,
+		"reconciliation_note": "the provider had already refunded part of this payment when it was recorded; check the refund in the provider dashboard",
+	})
 }
 
 func respondWithPluginSettlementError(c *gin.Context, err error) bool {
@@ -4880,14 +5303,18 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 			return nil, false, fmt.Errorf("failed to reload bill of recorded plugin payment: %w", err)
 		}
 		flushPluginPendingMilestones(bill.BusinessID)
+		shareID, err := trackedPluginSplitShareID(billID, paymentID)
+		if err != nil {
+			return nil, false, err
+		}
 		if providerAdjusted {
 			// Its amount no longer equals the share, which is not a double payment.
-			err = settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, method)
+			err = settleTrackedPluginSplitShare(bill, shareID, paymentID, txHash, tipAmountCents, method)
 			if errors.Is(err, errPluginSplitShareDoublePaid) {
 				err = nil
 			}
 		} else {
-			err = settlePluginSplitShareOrReverse(bill, paymentID, txHash, tipAmountCents, method)
+			err = settlePluginSplitShareOrReverse(bill, shareID, paymentID, txHash, tipAmountCents, method)
 		}
 		if err != nil {
 			return bill, false, err
@@ -4914,16 +5341,28 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		return nil, false, fmt.Errorf("%w: bill %d is %s", database.ErrBillNotPayable, billID, bill.Status)
 	}
 
+	shareID, err := trackedPluginSplitShareID(billID, paymentID)
+	if err != nil {
+		return nil, false, err
+	}
+	if shareID != 0 {
+		paymentInput.SplitShare = &database.SplitSharePayment{ShareID: shareID, PaymentID: paymentID}
+	}
+
 	// Plugin webhooks already provide amounts in cents (see WebhookResponse.Amount).
 	// Create a Payment record and update bill amounts atomically.
 	updatedBill, applied, err := database.ApplyConfirmedPayment(paymentInput, closingStaffID)
+	if errors.Is(err, database.ErrSplitShareDoublePaid) {
+		log.Printf("Plugin payment %s double-pays split share %d on bill %d", paymentID, shareID, billID)
+		return updatedBill, false, errPluginSplitShareDoublePaid
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to apply plugin payment: %w", err)
 	}
 
 	// The tracker is confirmed only once its share is settled: while it is
 	// pending, the reconciliation sweep retries a share that could not be.
-	splitErr := settlePluginSplitShareOrReverse(updatedBill, paymentID, txHash, tipAmountCents, method)
+	splitErr := settlePluginSplitShareOrReverse(updatedBill, shareID, paymentID, txHash, tipAmountCents, method)
 	if errors.Is(splitErr, errPluginSplitShareDoublePaid) || errors.Is(splitErr, errPluginDoublePaymentNotReversed) ||
 		(splitErr != nil && splitShareSettledByAnother(billID, paymentID, txHash)) {
 		// The surplus is off the bill, or the next delivery takes it off. It must
@@ -5151,9 +5590,8 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 
 // errPluginSplitShareDoublePaid signals that a confirmed plugin payment targeted
 // a split share that a DIFFERENT payment already settled — a double-pay. The
-// caller (updateBillPaymentStatus) reverses the just-applied local payment and
-// the webhook handler auto-refunds the surplus at the PSP so it never bleeds
-// into the other guests' still-owed shares.
+// webhook handler auto-refunds the surplus at the PSP. The payment is recorded as
+// reversed, so it never bleeds into the other guests' still-owed shares.
 var errPluginSplitShareDoublePaid = errors.New("plugin split share already settled by another payment")
 
 // errPluginDoublePaymentNotReversed: the payment is a double payment, but it is
@@ -5163,7 +5601,7 @@ var errPluginDoublePaymentNotReversed = errors.New("double-paid split-share paym
 // pluginDoublePaidReason is the tracker's resolution_reason from just before a
 // double payment is taken off the bill. It tells that reversal apart from one
 // the provider reported.
-const pluginDoublePaidReason = "split share already paid by another payment"
+const pluginDoublePaidReason = database.SplitShareDoublePaidReason
 
 // markTrackedPluginPaymentDoublePaid closes the tracker of a double payment once
 // its capture is refunded. Until then it stays pending, so the reconciliation
@@ -5228,8 +5666,12 @@ func splitShareSettledByAnother(billID uint, paymentID, txHash string) bool {
 // another payment already settled it (H3), this one is taken off the bill, so the
 // surplus does not pay down the shares other guests still owe, and the sentinel
 // makes the caller refund the capture at the PSP.
-func settlePluginSplitShareOrReverse(bill *database.Bill, paymentID, txHash string, tipAmountCents int64, tender string) error {
-	splitErr := settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, tender)
+//
+// ApplyConfirmedPayment already keeps a double payment off the bill. This covers
+// one that is on it: recorded by 1.1.0 or earlier, or whose share was settled in
+// between.
+func settlePluginSplitShareOrReverse(bill *database.Bill, shareID uint, paymentID, txHash string, tipAmountCents int64, tender string) error {
+	splitErr := settleTrackedPluginSplitShare(bill, shareID, paymentID, txHash, tipAmountCents, tender)
 	if !errors.Is(splitErr, errPluginSplitShareDoublePaid) {
 		return splitErr
 	}
@@ -5244,27 +5686,33 @@ func settlePluginSplitShareOrReverse(bill *database.Bill, paymentID, txHash stri
 	return splitErr
 }
 
+// trackedPluginSplitShareID returns the split share this payment is for, or 0
+// for a payment without one.
+func trackedPluginSplitShareID(billID uint, paymentID string) (uint, error) {
+	if strings.TrimSpace(paymentID) == "" {
+		return 0, nil
+	}
+	var tracker database.AlternativePayment
+	if err := database.GetDB().
+		Select("id", "bill_id", "participant_addr", "participant_name").
+		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).
+		First(&tracker).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
+	}
+	shareID, _ := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
+	return shareID, nil
+}
+
 // settleTrackedPluginSplitShare links a confirmed plugin payment to its split
 // share. It returns nil for regular (non-split) plugin payments and for the
 // idempotent re-settle of the SAME payment. It returns errPluginSplitShareDoublePaid
 // when the share was already finalized by a DIFFERENT payment (H3), so the
 // caller can undo the double charge.
-func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash string, tipAmountCents int64, tender string) error {
-	if bill == nil || strings.TrimSpace(paymentID) == "" {
-		return nil
-	}
-	var tracker database.AlternativePayment
-	if err := database.GetDB().
-		Select("id", "bill_id", "participant_addr", "participant_name").
-		Where("bill_id = ? AND participant_addr = ?", bill.ID, paymentID).
-		First(&tracker).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		return fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, bill.ID, err)
-	}
-	shareID, ok := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
-	if !ok {
+func settleTrackedPluginSplitShare(bill *database.Bill, shareID uint, paymentID string, txHash string, tipAmountCents int64, tender string) error {
+	if bill == nil || shareID == 0 {
 		return nil
 	}
 	payment, err := database.GetPaymentByTxHash(txHash)

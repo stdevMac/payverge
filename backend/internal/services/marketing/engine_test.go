@@ -14,6 +14,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
 )
 
@@ -34,6 +35,7 @@ func newMarketingDB(t *testing.T) *database.DB {
 		&database.Bill{},
 		&database.Bundle{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Menu{},
 		&database.Offer{},
 		&database.MarketingActivity{},
@@ -72,6 +74,24 @@ func TestSuggest_EmptyBusiness_NoSuggestions(t *testing.T) {
 	require.Empty(t, got, "a business with no data yields no suggestions")
 }
 
+// An old link can still say opted in after the guest turned promotions off.
+func TestLapsedMarketableCountHonoursGuestOptOut(t *testing.T) {
+	db := newMarketingDB(t)
+	g := db.GetGorm()
+	old := time.Now().AddDate(0, 0, -40)
+	for id := uint(1); id <= 3; id++ {
+		require.NoError(t, g.Create(&database.CustomerBusiness{
+			CustomerID: id, BusinessID: 1, VisitCount: 3, LastVisitAt: &old, OptInMarketing: true, IsActive: true,
+		}).Error)
+	}
+	require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: 1, ReceivePromotions: true}).Error)
+	require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: 2, ReceiveNewsletters: true}).Error)
+
+	n, err := NewEngine(db, nil, nil).lapsedMarketableCount(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
 func TestSuggest_SeededBusiness_RanksAndCaps(t *testing.T) {
 	db := newMarketingDB(t)
 	g := db.GetGorm()
@@ -91,6 +111,7 @@ func TestSuggest_SeededBusiness_RanksAndCaps(t *testing.T) {
 		require.NoError(t, g.Create(&database.CustomerBusiness{
 			CustomerID: uint(i + 1), BusinessID: 1, VisitCount: 3, LastVisitAt: &old, TotalSpent: 100, OptInMarketing: true,
 		}).Error)
+		require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: uint(i + 1), ReceivePromotions: true}).Error)
 	}
 
 	// Bills concentrated at lunch so the evening window reads as weak.
@@ -221,6 +242,35 @@ func TestSuggest_FeaturedDish_HasMenuImage(t *testing.T) {
 	require.Equal(t, "Wood-fired pasta with pecorino", got[0].TargetDescription)
 }
 
+// The price printed on a post is the menu price. A sales average moves with paid
+// options, combos and discounts.
+func TestSuggest_DishPriceComesFromTheMenu(t *testing.T) {
+	db := newMarketingDB(t)
+	cats := `[{"items":[
+		{"id":"m1","name":"Burger","price":12},
+		{"id":"m2","name":"Risotto","price":21.5},
+		{"id":"m3","name":"Catch of the day","price":"market"}]}]`
+	require.NoError(t, db.GetGorm().Create(&database.Menu{BusinessID: 1, Categories: cats, IsActive: true, Version: 1}).Error)
+
+	prices := func(starID string) map[Play]any {
+		rep := menuengineering.Report{MedianQtySold: 40, Dishes: []menuengineering.DishClass{
+			{MenuItemID: "combo", MenuItemName: "Combo Fries", Quadrant: menuengineering.QuadrantStar, QtySold: 90},
+			{MenuItemID: starID, MenuItemName: "Star", Quadrant: menuengineering.QuadrantStar, QtySold: 50, MarginPerUnit: 9, AvgPrice: 14.4},
+			{MenuItemID: "m2", MenuItemName: "Risotto", Quadrant: menuengineering.QuadrantPuzzle, Action: "promote", QtySold: 8, MarginPerUnit: 12, AvgPrice: 6},
+		}}
+		got, err := suggest(context.Background(), newTestEngine(db, nil, stubMenuEng(rep)), 1, time.UTC, "en")
+		require.NoError(t, err)
+		out := map[Play]any{}
+		for _, s := range got {
+			require.NotEqual(t, "Combo Fries", s.TargetName, "sold only in combos: margin unknown")
+			out[s.Play] = s.Metrics["price"]
+		}
+		return out
+	}
+	require.Equal(t, map[Play]any{PlayFeaturedDish: 12.0, PlayMoveItem: 21.5}, prices("m1"))
+	require.Equal(t, map[Play]any{PlayFeaturedDish: nil, PlayMoveItem: 21.5}, prices("m3"), "no numeric menu price: print none")
+}
+
 // Live-review regression: a single-dish happy-hour post showed "add a photo to
 // finish this post" even when the hero dish had a real menu photo. Name-only
 // plays (happy_hour, win_back) carry the hero item's name but no TargetItemID,
@@ -337,7 +387,7 @@ func TestSuggest_PausedShortCircuits(t *testing.T) {
 	signalQueries := 0
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(menuengineering.Report{
 		Dishes: []menuengineering.DishClass{{
-			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 		}},
 	}))
 	// Settings loader reports paused -> no candidates, paused flag true.
@@ -364,7 +414,7 @@ func TestSuggest_FiltersDisabledPlays(t *testing.T) {
 	db := newMarketingDB(t)
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(menuengineering.Report{
 		Dishes: []menuengineering.DishClass{{
-			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 		}},
 	}))
 	eng.SetSettingsLoader(func(_ uint) (Settings, error) {
@@ -382,7 +432,7 @@ func TestSuggest_FiltersDisabledPlays(t *testing.T) {
 func TestSuggestionCooldownAndDismissalLifecycle(t *testing.T) {
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	featured := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 
 	tests := []struct {
@@ -435,7 +485,7 @@ func TestSuggestionCooldownAndDismissalLifecycle(t *testing.T) {
 
 func TestSuggestionBatch_EmptyReason(t *testing.T) {
 	featured := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	allPlays := []string{"happy_hour", "featured_dish", "move_item", "win_back", "combo_deal", "offer"}
 
@@ -525,17 +575,15 @@ func TestSuggest_HappyHour_OmittedWithoutInWindowOffer(t *testing.T) {
 	}).Error)
 
 	eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Sparse: true}))
-	// 15:14 America/New_York on Wed 2026-08-12 is 19:14 UTC (EDT).
-	ny, err := time.LoadLocation("America/New_York")
-	require.NoError(t, err)
+	// The quiet window is Wednesday 18:00; the lunch offer never covers it.
 	eng.SetClock(func() time.Time {
-		return time.Date(2026, 8, 12, 15, 14, 0, 0, ny)
+		return time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
 	})
 
-	got, err := suggest(context.Background(), eng, 1, ny, "en")
+	got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
 	require.NoError(t, err)
 	for _, s := range got {
-		require.NotEqual(t, PlayHappyHour, s.Play, "ended lunch offer must not become a happy-hour deal")
+		require.NotEqual(t, PlayHappyHour, s.Play, "a lunch offer must not become a happy-hour deal")
 		require.NotEqual(t, "Steak Plate", s.TargetName)
 	}
 }
@@ -722,7 +770,7 @@ func TestSuggest_LeavesOutOffersThatNeedACode(t *testing.T) {
 func TestSuggest_IDsAreDeterministic(t *testing.T) {
 	db := newMarketingDB(t)
 	rep := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(rep))
 	a, err := suggest(context.Background(), eng, 1, nil, "en")
@@ -955,4 +1003,98 @@ func TestSuggest_S2RankingPreservesEmptyAndCooldown(t *testing.T) {
 func suggest(ctx context.Context, e *Engine, businessID uint, loc *time.Location, locale string) ([]CampaignSuggestion, error) {
 	batch, err := e.SuggestionBatch(ctx, businessID, loc, locale)
 	return batch.Suggestions, err
+}
+
+// A week-to-date window emptied the menu ideas every Monday morning.
+func TestSuggest_MenuSignalsCoverTheLast30Days(t *testing.T) {
+	db := newMarketingDB(t)
+	var period string
+	eng := newTestEngine(db, nil, func(_ uint, p string, _ *time.Location) (menuengineering.Report, error) {
+		period = p
+		return menuengineering.Report{}, nil
+	})
+	_, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	monday := time.Date(2026, 8, 10, 9, 0, 0, 0, time.UTC)
+	win, err := reporting.ResolveWindowAt(period, nil, nil, time.UTC, monday, 0)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC), win.Start)
+	require.Equal(t, monday, win.End)
+}
+
+func TestSuggest_InventoryHiddenIdeaReturnsWithTheDish(t *testing.T) {
+	db := newMarketingDB(t)
+	g := db.GetGorm()
+	require.NoError(t, g.Create(&database.Menu{BusinessID: 1, IsActive: true, Version: 1,
+		Categories: `[{"id":"c1","name":"Mains","items":[{"id":"m1","name":"Carbonara","is_available":true}]}]`}).Error)
+	eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Dishes: []menuengineering.DishClass{{
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
+	}}}))
+	soldOut := true
+	eng.SetUnmakeableLoader(func(uint) (map[string]bool, error) { return map[string]bool{"m1": soldOut}, nil })
+
+	got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	require.Empty(t, got)
+	soldOut = false
+	for range 2 {
+		got, err = suggest(context.Background(), eng, 1, time.UTC, "en")
+		require.NoError(t, err)
+		require.Len(t, got, 1, "the idea comes back once the dish is available again")
+	}
+
+	_, err = db.RecordMarketingActivity(database.MarketingActivity{
+		BusinessID: 1, SuggestionID: got[0].ID, Play: string(got[0].Play), Status: "dismissed", CreatedBy: "owner",
+	})
+	require.NoError(t, err)
+	got, err = suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	require.Empty(t, got, "an idea a person hid stays hidden")
+}
+
+func TestSuggest_HappyHour_UsesTheOfferOfTheQuietWindow(t *testing.T) {
+	day := func(d, h int) time.Time { return time.Date(2026, 8, d, h, 0, 0, 0, time.UTC) }
+	minutes := func(h int) *int { m := h * 60; return &m }
+	date := func(at time.Time) *time.Time { return &at }
+	happyHours := func(t *testing.T, now time.Time, offers ...database.Offer) []string {
+		db := newMarketingDB(t)
+		seedWeakEveningDaypart(t, db.GetGorm()) // quiet window: Wednesday 18:00
+		for _, o := range offers {
+			o.BusinessID, o.IsActive, o.DiscountType, o.DiscountValue = 1, true, "percentage", 15
+			require.NoError(t, db.GetGorm().Create(&o).Error)
+		}
+		eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Sparse: true}))
+		eng.SetClock(func() time.Time { return now })
+		got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+		require.NoError(t, err)
+		names := []string{}
+		for _, s := range got {
+			if s.Play == PlayHappyHour {
+				names = append(names, s.TargetName)
+			}
+		}
+		return names
+	}
+	lunch := database.Offer{Name: "Lunch", StartMinute: minutes(11), EndMinute: minutes(15)}
+	evening := database.Offer{Name: "Evening", WeekdayMask: 1 << 3, StartMinute: minutes(17), EndMinute: minutes(20)}
+
+	t.Run("seen on Thursday noon", func(t *testing.T) {
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), evening, lunch))
+	})
+	t.Run("lunch offer alone", func(t *testing.T) {
+		require.Empty(t, happyHours(t, day(13, 12), lunch))
+	})
+	t.Run("offer over before the next window", func(t *testing.T) {
+		ending := evening
+		ending.EndDate = date(day(18, 0))
+		require.Empty(t, happyHours(t, day(13, 12), ending))
+	})
+	t.Run("offer that starts before the next window", func(t *testing.T) {
+		starting := evening
+		starting.StartDate = date(day(18, 0))
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), starting))
+	})
+	t.Run("many newer lunch offers", func(t *testing.T) {
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), evening, lunch, lunch, lunch, lunch, lunch, lunch))
+	})
 }

@@ -27,6 +27,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import * as RBACAPI from "../../api/rbac";
 import type { StaffPermissions } from "../../api/rbac";
@@ -38,6 +39,7 @@ import {
   permissionLabel,
 } from "@/constants/permissions";
 import StaffCompensationSection from "./StaffCompensationSection";
+import StaffPositionsSection from "./StaffPositionsSection";
 import { formatStaffActor } from "./formatStaffActor";
 import { SkeletonCard } from "@/components/ui/skeletons";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
@@ -62,6 +64,8 @@ interface StaffRoleManagementProps {
   canDeactivate?: boolean;
   canReactivate?: boolean;
   canViewAudit?: boolean;
+  /** Assigning positions needs schedule:write. */
+  canAssignPositions?: boolean;
   /**
    * Permissions the current actor may grant (BE allowlists staff actors to
    * their own role defaults). Owners pass undefined → full catalog.
@@ -94,6 +98,7 @@ export default function StaffRoleManagement({
   canDeactivate = true,
   canReactivate = true,
   canViewAudit = true,
+  canAssignPositions = false,
   grantablePermissions = null,
   teamMembers = [],
   ownerAddresses = [],
@@ -475,7 +480,11 @@ export default function StaffRoleManagement({
       onClose();
     } catch (error) {
       console.error("Failed to change role:", error);
-      toast.error(tString("errors.changeRoleFailed"));
+      toast.error(
+        getApiErrorCode(error) === "STAFF_ROLE_EXCEEDS_ACCESS"
+          ? getLocalizedApiError(error, locale)
+          : tString("errors.changeRoleFailed"),
+      );
     } finally {
       setLoading(false);
     }
@@ -1243,6 +1252,31 @@ export default function StaffRoleManagement({
             </div>
           )}
 
+          {canAssignPositions ? (
+            <StaffPositionsSection
+              businessId={businessId}
+              staffId={staffMember.id}
+              canSetRate={isOwner}
+              labels={{
+                title: tString("staffPositions.title"),
+                subtitle: tString("staffPositions.subtitle"),
+                empty: tString("staffPositions.empty"),
+                primary: tString("staffPositions.primary"),
+                makePrimary: tString("staffPositions.makePrimary"),
+                rate: tString("staffPositions.rate"),
+                rateHint: tString("staffPositions.rateHint"),
+                saveRate: tString("staffPositions.saveRate"),
+                rateSaved: tString("staffPositions.rateSaved"),
+                ratedError: tString("staffPositions.ratedError"),
+                saveError: tString("staffPositions.saveError"),
+                invalidAmount: tString("compensation.invalidAmount"),
+                loadError: tString("staffPositions.loadError"),
+                retry: tString("staffPositions.retry"),
+                loading: tString("staffPositions.loading"),
+              }}
+            />
+          ) : null}
+
           {isOwner ? (
             <StaffCompensationSection
               businessId={businessId}
@@ -1262,6 +1296,7 @@ export default function StaffRoleManagement({
                 saved: tString("compensation.saved"),
                 saveError: tString("compensation.saveError"),
                 loadError: tString("compensation.loadError"),
+                invalidAmount: tString("compensation.invalidAmount"),
               }}
             />
           ) : null}

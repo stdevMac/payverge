@@ -149,7 +149,14 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedPlugin, setSelectedPlugin] = useState<APIPlugin | null>(null);
-  const [pluginConfig, setPluginConfig] = useState<Record<string, any>>({});
+  const [pluginConfig, setPluginConfigState] = useState<Record<string, any>>({});
+  // Panels may change the config and save in the same click, before React has
+  // rendered the new state: the save reads this ref.
+  const pluginConfigRef = useRef(pluginConfig);
+  const setPluginConfig = useCallback((config: Record<string, any>) => {
+    pluginConfigRef.current = config;
+    setPluginConfigState(config);
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   // Disabling a live plugin (esp. payments) is destructive — confirm first and
@@ -342,18 +349,27 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     setSelectedPlugin(plugin);
     setTestState({ status: "idle" });
 
-    // If plugin is already enabled, load existing configuration
+    // A plugin that was turned off keeps its settings, so load them too: an empty
+    // form would have the operator type everything again. The server answers 404
+    // when there is nothing to show.
     let nextConfig: Record<string, any> = {};
-    if (plugin.is_enabled && businessId) {
+    if (businessId) {
       try {
         const configResponse = await pluginAPI.business.getPluginConfig(
           businessId,
           plugin.id,
         );
         nextConfig = configResponse.config || {};
+        // A provider connected through its own sign-in starts over, so another
+        // account can be connected.
+        if (!plugin.is_enabled && nextConfig.connection_mode === "oauth") {
+          nextConfig = {};
+        }
       } catch (error) {
-        console.error("Failed to load plugin config:", error);
-        nextConfig = plugin.business_config || {};
+        if (plugin.is_enabled) {
+          console.error("Failed to load plugin config:", error);
+          nextConfig = plugin.business_config || {};
+        }
       }
     }
     setPluginConfig(nextConfig);
@@ -370,6 +386,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     if (!selectedPlugin || !businessId || savingConfigRef.current) return false;
 
     savingConfigRef.current = true;
+    const config = pluginConfigRef.current;
     try {
       const isFirstTelegramEnable =
         selectedPlugin.name === PLUGIN.telegram && !selectedPlugin.is_enabled;
@@ -379,9 +396,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         await pluginAPI.business.updatePluginConfig(
           businessId,
           selectedPlugin.id,
-          {
-            config: pluginConfig,
-          },
+          { config },
         );
         toast.success(
           t("toasts.configUpdated").replace(
@@ -391,9 +406,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         );
       } else {
         // Enable the plugin with the configuration
-        await pluginAPI.business.enablePlugin(businessId, selectedPlugin.id, {
-          config: pluginConfig,
-        });
+        await pluginAPI.business.enablePlugin(businessId, selectedPlugin.id, { config });
         if (isFirstTelegramEnable) {
           toast.success(t("toasts.telegramEnabled"));
         } else {
@@ -411,11 +424,11 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
           ...selectedPlugin,
           is_enabled: true,
         });
-        markConfigClean(pluginConfig);
+        markConfigClean(config);
         return true;
       }
 
-      markConfigClean(pluginConfig);
+      markConfigClean(config);
       onConfigCloseRaw();
       return true;
     } catch (error) {

@@ -13,11 +13,17 @@ export type OperationalAlertType =
   | "payment_refund_review"
   | "report_delivery_failed"
   | "service_call"
-  | "ai_takeover";
+  | "ai_takeover"
+  | "print_queue_stale"
+  | "fiscal_issue_failed"
+  | "payment_reorg_suspected";
 
 export type OperationalAlertPreferenceType = Exclude<
   OperationalAlertType,
-  "report_delivery_failed"
+  | "report_delivery_failed"
+  | "print_queue_stale"
+  | "fiscal_issue_failed"
+  | "payment_reorg_suspected"
 >;
 
 export type OperationalAlertResourceType =
@@ -27,10 +33,13 @@ export type OperationalAlertResourceType =
   | "delivery"
   | "payment"
   | "alternative_payment"
+  | "payment_refund"
   | "table"
   | "ai_conversation"
   | "report_delivery"
-  | "webhook_event";
+  | "webhook_event"
+  | "print_job"
+  | "payment_refund";
 
 export type OperationalAlertStatus =
   | "open"
@@ -105,8 +114,8 @@ export interface OperationalAlertSettings {
   volume: number;
   repeat_interval_seconds: number;
   // Backend-emitted alert types can precede their inclusion in the operator
-  // preference schema. report_delivery_failed is informational today and is
-  // deliberately absent from the settings payload.
+  // preference schema: the types that OperationalAlertPreferenceType excludes
+  // have no setting of their own and are absent from the settings payload.
   event_settings: Record<OperationalAlertPreferenceType, AlertTypeSetting>;
 }
 

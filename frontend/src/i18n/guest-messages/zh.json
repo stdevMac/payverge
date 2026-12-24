@@ -19,6 +19,7 @@
     "removeNamedItem": "移除 {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\n请从菜单中添加 {names}。",
     "addedChat": "\n\n✅ 我已将 {qty} × {name} 加入您的购物车。",
     "addedToast": "已将 {qty} × {name} 加入购物车！",
     "addItemAria": "将 {name} 加入订单",
@@ -180,7 +181,6 @@
     "orderSummary": "订单摘要",
     "orderTime": "下单时间：{time}",
     "paid": "已支付",
-    "paidAtCashier": "已在收银台付款",
     "payExactAmount": "支付确切金额",
     "payNow": "立即付款",
     "payWithCashier": "到收银台付款（现金/卡）",
@@ -245,7 +245,7 @@
     "unknownItem": "未知菜品",
     "waitingApproval": "等待审批",
     "activeOrders": "进行中的订单",
-    "activeOrdersNote": "这些订单正在准备中。准备好后您将在账单上看到它们。",
+    "activeOrdersNote": "这些订单正在处理中。餐厅接单后，订单会立即计入您的账单。",
     "splitLiveTitle": "拆分并支付你的份额",
     "splitLiveDescription": "先保留你想支付的金额，然后用偏好的方式付款。",
     "splitChooseMethod": "选择拆分方式",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "您的份额（含税）",
     "splitSelectedItemsTotal": "已选项目",
     "splitAmountOverRemaining": "超过剩余金额——您的份额已限制为余额。",
+    "amountUnclear": "请输入不带千位分隔符的金额，例如 1500 或 1500.50。",
     "splitAmountNonPositive": "请输入正数金额以预留。",
     "splitPeopleOutOfRange": "请输入 {min} 到 {max} 人。",
     "splitSharesOutOfRange": "您可承担 {min} 到 {max} 份。",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "再添加 {amount} 才能达到最低外送金额。",
       "belowMinimum": "订单小计（{subtotal}）低于最低外送金额（{minimum}）。",
       "feeChanged": "您的订单已变更；请确认更新后的外送费（{fee}），并再次点击「下单」以确认。",
+      "totalChanged": "总计现为 {total}。请确认后再次点击「下单」。",
       "feeLabel": "费用",
       "updated": "已更新",
       "nameRequired": "请输入您的姓名。",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "预订已确认。",
         "pleaseNote": "请注意：",
         "confirmationRequired": "您的预订将由餐厅确认",
-        "arriveTime": "请在预订时间起 15 分钟内到达",
+        "arriveTime": "请在预订时间起 {minutes} 分钟内到达",
         "cancellationPolicy": "取消必须提前至少 {hours} 小时",
         "modal": {
           "title": "预订申请已提交！",
@@ -647,7 +649,7 @@
           "time": "时间",
           "party": "用餐人数",
           "important": "重要提示：",
-          "importantDesc": "请在预订时间起 15 分钟内到达。我们将在预订时间后为您保留餐桌 15 分钟。",
+          "importantDesc": "请在预订时间起 {minutes} 分钟内到达。我们将在预订时间后为您保留餐桌 {minutes} 分钟。",
           "importantWaitlistDesc": "候补请求确认前请不要到店。如有空桌，餐厅会与您联系。",
           "viewInfo": "查看餐厅信息",
           "checkMenu": "查看菜单"
@@ -787,6 +789,9 @@
       "readMore": "阅读更多",
       "viewOriginal": "查看原文",
       "viewOnGoogle": "在 Google 上查看",
+      "previousReview": "上一条评价",
+      "nextReview": "下一条评价",
+      "goToReview": "转到第 {n} 条评价",
       "viewAllReviews": "查看所有评价"
     },
     "reviewsBadge": "顾客评价",
@@ -800,6 +805,7 @@
     "whenOpen": "我们的营业时段",
     "whyChooseUs": "为什么选择我们",
     "announcement": {
+      "closed": "休息",
       "specialHours": "特别营业时间",
       "dismiss": "关闭公告"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "未找到该配送订单，请检查您的链接。",
     "cancelledReasonPaymentExpired": "订单在支付期限内未完成付款。",
     "cancelledReasonFromRestaurant": "餐厅提供的原因：{reason}",
+    "cancelledPaid": "您已支付 {amount}。餐厅会就这笔款项与您联系。",
     "courierPickedUpAnnouncement": "骑手已取走您的订单",
     "couriersNamed": "合作方：{names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "无乳制品",
       "nut-free": "无坚果",
       "mild": "温和",
+      "spicy": "辣",
       "low-sodium": "低钠"
     },
     "each": "每份",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "您购物车中的某件商品已不再供应。请检查购物车并重试。",
     "orderErrorOptionNotFound": "所选的一项附加选项已不再可用。请移除并重试。",
     "orderErrorQuantityExceeded": "每件商品最多 {max} 份。请减少数量并重试。",
+    "orderErrorInsufficientStock": "剩余数量不足以满足您选择的份数。请减少数量并重试。",
+    "orderErrorInsufficientStockNamed": "{name}：剩余数量不足以满足您选择的份数。请减少数量并重试。",
     "orderErrorTooManyItems": "您的订单行数过多（最多 {max} 行）。请拆分为较小的订单。",
     "orderErrorTextTooLong": "订单备注过长（最多 {max} 个字符）。请缩短并重试。",
     "orderErrorGeneric": "您的订单未提交。请重试或向工作人员寻求帮助。",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "我们无法自动将此笔转账计入账单。请向工作人员出示下方的交易哈希。请勿重复付款。",
     "noBrowserWallet": "此浏览器中未找到钱包。请在钱包应用的浏览器中打开此页面，或选择其他付款方式。",
     "walletConnectRejected": "钱包连接已被拒绝。准备好后请重试。",
-    "walletConnectFailed": "无法连接到您的钱包，请重试。"
+    "walletConnectFailed": "无法连接到您的钱包，请重试。",
+    "walletWrongNetwork": "您的钱包位于其他网络。请切换到 {network} 后重试。"
   },
   "paymentStatus": {
     "cancelledBody": "您的 {method} 付款已取消。",
@@ -1533,7 +1544,7 @@
     "statusChecks": "状态检查",
     "takingLongerBody": "某些付款方式可能需要几分钟才能处理。您可以关闭此窗口，稍后再回来。",
     "takingLongerTitle": "比预期时间更长？",
-    "timedOutBody": "我们在 5 分钟内无法确认您的 {method} 付款。请查看您的付款记录或联系客服。",
+    "timedOutBody": "您的 {method} 付款确认时间比平时长。我们仍在后台查询，付款确认后账单会自动更新。您可以放心关闭此窗口。如果稍后仍未确认，请咨询店员。",
     "timedOutTitle": "验证超时",
     "title": "付款状态",
     "tryAgain": "重试",

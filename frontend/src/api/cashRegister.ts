@@ -69,12 +69,14 @@ export interface CashRegisterUnassignedResponse {
 }
 
 interface CashRegisterUnassignedItem {
+  /** Not unique alone: a payment taken and refunded has a row for each. */
   id: number;
+  kind: "sale" | "refund";
   bill_id: number;
   bill_number: string;
   table_name: string;
   participant_name: string;
-  /** Cash value of this tender, in dollars (wire contract). */
+  /** Cash value in dollars (wire contract); negative for a refund. */
   amount: Dollars;
   status: string;
   created_at: string;
@@ -119,7 +121,14 @@ export const cashRegisterApi = {
   createMovement: async (
     businessId: string,
     sessionId: number,
-    payload: { movement_type: "cash_in" | "cash_out"; amount: Dollars; reason: string; note?: string },
+    payload: {
+      movement_type: "cash_in" | "cash_out";
+      amount: Dollars;
+      reason: string;
+      note?: string;
+      /** Same key on a retry: the server returns the movement it already has. */
+      idempotency_key: string;
+    },
   ): Promise<{ movement: CashRegisterMovement; session: CashRegisterSession }> => {
     const response = await axiosInstance.post(
       "/inside/businesses/" + businessId + "/cash-register/sessions/" + sessionId + "/movements",

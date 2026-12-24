@@ -636,7 +636,8 @@ export const addMenuItem = async (
     price: item.price,
     // L3-4: plate-level food cost must reach the backend (both add + update).
     cogs: item.cogs,
-    currency: item.currency || "USD",
+    // Left empty, the dish is in the venue's currency.
+    currency: item.currency || "",
     image: item.image || "",
     images: item.images || [],
     options: item.options || [],
@@ -678,7 +679,8 @@ export const updateMenuItem = async (
     price: item.price,
     // L3-4: plate-level food cost must reach the backend (both add + update).
     cogs: item.cogs,
-    currency: item.currency || "USD",
+    // Left empty, the dish is in the venue's currency.
+    currency: item.currency || "",
     image: item.image || "",
     images: item.images || [],
     options: item.options || [],
@@ -1115,7 +1117,14 @@ export const updateBusinessGalleryImages = async (
 ): Promise<{ message: string }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/gallery-images`,
-    images,
+    // Unsaved rows carry negative ids and empty dates, which the API rejects.
+    images.map(({ id, image_url, caption, display_order, is_active }) => ({
+      ...(id && id > 0 ? { id } : {}),
+      image_url,
+      caption,
+      display_order,
+      is_active,
+    })),
   );
   return response.data;
 };
@@ -1248,11 +1257,10 @@ export const uploadMenuPage = async (
   pageOrder: number,
 ): Promise<{ image_id: number }> => {
   const formData = new FormData();
-  const filename =
-    file instanceof File && file.name
-      ? file.name
-      : `menu-page-${pageOrder}.jpg`;
-  formData.append("file", file, filename);
+  // The server refuses a name whose extension does not match the content.
+  const extension =
+    { "image/png": "png", "image/webp": "webp" }[file.type] ?? "jpg";
+  formData.append("file", file, `menu-page-${pageOrder}.${extension}`);
   formData.append("page_order", pageOrder.toString());
 
   const response = await axiosInstance.post<{ image_id: number }>(

@@ -149,3 +149,36 @@ describe("DecimalInput character-by-character (L3-17 family)", () => {
     expect(applyDecimalBlur("10.0", { maxFractionDigits: 6 }).text).toBe("10");
   });
 });
+
+describe("applyDecimalBlur with a currency", () => {
+  it.each([
+    ["1.500", "ARS"],
+    ["1,500", "USD"],
+    ["12.345", "EUR"],
+  ])("leaves %p as typed in %s and reports it invalid", (raw, currency) => {
+    expect(applyDecimalBlur(raw, { min: 0, step: 0.01, maxFractionDigits: 2, currency })).toEqual({
+      ok: false,
+      value: null,
+      text: raw,
+    });
+  });
+
+  it.each([
+    ["15.000", "CLP", 15000, "15000"],
+    ["1.234.567", "ARS", 1234567, "1234567.00"],
+    ["1.234,5", "ARS", 1234.5, "1234.50"],
+    ["12,5", "EUR", 12.5, "12,50"],
+    ["1.250", "KWD", 1.25, "1.25"],
+  ])("rewrites %p %s to a text that reads the same", (raw, currency, value, text) => {
+    const opts = { min: 0, step: 0.01, maxFractionDigits: 2, currency };
+    expect(applyDecimalBlur(raw, opts)).toEqual({ ok: true, value, text });
+    expect(applyDecimalBlur(text, opts)).toMatchObject({ ok: true, value });
+  });
+
+  it.each(["1.1250", "1,1250"])("keeps the unit cost %p unambiguous", (raw) => {
+    const opts = { min: 0, maxFractionDigits: 6, currency: "CLP" };
+    const first = applyDecimalBlur(raw, opts);
+    expect(first).toEqual({ ok: true, value: 1.125, text: raw });
+    expect(applyDecimalBlur(first.text, opts)).toEqual(first);
+  });
+});

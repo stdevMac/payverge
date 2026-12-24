@@ -180,7 +180,7 @@ instead, match the log line:
 | Log line | Meaning | Action |
 |---|---|---|
 | `PRODUCTION PREFLIGHT — <code> [<component>]: <message>` | A required setting is missing or unsafe, usually a new one from the release notes | Set it in `.env`, then run `up -d` again |
-| `database is in dirty state at migration version N` | A migration stopped halfway | Follow `docs/runbooks/migration-dirty-recovery.md`, or roll back (step 6) |
+| `database is in dirty state at migration version N` | A migration was interrupted | Version 2: "If the upgrade was interrupted" in `docs/self-hosting/upgrades.md`. Others: `docs/runbooks/migration-dirty-recovery.md`, or roll back (step 6) |
 | `Database migration failed: ...` | A migration statement failed, or the database is at a version this binary does not ship (an older binary on a newer database) | Do not restart in a loop. If the error names a version above the release's newest file in `backend/migrations/`, run the newer release or roll back. Otherwise use the runbook or roll back. |
 | `postgres major version 15 does not match the genesis baseline's 18` | The database is still PostgreSQL 15 | Move it: "Crossing PostgreSQL 15 to 18" above |
 | `postgres major version 18 does not match the genesis baseline's 15` | A backend from before 1.0.0 on upgraded PostgreSQL 18 data (only the image was set back, or a managed database was upgraded before deploying 1.0.0) | Deploy 1.0.0, or roll back completely: the copied deploy files with the `db` volume ("Crossing PostgreSQL 15 to 18") |

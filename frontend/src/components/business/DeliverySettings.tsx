@@ -3,7 +3,7 @@ import { Card, CardBody } from "@nextui-org/react";
 import { AlertCircle, Truck } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
-import { useDirtyForm } from "@/hooks/useDirtyForm";
+import { keepNewerEdits, useDirtyForm } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useSimpleLocale,
@@ -15,6 +15,7 @@ import SaveBar from "./SaveBar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PrimarySpinner } from "@/components/ui/spinners/PrimarySpinner";
 import { DeliveryToggle } from "./DeliveryToggle";
+import { buildDeliveryToggleSettings } from "@/utils/partnerFallbackToggles";
 import {
   deliveryApi,
   DeliveryOrder,
@@ -140,6 +141,26 @@ export function buildDeliverySettingsPayload(
   return payload;
 }
 
+export function mergeSavedDeliverySettings(
+  sent: DeliverySettingsDto,
+  current: DeliverySettingsDto,
+  saved: DeliverySettingsDto,
+): DeliverySettingsDto {
+  const next = keepNewerEdits(sent, current, saved);
+  if (next.zones === saved.zones) return next;
+  // Zones edited while saving: a zone that was new has its real id now, and
+  // sending it without one again would create a second zone.
+  const savedIds = new Map(saved.zones.map((z) => [z._client_key, z.id]));
+  return {
+    ...next,
+    zones: next.zones.map((z) =>
+      z.id != null && z.id > 0
+        ? z
+        : { ...z, id: savedIds.get(z._client_key) ?? z.id },
+    ),
+  };
+}
+
 /**
  * Resolves a delivery-settings save error for operator toasts.
  * Prefers structured `code` → apiErrors catalog when locale is provided;
@@ -184,6 +205,8 @@ export default function DeliverySettings({
   const [settings, setSettings] = useState<DeliverySettingsDto>(defaultSettings);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [configMoneyInvalid, setConfigMoneyInvalid] = useState(false);
+  const [zoneMoneyInvalid, setZoneMoneyInvalid] = useState(false);
   const [showLinkErrors, setShowLinkErrors] = useState(false);
   // Until a load succeeds `settings` holds the defaults, which read as
   // "delivery is off". Never render those as the venue's real state.
@@ -195,6 +218,7 @@ export default function DeliverySettings({
   // Deep-compare against the last loaded/saved snapshot (not a sticky
   // "I touched a field" flag) so reverting an edit clears dirty.
   const { dirty: hasChanges, markClean } = useDirtyForm(settings);
+  const savedSettingsRef = useRef<DeliverySettingsDto | null>(null);
 
   // H2a: prompt before leaving (tab close / reload / in-app tab switch) while
   // there are unsaved delivery-settings edits.
@@ -240,6 +264,7 @@ export default function DeliverySettings({
       };
       setSettings(next);
       markClean(next);
+      savedSettingsRef.current = next;
       setLoadError(false);
       onStatusChangeRef.current?.(next.delivery_enabled);
     } catch (err) {
@@ -276,6 +301,10 @@ export default function DeliverySettings({
   };
 
   const handleSave = async () => {
+    if (configMoneyInvalid || zoneMoneyInvalid) {
+      showError(tString("focused.configuration.invalidMoney"));
+      return;
+    }
     if (settings.external_partner_links.length > MAX_PARTNER_LINKS) {
       showError(
         tString("focused.providers.maxReached").replace(
@@ -307,8 +336,9 @@ export default function DeliverySettings({
         ...saved,
         zones: reconcileZoneClientKeys(settings.zones, saved.zones || []),
       };
-      setSettings(next);
+      setSettings((current) => mergeSavedDeliverySettings(settings, current, next));
       markClean(next);
+      savedSettingsRef.current = next;
       onSave?.(next);
       showSuccess(tString("focused.toasts.saved"));
     } catch (err) {
@@ -327,7 +357,19 @@ export default function DeliverySettings({
   };
 
   const handleToggleStatusChange = (enabled: boolean) => {
-    setSettings((prev) => ({ ...prev, delivery_enabled: enabled }));
+    // The toggle has already saved these fields. Move the clean baseline with
+    // them, so only the operator's own edits count as unsaved.
+    const saved = savedSettingsRef.current ?? settings;
+    const toggled = buildDeliveryToggleSettings({ ...saved }, enabled);
+    const flags = {
+      delivery_enabled: toggled.delivery_enabled,
+      in_house_delivery_enabled: toggled.in_house_delivery_enabled ?? false,
+      third_party_enabled: toggled.third_party_enabled ?? false,
+    };
+    const nextSaved = { ...saved, ...flags };
+    savedSettingsRef.current = nextSaved;
+    setSettings((prev) => ({ ...prev, ...flags }));
+    markClean(nextSaved);
     onDeliveryStatusChange?.(enabled);
   };
 
@@ -450,6 +492,7 @@ export default function DeliverySettings({
             tString={tString}
             currency={businessCurrency}
             inFlightOrders={inFlightOrders}
+            onMoneyInvalidChange={setConfigMoneyInvalid}
           />
 
           <ZonesSection
@@ -457,6 +500,8 @@ export default function DeliverySettings({
             onChange={(zones) => updateSetting("zones", zones)}
             tString={tString}
             currencyPrefix={deriveCurrencyPrefix(businessCurrency, "symbol")}
+            currency={businessCurrency}
+            onMoneyInvalidChange={setZoneMoneyInvalid}
           />
 
           <HoursSection

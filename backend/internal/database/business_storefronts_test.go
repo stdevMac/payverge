@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -30,6 +31,10 @@ func TestListPublishedStorefrontSlugs(t *testing.T) {
 	db.Model(&Business{}).Where("id = ?", gammaBiz.ID).Update("is_active", false)
 	// published but blank slug → excluded (no routable URL)
 	db.Create(&Business{BusinessId: "biz-d", Name: "D", CustomURL: "", BusinessPageEnabled: true, IsActive: true})
+
+	// account closed by an admin → excluded
+	closedAt := time.Now()
+	db.Create(&Business{BusinessId: "biz-e", Name: "E", CustomURL: "epsilon", BusinessPageEnabled: true, IsActive: true, ClosedAt: &closedAt})
 
 	got, err := ListPublishedStorefrontSlugs(1000)
 	if err != nil {

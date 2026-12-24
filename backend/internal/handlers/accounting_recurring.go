@@ -19,7 +19,7 @@ import (
 type recurringTemplateRequest struct {
 	EntryType   string  `json:"entry_type" binding:"required"`
 	Category    string  `json:"category" binding:"required"`
-	Amount      float64 `json:"amount" binding:"required,gt=0,lte=100000000"` // dollars on wire; capped so cents fit int64 with room
+	Amount      float64 `json:"amount" binding:"required,gt=0,lte=100000000000"` // dollars on wire; capped so cents fit int64 with room
 	Currency    string  `json:"currency"`
 	Description string  `json:"description" binding:"required"`
 	Notes       string  `json:"notes"`
@@ -213,7 +213,7 @@ func buildTemplateFromRequest(businessID uint, business *database.Business, req 
 	}
 	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
 	if cur == "" && business != nil {
-		cur = strings.ToUpper(strings.TrimSpace(business.DefaultCurrency))
+		cur = strings.ToUpper(database.BusinessBillingCurrency(business))
 	}
 	if cur == "" {
 		cur = "USD"

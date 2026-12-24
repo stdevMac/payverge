@@ -193,7 +193,14 @@ export function GuestTranslationProvider({
 
   // Load translations when language changes
   useEffect(() => {
-    loadTranslations(currentLanguage).then(setCurrentTranslations);
+    // A slow file for an earlier choice must not replace the current language.
+    let cancelled = false;
+    void loadTranslations(currentLanguage).then((messages) => {
+      if (!cancelled) setCurrentTranslations(messages);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [currentLanguage]);
 
   // Guest API-error catalogs for the 18 non-operator locales are not in the

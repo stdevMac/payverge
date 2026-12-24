@@ -18,15 +18,15 @@ const cartMenuItemID = "550e8400-e29b-41d4-a716-446655440000"
 
 func orderableCartProjection() ([]database.MenuCategory, []database.Bundle) {
 	return []database.MenuCategory{{
-			ID: "mains", Name: "Principales",
-			Items: []database.MenuItem{{
-				ID: cartMenuItemID, Name: "Hamburguesa de la casa", Price: 18.5,
-				Currency: "USD", IsAvailable: true,
-			}},
-		}}, []database.Bundle{{
-			ID: 7, BusinessID: 42, Name: "Combo familiar", Price: 39,
-			Currency: "USD", IsActive: true,
-		}}
+		ID: "mains", Name: "Principales",
+		Items: []database.MenuItem{{
+			ID: cartMenuItemID, Name: "Hamburguesa de la casa", Price: 18.5,
+			Currency: "USD", IsAvailable: true,
+		}},
+	}}, []database.Bundle{{
+		ID: 7, BusinessID: 42, Name: "Combo familiar", Price: 39,
+		Currency: "USD", IsActive: true,
+	}}
 }
 
 func TestValidateCartToolCalls_StableIDCanonicalMetadata(t *testing.T) {

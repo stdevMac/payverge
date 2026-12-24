@@ -595,7 +595,7 @@ describe("DispatchConsole", () => {
 });
 
 // ─── Header active-order count ────────────────────────────────────────────────
-// Intake (pending/confirmed) is on the board's Awaiting payment lane so the
+// Intake (pending/confirmed) is on the board's To confirm lane so the
 // header must count it — otherwise Bills shows a live unpaid delivery while
 // Dispatch reads "0 active orders". getTranslation is mocked to echo the key,
 // so the singular key (…activeOrders) means count === 1 and the plural key

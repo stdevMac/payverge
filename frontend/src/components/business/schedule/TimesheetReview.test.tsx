@@ -307,6 +307,95 @@ describe("TimesheetReview", () => {
     });
   });
 
+  it.each([
+    [
+      "keeps the exact punches when only the break changes",
+      "2026-06-30T17:00:45.123Z",
+      null,
+      { clock_in_at: "2026-06-30T17:00:45.123Z", clock_out_at: "2026-06-30T22:30:10.456Z" },
+    ],
+    [
+      "sends the times on screen when one of them changes",
+      "2026-06-30T17:00:45.123Z",
+      "2026-06-30T19:00",
+      { clock_in_at: "2026-06-30T17:00:00.000Z", clock_out_at: "2026-06-30T23:00:00.000Z" },
+    ],
+    [
+      // 1:30 happens twice that night in New York; this is the second one.
+      "keeps an untouched time in the hour the clocks repeat",
+      "2026-11-01T06:30:20.000Z",
+      "2026-11-01T05:00",
+      { clock_in_at: "2026-11-01T06:30:00.000Z", clock_out_at: "2026-11-01T10:00:00.000Z" },
+    ],
+  ])("%s", async (_name, clockIn, newOut, sent) => {
+    const clockOut = clockIn.startsWith("2026-11")
+      ? "2026-11-01T09:00:10.000Z"
+      : "2026-06-30T22:30:10.456Z";
+    mockedTime.listForReviewPaged.mockResolvedValue(
+      paged([{ ...pendingEntry, clock_in_at: clockIn, clock_out_at: clockOut }]),
+    );
+    mockedTime.edit.mockResolvedValue(pendingEntry);
+    renderReview(false, "America/New_York");
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.edit/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("dashboardTimesheets.manualBreak"), {
+      target: { value: "15" },
+    });
+    if (newOut) {
+      fireEvent.change(within(dialog).getByLabelText("dashboardTimesheets.manualClockOut"), {
+        target: { value: newOut },
+      });
+    }
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /dashboardTimesheets\.editSubmit/ }),
+    );
+    await waitFor(() => expect(mockedTime.edit).toHaveBeenCalledTimes(1));
+    expect(mockedTime.edit.mock.calls[0][2]).toMatchObject({ ...sent, break_minutes: 15 });
+  });
+
+  it.each([
+    ["time_entry_open_punch", "conflictOpenPunch"],
+    ["time_entry_overlap", "conflictOverlap"],
+    ["CONFLICT", "editError"],
+  ])("says why the hours were refused (%s)", async (code, message) => {
+    mockedTime.listForReviewPaged.mockResolvedValue(paged([pendingEntry]));
+    mockedTime.edit.mockRejectedValue({ response: { status: 409, data: { code } } });
+    renderReview(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.edit/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.editSubmit/ }),
+    );
+    expect(await screen.findByText(`dashboardTimesheets.${message}`)).toBeInTheDocument();
+  });
+
+  it("says why a manual entry was refused", async () => {
+    mockedTime.listForReviewPaged.mockResolvedValue(paged([]));
+    mockedTime.createManual.mockRejectedValue({
+      response: { status: 409, data: { code: "time_entry_open_punch" } },
+    });
+    renderReview(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.manualStaff/ }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Dana" }));
+    fireEvent.change(screen.getByLabelText("dashboardTimesheets.manualClockIn"), {
+      target: { value: "2026-06-30T17:00" },
+    });
+    fireEvent.change(screen.getByLabelText("dashboardTimesheets.manualClockOut"), {
+      target: { value: "2026-06-30T22:00" },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: /dashboardTimesheets\.manualSubmit/ }),
+    );
+    expect(
+      await screen.findByText("dashboardTimesheets.conflictOpenPunch"),
+    ).toBeInTheDocument();
+  });
+
   it("edits punches as venue wall times, not device-local ones", async () => {
     mockedTime.listForReviewPaged.mockResolvedValue(paged([pendingEntry]));
     mockedTime.edit.mockResolvedValue({ ...pendingEntry, status: "pending_review" });
@@ -369,5 +458,60 @@ describe("TimesheetReview paging", () => {
     fireEvent.click(approveButtons()[0]);
 
     await waitFor(() => expect(approveButtons()).toHaveLength(20));
+  });
+});
+
+describe("TimesheetReview rejected entries", () => {
+  it("lists them with the reason and only an edit, while the badge keeps counting pending", async () => {
+    const rejected = {
+      ...pendingEntry,
+      id: 6,
+      status: "rejected",
+      shift_id: null,
+      note: "Rejected: clock-out looks wrong",
+    };
+    mockedTime.listForReviewPaged.mockImplementation(
+      (_biz: string, params: { status: string }) =>
+        Promise.resolve(
+          params.status === "rejected"
+            ? paged([rejected])
+            : { data: [pendingEntry], total: 3, offset: 0, limit: 20 },
+        ),
+    );
+    mockedTime.edit.mockResolvedValue({ ...rejected, status: "pending_review" });
+    const onCount = jest.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <TimesheetReview
+          businessId="42"
+          canViewFinancials={false}
+          currency="USD"
+          onPendingCountChange={onCount}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "dashboardTimesheets.approve" });
+    await userEvent.click(screen.getByText("dashboardTimesheets.viewRejected"));
+    expect(
+      await screen.findByText("dashboardTimesheets.rejectedReason"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardTimesheets.approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardTimesheets.reject" }),
+    ).not.toBeInTheDocument();
+    expect(onCount).toHaveBeenLastCalledWith(3);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboardTimesheets.edit" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "dashboardTimesheets.editSubmit" }),
+    );
+    await waitFor(() =>
+      expect(mockedTime.edit).toHaveBeenCalledWith("42", 6, expect.anything()),
+    );
   });
 });

@@ -11,7 +11,7 @@ import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import { paymentPluginAPI, Plugin } from "../../api/plugins";
 import { HOUSE_COUNTER_RAIL, PLUGIN } from "@/constants/plugins";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
 import { useInstance } from "@/hooks/useInstance";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
@@ -20,6 +20,7 @@ import {
   chargesWholeUnits,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
+import { amountExampleFor } from "@/lib/currencyUnits";
 import {
   guestPaymentErrorInfo,
   presentGuestPaymentError,
@@ -28,6 +29,7 @@ import { deriveCurrencyPrefix } from "@/components/business/delivery/currencyPre
 import { readCryptoInflight } from "@/lib/cryptoPaymentResume";
 import PaymentStatusChecker from "../payment/PaymentStatusChecker";
 import { storePendingProviderPayment } from "@/lib/pendingProviderPayment";
+import { usePolling } from "@/hooks/usePolling";
 
 // @lifi/sdk (34 MB) is pulled in transitively by CrossChainPayment and by
 // PaymentProcessor (viem wallet client + LI.FI wallet provider). Load each
@@ -153,9 +155,9 @@ export default function PaymentSection({
   returnUrlBase,
 }: PaymentSectionProps) {
   const { t, currentLanguage } = useGuestTranslation();
-  // The server reports crypto off when no settlement RPC is wired and on the
-  // public demo, which refuses every crypto payment route.
-  const cryptoOff = useInstance().isOff("crypto");
+  // The server reports crypto payments off while its settlement RPC has not
+  // answered and on the public demo, which refuses every crypto payment route.
+  const cryptoOff = useInstance().isOff("crypto_payments");
   const moneyLocale = normalizeGuestLocale(currentLanguage);
   const [selectedMethod, setSelectedMethod] = useState<string>("");
   const [tipAmount, setTipAmount] = useState<number>(0);
@@ -204,6 +206,18 @@ export default function PaymentSection({
     onPaymentBusyChange,
   ]);
 
+  const fetchPlugins = useCallback(async () => {
+    const response = await paymentPluginAPI.getBusinessPaymentPlugins(
+      businessId,
+      currentLanguage,
+    );
+    // Cast the response to BusinessPluginData since the API returns business plugin data
+    setAvailablePlugins((response.plugins || []) as BusinessPluginData[]);
+    setCounterSettlementReady(response.counter_settlement_ready === true);
+    setPluginsLoadError(false);
+    setPluginsReady(true);
+  }, [businessId, currentLanguage]);
+
   // Load available payment plugins (locale-aware display names). Auto-retry
   // once with backoff on first paint so a transient blip does not leave the
   // guest staring at "Couldn't load payment methods" (#81).
@@ -212,15 +226,7 @@ export default function PaymentSection({
     let lastError: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const response = await paymentPluginAPI.getBusinessPaymentPlugins(
-          businessId,
-          currentLanguage,
-        );
-        // Cast the response to BusinessPluginData since the API returns business plugin data
-        setAvailablePlugins((response.plugins || []) as BusinessPluginData[]);
-        setCounterSettlementReady(response.counter_settlement_ready === true);
-        setPluginsLoadError(false);
-        setPluginsReady(true);
+        await fetchPlugins();
         return;
       } catch (error) {
         lastError = error;
@@ -237,7 +243,7 @@ export default function PaymentSection({
     setPluginsLoadError(true);
     setPluginsReady(true);
     toast.error(t("payment.methodsLoadError"));
-  }, [businessId, currentLanguage, t]);
+  }, [fetchPlugins, t]);
 
   useEffect(() => {
     loadPlugins().catch((err) => console.error("loadPlugins failed:", err));
@@ -561,6 +567,20 @@ export default function PaymentSection({
     ...(mercadoPagoPlugin ? [PLUGIN.mercadopago] : []),
     ...paymentMethods.map((m) => m.id),
   ].join("|");
+  // The guest was told to ask staff to open the register: pick it up once they
+  // have. usePolling also checks when the page is shown again. Failures are
+  // silent and leave the message in place.
+  const noTender =
+    pluginsReady &&
+    !pluginsLoadError &&
+    !mercadoPagoPlugin &&
+    paymentMethods.length === 0;
+  usePolling({
+    callback: fetchPlugins,
+    enabled: noTender,
+    immediate: false,
+    interval: 20_000,
+  });
   // Auto-select the first available method so the primary CTA is never a
   // dead "Select Payment Method" when methods are already visible above.
   // Wait for pluginsReady so cashier is not locked in before card rails load.
@@ -585,6 +605,16 @@ export default function PaymentSection({
     { label: "25%", value: toChargeableTip(tipPresetBase * 0.25) },
   ];
 
+  const parseTip = (value: string) =>
+    tryParseLocaleDecimal(value, {
+      currency: defaultCurrency,
+      locale: moneyLocale,
+      roundWholeUnits: true,
+    });
+  // "5.000" is 5000 or 5 depending on the reader: ask instead of charging 5.
+  const customTipUnclear =
+    !hideTip && customTipInput.trim() !== "" && parseTip(customTipInput) === null;
+
   const handleTipPreset = (value: number) => {
     // Store the preset rounded to cents so a manual re-type of the displayed
     // 2-dp value compares equal under the cent-tolerant preset highlight check.
@@ -595,10 +625,9 @@ export default function PaymentSection({
 
   const handleCustomTipChange = (value: string) => {
     setCustomTipInput(value);
-    // parseLocaleDecimal normalizes comma-decimal separators (es/fr/de/...) so
-    // "5,50" tips 5.50, not a truncated 5; clamp to >= 0 so a negative tip can
-    // never lower the total below the bill amount.
-    setTipAmount(toChargeableTip(Math.max(0, parseLocaleDecimal(value))));
+    // Clamp to >= 0 so a negative tip can never lower the total below the bill
+    // amount.
+    setTipAmount(toChargeableTip(Math.max(0, parseTip(value) ?? 0)));
   };
 
   return (
@@ -680,16 +709,19 @@ export default function PaymentSection({
           </div>
           {/* Plugin load failed: tell the guest and let them retry, so a
               transient API blip doesn't silently masquerade as "cash only". */}
-          {pluginsReady &&
-          !pluginsLoadError &&
-          !mercadoPagoPlugin &&
-          paymentMethods.length === 0 ? (
+          {noTender ? (
             <div
-              className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
               data-testid="guest-no-tender"
-              role="status"
             >
-              {t("payment.noTenderAvailable")}
+              <span role="status">{t("payment.noTenderAvailable")}</span>
+              <button
+                type="button"
+                onClick={() => void loadPlugins({ autoRetry: false })}
+                className="flex-shrink-0 rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:border-amber-950 active:translate-y-px"
+              >
+                {t("bill.retry")}
+              </button>
             </div>
           ) : null}
           {pluginsLoadError && (
@@ -799,6 +831,8 @@ export default function PaymentSection({
                 value={customTipInput}
                 inputMode={wholeUnits ? "numeric" : "decimal"}
                 onChange={(e) => handleCustomTipChange(e.target.value)}
+                isInvalid={customTipUnclear}
+                errorMessage={amountExampleFor(t("bill.amountUnclear"), defaultCurrency)}
                 startContent={
                   <div className="pointer-events-none flex items-center">
                     <span className="font-mono text-sm text-ink-500">
@@ -880,7 +914,12 @@ export default function PaymentSection({
         <Button
           size="lg"
           onPress={handlePayment}
-          isDisabled={!selectedMethod || isProcessingPlugin || cashierPaymentLoading}
+          isDisabled={
+            !selectedMethod ||
+            isProcessingPlugin ||
+            cashierPaymentLoading ||
+            customTipUnclear
+          }
           isLoading={isProcessingPlugin || cashierPaymentLoading}
           className={
             isMercadoPagoSelected

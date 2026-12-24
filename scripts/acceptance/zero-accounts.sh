@@ -230,8 +230,9 @@ step "upload a menu photo (local storage driver)"
 printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82' >"$WORK/photo.png"
 api POST "/api/v1/inside/businesses/$BIZ/uploads" '200|201' -F "file=@$WORK/photo.png;type=image/png" -F folder=menu
 PHOTO_URL="$(json .location)"
-PHOTO_PATH="/${PHOTO_URL#*://*/}"
-[[ "$PHOTO_PATH" == /media/* ]] || fail "upload location is not under /media: $PHOTO_URL"
+# Relative on purpose: a stored photo URL must survive a change of domain.
+PHOTO_PATH="$PHOTO_URL"
+[[ "$PHOTO_PATH" == /media/* ]] || fail "upload location is not a relative /media path: $PHOTO_URL"
 
 check_photo() {
   local code

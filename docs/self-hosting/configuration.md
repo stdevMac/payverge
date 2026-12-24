@@ -81,7 +81,7 @@ missing every stored provider credential. See [backups.md](backups.md).
 | `APP_DOMAIN` | none | | set from `DOMAIN` | One more host added to the default redirect allow-list (only when `ALLOWED_REDIRECT_DOMAINS` is unset). |
 | `ALLOWED_ORIGINS` | `PUBLIC_URL` only | | yes | Extra comma-separated CORS and SIWE origins (another frontend host, a staging domain). |
 | `ALLOWED_REDIRECT_DOMAINS` | the `PUBLIC_URL` host plus `APP_DOMAIN` | | yes | Comma-separated hosts the backend may redirect to after OAuth and payment returns. No automatic `www.` twin: list it if you serve both. |
-| `COOKIE_DOMAIN` | host-only cookies | | yes | Set a parent domain (`example.com`) to share the session cookie across subdomains. Leave empty for a single host. |
+| `COOKIE_DOMAIN` | host-only cookies | | yes | Leave empty (recommended): the cookie then belongs to the one host. Otherwise one concrete host such as `pos.example.com`. Production refuses to start with a parent domain (`example.com` or `.example.com`). |
 | `PRIMARY_VENUE` | none | | yes | Numeric id, storefront slug (`custom_url`) or `business_id` slug of the venue served at `/`, tried in that order. The storefront slug ignores case; the `business_id` must match exactly. Unset: `/` serves the only published venue, a directory when there are several, or redirects to `/dashboard` when there are none. An unknown value logs a warning and falls back to that rule. It does not skip the operator venue picker: an owner with several venues still chooses one at `/dashboard`. Changes reach `/` within about 90 seconds (the home answer is cached). See [api/home.md](../api/home.md). |
 
 ## Edge, TLS and proxy trust
@@ -183,16 +183,16 @@ its recipient, links or codes.
 | `SMTP_FROM` | `FROM_EMAIL` | | yes | Envelope and header sender for SMTP. |
 | `SMTP_TLS` | `auto` | | yes | `auto` (STARTTLS when offered, implicit TLS on 465), `starttls`, `tls` or `none`. |
 | `RESEND_API_KEY` | none | resend | yes | Resend API key. |
-| `RESEND_WEBHOOK_SECRET` | none | | yes | Verifies Resend bounce and complaint webhooks. |
-| `EMAIL_API_KEY` | none | | yes | Provider API key for `postmark` (and a fallback for `resend`). |
-| `FROM_EMAIL` | none | | yes | Sender for transactional mail. |
-| `FROM_EMAIL_UPDATES` | `FROM_EMAIL` | | yes | Sender for product updates and digests. |
+| `RESEND_WEBHOOK_SECRET` | none | resend | yes | Verifies Resend bounce and complaint webhooks (`whsec_...`). |
+| `EMAIL_API_KEY` | none | postmark | yes | Provider API key for `postmark` (and a fallback for `resend`). |
+| `FROM_EMAIL` | none | resend, postmark | yes | Sender for transactional mail. |
+| `FROM_EMAIL_UPDATES` | `FROM_EMAIL`; none with `resend` or `postmark` | resend, postmark | yes | Sender for product updates and digests. |
 | `EMAIL_REPLY_TO` | none | | yes | `Reply-To` on outgoing mail. |
-| `EMAIL_ALLOWED_FROM_DOMAINS` | the `FROM_EMAIL` domain | | yes | Comma-separated domains a sender address may use. The production preflight rejects senders outside it. |
-| `EMAIL_SPF_DOMAIN` | none | | yes | Domain the production preflight checks for SPF. |
-| `EMAIL_DKIM_DOMAIN` | none | | yes | Domain the preflight checks for DKIM. |
-| `EMAIL_RETURN_PATH_DOMAIN` | none | | yes | Bounce domain the preflight checks. |
-| `EMAIL_DMARC_POLICY` | none | | yes | Expected DMARC policy (`quarantine`, `reject`). |
+| `EMAIL_ALLOWED_FROM_DOMAINS` | none | resend | yes | Comma-separated domains a sender address may use. With `resend` the production preflight rejects senders outside it. |
+| `EMAIL_SPF_DOMAIN` | none | resend | yes | Your SPF domain: an allowed sender domain or a subdomain of one. |
+| `EMAIL_DKIM_DOMAIN` | none | resend | yes | Your DKIM domain, same rule. |
+| `EMAIL_RETURN_PATH_DOMAIN` | none | resend | yes | Your bounce domain, same rule. |
+| `EMAIL_DMARC_POLICY` | none | resend | yes | Your DMARC policy: `quarantine` or `reject`. |
 | `EMAIL_OUTBOX_ENABLED` | `true` | | no | `false` sends synchronously instead of through the retrying outbox. |
 | `EMAIL_OUTBOX_TTL_HOURS` | `24` | | no | How long a message is retried while the mail server is unreachable or answers with a temporary error. A message that expires sooner (a code, a link, a reservation reminder) is retried only until then. |
 | `EMAIL_OUTBOX_RETENTION_DAYS` | `14` | | no | How long sent and dead outbox rows are kept. |
@@ -224,7 +224,7 @@ Full guide: [storage.md](storage.md).
 | `S3_ENDPOINT` | AWS | | yes | `https://...` endpoint for R2, B2, Wasabi, MinIO. |
 | `S3_PROTECTED_ENDPOINT` | `S3_ENDPOINT` | | yes | Endpoint for the protected bucket. |
 | `S3_FORCE_PATH_STYLE` | `false` | | yes | `true` for MinIO and most self-hosted S3. |
-| `S3_PUBLIC_BASE_URL` | `PUBLIC_URL/media` | | yes | Public URL (or CDN) of the public bucket. |
+| `S3_PUBLIC_BASE_URL` | none: images are served from `/media` | | yes | Public URL (or CDN) of the public bucket. |
 | `S3_PROTECTED_BASE_URL` | none | | via flag | Base URL for protected objects when served through a signed CDN. |
 | `MEDIA_ORIGINS` | none | | yes (frontend) | Origins of `S3_PUBLIC_BASE_URL`, for the frontend's CSP and image optimizer. |
 | `MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE` | built-in | | yes | Per-IP limit on `/media/*`. |
@@ -248,11 +248,14 @@ platform-level values. Guide: [payments.md](payments.md).
 | `STRIPE_WEBHOOK_SECRET` | none | | yes | Signing secret for `/api/v1/webhooks/stripe`. |
 | `STRIPE_PLUGIN_WEBHOOK_SECRET` | none | | yes | Signing secret of the per-plugin Stripe webhook. |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | none | | yes | Signing secret of the Connect webhook. Any of the three Stripe secrets is accepted on the plugin route. |
+| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_WEBHOOK_SECRET`, also accepted during a rotation. |
+| `STRIPE_PLUGIN_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_PLUGIN_WEBHOOK_SECRET`, also accepted during a rotation. |
+| `STRIPE_CONNECT_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_CONNECT_WEBHOOK_SECRET`, also accepted during a rotation. |
 | `MERCADOPAGO_CLIENT_ID` | none | | yes | MercadoPago app for the OAuth "connect" button and token refresh. |
 | `MERCADOPAGO_CLIENT_SECRET` | none | | yes | Secret for the app above. |
 | `MERCADOPAGO_WEBHOOK_SECRET` | none | | yes | Signature secret for MercadoPago webhooks. |
 | `MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous secret, also accepted during a rotation. |
-| `MAX_PAYMENT_AMOUNT_CENTS` | `100000000` (1,000,000.00) | | yes | Hard ceiling on one payment. Invalid values fall back to the default. |
+| `MAX_PAYMENT_AMOUNT_CENTS` | `100000000000` (1,000,000,000.00) | | yes | Hard ceiling on one cash or card payment request, in the venue's currency. Invalid values fall back to the default. |
 | `CRYPTO_QUOTE_SECRET` | derived from `JWT_SECRET_KEY` | | yes | Signs locked crypto price quotes. |
 | `QUOTE_RATE_MAX_AGE_MINUTES` | `360` | | yes | Oldest exchange rate a quote may lock. |
 | `EXCHANGE_RATE_MAX_STEP_FACTOR` | `10` | | no | A new rate more than this factor away from the last one is rejected as corrupt. |
@@ -261,11 +264,10 @@ platform-level values. Guide: [payments.md](payments.md).
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `RPC_URL` | `https://mainnet.base.org` | | via flag | Backend RPC for verifying USDC transfers. Use a private RPC for volume. |
+| `RPC_URL` | `https://mainnet.base.org` | | via flag | Backend RPC for verifying USDC transfers. Use a private RPC for volume. Production accepts only Base mainnet: with a testnet RPC the backend stops at startup. |
 | `PUBLIC_RPC_URL` | public Base RPC | | yes (frontend) | RPC the browser uses. Never put a keyed RPC here. |
-| `NETWORK` | `base` | | yes (frontend) | `base` or `baseSepolia` for the wallet UI. Any other value falls back to `baseSepolia`. |
+| `NETWORK` | `base` | | yes (frontend) | `base` or `baseSepolia` for the wallet UI. Any other value falls back to `baseSepolia`. Keep `base` in production; `baseSepolia` is for the development stack. |
 | `USDC_MIN_CONFIRMATIONS` | `3` | | yes | Blocks a transfer needs before it counts as paid. |
-| `CRYPTO_REFUND_MAINNET_ENABLED` | `false` | | yes | `true` allows USDC refunds on mainnet. |
 | `CRYPTO_REFUND_WORKER_CONCURRENCY` | built-in | | no | Parallel refund jobs. |
 | `CRYPTO_REFUND_WORKER_INTERVAL_SEC` | built-in | | no | Refund worker poll interval. |
 | `REORG_WATCH_ENABLED` | `true` | | no | `false` turns off the chain-reorg reconciler. |
@@ -327,7 +329,7 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 | `TELEGRAM_ESCALATION_BOT_TOKEN` | none | | yes | Separate bot that receives platform escalations. |
 | `TELEGRAM_ESCALATION_CHAT_ID` | none | | yes | Chat that receives them. |
 | `WHATSAPP_ENABLED` | `false` | | yes | Turns the WhatsApp channel on. Only in a backend built with `GO_TAGS=whatsapp`; see [whatsapp.md](whatsapp.md). |
-| `WHATSAPP_STORE_NAME` | `payverge_whatsapp_store` | | no | Name of the WhatsApp session store. |
+| `WHATSAPP_STORE_NAME` | none | | no | Leave unset to keep WhatsApp sessions in the Payverge database, or set a Postgres connection string to keep them elsewhere. |
 | `VAPID_PUBLIC_KEY` | none | | yes | Web push public key (`npx web-push generate-vapid-keys`). Also served to the browser. |
 | `VAPID_PRIVATE_KEY` | none | | yes | Web push private key. |
 | `VAPID_SUBJECT` | none | | yes | `mailto:` or `https:` contact for push services. |
@@ -346,15 +348,18 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 ## Rate limits and quotas
 
 Per client IP, so they rely on the proxy trust in
-[reverse-proxies.md](reverse-proxies.md).
+[reverse-proxies.md](reverse-proxies.md). Everyone on the restaurant's Wi-Fi
+usually reaches the server from one public address, so guests, staff and
+dashboards there share these limits. If staff see "Rate limit exceeded" during a
+busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `300` | | yes | All API requests. |
-| `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login and token routes. |
+| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1200` | | yes | All API requests. |
+| `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login, registration, password reset and email verification. Session renewal has its own limit of 60 with a burst of 20, or these values when higher. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
-| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Staff invitations, login codes and sign-in links. |
-| `STAFF_AUTH_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
+| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
+| `STAFF_AUTH_RATE_LIMIT_BURST` | `10` | | yes | Burst for the above. |
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
 | `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | | no | Guest order writes. |
@@ -408,7 +413,7 @@ All off by default; nothing leaves the server. See
 |---|---|---|---|---|
 | `PAYVERGE_ADMIN_MCP_TOKEN_SHA256` | none | | yes | SHA-256 of the admin MCP bearer token. Turns on the admin MCP API. |
 | `PAYVERGE_ADMIN_MCP_TOKEN` | none | | yes | The token in clear text. Prefer the hash. |
-| `PAYVERGE_ADMIN_MCP_ALLOWED_IPS` | none (any) | | yes | Comma-separated IPs or CIDRs allowed to call the admin MCP API. |
+| `PAYVERGE_ADMIN_MCP_ALLOWED_IPS` | loopback only (`127.0.0.1/32,::1/128`) | | yes | Comma-separated IPs or CIDRs allowed to call the admin MCP API; others get 403. On the deploy stack calls arrive through Caddy, so list the public address you call from. |
 | `PPROF_TOKEN` | none (off) | | no | Enables a token-protected pprof snapshot route. Leave unset. |
 | `CLIENT_IP_DEBUG` | `false` | | yes | `true` logs how the client IP of each sign-up attempt (`POST /api/v1/auth/register`) was resolved. Only that route logs it. For proxy setup only; see [reverse-proxies.md](reverse-proxies.md#checking-it). |
 | `PORT` | `8080` | | set (`8080`) | Backend listen port. |

@@ -19,6 +19,7 @@ const baseItem: MenuItem = {
 };
 
 const baseProps = {
+  currency: "USD",
   item: baseItem,
   originalCategoryIndex: 0,
   originalItemIndex: 0,

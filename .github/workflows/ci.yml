@@ -88,7 +88,7 @@ jobs:
 
       # Reader-doc links (docs_links_contract) and the env-var inventory.
       - name: Documentation contracts
-        run: node --test scripts/ci/docs_links_contract.test.mjs scripts/docs/env-inventory.test.mjs
+        run: node --test scripts/ci/docs_links_contract.test.mjs scripts/docs/env-inventory.test.mjs scripts/ci/deploy_drill_contract.test.mjs
 
       - name: CI helper scripts
         run: |
@@ -101,7 +101,9 @@ jobs:
           bash scripts/ci/wait-for-stack_test.sh
           bash scripts/ci/check-gpl-free_test.sh
           bash scripts/ci/deploy-backup_test.sh
+          bash scripts/ci/deploy-backup-daemon_test.sh
           bash scripts/ci/deploy-install_test.sh
+          bash scripts/ci/demo-reset_test.sh
           bash scripts/ci/deploy-upgrade-postgres_test.sh
 
       - name: Backup script contracts

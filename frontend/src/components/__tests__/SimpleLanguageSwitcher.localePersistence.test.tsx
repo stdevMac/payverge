@@ -27,6 +27,7 @@ jest.mock("@/store/useUserStore", () => ({
 
 import SimpleLanguageSwitcher from "../SimpleLanguageSwitcher";
 import { SimpleTranslationProvider } from "@/i18n/SimpleTranslationProvider";
+import { clearAll, setDirty } from "@/hooks/unsavedChangesRegistry";
 import { resolveBackendLocaleSeed } from "@/i18n/operatorLocaleBridge";
 
 /** The dashboard surface #617 was filed against. */
@@ -96,5 +97,32 @@ describe("operator language pick persists on the dashboard (#617)", () => {
       expect(window.localStorage.getItem("locale")).toBe("es"),
     );
     expect(document.cookie).toContain("payverge_locale=es");
+  });
+});
+
+describe("switching the language with unsaved edits", () => {
+  afterEach(() => clearAll());
+
+  it("asks first, and changes only after the operator confirms", async () => {
+    setDirty("business-page-editor", true);
+    renderSwitcher("en");
+    const user = userEvent.setup();
+
+    await pickLanguage("Español");
+    expect(await screen.findByText(/unsaved changes\. Changing/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.localStorage.getItem("locale")).toBeNull();
+
+    await pickLanguage("Español");
+    await user.click(await screen.findByRole("button", { name: "Change language" }));
+    await waitFor(() => expect(window.localStorage.getItem("locale")).toBe("es"));
+  });
+
+  it("does not ask when nothing is unsaved", async () => {
+    renderSwitcher("en");
+    await pickLanguage("Español");
+    await waitFor(() => expect(window.localStorage.getItem("locale")).toBe("es"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

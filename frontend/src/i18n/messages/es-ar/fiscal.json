@@ -1,7 +1,7 @@
 {
   "serviceUnavailable": "La facturación electrónica está desactivada en este servidor, así que no se guardó ni se envió nada a ARCA. El administrador del servidor puede activarla con el control \"fiscal_enabled\". Si ya está activado, el modo de mantenimiento o de solo lectura está bloqueando los cambios.",
   "summary": {
-    "sandboxBanner": "Las facturas emitidas acá son simuladas — no son válidas legalmente. Cambiá a Producción desde Editar configuración después de validar las credenciales AFIP/ARCA.",
+    "sandboxBanner": "Las facturas emitidas acá son simuladas — no son válidas legalmente. Cuando las credenciales AFIP/ARCA estén validadas, cambiá a Producción desde Editar configuración, subí tu certificado de producción y volvé a validar.",
     "demoBanner": "Estas facturas son solo de práctica — no son facturas fiscales válidas. Cambiar el Entorno a Producción acá no las hace oficiales."
   },
   "setup": {
@@ -35,7 +35,8 @@
     "issue": {
       "hint": "Usá el número de cuenta de la pestaña Cuentas. La cuenta debe estar pagada.",
       "billNotFound": "No encontramos una cuenta pagada con ese ID. Revisá la pestaña Cuentas para confirmar el número.",
-      "alreadyIssued": "Esta cuenta ya tiene una factura. Abrila desde la lista de Facturas en lugar de emitir una segunda."
+      "alreadyIssued": "Esta cuenta ya tiene una factura. Abrila desde la lista de Facturas en lugar de emitir una segunda.",
+      "notConfigured": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura."
     },
     "delivery": {
       "label": "Canales de entrega",
@@ -55,7 +56,10 @@
         "dead": "Fallido"
       }
     },
-    "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo."
+    "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo.",
+    "creditNote": {
+      "alreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Esperá a que se autorice y revisá la factura."
+    }
   },
   "region": {
     "demoPathToLive": "Camino a producción: cambiá el país a Argentina, subí las credenciales AFIP/ARCA, validalas y luego cambiá el Entorno a Producción. Hasta entonces, tratá cada sello DEMO como práctica."

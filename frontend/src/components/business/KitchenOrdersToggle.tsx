@@ -190,6 +190,9 @@ export const KitchenOrdersToggle: React.FC<KitchenOrdersToggleProps> = ({
                         tString("disableModal.features.trackStatus"),
                       ]}
                     />
+                    <p className="text-sm leading-6 text-ink-600">
+                      {tString("disableModal.billsNote")}
+                    </p>
                     <p className="rounded-xl border border-amber-200/80 bg-amber-50/80 px-4 py-3 text-sm font-medium leading-5 text-amber-900">
                       {tString("disableModal.confirmation")}
                     </p>

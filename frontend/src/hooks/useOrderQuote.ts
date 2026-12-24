@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   quoteBusinessOrder,
   quoteGuestOrder,
+  type Orderability,
   type OrderDraft,
   type OrderQuote,
 } from "@/api/orders";
+import { guestOrderErrorInfo } from "@/lib/guestOrderErrors";
 
 type OrderQuoteTarget =
   | { tableCode: string; businessId?: never }
@@ -18,6 +20,19 @@ export type UseOrderQuoteOptions = OrderQuoteTarget & {
   /** Bypass the edit debounce, for example when opening checkout. */
   immediate?: boolean;
 };
+
+/** A dish that stops the order; key is its menu item id. */
+type BlockedQuoteLine = { key: string; orderability?: Orderability };
+
+/** The server refuses to price a cart with blocked dishes: 409 plus the list. */
+function blockedLinesFromError(error: unknown): BlockedQuoteLine[] {
+  const info = guestOrderErrorInfo(error);
+  if (info.status !== 409 || info.code !== "item_not_orderable") return [];
+  return (info.blockedItems ?? []).map(({ menuItemId, reason }) => ({
+    key: menuItemId,
+    orderability: { state: reason, orderable: false },
+  }));
+}
 
 export function useOrderQuote(options: UseOrderQuoteOptions) {
   const { draft, enabled = true, immediate = false } = options;
@@ -99,10 +114,21 @@ export function useOrderQuote(options: UseOrderQuoteOptions) {
   ]);
 
   const quote = quoteResult?.key === requestKey ? quoteResult.quote : null;
-  const error = errorResult?.key === requestKey ? errorResult.error : null;
-  const blockedLines =
-    quote?.lines.filter((line) => line.orderability?.orderable === false) ?? [];
+  const requestError =
+    errorResult?.key === requestKey ? errorResult.error : null;
+  const refusedLines = requestError ? blockedLinesFromError(requestError) : [];
+  const blockedLines: BlockedQuoteLine[] =
+    refusedLines.length > 0
+      ? refusedLines
+      : (quote?.lines.filter(
+          (line) => line.orderability?.orderable === false,
+        ) ?? []);
+  // Blocked dishes are reported through blockedLines, not as a failed quote.
+  const error = refusedLines.length > 0 ? null : requestError;
   const isValid =
-    quote !== null && !isPending && error === null && blockedLines.length === 0;
+    quote !== null &&
+    !isPending &&
+    requestError === null &&
+    blockedLines.length === 0;
   return { quote, isPending, error, isValid, blockedLines, refresh };
 }

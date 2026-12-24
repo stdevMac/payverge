@@ -74,11 +74,12 @@ function padHHMM(value: string): string | null {
  * Resolves the operating window for one local calendar day.
  *
  * `localDate` is `yyyy-MM-dd` in the business timezone. Return `null` for a
- * closed day.
+ * closed day, and every window in opening order for a day with several (lunch
+ * and dinner).
  */
 export type OperatingWindowResolver = (
   localDate: string,
-) => OperatingDayWindow | null;
+) => OperatingDayWindow | OperatingDayWindow[] | null;
 
 /**
  * Shift a `yyyy-MM-dd` local date string by whole days. Pure calendar math: the
@@ -125,7 +126,7 @@ export function wallTimeRange(
  * Instant at the start of a local day. Midnight does not exist in every zone on
  * every date (DST gaps), so probe forward an hour at a time.
  */
-function localDayStartInstant(localDate: string, timeZone: string): Date | null {
+export function localDayStartInstant(localDate: string, timeZone: string): Date | null {
   for (const hh of ["00", "01", "02", "03"]) {
     try {
       return wallTimeToInstant(`${localDate}T${hh}:00`, timeZone);
@@ -144,7 +145,8 @@ function localDayStartInstant(localDate: string, timeZone: string): Date | null 
  * start that still fits duration+buffer before close — or on a closed day —
  * it rolls forward day by day to the next open slot. Hours that end at or past
  * midnight run into the next date, so a candidate after midnight may still
- * belong to the service of the day before.
+ * belong to the service of the day before. A day may have several windows; the
+ * first one that still has room wins.
  *
  * `serviceMinutes` (default 0) is duration + service buffer. Backend rejects
  * starts that cannot finish before close with outside_operating_window; the
@@ -194,67 +196,57 @@ export function nextBookableWallTime(
     return new Date(Math.ceil(base.getTime() / step) * step);
   };
 
-  const serviceOn = (
+  const servicesOn = (
     datePart: string,
-  ): { start: Date; end: Date } | "unreadable" | null => {
-    const window = resolveWindow(datePart);
-    if (!window) return null;
-    const open = padHHMM(window.openHHMM);
-    const close = padHHMM(window.closeHHMM);
-    if (!open || !close) return "unreadable";
-    try {
-      return wallTimeRange(datePart, open, close, timeZone);
-    } catch {
-      // Skip impossible local civil times (DST gaps).
-      return null;
+  ): { start: Date; end: Date }[] | "unreadable" => {
+    const services: { start: Date; end: Date }[] = [];
+    for (const window of [resolveWindow(datePart) ?? []].flat()) {
+      const open = padHHMM(window.openHHMM);
+      const close = padHHMM(window.closeHHMM);
+      if (!open || !close) return "unreadable";
+      try {
+        services.push(wallTimeRange(datePart, open, close, timeZone));
+      } catch {
+        // Skip impossible local civil times (DST gaps).
+      }
     }
+    return services;
   };
 
   for (let dayOffset = 0; dayOffset < maxDays; dayOffset++) {
     const wall = instantToWallTime(candidate, timeZone); // yyyy-MM-dd'T'HH:mm
     const datePart = wall.slice(0, 10);
 
-    const lastNight = serviceOn(addLocalDays(datePart, -1));
+    const lastNight = servicesOn(addLocalDays(datePart, -1));
     if (
-      lastNight &&
       lastNight !== "unreadable" &&
-      candidate.getTime() >= lastNight.start.getTime() &&
-      candidate.getTime() < lastNight.end.getTime() &&
-      candidate.getTime() <= lastNight.end.getTime() - serviceMs
+      lastNight.some(
+        ({ start, end }) =>
+          candidate.getTime() >= start.getTime() &&
+          candidate.getTime() < end.getTime() &&
+          candidate.getTime() <= end.getTime() - serviceMs,
+      )
     ) {
       return wall;
     }
 
-    const service = serviceOn(datePart);
-    if (service === "unreadable") return wall;
-    if (!service) {
-      // Closed day — the DATE has to move, not just the time.
-      candidate = rollToNextLocalDay(datePart);
-      continue;
-    }
-    const { start: openInstant, end: closeInstant } = service;
-
-    // Last start that still fits a full seating (duration+buffer) before close.
-    // serviceMinutes=0 → any start strictly before close (previous behavior).
-    const lastStartMs = closeInstant.getTime() - serviceMs;
-
-    // Before open → snap to open (still rounded to the slot step).
-    if (candidate.getTime() < openInstant.getTime()) {
-      const snapped = new Date(Math.ceil(openInstant.getTime() / step) * step);
-      // If ceil pushed past last start, this day has no usable slot.
-      if (snapped.getTime() > lastStartMs || snapped.getTime() >= closeInstant.getTime()) {
-        candidate = rollToNextLocalDay(datePart);
-        continue;
+    const services = servicesOn(datePart);
+    if (services === "unreadable") return wall;
+    for (const { start, end } of services) {
+      // Before open → snap to open (still rounded to the slot step).
+      const startMs = Math.max(
+        candidate.getTime(),
+        Math.ceil(start.getTime() / step) * step,
+      );
+      // The start must leave room for a full seating (duration+buffer) before
+      // close; with serviceMinutes=0 any start strictly before close fits.
+      if (startMs <= end.getTime() - serviceMs && startMs < end.getTime()) {
+        return instantToWallTime(new Date(startMs), timeZone);
       }
-      return instantToWallTime(snapped, timeZone);
     }
 
-    // Inside bookable window (start + service fits before close) → accept.
-    if (candidate.getTime() <= lastStartMs && candidate.getTime() < closeInstant.getTime()) {
-      return instantToWallTime(candidate, timeZone);
-    }
-
-    // After last bookable start → try the next local day with that day's own hours.
+    // Closed day, or after the last bookable start of its last service → try
+    // the next local day with that day's own hours.
     candidate = rollToNextLocalDay(datePart);
   }
 

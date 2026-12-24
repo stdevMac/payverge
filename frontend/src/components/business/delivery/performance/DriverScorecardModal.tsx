@@ -15,6 +15,7 @@ import { Clock, MapPin, Package, Star, TrendingUp, X } from "lucide-react";
 import { deliveryApi, DriverPerformanceDto, DriverQueueItem } from "@/api/delivery";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { formatBusinessTime } from "@/utils/businessTime";
 import { intlLocaleFor } from "@/utils/intlLocale";
 
 interface DriverScorecardModalProps {
@@ -25,6 +26,8 @@ interface DriverScorecardModalProps {
   tString: (key: string, vars?: Record<string, string>) => string;
   /** Business default currency (ISO 4217); falls back to USD. */
   currency?: string;
+  /** Venue timezone; null while it is not known. */
+  timeZone?: string | null;
 }
 
 const formatMinutes = (m: number | null, suffix: string, fallback: string): string => {
@@ -38,25 +41,18 @@ const formatPercent = (r: number | null, fallback: string): string => {
   return `${Math.round(r * 100)}%`;
 };
 
-const formatRating = (r: number | null, fallback: string): string => {
-  if (r == null) return fallback;
-  return r.toFixed(1);
-};
-
 // Replaced by per-call formatCurrencyIntl(value, currency) so AED/EUR
 // businesses don't see a forced "$" on driver tip totals.
 
 const formatTime = (
   iso: string | null | undefined,
   intlLocale: string,
+  timeZone: string | null,
 ): string => {
   if (!iso) return "—";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "—";
-  return parsed.toLocaleTimeString(intlLocale, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatBusinessTime(parsed, intlLocale, timeZone);
 };
 
 interface KpiCardProps {
@@ -84,6 +80,7 @@ interface QueueItemRowProps {
   tString: DriverScorecardModalProps["tString"];
   currency: string;
   intlLocale: string;
+  timeZone: string | null;
 }
 
 function QueueItemRow({
@@ -91,6 +88,7 @@ function QueueItemRow({
   tString,
   currency,
   intlLocale,
+  timeZone,
 }: QueueItemRowProps) {
   return (
     <div className="rounded-xl border border-warm-200 p-3">
@@ -111,7 +109,7 @@ function QueueItemRow({
         <span className="flex items-center gap-1">
           <Clock className="h-3 w-3" />
           {tString("performance.queue.eta")}:{" "}
-          {formatTime(item.estimated_delivery_time, intlLocale)}
+          {formatTime(item.estimated_delivery_time, intlLocale, timeZone)}
         </span>
         <span>
           {tString("performance.queue.fee")}: {formatCurrencyIntl(item.delivery_fee, currency)}
@@ -133,6 +131,7 @@ export default function DriverScorecardModal({
   onClose,
   tString,
   currency = "USD",
+  timeZone = null,
 }: DriverScorecardModalProps) {
   const { locale } = useSimpleLocale();
   const intlLocale = intlLocaleFor(locale);
@@ -255,11 +254,13 @@ export default function DriverScorecardModal({
                       label={tString("performance.kpi.onTime")}
                       value={formatPercent(data.on_time_rate, noData)}
                     />
-                    <KpiCard
-                      icon={<Star className="h-4 w-4" />}
-                      label={tString("performance.kpi.rating")}
-                      value={formatRating(data.average_rating, noData)}
-                    />
+                    {data.average_rating != null ? (
+                      <KpiCard
+                        icon={<Star className="h-4 w-4" />}
+                        label={tString("performance.kpi.rating")}
+                        value={data.average_rating.toFixed(1)}
+                      />
+                    ) : null}
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -293,6 +294,7 @@ export default function DriverScorecardModal({
                             tString={tString}
                             currency={currency}
                             intlLocale={intlLocale}
+                            timeZone={timeZone}
                           />
                         ))}
                       </div>

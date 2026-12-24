@@ -1,4 +1,7 @@
 import { formatCurrency } from "@/api/currency";
+import { chargesWholeUnits } from "@/lib/currencyUnits";
+
+export { chargesWholeUnits };
 
 /**
  * Unicode bidi isolates (U+2068 FIRST STRONG ISOLATE / U+2069 POP DIRECTIONAL
@@ -11,18 +14,6 @@ export const BIDI_PDI = "\u2069";
 
 function isolateBidi(formatted: string): string {
   return `${BIDI_FSI}${formatted}${BIDI_PDI}`;
-}
-
-// Currencies the payment providers charge without a fractional part. Mirrors
-// ChargesWholeUnits in backend/internal/money/wholeunit.go.
-const WHOLE_UNIT_CURRENCIES = new Set([
-  "BIF", "CLP", "COP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "MGA",
-  "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
-]);
-
-/** True when an amount with cents cannot be charged in this currency. */
-export function chargesWholeUnits(currencyCode?: string): boolean {
-  return WHOLE_UNIT_CURRENCIES.has((currencyCode ?? "").trim().toUpperCase());
 }
 
 /**

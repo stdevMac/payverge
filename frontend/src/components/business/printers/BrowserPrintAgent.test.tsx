@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 
 import BrowserPrintAgent from "./BrowserPrintAgent";
+import { setVisibility } from "./printTestTabs";
 
 const mockClaimPrintJob = jest.fn();
 const mockMarkPresented = jest.fn();
@@ -56,7 +57,7 @@ let mockOnAcquire: (() => void) | undefined;
 jest.mock("./usePrintLeader", () => ({
   usePrintLeader: (_businessId: number, onAcquire?: () => void) => {
     mockOnAcquire = onAcquire;
-    return mockLeader;
+    return { isLeader: mockLeader, yieldIfHidden: () => {} };
   },
   getOrCreatePrintClientId: () => "11111111-1111-4111-8111-111111111111",
 }));
@@ -454,6 +455,130 @@ describe("BrowserPrintAgent", () => {
     });
   });
 
+  describe("wakes and visibility around a claim", () => {
+    const ticket = (id: number) => ({
+      job: {
+        id,
+        kind: "kitchen",
+        status: "printing",
+        payload_html: `<html>${id}</html>`,
+      },
+      pending_count: 0,
+    });
+    const empty = { job: null, pending_count: 0 };
+    const wakeStation = (printerId = 7) =>
+      act(() =>
+        mockSSEOptions!.onEvent({
+          type: "print.kitchen_available",
+          data: { printer_id: printerId },
+        }),
+      );
+    const pendingClaim = () => {
+      let answer: (value: unknown) => void = () => {};
+      mockClaimPrintJob.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      return (value: unknown) => act(async () => answer(value));
+    };
+
+    afterEach(() => setVisibility("visible"));
+
+    it("prints the ticket it claimed when another wake arrives meanwhile", async () => {
+      const answer = pendingClaim();
+      mockClaimPrintJob.mockResolvedValue(empty);
+      render(<BrowserPrintAgent businessId={1} printerId={7} isOwner />);
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(1));
+
+      wakeStation();
+      await act(async () => {});
+      expect(mockClaimPrintJob).toHaveBeenCalledTimes(1);
+
+      await answer(ticket(21));
+      await waitFor(() =>
+        expect(mockPrintFn).toHaveBeenCalledWith("<html>21</html>"),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Printed" }));
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(2));
+    });
+
+    it("looks again when the wake came after an empty answer was sent", async () => {
+      const answer = pendingClaim();
+      mockClaimPrintJob.mockResolvedValue(empty);
+      render(<BrowserPrintAgent businessId={1} printerId={7} isOwner />);
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(1));
+      wakeStation();
+      await answer(empty);
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(2));
+    });
+
+    it("prints a ticket whose answer arrives after the poll loop restarted", async () => {
+      const answer = pendingClaim();
+      mockClaimPrintJob.mockResolvedValue(empty);
+      render(<BrowserPrintAgent businessId={1} printerId={7} isOwner />);
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(1));
+      act(() => void window.dispatchEvent(new Event("offline")));
+      await answer(ticket(22));
+      await waitFor(() =>
+        expect(mockPrintFn).toHaveBeenCalledWith("<html>22</html>"),
+      );
+      act(() => void window.dispatchEvent(new Event("online")));
+    });
+
+    it("gives a ticket back when the station changed before the answer", async () => {
+      const answer = pendingClaim();
+      mockClaimPrintJob.mockResolvedValue(empty);
+      const view = render(
+        <BrowserPrintAgent businessId={1} printerId={7} isOwner />,
+      );
+      await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(1));
+      view.rerender(<BrowserPrintAgent businessId={1} printerId={8} isOwner />);
+      await answer(ticket(23));
+      expect(mockRetryPrintJob).toHaveBeenCalledWith(1, 23, expect.any(String));
+      expect(mockPrintFn).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(mockClaimPrintJob).toHaveBeenLastCalledWith(
+          1,
+          expect.any(String),
+          8,
+          expect.any(Object),
+        ),
+      );
+    });
+
+    it("checks the queue as soon as the tab is shown", async () => {
+      setVisibility("hidden");
+      mockClaimPrintJob.mockResolvedValue(empty);
+      render(<BrowserPrintAgent businessId={1} printerId={7} isOwner />);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(mockClaimPrintJob).not.toHaveBeenCalled();
+      await act(async () => setVisibility("visible"));
+      expect(mockClaimPrintJob).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Below lg the dashboard has a navigation bar at the bottom.
+  it("stays clear of the phone navigation bar and inside the screen", async () => {
+    mockClaimPrintJob
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockResolvedValueOnce({
+        job: { id: 31, kind: "kitchen", status: "printing", payload_html: "x" },
+        pending_count: 0,
+      });
+    render(<BrowserPrintAgent businessId={1} printerId={7} isOwner />);
+    const aboveBar =
+      "bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4";
+    expect(await screen.findByTestId("print-station-tray")).toHaveClass(
+      aboveBar,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /reconnect/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveClass(aboveBar, "w-[calc(100vw-2rem)]", "max-w-sm");
+  });
+
   it("asks before stopping the station", async () => {
     const onStopStation = jest.fn();
     mockClaimPrintJob.mockRejectedValue(new Error("Failed to fetch"));
@@ -466,12 +591,16 @@ describe("BrowserPrintAgent", () => {
         onStopStation={onStopStation}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop station" }),
+    );
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Stop the print station?");
     expect(onStopStation).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Stop station" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Stop station" }),
+    );
     await waitFor(() => expect(onStopStation).toHaveBeenCalledTimes(1));
   });
 
@@ -492,7 +621,9 @@ describe("BrowserPrintAgent", () => {
         onStopStation={onStopStation}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop station" }),
+    );
     await screen.findByText("Stop the print station?");
     await act(async () => openPrintDialog());
     expect(await screen.findByText("Confirm print")).toBeInTheDocument();
@@ -519,9 +650,13 @@ describe("BrowserPrintAgent", () => {
         onPauseStation={() => calls.push("pause")}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop station" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Stop station" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Stop station" }),
+    );
     await waitFor(() => expect(calls).toEqual([expected]));
   });
 

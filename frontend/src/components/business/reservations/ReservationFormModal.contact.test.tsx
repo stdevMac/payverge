@@ -145,6 +145,15 @@ describe("ReservationFormModal contact retention (create + edit)", () => {
     );
   });
 
+  it.each(["create", "edit"] as const)(
+    "the %s form scrolls inside the dialog, which never outgrows the screen",
+    async (open) => {
+      render(<DualModalHarness open={open} />);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.className).toContain("max-h-[calc(100%_-_8rem)]");
+    },
+  );
+
   it("edit modal retains appended phone digits and email edits", async () => {
     const user = userEvent.setup();
     render(

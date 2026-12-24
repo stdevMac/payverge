@@ -3,12 +3,14 @@ import {
   addMenuItem,
   createBusiness,
   updateBusiness,
+  updateBusinessGalleryImages,
   updateMenuCategory,
   updateMenuItem,
   enhanceMenuItemImage,
   generateMenuImage,
   regenerateMenuItemImage,
   importExtractedMenu,
+  uploadMenuPage,
   type Business,
   type CreateBusinessRequest,
 } from "@/api/business";
@@ -30,6 +32,41 @@ jest.mock("@/utils/errorLogger", () => ({
 describe("business api", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it.each([
+    ["image/png", "menu-page-2.png"],
+    ["image/webp", "menu-page-2.webp"],
+    ["image/jpeg", "menu-page-2.jpg"],
+  ])("names a menu page of type %s so the server takes it", async (type, name) => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { image_id: 1 } });
+    await uploadMenuPage(7, 3, new Blob(["x"], { type }), 2);
+    const form = (axiosInstance.post as jest.Mock).mock.calls[0][1] as FormData;
+    expect((form.get("file") as File).name).toBe(name);
+  });
+
+  it("sends new gallery photos without the local id and empty dates", async () => {
+    (axiosInstance.put as jest.Mock).mockResolvedValue({ data: {} });
+    const row = {
+      business_id: 1,
+      image_url: "https://cdn.example.com/a.jpg",
+      caption: "Terrace",
+      display_order: 0,
+      is_active: true,
+      created_at: "",
+      updated_at: "",
+    };
+    await updateBusinessGalleryImages(1, [{ ...row, id: 42 }, { ...row, id: -1 }]);
+    const sent = {
+      image_url: row.image_url,
+      caption: "Terrace",
+      display_order: 0,
+      is_active: true,
+    };
+    expect((axiosInstance.put as jest.Mock).mock.calls[0][1]).toEqual([
+      { id: 42, ...sent },
+      sent,
+    ]);
   });
 
   it("creates a workspace directly without a registration checkout payload", async () => {

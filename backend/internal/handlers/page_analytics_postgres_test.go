@@ -70,11 +70,32 @@ func TestPageAnalyticsOnPostgres(t *testing.T) {
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	})
 
-	t.Run("times are stored in UTC whatever the server zone", func(t *testing.T) {
-		previous := time.Local
-		time.Local = time.FixedZone("server", 9*60*60)
-		t.Cleanup(func() { time.Local = previous })
+	t.Run("top pages show the reported time on the page", func(t *testing.T) {
+		for path, body := range map[string]map[string]any{
+			"/page-view":   {"session_id": "dwell", "page": "/dwell"},
+			"/interaction": {"session_id": "dwell", "page": "/next", "event_type": "page_duration", "event_label": "/dwell", "event_value": `{"duration":90}`},
+		} {
+			w := postAnalytics(t, router, path, body)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		}
+		junk := postAnalytics(t, router, "/interaction", map[string]any{"session_id": "dwell", "page": "/next", "event_type": "page_duration", "event_label": "/dwell", "event_value": "junk"})
+		require.Equal(t, http.StatusCreated, junk.Code, junk.Body.String())
+		today := time.Now().UTC().Truncate(24 * time.Hour)
+		summary, err := analytics.NewPageAnalyticsService(database.GetDBWrapper()).GetAnalyticsSummary(today, today)
+		require.NoError(t, err)
+		for _, page := range summary.TopPages {
+			if page.Page == "/dwell" {
+				require.InDelta(t, 90, page.AverageDuration, 1e-6)
+				return
+			}
+		}
+		t.Fatal("/dwell is missing from the top pages")
+	})
 
+	// The server's own zone is covered by TestAnalyticsSummaryDefaultRangeIsUTC.
+	// Do not swap time.Local here: each Track* call leaves a goroutine updating
+	// the session summary, and its time.Now() races with the swap under -race.
+	t.Run("times are stored in UTC", func(t *testing.T) {
 		for path, extra := range map[string]map[string]any{
 			"/page-view":   {"page": "/tz"},
 			"/interaction": {"page": "/tz", "event_type": "click"},

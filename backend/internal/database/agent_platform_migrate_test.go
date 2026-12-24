@@ -54,7 +54,7 @@ func TestAgentPlatformAutoMigrateCreatesTables(t *testing.T) {
 func TestSetOpsAssistantMessageFeedbackNotFound(t *testing.T) {
 	setupAgentPlatformTestDB(t)
 
-	thread, err := CreateOpsAssistantThread(7, "help", "en")
+	thread, err := CreateOpsAssistantThread(7, OpsAssistantViewer{}, "help", "en")
 	require.NoError(t, err)
 	msg := &OpsAssistantMessage{
 		ThreadID: thread.ID, BusinessID: 7,
@@ -63,13 +63,13 @@ func TestSetOpsAssistantMessageFeedbackNotFound(t *testing.T) {
 	require.NoError(t, SaveOpsAssistantMessage(msg))
 
 	// Unknown message id -> not found.
-	require.ErrorIs(t, SetOpsAssistantMessageFeedback(7, 999999, "up"), ErrOpsAssistantMessageNotFound)
+	require.ErrorIs(t, SetOpsAssistantMessageFeedback(7, 999999, OpsAssistantViewer{Owner: true}, "up"), ErrOpsAssistantMessageNotFound)
 
 	// Real message id but WRONG business -> not found (cross-tenant blocked).
-	require.ErrorIs(t, SetOpsAssistantMessageFeedback(8, msg.ID, "up"), ErrOpsAssistantMessageNotFound)
+	require.ErrorIs(t, SetOpsAssistantMessageFeedback(8, msg.ID, OpsAssistantViewer{Owner: true}, "up"), ErrOpsAssistantMessageNotFound)
 
 	// Correct business + id -> success, and the other business still cannot read it.
-	require.NoError(t, SetOpsAssistantMessageFeedback(7, msg.ID, "down"))
+	require.NoError(t, SetOpsAssistantMessageFeedback(7, msg.ID, OpsAssistantViewer{Owner: true}, "down"))
 	var stored OpsAssistantMessage
 	require.NoError(t, db.First(&stored, msg.ID).Error)
 	require.Equal(t, "down", stored.Feedback)
@@ -78,7 +78,7 @@ func TestSetOpsAssistantMessageFeedbackNotFound(t *testing.T) {
 func TestSaveOpsAssistantMessageRoundTrips(t *testing.T) {
 	setupAgentPlatformTestDB(t)
 
-	thread, err := CreateOpsAssistantThread(42, "Help with menu", "en")
+	thread, err := CreateOpsAssistantThread(42, OpsAssistantViewer{}, "Help with menu", "en")
 	require.NoError(t, err)
 	require.NotZero(t, thread.ID)
 
@@ -105,7 +105,7 @@ func TestSaveOpsAssistantMessageRoundTrips(t *testing.T) {
 func TestListOpsAssistantMessagesReturnsRecentInChronologicalOrder(t *testing.T) {
 	setupAgentPlatformTestDB(t)
 
-	thread, err := CreateOpsAssistantThread(42, "Long thread", "en")
+	thread, err := CreateOpsAssistantThread(42, OpsAssistantViewer{}, "Long thread", "en")
 	require.NoError(t, err)
 
 	for i := 0; i < 25; i++ {
@@ -135,7 +135,7 @@ func TestListOpsAssistantMessagesReturnsRecentInChronologicalOrder(t *testing.T)
 // the save helpers must normalize "" (and "null" for tool-call args) to "{}".
 func TestSaveOpsAssistantMessageNormalizesEmptyJSONB(t *testing.T) {
 	setupAgentPlatformTestDB(t)
-	thread, err := CreateOpsAssistantThread(1, "help", "en")
+	thread, err := CreateOpsAssistantThread(1, OpsAssistantViewer{}, "help", "en")
 	require.NoError(t, err)
 
 	msg := &OpsAssistantMessage{
@@ -152,7 +152,7 @@ func TestSaveOpsAssistantMessageNormalizesEmptyJSONB(t *testing.T) {
 
 func TestSaveOpsAssistantToolCallNormalizesEmptyJSONB(t *testing.T) {
 	setupAgentPlatformTestDB(t)
-	thread, err := CreateOpsAssistantThread(1, "help", "en")
+	thread, err := CreateOpsAssistantThread(1, OpsAssistantViewer{}, "help", "en")
 	require.NoError(t, err)
 
 	for _, raw := range []string{"", "null", "  "} {

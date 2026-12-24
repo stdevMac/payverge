@@ -178,6 +178,21 @@ describe("PrintLookPicker", () => {
     }
   });
 
+  it("leaves out a look that cannot be planned instead of crashing", () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const planned = jest
+      .spyOn(planner, "planMenuDocument")
+      .mockImplementationOnce(() => {
+        throw new Error("Duplicate image selection URL");
+      });
+    render(<PrintLookPicker {...makeProps()} />);
+    expect(screen.getAllByRole("radio")).toHaveLength(
+      SHORTLIST_SIZE - 1,
+    );
+    planned.mockRestore();
+    logged.mockRestore();
+  });
+
   it("marks the single best direction for this restaurant", () => {
     const props = makeProps();
     render(<PrintLookPicker {...props} />);

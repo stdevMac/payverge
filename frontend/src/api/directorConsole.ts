@@ -91,6 +91,8 @@ export interface DirectorThreadMessage {
   feedback_vote?: DirectorFeedbackVote;
   feedback_at?: string;
   created_at: string;
+  /** Last answer only: staged changes that can still be applied. */
+  proposed_actions?: DirectorProposedAction[];
 }
 
 /**

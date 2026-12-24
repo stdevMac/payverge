@@ -32,6 +32,7 @@ func setupRBACRevokeDB(t *testing.T) *database.DB {
 		&database.StaffMembership{},
 		&database.StaffPermissionDeny{},
 		&database.RBACAuditLog{},
+		&database.Shift{},
 		&database.PushSubscription{},
 		&session.UserSession{},
 	))

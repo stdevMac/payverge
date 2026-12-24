@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 	"github.com/stdevmac/payverge/backend/internal/services/labor"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
@@ -26,9 +27,8 @@ import (
 // numbers + identifiers only.
 
 const (
-	briefingServiceOpenHour  = 9          // 09:00 business-tz assumed service start
-	briefingServiceCloseHour = 23         // 23:00 assumed service end (14h window)
-	briefingMinDayFraction   = 0.05       // clamp floor so a morning never projects to infinity
+	briefingMinServicePassed = 0.25       // part of today's opening hours that must be over before projecting
+	briefingMinTypicalDays   = 2          // same-weekday days with sales needed for a baseline
 	briefingWeekToMonth      = 30.0 / 7.0 // ≈4.345 weekly→monthly scale for impact estimates
 	briefingMinPlayQty       = 3          // weekly qty floor for a meaningful reprice play
 	// repriceElasticityHaircut deflates the reprice_up monthly projection so it
@@ -104,13 +104,19 @@ type analyticsBucket struct {
 // (DB-backed) closures; tests inject spies — crucially to assert FoodCost is
 // invoked exactly once per request (the perf contract).
 type briefingProviders struct {
-	Now          func() time.Time
+	Now func() time.Time
+	// ServiceDayStartMinute is the venue's cutoff; TodayReport and DailyBuckets use it.
+	ServiceDayStartMinute int
+
 	FoodCost     func() (foodcost.Report, error)
 	Labor        func() (labor.Report, error)
 	TodayReport  func() (*analytics.PeriodReport, error)
 	WeekReport   func() (*analytics.PeriodReport, error)
 	DailyBuckets func() ([]analyticsBucket, error)
 	OpenBills    func() int
+	// OpenTimePassed is services.OpenTimePassed for this venue. Optional: without it
+	// there is no pace.
+	OpenTimePassed func(dayStart, dayEnd, now time.Time) (day, service float64)
 	// Insights receives the precomputed foodcost AND labor reports so the
 	// food-cost-high and labor-high checks reuse them instead of recomputing
 	// foodcost.Analyze / labor.Analyze — both are computed exactly once.
@@ -120,31 +126,11 @@ type briefingProviders struct {
 	MarketingLoop func() *briefingMarketing
 }
 
-// computeDayFraction returns the elapsed fraction of the assumed service window
-// (briefingServiceOpenHour..briefingServiceCloseHour in loc), clamped to
-// [briefingMinDayFraction, 1.0]. Before open → floor; after close → 1.0. This is
-// the divisor behind the "projected daily sales" every POS shows.
-func computeDayFraction(now time.Time, loc *time.Location) float64 {
-	if loc == nil {
-		loc = time.UTC
-	}
-	local := now.In(loc)
-	elapsedHours := float64(local.Hour()) + float64(local.Minute())/60.0 + float64(local.Second())/3600.0 - briefingServiceOpenHour
-	windowHours := float64(briefingServiceCloseHour - briefingServiceOpenHour)
-	fraction := elapsedHours / windowHours
-	if fraction < briefingMinDayFraction {
-		return briefingMinDayFraction
-	}
-	if fraction > 1.0 {
-		return 1.0
-	}
-	return fraction
-}
-
 // computePace projects today's running revenue to a full day and compares it to
-// the typical-day baseline. Returns (nil, nil) when there is no usable baseline —
-// the frontend then renders the actuals without a pace clause, so a quiet day
-// never reads as a disaster.
+// the typical-day baseline. dayFraction is the part of the day's opening time that
+// is over, 0 when it is unknown or too early to tell. Returns (nil, nil) without it
+// or without a usable baseline — the frontend then renders the actuals without a
+// pace clause, so a quiet day never reads as a disaster.
 func computePace(todayRevenue float64, typicalDay *float64, dayFraction float64) (projected, pacePct *float64) {
 	if typicalDay == nil || *typicalDay <= 0 || dayFraction <= 0 {
 		return nil, nil
@@ -160,47 +146,32 @@ func computePace(todayRevenue float64, typicalDay *float64, dayFraction float64)
 	return &proj, &pct
 }
 
-// typicalDayRevenue is the trailing same-weekday average (up to the most recent
-// 4), falling back to the average of the most recent up-to-7 full days when
-// same-weekday history is thin, and nil when there is no history at all. Today's
-// bucket is always excluded so a partial day never pollutes its own baseline.
+// typicalDayRevenue is the average of the most recent (up to 4) same weekdays with
+// sales, and nil with fewer than briefingMinTypicalDays of them. Days without sales
+// are days the venue was closed or not yet open for business; counting them would
+// make every normal day look far ahead. Today's bucket is always excluded so a
+// partial day never pollutes its own baseline.
 func typicalDayRevenue(buckets []analyticsBucket, today time.Time, loc *time.Location) *float64 {
 	if loc == nil {
 		loc = time.UTC
 	}
 	todayLocal := today.In(loc)
-	targetWeekday := todayLocal.Weekday()
 
 	var sameWeekday []float64
-	var recentDays []float64
 	for _, b := range buckets {
 		bl := b.Date.In(loc)
-		if sameCalendarDay(bl, todayLocal) {
-			continue // exclude today's partial bucket
+		if sameCalendarDay(bl, todayLocal) || bl.After(todayLocal) ||
+			bl.Weekday() != todayLocal.Weekday() || b.Revenue <= 0 {
+			continue
 		}
-		if bl.After(todayLocal) {
-			continue // defensive: ignore any future bucket
-		}
-		recentDays = append(recentDays, b.Revenue)
-		if bl.Weekday() == targetWeekday {
-			sameWeekday = append(sameWeekday, b.Revenue)
-		}
+		sameWeekday = append(sameWeekday, b.Revenue)
 	}
-
+	n := len(sameWeekday)
+	if n < briefingMinTypicalDays {
+		return nil
+	}
 	// Buckets arrive in ascending date order, so the tail is the most recent.
-	if n := len(sameWeekday); n > 0 {
-		if n > 4 {
-			sameWeekday = sameWeekday[n-4:]
-		}
-		return averagePtr(sameWeekday)
-	}
-	if n := len(recentDays); n > 0 {
-		if n > 7 {
-			recentDays = recentDays[n-7:]
-		}
-		return averagePtr(recentDays)
-	}
-	return nil
+	return averagePtr(sameWeekday[max(0, n-4):])
 }
 
 // selectPlay returns the single highest-dollar-impact move from the
@@ -216,12 +187,14 @@ func selectPlay(me menuengineering.Report) *briefingPlay {
 	for _, d := range me.Dishes {
 		switch d.Action {
 		case "reprice_up":
-			if d.SuggestedPrice <= d.AvgPrice || d.QtySold < briefingMinPlayQty {
+			if d.AvgPrice <= 0 || d.SuggestedPrice <= d.AvgPrice || d.QtySold < briefingMinPlayQty {
 				continue
 			}
 			// Apply an elasticity haircut so we don't assume every guest keeps
 			// buying at the higher price (see repriceElasticityHaircut doc).
-			impact := (d.SuggestedPrice - d.AvgPrice) * float64(d.QtySold) * briefingWeekToMonth * (1 - repriceElasticityHaircut)
+			// Only units sold at this price gain, so scale the revenue: units sold
+			// inside combos would not change price.
+			impact := (d.SuggestedPrice/d.AvgPrice - 1) * d.Revenue * briefingWeekToMonth * (1 - repriceElasticityHaircut)
 			if impact > bestImpact {
 				cur := d.AvgPrice
 				sug := d.SuggestedPrice
@@ -299,8 +272,15 @@ func assembleBriefing(businessID uint, loc *time.Location, p briefingProviders) 
 	week := periodOrEmpty(p.WeekReport)
 	buckets, _ := p.DailyBuckets()
 
-	typical := typicalDayRevenue(buckets, now, loc)
-	dayFraction := computeDayFraction(now, loc)
+	serviceDay := reporting.ServiceDayStart(now, loc, p.ServiceDayStartMinute)
+	typical := typicalDayRevenue(buckets, serviceDay, loc)
+	dayFraction := 0.0
+	if p.OpenTimePassed != nil {
+		dayEnd := reporting.ServiceDayOn(reporting.AddDays(serviceDay, 1), p.ServiceDayStartMinute, loc)
+		if day, service := p.OpenTimePassed(serviceDay, dayEnd, now); service >= briefingMinServicePassed {
+			dayFraction = day
+		}
+	}
 	projected, pacePct := computePace(today.TotalRevenue, typical, dayFraction)
 
 	var foodPct *float64

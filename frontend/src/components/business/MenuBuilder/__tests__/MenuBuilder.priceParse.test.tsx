@@ -13,7 +13,7 @@
  * is 5.5, not 5.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 // Capture the payloads the real submit handlers build.
 const mockHandleAddItem = jest.fn().mockResolvedValue(true);
@@ -30,20 +30,22 @@ const EDITING_ITEM = {
   dietary_tags: [],
   sort_order: 0,
 };
+const mockMutationOptions = jest.fn();
+const mockCurrency = { code: "USD" };
 
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ isStaffUser: false }),
 }));
 jest.mock("../hooks/useMenuData", () => ({
   useMenuData: () => ({
-    menu: [{ name: "Cat", description: "", items: [EDITING_ITEM] }],
+    menu: [{ name: "Cat", description: "", items: [EDITING_ITEM, { ...EDITING_ITEM, id: 2, name: "Other" }] }],
     setMenu: jest.fn(),
     menuVersion: 1,
     setMenuVersion: jest.fn(),
     isLoading: false,
     error: null,
     setError: jest.fn(),
-    defaultCurrency: "USD",
+    defaultCurrency: mockCurrency.code,
     loadMenu: jest.fn(),
     tString: (k: string) => k,
     supportedLanguages: [],
@@ -65,7 +67,7 @@ jest.mock("../hooks/useMenuData", () => ({
 }));
 
 jest.mock("../hooks/useMenuMutations", () => ({
-  useMenuMutations: () => ({
+  useMenuMutations: (options: unknown) => (mockMutationOptions(options), {
     selectedCategoryIndex: 0,
     setSelectedCategoryIndex: jest.fn(),
     selectedItemIndex: 0,
@@ -125,6 +127,7 @@ jest.mock("../components/MenuList", () => ({
     <div>
       <button onClick={() => onAddItemOpen(0)}>open-add</button>
       <button onClick={() => handleEditItem(0, 0)}>open-edit</button>
+      <button onClick={() => handleEditItem(0, 1)}>open-other</button>
     </div>
   ),
 }));
@@ -147,7 +150,10 @@ jest.mock("../../modals/EditItemModal", () => ({
 
 import MenuBuilder from "../index";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCurrency.code = "USD";
+});
 
 it("create: a comma-decimal price '5,50' is submitted as 5.5, not 5 (MONEY)", async () => {
   render(<MenuBuilder businessId={1} />);
@@ -173,4 +179,81 @@ it("update: a comma-decimal price '5,50' is submitted as 5.5, not 5 (MONEY)", as
   const payload = mockHandleUpdateItem.mock.calls[0][0];
   expect(payload.price).toBe(5.5);
   expect(payload.price).not.toBe(5);
+});
+
+it.each([
+  ["open-add", "onAddItem", mockHandleAddItem],
+  ["open-edit", "onUpdateItem", mockHandleUpdateItem],
+])(
+  "%s: saves an add-on that was typed but not added, once per save",
+  async (open, prop, handler) => {
+    render(<MenuBuilder businessId={1} />);
+    fireEvent.click(screen.getByText(open));
+    fireEvent.click(screen.getByText(`set-price-${prop}`));
+    fireEvent.click(screen.getByText(`type-option-${prop}`));
+    fireEvent.click(screen.getByText(`clear-option-price-${prop}`));
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    expect(handler).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText(`type-option-${prop}`));
+    handler.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText(`submit-${prop}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(2));
+    for (const [payload] of handler.mock.calls) {
+      expect(payload.options).toEqual([
+        expect.objectContaining({ name: "Extra cheese", price_change: 1.5 }),
+      ]);
+    }
+  },
+);
+
+it("does not save an add-on left behind on one dish with the next dish", async () => {
+  render(<MenuBuilder businessId={1} />);
+  fireEvent.click(screen.getByText("open-edit"));
+  fireEvent.click(screen.getByText("type-option-onUpdateItem"));
+  fireEvent.click(screen.getByText("close-onUpdateItem"));
+  fireEvent.click(screen.getByText("open-other"));
+  fireEvent.click(screen.getByText("submit-onUpdateItem"));
+
+  await waitFor(() => expect(mockHandleUpdateItem).toHaveBeenCalledTimes(1));
+  expect(mockHandleUpdateItem.mock.calls[0][0]).toMatchObject({
+    name: "Other",
+    options: [],
+  });
+});
+
+it("saves a typed add-on once when the save is repeated after a version conflict", async () => {
+  render(<MenuBuilder businessId={1} />);
+  fireEvent.click(screen.getByText("open-edit"));
+  fireEvent.click(screen.getByText("type-option-onUpdateItem"));
+  // What the real hook does on a conflict: refill the form from the rebased edit.
+  mockHandleUpdateItem.mockImplementationOnce(async (edited: unknown) => {
+    mockMutationOptions.mock.calls.at(-1)![0].onItemEditRebased(edited);
+    return false;
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByText("submit-onUpdateItem"));
+  });
+  fireEvent.click(screen.getByText("submit-onUpdateItem"));
+
+  await waitFor(() => expect(mockHandleUpdateItem).toHaveBeenCalledTimes(2));
+  expect(mockHandleUpdateItem.mock.calls[1][0].options).toEqual([
+    expect.objectContaining({ name: "Extra cheese", price_change: 1.5 }),
+  ]);
+});
+
+it("keeps the old price and a food cost with decimals of a yen dish", async () => {
+  mockCurrency.code = "JPY";
+  render(<MenuBuilder businessId={1} />);
+  fireEvent.click(screen.getByText("open-edit"));
+  fireEvent.click(screen.getByText("set-cogs-onUpdateItem"));
+  fireEvent.click(screen.getByText("submit-onUpdateItem"));
+
+  await waitFor(() => expect(mockHandleUpdateItem).toHaveBeenCalledTimes(1));
+  expect(mockHandleUpdateItem.mock.calls[0][0]).toMatchObject({
+    price: 9.99,
+    cogs: 312.5,
+  });
 });

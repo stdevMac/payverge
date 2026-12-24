@@ -31,8 +31,7 @@ func newGuestLimiterMirrorRouter(t *testing.T) *gin.Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	// main.go production default: GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE=300.
-	global := middleware.NewSimpleRateLimiter(ctx, 300)
+	global := middleware.NewSimpleRateLimiter(ctx, middleware.GlobalRequestsPerMinute)
 	guestTableReadLimiter := middleware.NewSimpleRateLimiter(ctx, middleware.GuestTableReadRequestsPerMinute)
 	guestOrderRateLimiter := middleware.NewSimpleRateLimiter(ctx, middleware.GuestOrderWriteRequestsPerMinute)
 
@@ -100,10 +99,8 @@ func guestSweepRequest(t *testing.T, r *gin.Engine, method, path, ip string) int
 // production limiter without a single 429.
 //
 // Scope of the guarantee: this covers the party-of-four sweep above (~212
-// requests/minute). The untouched global production limiter (300/min per IP)
-// still bounds heavier multi-diner NAT traffic, so larger parties can 429 at
-// the global layer — that ceiling is a deliberate, security-scoped decision
-// outside this rebalance (see middleware.GuestTableReadRequestsPerMinute docs).
+// requests/minute). A larger party reaches the shared guest read budget first,
+// not the global limiter (middleware.GlobalRequestsPerMinute).
 func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
 	r := newGuestLimiterMirrorRouter(t)
 

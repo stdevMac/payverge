@@ -41,6 +41,7 @@ func newFiscalTestDB(t *testing.T) *gorm.DB {
 		&database.FiscalJob{},
 		&database.FiscalAuditEvent{},
 		&database.FiscalDeliveryTask{},
+		&database.PrintJob{},
 		&runtimecontrol.Control{},
 	))
 	require.NoError(t, db.Create(&runtimecontrol.Control{
@@ -960,30 +961,86 @@ func TestProviderReceiptClaimedByOtherJob(t *testing.T) {
 		BusinessID: 1, SettingsID: 9, BillID: 1,
 		Country: "AR", Provider: "arca", Action: ActionIssueReceipt,
 		ReceiptType: "factura_b", ProviderReceiptID: &providerReceiptID,
+		Environment: &testIssuer.Environment, IssuerTaxID: &testIssuer.TaxID,
 		TotalAmountCents: 5000, Currency: "ARS",
 		Status: database.FiscalStatusAuthorized,
 	}
 	require.NoError(t, db.Create(receipt).Error)
 
 	job := database.FiscalJob{SettingsID: 9}
-	claimed, err := repo.ProviderReceiptClaimedByOtherJob(job, providerReceiptID)
+	claimed, err := repo.ProviderReceiptClaimedByOtherJob(job, testIssuer, providerReceiptID, "70123456789012")
 	require.NoError(t, err)
 	require.True(t, claimed, "authorized receipt with the same settings and id is claimed")
 
 	job.ProducedReceiptID = &receipt.ID
-	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, providerReceiptID)
+	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, testIssuer, providerReceiptID, "70123456789012")
 	require.NoError(t, err)
 	require.False(t, claimed, "the job's own produced receipt is not another job's claim")
 
 	job.ProducedReceiptID = nil
 	job.SettingsID = 10
-	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, providerReceiptID)
+	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, testIssuer, providerReceiptID, "70123456789012")
 	require.NoError(t, err)
 	require.False(t, claimed, "a different settings id is a different series")
 
 	job.SettingsID = 9
 	require.NoError(t, db.Model(receipt).Update("status", database.FiscalStatusPending).Error)
-	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, providerReceiptID)
+	claimed, err = repo.ProviderReceiptClaimedByOtherJob(job, testIssuer, providerReceiptID, "70123456789012")
 	require.NoError(t, err)
 	require.False(t, claimed, "a non-authorized receipt does not hold the voucher")
+}
+
+func TestProviderReceiptClaimedByOtherJob_SameNumberOfAnotherIssuer(t *testing.T) {
+	sandbox, other := "sandbox", "30711111114"
+	production := VoucherIssuer{Environment: "production", TaxID: "20123456789"}
+	const cae = "70123456789012"
+	for name, tc := range map[string]struct {
+		environment, taxID, authCode *string
+		status                       database.FiscalStatus
+		claimed, unknown             bool
+	}{
+		"same issuer":             {&production.Environment, &production.TaxID, strPtr(cae), database.FiscalStatusAuthorized, true, false},
+		"same issuer, credited":   {&production.Environment, &production.TaxID, strPtr(cae), database.FiscalStatusCredited, true, false},
+		"test invoice":            {&sandbox, &production.TaxID, strPtr(cae), database.FiscalStatusAuthorized, false, false},
+		"other tax id":            {&production.Environment, &other, strPtr(cae), database.FiscalStatusAuthorized, false, false},
+		"old invoice, same CAE":   {nil, nil, strPtr(cae), database.FiscalStatusAuthorized, true, false},
+		"old invoice, other CAE":  {nil, nil, strPtr("71"), database.FiscalStatusAuthorized, false, false},
+		"old invoice without CAE": {nil, nil, nil, database.FiscalStatusAuthorized, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newFiscalTestDB(t)
+			require.NoError(t, db.Create(&database.FiscalReceipt{
+				BusinessID: 1, SettingsID: 9, BillID: 1, Country: "AR", Provider: "arca", Action: ActionIssueReceipt,
+				ReceiptType: "factura_b", ProviderReceiptID: strPtr("6-1-1"), Status: tc.status,
+				Environment: tc.environment, IssuerTaxID: tc.taxID, AuthCode: tc.authCode,
+			}).Error)
+			claimed, err := NewRepository(db).ProviderReceiptClaimedByOtherJob(database.FiscalJob{SettingsID: 9}, production, "6-1-1", cae)
+			require.Equal(t, tc.claimed, claimed)
+			if tc.unknown {
+				require.ErrorIs(t, err, ErrVoucherOwnerUnknown)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+// Validation belongs to the environment and tax id it ran against.
+func TestUpdateSettings_ChangeOfEnvironmentNeedsNewValidation(t *testing.T) {
+	db := newFiscalTestDB(t)
+	at := time.Now()
+	ready := database.BusinessFiscalSettings{
+		BusinessID: 1, Country: "AR", Provider: "arca", Mode: database.FiscalModeManual, Environment: "sandbox",
+		TaxID: "20123456789", CredentialsEncrypted: []byte("x"), CredentialsFingerprint: "fp", SetupStatus: "ready", LastValidatedAt: &at,
+	}
+	require.NoError(t, db.Create(&ready).Error)
+	require.NoError(t, NewService(db, nil).UpdateSettings(t.Context(), &database.BusinessFiscalSettings{
+		BusinessID: 1, Country: "AR", Provider: "arca", Mode: database.FiscalModeManual, Environment: "production",
+		TaxID: "20123456789", SetupStatus: "draft",
+	}))
+	var saved database.BusinessFiscalSettings
+	require.NoError(t, db.First(&saved, ready.ID).Error)
+	require.Equal(t, "draft", saved.SetupStatus)
+	require.Nil(t, saved.LastValidatedAt)
+	require.Equal(t, "fp", saved.CredentialsFingerprint)
 }

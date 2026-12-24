@@ -32,7 +32,8 @@ import { requestAlternativePayment } from "@/api/alternativePayments";
 import type { BillItem } from "@/api/bills";
 import { asDollars, type Dollars } from "@/types/money";
 import { asMoneyString, PaymentMethod } from "@/types/alternativePayments";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { amountExampleFor } from "@/lib/currencyUnits";
 import { CurrencyPrice } from "../common/CurrencyConverter";
 import { chargesWholeUnits, normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
@@ -472,7 +473,12 @@ export default function GuestBillSplitPanel({
   // PG-25: keep the raw parse separate from the hold amount so over-balance
   // and non-positive inputs can explain themselves inline instead of silently
   // clamping / disabling the hold button with no reason.
-  const rawCustomParsed = parseLocaleDecimal(customAmount);
+  const customAmountParsed = tryParseLocaleDecimal(customAmount, {
+    currency: defaultCurrency,
+    locale: moneyLocale,
+    roundWholeUnits: true,
+  });
+  const rawCustomParsed = customAmountParsed ?? 0;
   const customFieldEmpty = customAmount.trim() === "";
   const customIsNonPositive =
     mode === "custom" &&
@@ -521,6 +527,10 @@ export default function GuestBillSplitPanel({
   }, [availableItemSubtotal, billSubtotal, claimableItems, liveAvailableAmount, selectedFractions, selectedItemIDs, wholeUnits]);
   const priorPaidAmount = Math.max(0, Number(billPaidAmount ?? 0));
   const hasPriorPayment = priorPaidAmount > 0.009;
+  // Without the param, t() keeps the token, so the price can render in its place.
+  const [priorNoteBefore, priorNoteAfter = ""] = t(
+    "bill.splitPriorPaymentNote",
+  ).split("{amount}");
   const selectedAmount =
     mode === "equal"
       ? equalPreview
@@ -1475,7 +1485,9 @@ export default function GuestBillSplitPanel({
                   role="status"
                   className="text-sm text-rose-700"
                 >
-                  {t("bill.splitAmountNonPositive")}
+                  {customAmountParsed === null
+                    ? amountExampleFor(t("bill.amountUnclear"), defaultCurrency)
+                    : t("bill.splitAmountNonPositive")}
                 </p>
               ) : null}
               <button
@@ -1483,9 +1495,7 @@ export default function GuestBillSplitPanel({
                 onClick={() => {
                   setCoverRemaining(true);
                   // Prefill in the guest's own decimal shape ("12,50" for comma
-                  // locales) so the value round-trips through parseLocaleDecimal
-                  // unchanged. No grouping — parseLocaleDecimal treats the LAST
-                  // separator as decimal.
+                  // locales) so the value reads back unchanged. No grouping.
                   setCustomAmount(
                     new Intl.NumberFormat(currentLanguage || "en", {
                       minimumFractionDigits: 2,
@@ -1562,9 +1572,14 @@ export default function GuestBillSplitPanel({
                     data-testid="split-prior-payment-note"
                     className="mt-1 text-xs text-ink-500"
                   >
-                    {t("bill.splitPriorPaymentNote", {
-                      amount: priorPaidAmount.toFixed(2),
-                    })}
+                    {priorNoteBefore}
+                    <CurrencyPrice
+                      amount={priorPaidAmount}
+                      fromCurrency={defaultCurrency}
+                      displayCurrency={displayCurrency}
+                      locale={moneyLocale}
+                    />
+                    {priorNoteAfter}
                   </p>
                 ) : null}
               </>

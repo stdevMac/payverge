@@ -110,6 +110,19 @@ func (s *Service) Enqueue(ctx context.Context, p EnqueueParams) (*database.Print
 	return s.EnqueueWithTx(ctx, s.db, p)
 }
 
+// QueueReceiptTx stores the final receipt of a paid bill without looking for a
+// printer, which RetryWorker does within seconds of the commit. It runs entirely
+// on tx, so a settlement that rolls back leaves no receipt behind.
+func (s *Service) QueueReceiptTx(ctx context.Context, tx *gorm.DB, businessID, billID uint) error {
+	now := time.Now()
+	_, err := s.insertReceiptDeduped(ctx, tx, &database.PrintJob{
+		BusinessID: businessID, Kind: database.PrintJobKindReceipt, SourceType: "bill", SourceID: billID,
+		Status: database.PrintJobStatusPending, Language: normalizeJobLanguage(BusinessPrintLanguage(tx, businessID)),
+		CreatedBy: defaultActor("system"), MaxAttempts: 6, NextAttemptAt: &now,
+	})
+	return err
+}
+
 // EnqueueWithTx is the transactional variant: callers (notably order create
 // in IMP-04) pass a *gorm.DB tied to an open transaction so the print_jobs
 // row commits atomically with the order row. The render/route step still
@@ -167,7 +180,7 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		}
 	} else if p.Kind == database.PrintJobKindReceipt && p.SourceType == "bill" && p.SourceID != 0 {
 		// Receipt auto-fire can land from multiple settlement paths (plugin,
-		// cash/alt, crypto, fiscal delivery). Dedup so a dual producer does not
+		// cash/alt, crypto). Dedup so a dual producer does not
 		// double-print the same bill. Reprint intentionally creates a new job
 		// with a different SourceType/flow and still uses plain Create.
 		existing, err := s.insertReceiptDeduped(ctx, tx, job)
@@ -177,7 +190,10 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		if existing != nil {
 			return existing, nil
 		}
-	} else if p.Kind == database.PrintJobKindReceipt && p.SourceType == "reprint" && p.SourceID != 0 {
+	} else if p.Kind == database.PrintJobKindReceipt && (p.SourceType == "reprint" || p.SourceType == database.PrintSourceFiscalReceipt) && p.SourceID != 0 {
+		// The ticket with the invoice is another document than the receipt queued
+		// at payment, whose HTML may date from before the authorization. The
+		// fiscal delivery worker makes sure that it is queued once.
 		if err := requirePaidReceiptBill(ctx, tx, p.BusinessID, p.SourceID, false); err != nil {
 			return nil, err
 		}

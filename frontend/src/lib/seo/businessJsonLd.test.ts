@@ -44,6 +44,17 @@ describe("buildBusinessJsonLd", () => {
     expect(ld.image).toBe("https://cdn.example/banner.jpg");
   });
 
+  it("gives uploaded images the site's origin", () => {
+    const image = (over: object) =>
+      buildBusinessJsonLd({ ...business, ...over }, "test-biz", "https://pos.example.com").image;
+    expect(image({ logo: "/media/businesses/1/logo.png" })).toBe(
+      "https://pos.example.com/media/businesses/1/logo.png",
+    );
+    expect(image({ banner_images: JSON.stringify(["/media/businesses/1/b.png"]) })).toBe(
+      "https://pos.example.com/media/businesses/1/b.png",
+    );
+  });
+
   it("self-canonicalizes Restaurant url on localized storefronts (#864)", () => {
     const ld = buildBusinessJsonLd(
       business,

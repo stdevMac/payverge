@@ -184,7 +184,7 @@ export function PostCard({
         : whyExplain.rows.slice(0, WHY_COLLAPSED_ROWS)
       : [];
   const currency =
-    business.display_currency || business.default_currency || "USD";
+    business.default_currency || business.display_currency || "USD";
   const intlLocale = intlLocaleFor(business.default_language || "en");
   const logoUrl = brandLogoUrl(business);
   const templateStyle = defaultTemplateForPlay(suggestion.play);
@@ -431,7 +431,7 @@ export function PostCard({
           <button
             type="button"
             aria-label={t("card.dismiss")}
-            className={`${btnGhostIcon} opacity-0 transition-opacity group-hover:opacity-100`}
+            className={`${btnGhostIcon} opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`}
             onClick={() => onDismiss(suggestion)}
           >
             <X className="h-4 w-4" />

@@ -263,6 +263,15 @@ func (h *RBACHandlers) ChangeStaffRole(c *gin.Context) {
 			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot assign a role at or above your own")
 			return
 		}
+		targetDenies, err := h.rbacService.ListPermissionDenies(uint(staffID))
+		if err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to load permission denies")
+			return
+		}
+		if !server.ActorMayAssignRole(c, newRole, targetDenies) {
+			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeStaffRoleExceedsAccess, "This role includes permissions you do not have")
+			return
+		}
 	}
 
 	// Get the user making the change
@@ -308,6 +317,10 @@ func (h *RBACHandlers) GrantCustomPermission(c *gin.Context) {
 		server.RespondBindError(c, err)
 		return
 	}
+	if !server.IsKnownPermission(request.Permission) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unknown permission")
+		return
+	}
 
 	// Allowlist: a staff actor cannot grant a permission outside their own
 	// role's perm set. This blocks future owner-only perms (e.g. a
@@ -329,6 +342,12 @@ func (h *RBACHandlers) GrantCustomPermission(c *gin.Context) {
 		}
 		if !grantable {
 			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot grant a permission outside your own role's perm set")
+			return
+		}
+		// The owner may have denied the actor one of their role defaults; they
+		// must not reach it through someone else's account.
+		if !server.ActorHoldsPermission(c, request.Permission) {
+			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot grant a permission you do not have")
 			return
 		}
 	}
@@ -419,6 +438,10 @@ func (h *RBACHandlers) DenyPermission(c *gin.Context) {
 		server.RespondBindError(c, err)
 		return
 	}
+	if !server.IsKnownPermission(request.Permission) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unknown permission")
+		return
+	}
 
 	// Staff actors cannot deny permissions outside their own role set (mirrors grant allowlist).
 	// Owners (no staff_role) skip the check.
@@ -468,6 +491,10 @@ func (h *RBACHandlers) RemovePermissionDeny(c *gin.Context) {
 		}
 	}
 	if !actorMayTouchPermission(c, request.Permission, "lift") {
+		return
+	}
+	if !server.ActorHoldsPermission(c, request.Permission) {
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot lift a permission you do not have")
 		return
 	}
 

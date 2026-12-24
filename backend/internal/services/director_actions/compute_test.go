@@ -516,3 +516,72 @@ func TestComputePriceChange_UsesBusinessCurrencySymbol(t *testing.T) {
 		t.Fatalf("default summary should keep $ for USD, got: %q", prevUSD.Summary)
 	}
 }
+
+func priceMenu(prices map[string]float64, order ...string) []database.MenuCategory {
+	cat := database.MenuCategory{ID: "cat-1", Name: "Mains"}
+	for _, name := range order {
+		cat.Items = append(cat.Items, database.MenuItem{ID: name, Name: name, Price: prices[name]})
+	}
+	return []database.MenuCategory{cat}
+}
+
+// Prices in a currency without cents must stay whole, or guests cannot pay them.
+func TestComputePriceChange_WholeUnitCurrency(t *testing.T) {
+	menu := priceMenu(map[string]float64{"Ramen": 950, "Candy": 5}, "Ramen", "Candy")
+	got, prev, warnings, _, err := ComputePriceChange(menu,
+		PriceChangeParams{Scope: "all", Mode: "percent", Value: 5, Direction: "up", WholeUnits: true}, "JPY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Items[0].Price != 998 || got[0].Items[1].Price != 5 {
+		t.Fatalf("want 998 and 5, got %v and %v", got[0].Items[0].Price, got[0].Items[1].Price)
+	}
+	if prev.AffectedCount != 1 || len(warnings) != 1 || !strings.Contains(warnings[0], "Candy") {
+		t.Fatalf("the unchanged item must be left out and named: %d %v", prev.AffectedCount, warnings)
+	}
+
+	got, _, _, _, err = ComputePriceChange(menu,
+		PriceChangeParams{Scope: "item:Ramen", Mode: "flat", Value: 10.4, Direction: "up", WholeUnits: true}, "JPY")
+	if err != nil || got[0].Items[0].Price != 960 {
+		t.Fatalf("flat: want 960, got %v err %v", got, err)
+	}
+	// Rounding must not make a priced item free.
+	got, _, warnings, _, err = ComputePriceChange(priceMenu(map[string]float64{"Ramen": 950, "Bag": 1}, "Ramen", "Bag"),
+		PriceChangeParams{Scope: "all", Mode: "percent", Value: 60, Direction: "down", WholeUnits: true}, "JPY")
+	if err != nil || got[0].Items[1].Price != 1 || len(warnings) != 1 {
+		t.Fatalf("want the bag kept at 1 with a warning, got %v %v %v", got, warnings, err)
+	}
+	if _, _, _, _, err = ComputePriceChange(menu,
+		PriceChangeParams{Scope: "item:Candy", Mode: "percent", Value: 5, Direction: "up", WholeUnits: true}, "JPY"); err == nil {
+		t.Fatal("a change that rounds away must be an error, not an empty proposal")
+	}
+}
+
+func TestComputePriceChange_FreeItemsAreLeftOut(t *testing.T) {
+	menu := priceMenu(map[string]float64{"Tap water": 0, "Soup": 8}, "Tap water", "Soup")
+	for _, mode := range []string{"percent", "flat"} {
+		for _, scope := range []string{"all", "category:cat-1"} {
+			got, prev, warnings, reconfirm, err := ComputePriceChange(menu,
+				PriceChangeParams{Scope: scope, Mode: mode, Value: 1, Direction: "up"})
+			if err != nil {
+				t.Fatalf("%s %s: %v", mode, scope, err)
+			}
+			if got[0].Items[0].Price != 0 || got[0].Items[1].Price <= 8 {
+				t.Fatalf("%s %s: got %v", mode, scope, got[0].Items)
+			}
+			if prev.AffectedCount != 1 || reconfirm || len(warnings) != 1 || !strings.Contains(warnings[0], "Tap water") {
+				t.Fatalf("%s %s: count %d reconfirm %v warnings %v", mode, scope, prev.AffectedCount, reconfirm, warnings)
+			}
+		}
+	}
+	if _, _, _, _, err := ComputePriceChange(menu,
+		PriceChangeParams{Scope: "all", Mode: "flat", Value: 9, Direction: "down"}); err == nil {
+		t.Fatal("a priced item must still not drop to 0 or below")
+	}
+	// Pricing one free item by name is a deliberate request.
+	got, _, _, reconfirm, err := ComputePriceChange(menu,
+		PriceChangeParams{Scope: "item:Tap water", Mode: "flat", Value: 2, Direction: "up"})
+	if err != nil || got[0].Items[0].Price != 2 || !reconfirm {
+		t.Fatalf("got %v reconfirm %v err %v", got, reconfirm, err)
+	}
+}

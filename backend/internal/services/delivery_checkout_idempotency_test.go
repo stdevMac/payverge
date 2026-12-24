@@ -102,3 +102,36 @@ func BenchmarkGuestDeliveryCheckoutReplayLookup(b *testing.B) {
 		}
 	}
 }
+
+// Deliveries only knew the dishes switched off by hand, so they were taken for
+// dishes without stock that no order for a table could contain.
+func TestGuestDelivery_RefusesWhatTheStockDoesNotCover(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{}))
+	service := NewDeliveryService(db, nil)
+	business := setupTipValidationBusiness(t, db, "delivery-stock", 12)
+	req := tipCheckoutRequest(0)
+	name := req.Items[0].MenuItemName
+	req.Items[0].Quantity = 2
+
+	stock := database.InventoryItem{BusinessID: business.ID, Name: "Base", Unit: "unit", CurrentQuantity: 1, IsActive: true}
+	require.NoError(t, db.Create(&stock).Error)
+	require.NoError(t, db.Create(&database.InventorySettings{
+		BusinessID: business.ID, InventoryEnabled: true, AvailabilitySyncMode: database.InventoryAvailabilityModeHardBlock,
+	}).Error)
+	require.NoError(t, db.Create(&database.InventoryRecipe{
+		BusinessID: business.ID, MenuItemID: req.Items[0].MenuItemID, MenuItemName: name, InventoryItemID: stock.ID, QuantityRequired: 1,
+	}).Error)
+
+	_, err := service.GuestDeliveryCheckout(business.ID, req)
+	require.ErrorIs(t, err, ErrDeliveryValidation)
+	require.ErrorContains(t, err, "not enough of menu item")
+
+	require.NoError(t, db.Model(&stock).Update("current_quantity", 0).Error)
+	_, err = service.GuestDeliveryCheckout(business.ID, req)
+	require.ErrorContains(t, err, "is currently unavailable")
+
+	require.NoError(t, db.Model(&stock).Update("current_quantity", 2).Error)
+	_, err = service.GuestDeliveryCheckout(business.ID, req)
+	require.NoError(t, err)
+}

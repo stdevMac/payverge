@@ -70,7 +70,8 @@
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cierra o cancela los pedidos abiertos antes de anular.",
       "refundFailed": "No se pudo reembolsar el pago",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Inténtalo de nuevo en unos minutos.",
-      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor."
+      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor.",
+      "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Pulsa el mismo botón otra vez sin cambiar nada: no se hará dos veces."
     },
     "audit": {
       "title": "Anulaciones y reembolsos",
@@ -85,7 +86,11 @@
         "title": "No se pudieron cargar las anulaciones y reembolsos",
         "message": "Pueden faltar aquí acciones anteriores de esta cuenta. Intenta de nuevo.",
         "retry": "Reintentar"
-      }
+      },
+      "request": "Reembolso solicitado",
+      "approve": "Reembolso aprobado",
+      "reject": "Reembolso rechazado",
+      "submit": "Hash de reembolso enviado"
     },
     "voidModal": {
       "title": "Anular cuenta n.º {billNumber}",
@@ -118,7 +123,8 @@
       "guest": "Cliente en caja",
       "awaitingStaff": "Esperando personal",
       "requestedAt": "Solicitado {time}",
-      "expired": "Vencida — no se puede confirmar"
+      "expired": "Vencida — no se puede confirmar",
+      "includesTip": "Incluye {tip} de propina"
     },
     "ledger": {
       "title": "Pagos registrados",
@@ -156,9 +162,9 @@
       "drawerOpened": "Caja abierta"
     },
     "errors": {
-      "amountInvalid": "Ingresa un monto válido mayor que cero.",
+      "amountInvalid": "Ingresa un monto mayor que cero. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "amountTooHigh": "El monto supera el saldo pendiente.",
-      "tipInvalid": "Ingresa una propina válida.",
+      "tipInvalid": "Ingresa una propina válida. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "failed": "No se pudo registrar el pago. Intenta de nuevo o consulta al gerente.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intenta de nuevo o consulta al gerente.",
       "cashSessionRequired": "Abre una sesión de caja registradora antes de registrar efectivo.",
@@ -344,7 +350,8 @@
     "partial": "Parcial",
     "paid": "Pagada",
     "closed": "Cerrada",
-    "voided": "Anulada"
+    "voided": "Anulada",
+    "abandoned": "Abandonada"
   },
   "bills": {
     "awaitingConfirmation": "Pendiente de confirmación",
@@ -483,7 +490,15 @@
       "orderApprovedDescription": "{count} artículo(s) pasaron a la cuenta en vivo.",
       "orderApprovedAlreadyBilledDescription": "Los artículos ya estaban en la cuenta; la aprobación los envió a cocina.",
       "orderCancelled": "Pedido #{orderNumber} cancelado",
-      "orderCancelledDescription": "El pedido se marcó como cancelado."
+      "orderCancelledDescription": "El pedido se marcó como cancelado.",
+      "paymentRefunded": "Pago reembolsado",
+      "paymentRefundedDescription": "Se reembolsaron {amount} ({method}).",
+      "billVoided": "Cuenta anulada",
+      "billVoidedCleared": "La mesa se liberó en la vista en vivo.",
+      "billVoidedMerged": "Se unió a otra mesa en la vista en vivo.",
+      "billAbandoned": "Cuenta cerrada sin pago",
+      "billAbandonedDescription": "La cuenta se cerró sin recibir un pago.",
+      "unknown": "Actividad de la cuenta"
     }
   },
   "splitSummary": {
@@ -557,7 +572,6 @@
     "title": "Reembolso crypto en cadena",
     "subtitle": "No custodial: firmás con la billetera de settlement. Solo las transferencias confirmadas en cadena se marcan como reembolsadas.",
     "manualSupportRequired": "No hay destino de reembolso verificado para este pago. El reembolso requiere soporte manual — no inventes una dirección.",
-    "mainnetOffNotice": "La firma desde la app en mainnet está desactivada en este servidor. Envía los USDC desde tu billetera de cobro y pega aquí el hash de la transacción. Para activar la firma desde la app, el administrador del servidor define CRYPTO_REFUND_MAINNET_ENABLED.",
     "irreversibleNotice": "Enviar un hash de transacción es irreversible una vez que la cadena confirma. Verifica el monto y el destino.",
     "labels": {
       "destination": "Destino verificado",
@@ -583,7 +597,10 @@
       "approve": "Aprobar",
       "reject": "Rechazar",
       "submitTx": "Enviar hash de transacción",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "cancel": "Cancelar reembolso",
+      "confirmCancel": "Sí, cancelarlo",
+      "keep": "Mantener reembolso"
     },
     "pin": {
       "requestTitle": "Confirmar solicitud de reembolso crypto",
@@ -593,13 +610,16 @@
       "rejectTitle": "Rechazar reembolso crypto",
       "rejectDescription": "Rechazar esta solicitud (el ledger no cambia)",
       "submitTitle": "Enviar transacción de reembolso",
-      "submitDescription": "Vincular el hash de la transferencia en cadena para verificación"
+      "submitDescription": "Vincular el hash de la transferencia en cadena para verificación",
+      "cancelTitle": "Cancelar reembolso crypto",
+      "cancelDescription": "Cancelar este reembolso aprobado (no se enviaron USDC)"
     },
     "toasts": {
       "requested": "Reembolso crypto solicitado — pendiente de aprobación",
       "approved": "Reembolso crypto aprobado — envía un hash de transacción",
       "rejected": "Reembolso crypto rechazado — ledger sin cambios",
-      "submitted": "Transacción enviada — esperando confirmación en cadena (aún no reembolsado)"
+      "submitted": "Transacción enviada — esperando confirmación en cadena (aún no reembolsado)",
+      "cancelled": "Reembolso crypto cancelado"
     },
     "errors": {
       "loadFailed": "No se pudo cargar el estado del reembolso crypto",
@@ -624,7 +644,8 @@
       "rejected": "Rechazado",
       "cancelled": "Cancelado"
     },
-    "mainnetOffDisabled": "Firma instantánea en mainnet desactivada"
+    "cancelConfirm": "Cancela solo si no se enviaron USDC. Si ya los enviaste, envía el hash de la transacción: un reembolso cancelado no se puede vincular a una transferencia.",
+    "cancelReason": "Cancelado antes de enviar USDC"
   },
   "copyBillNumber": "Copiar número de cuenta para soporte",
   "copiedBillNumber": "Copiado",

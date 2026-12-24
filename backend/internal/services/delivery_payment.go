@@ -15,18 +15,34 @@ import (
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
-// HandleDeliveryBillPaid advances a prepay delivery when its bill is paid:
-// confirmed → preparing, kitchen starts (order approved), expiry cleared.
+// HandleDeliveryBillPaid advances every prepay delivery of a bill that is paid
+// (a merged table check can hold several): confirmed → preparing, kitchen
+// starts (order approved), expiry cleared.
 // Safe to call for any bill — silently no-ops when the bill has no delivery
 // awaiting payment. The expiry sweep re-checks paid state inside its own
 // transaction, so whichever of pay/expire commits first wins (spec §3.1).
 func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
+	var deliveryIDs []uint
+	if err := s.db.Model(&database.DeliveryOrder{}).Where("bill_id = ?", billID).
+		Order("id ASC").Pluck("id", &deliveryIDs).Error; err != nil {
+		return err
+	}
+	// One that fails must not hold back the others.
+	var errs []error
+	for _, deliveryID := range deliveryIDs {
+		if err := s.handlePaidDelivery(deliveryID); err != nil {
+			errs = append(errs, fmt.Errorf("delivery %d: %w", deliveryID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 	var delivery database.DeliveryOrder
 	var refundReviewBill *database.Bill
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("bill_id = ?", billID).
-			First(&delivery).Error; err != nil {
+			First(&delivery, deliveryID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errDeliveryPaymentNoop
 			}
@@ -39,11 +55,13 @@ func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
 		// settlement, not refund review.
 		if delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed {
 			var bill database.Bill
-			if err := tx.Select("id", "bill_number", "business_id", "status", "paid_amount", "total_amount").
+			if err := tx.Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
 				First(&bill, delivery.BillID).Error; err != nil {
 				return err
 			}
-			if bill.PaidAmount > 0 {
+			// A table's check no longer charges the delivery, so paying it is
+			// normal unless more came in than it asks for.
+			if bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount) {
 				refundReviewBill = &bill
 			}
 			return errDeliveryPaymentNoop
@@ -233,6 +251,9 @@ func (s *DeliveryService) ExpireUnpaidDeliveries() error {
 				}
 				continue
 			}
+			if errors.Is(err, errExpiryAwaitsTransfer) {
+				continue // a later run decides, once the quote can no longer settle
+			}
 			log.Printf("delivery expiry: cancel failed (delivery=%d): %v", candidate.ID, err)
 			continue
 		}
@@ -279,5 +300,5 @@ func (s *DeliveryService) notifyDeliveryPaymentReceived(delivery *database.Deliv
 	}
 	locale := guestNotificationLocale(delivery, business)
 	title, body := localizedPaymentReceivedMessage(delivery.DeliveryNumber, locale)
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }

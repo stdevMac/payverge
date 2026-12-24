@@ -3,9 +3,11 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/accounting"
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
 
 	"github.com/gin-gonic/gin"
@@ -15,7 +17,7 @@ import (
 // Money fields are dollars on the wire (cents/100).
 //
 // Currency names the unit those dollars are in (#900). It is the venue's
-// resolved display/default currency — bills have no currency column of their
+// default currency — bills have no currency column of their
 // own (Bill.Currency is gorm:"-") — but the row must carry it rather than let
 // the client borrow one from a different endpoint's response: the Outstanding
 // tab formats these amounts with summary.currency, which defaults to USD, so a
@@ -125,8 +127,9 @@ func (h *AccountingHandler) GetUnpaidBills(c *gin.Context) {
 	}
 
 	// The venue currency comes off the business row loadBusiness already
-	// fetched — naming the unit costs no extra query (#900).
-	currency := business.ResolvedCurrency()
+	// fetched — naming the unit costs no extra query (#900). Bills are priced in
+	// the default currency; display_currency is only what guests are shown.
+	currency := strings.ToUpper(database.BusinessBillingCurrency(business))
 
 	now := time.Now().UTC()
 	out := make([]UnpaidBillRow, 0, len(rows))

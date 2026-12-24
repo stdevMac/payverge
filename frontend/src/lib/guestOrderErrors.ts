@@ -42,7 +42,8 @@ type GuestBlockedItemReason =
   | "inventory_out"
   | "inventory_warning"
   | "business_closed"
-  | "ordering_disabled";
+  | "ordering_disabled"
+  | "insufficient_stock";
 
 interface GuestBlockedItem {
   menuItemId: string;
@@ -55,6 +56,7 @@ const BLOCKED_ITEM_REASONS = new Set<GuestBlockedItemReason>([
   "inventory_warning",
   "business_closed",
   "ordering_disabled",
+  "insufficient_stock",
 ]);
 
 function getBlockedItems(err: unknown): GuestBlockedItem[] | undefined {
@@ -165,6 +167,9 @@ export function presentGuestOrderError(
       }
       if (reasons.has("ordering_disabled")) {
         return { ...base, messageKey: "menu.orderingDisabled" };
+      }
+      if (reasons.has("insufficient_stock")) {
+        return { ...base, messageKey: "menu.orderErrorInsufficientStock" };
       }
       return {
         ...base,

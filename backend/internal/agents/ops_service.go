@@ -75,6 +75,7 @@ type OpsAskRequest struct {
 	ClientRequestID string // durable claim/ledger key for retry idempotency
 	Env             ToolEnv
 	Access          OpsAccessSnapshot
+	Viewer          database.OpsAssistantViewer // who asks; decides which threads exist for them
 }
 
 type OpsAskResult struct {
@@ -165,16 +166,16 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 			if claim == nil || claim.AssistantMessageID == nil || s.db == nil || claim.ThreadID == nil {
 				return nil, fmt.Errorf("ops replay response unavailable")
 			}
+			thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *claim.ThreadID, req.Viewer)
+			if err != nil || thread == nil {
+				return nil, fmt.Errorf("ops replay thread unavailable")
+			}
 			var asst database.OpsAssistantMessage
 			if err := s.db.GetGorm().Where(
 				"id = ? AND business_id = ? AND thread_id = ? AND role = ?",
 				*claim.AssistantMessageID, req.BusinessID, *claim.ThreadID, database.OpsAssistantRoleAssistant,
 			).First(&asst).Error; err != nil {
 				return nil, fmt.Errorf("ops replay response unavailable: %w", err)
-			}
-			thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *claim.ThreadID)
-			if err != nil || thread == nil {
-				return nil, fmt.Errorf("ops replay thread unavailable")
 			}
 			legacy, v2, ok := RestoreOpsResponse(asst.ID, req.BusinessID, asst.Content, asst.StructuredResponse)
 			if !ok {
@@ -204,6 +205,16 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 					logger.Logger.Warnf("ops assistant: release claim %d: %v", claim.ID, ferr)
 				}
 			}()
+		}
+	}
+
+	// A thread the viewer cannot open is the same as a missing one: nothing of it
+	// may reach this answer, and resolveThread starts a new one.
+	if req.ThreadID != nil && s.db != nil {
+		if _, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID, req.Viewer); errors.Is(err, gorm.ErrRecordNotFound) {
+			req.ThreadID = nil
+		} else if err != nil {
+			return nil, err
 		}
 	}
 
@@ -324,8 +335,20 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	// Once a support request went out, a failure must not fail the request: a
 	// retry would run the whole ask again and send a second one.
 	supportSent := loopRes != nil && s.supportRequestSent(loopRes.ToolEvidence)
+	// The model is down, but the catalog can still answer a support question.
+	var fallbackMatches []ops_guides.GuideMatch
 	if err != nil && !supportSent {
-		return nil, err
+		matches := deterministicOpsGuideMatches(msg, locale, req.ActiveTab)
+		// After a cancelled ask, a retry must still run the request.
+		if ctx.Err() != nil || !s.shouldRunSupportRequest(req, msg, matches) {
+			return nil, err
+		}
+		fallbackMatches = matches[:min(len(matches), maxOpsIntents)]
+		if loopRes == nil {
+			loopRes = &LoopResult{}
+		}
+		loopRes.Model = "deterministic-guide"
+		loopRes.ToolEvidence = append(loopRes.ToolEvidence, s.opsReadOnlyEvidence(ctx, req, locale, thread.ID, fallbackMatches)...)
 	}
 	finalize := func(model StructuredResponse, matches []ops_guides.GuideMatch) (assistantcontract.Response, StructuredResponse, assistantFinalizerValidation, error) {
 		return finalizeOpsGuidanceWithValidation(OpsFinalizeInput{
@@ -337,15 +360,32 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	var resp StructuredResponse
 	var validation assistantFinalizerValidation
 	finalizeErr := err
-	if err == nil {
-		v2, resp, validation, finalizeErr = finalize(
-			NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg),
-			ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab),
-		)
-	}
-	if finalizeErr != nil && supportSent {
-		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, finalizeErr)
+	switch {
+	case len(fallbackMatches) > 0:
+		logger.Logger.Warnf("ops assistant: support request not sent, answered from the catalog (business %d): %v", req.BusinessID, err)
+		v2, resp, validation, finalizeErr = finalize(StructuredResponse{}, fallbackMatches)
+		if finalizeErr == nil {
+			notice := supportRequestFailedNotice(locale) + "\n\n"
+			v2.Answer.Content = notice + v2.Answer.Content
+			resp.Answer = notice + resp.Answer
+		}
+	case supportSent && err != nil:
+		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, err)
+		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentPartialAnswer(locale)}, nil)
+	case supportSent:
+		// Fixed text: the claim filter would replace the model's "I created
+		// your request" and the user would send it again.
 		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentAnswer(locale)}, nil)
+		v2.Status = assistantcontract.StatusComplete
+	default:
+		model := NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg)
+		matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
+		if s.shouldRunSupportRequest(req, msg, matches) && len(matches) == 1 {
+			if answer := unsentSupportAnswer(model.Answer, locale); answer != "" {
+				model, matches = StructuredResponse{Answer: answer}, nil
+			}
+		}
+		v2, resp, validation, finalizeErr = finalize(model, matches)
 	}
 	if finalizeErr != nil {
 		event.SchemaOutcome = "dropped"
@@ -371,25 +411,30 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	}, nil
 }
 
-func (s *OpsAssistantService) ListMessages(businessID, threadID uint) ([]database.OpsAssistantMessage, error) {
+// ListMessages returns gorm.ErrRecordNotFound for a thread that is missing or
+// that the viewer cannot open.
+func (s *OpsAssistantService) ListMessages(businessID, threadID uint, viewer database.OpsAssistantViewer) ([]database.OpsAssistantMessage, error) {
+	if _, err := database.GetOpsAssistantThreadByID(businessID, threadID, viewer); err != nil {
+		return nil, err
+	}
 	return database.ListOpsAssistantMessages(businessID, threadID, 100)
 }
 
 func (s *OpsAssistantService) resolveThread(req OpsAskRequest, businessName string) (*database.OpsAssistantThread, error) {
 	if req.ThreadID != nil && *req.ThreadID > 0 {
-		thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID)
+		thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID, req.Viewer)
 		if err == nil {
 			return thread, nil
 		}
 		// The retention janitor deletes threads with no message for N days, and
 		// the widget keeps the last thread id in localStorage. A missing (or
-		// other-tenant) thread starts a fresh one instead of failing every ask.
+		// other person's) thread starts a fresh one instead of failing every ask.
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
 	}
 	title := truncateTitle(req.Message, businessName)
-	return database.CreateOpsAssistantThread(req.BusinessID, title, req.Locale)
+	return database.CreateOpsAssistantThread(req.BusinessID, req.Viewer, title, req.Locale)
 }
 
 // retriedUserMessage returns the user row a failed attempt of the same request
@@ -423,7 +468,82 @@ func (s *OpsAssistantService) supportRequestSent(evidence []ToolEvidence) bool {
 	return false
 }
 
+// shouldRunSupportRequest reports whether the user asks for support and may
+// send a request. The static card cannot send one, so these messages go to the
+// agent loop, which has the support tool. The card stays for users without
+// assistant:write and for its own "How do I contact support?" question.
+func (s *OpsAssistantService) shouldRunSupportRequest(req OpsAskRequest, msg string, matches []ops_guides.GuideMatch) bool {
+	if s.ai == nil || !req.Env.CanWrite {
+		return false
+	}
+	for _, match := range matches {
+		if match.Guide.ID == supportContactGuideID {
+			return !strings.EqualFold(strings.TrimSpace(msg), strings.TrimSpace(match.Guide.FollowUpPrompt))
+		}
+	}
+	return false
+}
+
+const supportContactGuideID = "support-contact"
+
+// opsSupportSentClaim matches prose saying a request went out.
+var opsSupportSentClaim = regexp.MustCompile(`(?i)(?:^|\PL)(?:(?:i|we|has|have|was|been|is|i've|we've)\s+(?:now\s+|just\s+|already\s+|been\s+)*(?:sent|created|filed|escalated|forwarded|submitted|notified)|(?:he|ha|hemos|fue|sido|está)\s+(?:enviad[oa]|cread[oa]|escalad[oa]|registrad[oa]|notificado)|envié|envió|enviamos|mandé|creé|creó|escalé|escaló|registré|registró)(?:$|\PL)`)
+
+// opsQuestion matches one question, without the sentence before it.
+var opsQuestion = regexp.MustCompile(`¿[^?\n]*\?|(?:[^.!?¿\n]|[.!][^\s¿])*\?`)
+
+// unsentSupportAnswer builds the answer of a support turn that sent nothing. It
+// keeps only the model's questions, such as "What is wrong?", because the rest
+// could say in any wording that a request went out, and always adds that none
+// did. Without a usable question it returns "" and the support card is shown.
+func unsentSupportAnswer(modelAnswer, locale string) string {
+	var questions []string
+	for _, question := range opsQuestion.FindAllString(modelAnswer, -1) {
+		question = sanitizeUnknownOpsModelAnswer(question)
+		if utf8.RuneCountInString(question) > 1 && !opsSupportSentClaim.MatchString(question) && safeOpsStateSummary(question) {
+			questions = append(questions, question)
+		}
+	}
+	if len(questions) == 0 {
+		return ""
+	}
+	return strings.Join(questions, " ") + " " + supportRequestNotSentNotice(locale)
+}
+
+func supportRequestNotSentNotice(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Todavía no se envió ninguna solicitud. Escribí qué pasa y la palabra soporte en un solo mensaje."
+	case "es":
+		return "Todavía no se ha enviado ninguna solicitud. Escribe qué pasa y la palabra soporte en un solo mensaje."
+	default:
+		return "No request has been sent yet. Write what is wrong and the word support in one message."
+	}
+}
+
+func supportRequestFailedNotice(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "No pude enviar tu solicitud de soporte en este momento, así que no se envió nada. Probá de nuevo en unos minutos."
+	case "es":
+		return "No he podido enviar tu solicitud de soporte en este momento, así que no se ha enviado nada. Prueba de nuevo en unos minutos."
+	default:
+		return "I could not send your support request just now, so nothing was sent. Try again in a few minutes."
+	}
+}
+
 func supportRequestSentAnswer(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Tu solicitud de soporte ya se envió. El equipo de Payverge la va a revisar."
+	case "es":
+		return "Tu solicitud de soporte ya se ha enviado. El equipo de Payverge la revisará."
+	default:
+		return "Your support request was sent. The Payverge team will review it."
+	}
+}
+
+func supportRequestSentPartialAnswer(locale string) string {
 	switch canonicalOpsLocale(locale) {
 	case "es-AR":
 		return "Tu solicitud de soporte ya se envió, no hace falta que la mandes de nuevo. No pude completar el resto de la respuesta."
@@ -509,13 +629,11 @@ func (s *OpsAssistantService) tryDeterministicGuidance(ctx context.Context, req 
 	if s.db == nil {
 		return nil, false
 	}
-	matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
+	matches := deterministicOpsGuideMatches(msg, locale, req.ActiveTab)
 	if len(matches) == 0 {
-		if best, found := deterministicOpsGuideMatch(defaultOpsGuideCatalog, msg, locale, req.ActiveTab); found {
-			matches = []ops_guides.GuideMatch{best}
-		}
+		return nil, false
 	}
-	if len(matches) == 0 {
+	if s.shouldRunSupportRequest(req, msg, matches) {
 		return nil, false
 	}
 	if len(matches) > maxOpsIntents {
@@ -558,6 +676,17 @@ func (s *OpsAssistantService) tryDeterministicGuidance(ctx context.Context, req 
 		Usage:      Usage{Model: "deterministic-guide"},
 		validation: validation,
 	}, true
+}
+
+// deterministicOpsGuideMatches returns the guides that answer msg without a model.
+func deterministicOpsGuideMatches(msg, locale, activeTab string) []ops_guides.GuideMatch {
+	matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, activeTab)
+	if len(matches) == 0 {
+		if best, found := deterministicOpsGuideMatch(defaultOpsGuideCatalog, msg, locale, activeTab); found {
+			matches = []ops_guides.GuideMatch{best}
+		}
+	}
+	return matches
 }
 
 func deterministicOpsGuideMatch(catalog *ops_guides.Catalog, message, locale, activeTab string) (ops_guides.GuideMatch, bool) {
@@ -729,8 +858,8 @@ func opsResponseID(threadID, userMessageID uint) string {
 
 // finalizeOpsGuidanceWithValidation is the single service boundary for trusted
 // V2 output. Known guide requests use the catalog finalizer. Unknown requests
-// retain only bounded, non-executing model prose and never model-owned actions
-// or sources.
+// retain only bounded, non-executing model prose (answer and steps) and never
+// model-owned actions or sources.
 func finalizeOpsGuidanceWithValidation(in OpsFinalizeInput) (assistantcontract.Response, StructuredResponse, assistantFinalizerValidation, error) {
 	var response assistantcontract.Response
 	validation := assistantFinalizerValidation{}
@@ -740,10 +869,13 @@ func finalizeOpsGuidanceWithValidation(in OpsFinalizeInput) (assistantcontract.R
 	} else {
 		validation.ActionsDropped = modelHasActionCandidates(in.Model)
 		answer := sanitizeUnknownOpsModelAnswer(in.Model.Answer)
+		steps := unknownOpsModelSteps(in.Model.Steps)
 		if answer == "" || utf8.RuneCountInString(answer) > 12000 || !safeOpsStateSummary(answer) {
 			answer = unknownOpsGuidanceAnswer(in.Locale)
+			steps = []string{}
 		}
 		response = assistantcontract.NewResponse(in.ResponseID, answer)
+		response.Steps = steps
 		response.Answer.Format = assistantcontract.FormatPlainText
 		response.Status = assistantcontract.StatusDegraded
 		if state := in.Workflow; state != nil && strings.TrimSpace(state.ID) != "" && state.StepTotal > 0 && state.StepIndex >= 0 && state.StepIndex < state.StepTotal {
@@ -774,6 +906,28 @@ func sanitizeUnknownOpsModelAnswer(answer string) string {
 		return ""
 	}
 	return answer
+}
+
+// The prompt asks for at most 5 one-line steps; the contract allows 1000 runes.
+const (
+	maxUnknownOpsModelSteps     = 5
+	maxUnknownOpsModelStepRunes = 1000
+)
+
+// unknownOpsModelSteps keeps the model's steps that pass the same checks as its
+// answer. The prompt puts the instructions there, not in the answer.
+func unknownOpsModelSteps(steps []string) []string {
+	kept := make([]string, 0, maxUnknownOpsModelSteps)
+	for _, step := range steps {
+		step = sanitizeUnknownOpsModelAnswer(step)
+		if step == "" || utf8.RuneCountInString(step) > maxUnknownOpsModelStepRunes || !safeOpsStateSummary(step) {
+			continue
+		}
+		if kept = append(kept, step); len(kept) == maxUnknownOpsModelSteps {
+			break
+		}
+	}
+	return kept
 }
 
 func unknownOpsGuidanceAnswer(locale string) string {

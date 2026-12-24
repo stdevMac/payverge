@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,16 +11,42 @@ import (
 
 // OpsAssistantThread stores operator help conversations.
 type OpsAssistantThread struct {
-	ID            uint      `gorm:"primaryKey" json:"id"`
-	BusinessID    uint      `gorm:"index;not null" json:"business_id"`
-	Title         string    `gorm:"size:200" json:"title"`
-	Locale        string    `gorm:"size:16" json:"locale"`
-	LastMessageAt time.Time `json:"last_message_at"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID         uint   `gorm:"primaryKey" json:"id"`
+	BusinessID uint   `gorm:"index;not null" json:"business_id"`
+	Title      string `gorm:"size:200" json:"title"`
+	Locale     string `gorm:"size:16" json:"locale"`
+	// Who started the conversation. Both are nil for threads from before these
+	// columns existed: only the owner can open those.
+	CreatedByUserID  *uint     `json:"-"`
+	CreatedByStaffID *uint     `json:"-"`
+	LastMessageAt    time.Time `json:"last_message_at"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 func (OpsAssistantThread) TableName() string { return "ops_assistant_threads" }
+
+// OpsAssistantViewer is the person asking. A thread is open to the person who
+// started it and to the venue's owner; for anyone else it does not exist.
+type OpsAssistantViewer struct {
+	UserID  *uint
+	StaffID *uint
+	Owner   bool
+}
+
+func (v OpsAssistantViewer) threads(db *gorm.DB) *gorm.DB {
+	db = db.Model(&OpsAssistantThread{})
+	switch {
+	case v.Owner:
+		return db
+	case v.StaffID != nil:
+		return db.Where("created_by_staff_id = ?", *v.StaffID)
+	case v.UserID != nil:
+		return db.Where("created_by_user_id = ?", *v.UserID)
+	default:
+		return db.Where("1 = 0")
+	}
+}
 
 type OpsAssistantMessageRole string
 
@@ -66,18 +93,20 @@ type OpsAssistantMessage struct {
 func (OpsAssistantMessage) TableName() string { return "ops_assistant_messages" }
 
 // ErrOpsAssistantMessageNotFound is returned when a feedback update matches no
-// row — the message id is unknown or belongs to another business/thread. The
+// row — the message id is unknown, or belongs to another business or to a thread
+// the viewer cannot open. The
 // business_id predicate keeps cross-tenant writes impossible; reporting 0 rows
 // lets the handler answer 404 instead of a misleading 200.
 var ErrOpsAssistantMessageNotFound = errors.New("ops assistant message not found")
 
 // SetOpsAssistantMessageFeedback records operator feedback ("up"/"down") on an
-// assistant message, scoped to the owning business. It returns
-// ErrOpsAssistantMessageNotFound when no row matched (wrong id or another
-// business's message), so the caller never reports success for a no-op update.
-func SetOpsAssistantMessageFeedback(businessID, messageID uint, feedback string) error {
+// assistant message, scoped to the owning business and the viewer's threads. It
+// returns ErrOpsAssistantMessageNotFound when no row matched, so the caller
+// never reports success for a no-op update.
+func SetOpsAssistantMessageFeedback(businessID, messageID uint, viewer OpsAssistantViewer, feedback string) error {
 	res := GetDB().Model(&OpsAssistantMessage{}).
 		Where("id = ? AND business_id = ?", messageID, businessID).
+		Where("thread_id IN (?)", viewer.threads(GetDB()).Select("id").Where("business_id = ?", businessID)).
 		Update("feedback", feedback)
 	if res.Error != nil {
 		return res.Error
@@ -223,13 +252,23 @@ func UpdateEscalationAdmin(id uint, status, notes *string) (*Escalation, error) 
 	return GetEscalationByID(id)
 }
 
+// OpsThreadWasEscalated reports whether this conversation was sent to support.
+func OpsThreadWasEscalated(businessID, threadID uint) (bool, error) {
+	var n int64
+	err := GetDB().Model(&Escalation{}).
+		Where("business_id = ? AND source = ? AND session_ref = ?", businessID, EscalationSourceOps, fmt.Sprintf("thread:%d", threadID)).
+		Limit(1).Count(&n).Error
+	return n > 0, err
+}
+
 // ErrInvalidEscalationStatus is returned when an admin passes an unknown status.
 var ErrInvalidEscalationStatus = errors.New("invalid escalation status")
 
-func CreateOpsAssistantThread(businessID uint, title, locale string) (*OpsAssistantThread, error) {
+func CreateOpsAssistantThread(businessID uint, creator OpsAssistantViewer, title, locale string) (*OpsAssistantThread, error) {
 	now := time.Now()
 	thread := &OpsAssistantThread{
 		BusinessID: businessID, Title: title, Locale: locale,
+		CreatedByUserID: creator.UserID, CreatedByStaffID: creator.StaffID,
 		LastMessageAt: now, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := GetDB().Create(thread).Error; err != nil {
@@ -238,9 +277,11 @@ func CreateOpsAssistantThread(businessID uint, title, locale string) (*OpsAssist
 	return thread, nil
 }
 
-func GetOpsAssistantThreadByID(businessID, threadID uint) (*OpsAssistantThread, error) {
+// GetOpsAssistantThreadByID returns gorm.ErrRecordNotFound both for a missing
+// thread and for one the viewer cannot open.
+func GetOpsAssistantThreadByID(businessID, threadID uint, viewer OpsAssistantViewer) (*OpsAssistantThread, error) {
 	var thread OpsAssistantThread
-	err := GetDB().Where("id = ? AND business_id = ?", threadID, businessID).First(&thread).Error
+	err := viewer.threads(GetDB()).Where("id = ? AND business_id = ?", threadID, businessID).First(&thread).Error
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +316,7 @@ func SaveOpsAssistantMessage(msg *OpsAssistantMessage) error {
 // in chronological (oldest-first) order. Fetching the newest N and then reversing
 // ensures long threads keep their recent context — both the LLM prior-turn feed
 // and the HTTP thread listing want the latest messages, displayed chronologically.
+// It does not check who is asking: call GetOpsAssistantThreadByID first.
 func ListOpsAssistantMessages(businessID, threadID uint, limit int) ([]OpsAssistantMessage, error) {
 	if limit <= 0 {
 		limit = 100

@@ -193,7 +193,7 @@ function ReservationDetailsView() {
                           <span className="text-stone-500">
                             {t("reservationConfirmation.phoneLabel")}:
                           </span>{" "}
-                          {reservation.customer_phone}
+                          <bdi dir="ltr">{reservation.customer_phone}</bdi>
                         </p>
                       ) : null}
                       {reservation.customer_email ? (
@@ -201,7 +201,7 @@ function ReservationDetailsView() {
                           <span className="text-stone-500">
                             {t("reservationConfirmation.emailLabel")}:
                           </span>{" "}
-                          {reservation.customer_email}
+                          <bdi dir="ltr">{reservation.customer_email}</bdi>
                         </p>
                       ) : null}
                       <p>
@@ -257,8 +257,8 @@ function ReservationDetailsView() {
                       {t("reservationConfirmation.restaurantSectionLabel")}
                     </p>
                     <div className="mt-3 space-y-2 text-sm text-stone-700">
-                      {details.business_address ? <p>{details.business_address}</p> : null}
-                      {details.business_phone ? <p>{details.business_phone}</p> : null}
+                      {details.business_address ? <p><bdi>{details.business_address}</bdi></p> : null}
+                      {details.business_phone ? <p><bdi dir="ltr">{details.business_phone}</bdi></p> : null}
                     </div>
                   </div>
                 ) : null}
@@ -294,9 +294,12 @@ function ReservationDetailsView() {
                           : t("reservationConfirmation.onlineCancelWindowClosed", {
                               hours: details.cancellation_deadline_hours ?? 24,
                             })}
-                      {details.business_phone
-                        ? ` ${details.business_phone}`
-                        : ""}
+                      {details.business_phone ? (
+                        <>
+                          {" "}
+                          <bdi dir="ltr">{details.business_phone}</bdi>
+                        </>
+                      ) : null}
                     </p>
                   ) : null}
 

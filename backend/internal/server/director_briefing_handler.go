@@ -10,6 +10,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/reporting"
+	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 	"github.com/stdevmac/payverge/backend/internal/services/labor"
 
@@ -108,12 +109,13 @@ func resolveBusinessLocation(business *database.Business) *time.Location {
 // assembler. foodcost.Analyze is invoked once (via the FoodCost closure) and its
 // result is fed by assembleBriefing to the pulse, the play, and the insights
 // food-cost-high check — see the perf contract.
-func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders {
+func newBriefingProviders(businessID uint, loc *time.Location, serviceDayStartMinute int) briefingProviders {
 	db := database.GetDBWrapper()
-	an := analytics.NewAnalyticsService(db)
+	an := analytics.NewAnalyticsService(db).WithServiceDay(serviceDayStartMinute)
 
 	return briefingProviders{
-		Now: time.Now,
+		Now:                   time.Now,
+		ServiceDayStartMinute: serviceDayStartMinute,
 		FoodCost: func() (foodcost.Report, error) {
 			report, err := foodcost.NewCalculator(db, an).Analyze(businessID, "week", loc)
 			if err != nil {
@@ -143,7 +145,7 @@ func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders
 			return report, err
 		},
 		DailyBuckets: func() ([]analyticsBucket, error) {
-			now := time.Now().In(loc)
+			now := database.ServiceDayStart(time.Now(), loc, serviceDayStartMinute)
 			from := reporting.AddDays(now, -27)
 			series, err := an.GetDailySeries(businessID, from, now)
 			if err != nil || series == nil {
@@ -175,6 +177,13 @@ func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders
 				return 0
 			}
 			return int(n)
+		},
+		OpenTimePassed: func(dayStart, dayEnd, now time.Time) (float64, float64) {
+			day, service, err := services.OpenTimePassed(db.GetGorm(), businessID, dayStart, dayEnd, now)
+			if err != nil {
+				logger.Logger.Errorf("briefing: opening hours failed for business %d: %v", businessID, err)
+			}
+			return day, service
 		},
 		Insights: func(food *foodcost.Report, lab *labor.Report) []proactiveInsight {
 			return buildProactiveInsightsWithReports(businessID, food, lab)
@@ -259,7 +268,7 @@ func GetDirectorBriefing(c *gin.Context) {
 	loc := resolveBusinessLocation(business)
 
 	briefing := getOrBuildBriefing(businessID, func() briefingResponse {
-		return assembleBriefing(businessID, loc, newBriefingProviders(businessID, loc))
+		return assembleBriefing(businessID, loc, newBriefingProviders(businessID, loc, business.ServiceDayStartMinute))
 	})
 
 	c.JSON(http.StatusOK, briefing)

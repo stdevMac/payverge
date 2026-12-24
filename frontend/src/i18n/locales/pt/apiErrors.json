@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Não foi possível iniciar o checkout. Tente novamente.",
   "STRIPE_NOT_CONFIGURED": "Os pagamentos estão temporariamente indisponíveis. Tente novamente em alguns minutos.",
   "CONFLICT": "Esta alteração conflita com o estado atual. Atualize e tente novamente.",
+  "NETWORK_ERROR": "Não foi possível contactar o servidor. Verifique a sua ligação e tente novamente.",
   "SERVER_ERROR": "Algo correu mal do nosso lado. Tente novamente.",
   "GENERIC_ERROR": "Algo correu mal. Tente novamente.",
   "INVITE_EXPIRED": "Este convite expirou. Peça um novo convite.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Esta visita ainda não foi registada. Volte a verificar dentro de momentos.",
   "request_id_required": "Falta um identificador obrigatório neste pedido. Tente novamente.",
   "loyalty_discount_already_applied": "Já existe um desconto de fidelidade nesta conta. Anule-o antes de voltar a resgatar.",
+  "loyalty_bill_being_paid": "Esta conta está sendo paga agora, então ainda não dá para usar pontos. Tente novamente em alguns minutos.",
   "loyalty_undo_not_owner": "Só o cliente que aplicou este desconto de fidelidade o pode anular.",
   "loyalty_not_enabled": "As recompensas de fidelidade não estão disponíveis neste negócio.",
   "loyalty_rate_not_configured": "O resgate de fidelidade ainda não está configurado neste negócio.",
   "loyalty_points_too_small": "Não há pontos suficientes para aplicar um desconto.",
-  "no_loyalty_discount": "Não há um desconto de fidelidade para anular nesta conta."
+  "no_loyalty_discount": "Não há um desconto de fidelidade para anular nesta conta.",
+  "cash_session_required": "Abra o caixa antes de receber dinheiro e tente novamente.",
+  "payment_request_expired": "Este pedido de pagamento expirou e não pode ser confirmado.",
+  "image_dimensions_too_large": "Esta imagem tem pixels demais. Use uma de até {max_side} pixels por lado e {max_megapixels} megapixels.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Esta função inclui permissões que não tem. Peça ao proprietário para o fazer."
 }

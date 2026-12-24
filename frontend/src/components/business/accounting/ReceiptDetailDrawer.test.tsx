@@ -52,6 +52,7 @@ jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
 }));
 
 jest.mock("@/api/fiscal", () => ({
+  ...jest.requireActual("@/api/fiscal"),
   listReceiptDelivery: jest.fn(() => Promise.resolve([])),
 }));
 
@@ -441,14 +442,64 @@ describe("ReceiptDetailDrawer", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("explains an amount above the invoice total instead of ignoring it", async () => {
+  it("names each credit with its own request id and says when nothing was queued", async () => {
+    mockCredit.mockImplementation(
+      (_vars: unknown, opts?: { onError?: (err: unknown) => void }) =>
+        opts?.onError?.({
+          response: {
+            status: 409,
+            data: {
+              error: "A credit note for this invoice is already being processed.",
+              code: "fiscal_credit_note_already_queued",
+            },
+          },
+        }),
+    );
+    renderDrawer();
+    const creditOnce = async () => {
+      fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+      fireEvent.change(await screen.findByTestId("credit-reason"), {
+        target: { value: "cold dish" },
+      });
+      fireEvent.click(screen.getByTestId("credit-confirm"));
+    };
+    await creditOnce();
+    expect(await screen.findByTestId("credit-error")).toHaveTextContent(
+      "receiptDetail.creditAlreadyQueued",
+    );
+    // Trying again from the same dialog is the same request.
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+    const ids = () =>
+      mockCredit.mock.calls.map(([vars]) => vars.requestId as string);
+    expect(ids()[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids()[1]).toBe(ids()[0]);
+  });
+
+  it.each([
+    ["fiscal_test_invoice", "receiptDetail.creditTestInvoice"],
+    ["fiscal_invoice_other_issuer", "receiptDetail.creditOtherIssuer"],
+  ])("explains the refusal %s", async (code, message) => {
+    mockCredit.mockImplementation(
+      (_vars: unknown, opts?: { onError?: (err: unknown) => void }) =>
+        opts?.onError?.({ response: { status: 409, data: { error: "x", code } } }),
+    );
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+    fireEvent.change(await screen.findByTestId("credit-reason"), {
+      target: { value: "test" },
+    });
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+    expect(await screen.findByTestId("credit-error")).toHaveTextContent(message);
+  });
+
+  it.each(["9999", "1.500"])("explains the credit amount %p instead of guessing", async (typed) => {
     renderDrawer();
     fireEvent.click(screen.getByTestId("receipt-detail-credit"));
     fireEvent.change(await screen.findByTestId("credit-reason"), {
       target: { value: "customer refund" },
     });
     fireEvent.change(screen.getByTestId("credit-amount"), {
-      target: { value: "9999" },
+      target: { value: typed },
     });
     fireEvent.click(screen.getByTestId("credit-confirm"));
     expect(

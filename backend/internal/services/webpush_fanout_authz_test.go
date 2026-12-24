@@ -150,10 +150,10 @@ func TestNotifyStaff_PushesToStaffWithoutAccount(t *testing.T) {
 	g := setupWebPushFanoutDB(t)
 	require.NoError(t, g.AutoMigrate(&database.StaffNotification{}))
 
-	delivered := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	delivered := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
-		delivered <- struct{}{}
+		delivered <- r.Header.Get("TTL")
 	}))
 	defer server.Close()
 	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
@@ -171,10 +171,11 @@ func TestNotifyStaff_PushesToStaffWithoutAccount(t *testing.T) {
 		Endpoint: server.URL + "/pin", P256dhKey: p256dh, AuthKey: auth,
 	}).Error)
 
-	NotifyStaff(database.GetDBWrapper(), svc, biz.ID, []uint{staff.ID}, "schedule_published", PushKeyNewOrder, PushArgs{}, "/schedule")
+	NotifyStaff(database.GetDBWrapper(), svc, biz.ID, []uint{staff.ID}, "schedule_published", PushKeySchedulePublished, PushArgs{}, "/schedule")
 
 	select {
-	case <-delivered:
+	case ttl := <-delivered:
+		require.Equal(t, "86400", ttl, "a notice waits for a phone that is offline")
 	case <-time.After(5 * time.Second):
 		t.Fatal("staff without an account never received the push")
 	}

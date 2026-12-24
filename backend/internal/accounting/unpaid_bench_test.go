@@ -23,7 +23,7 @@ func BenchmarkGetSummary_CollectionGap(b *testing.B) {
 	sqlDB.SetMaxOpenConns(1)
 	database.SetTestDB(gormDB)
 	if err := gormDB.AutoMigrate(
-		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.Payment{},
+		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.DeliveryOrder{}, &database.Payment{},
 		&database.AlternativePayment{}, &database.WithdrawalHistory{}, &database.ExchangeRate{},
 		&database.ManualLedgerEntry{}, &database.PayrollRun{}, &database.PayrollLineItem{},
 	); err != nil {

@@ -5,6 +5,8 @@ import {
   issueReceipt,
   listReceipts,
   resendFiscalReceipt,
+  resolveFailedJob,
+  retryFailedJob,
   retryReceipt,
   updateSettings,
   uploadFiscalCredentials,
@@ -108,6 +110,39 @@ describe("fiscalApi", () => {
     );
   });
 
+  it("keeps, removes or sets the customer name, and names the replaced invoice", async () => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { ok: true } });
+    await issueReceipt(42, 24, { customer_doc_type: "CF" });
+    await issueReceipt(42, 24, { customer_doc_type: "CF", customer_name: "" }, 9);
+
+    const bodies = (axiosInstance.post as jest.Mock).mock.calls.map((c) => c[1]);
+    expect(bodies[0]).toEqual({ bill_id: 24, customer_doc_type: "CF" });
+    expect(bodies[1]).toEqual({
+      bill_id: 24,
+      reissue_of_receipt_id: 9,
+      customer_doc_type: "CF",
+      customer_name: "",
+    });
+  });
+
+  it("retries an invoice that failed for good", async () => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { ok: true } });
+    await retryFailedJob(42, 7);
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "/inside/businesses/42/fiscal/jobs/7/retry",
+      {},
+    );
+  });
+
+  it("marks a failed invoice as resolved", async () => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { ok: true } });
+    await resolveFailedJob(42, 7);
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "/inside/businesses/42/fiscal/jobs/7/resolve",
+      {},
+    );
+  });
+
   it("retries a fiscal receipt", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({
       data: { ok: true, business_id: 42 },
@@ -200,11 +235,11 @@ describe("fiscalApi", () => {
       data: { ok: true, business_id: 42 },
     });
 
-    await fiscalApi.creditFiscalReceipt(42, 12, "partial refund", 500);
+    await fiscalApi.creditFiscalReceipt(42, 12, "partial refund", 500, "req-1");
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/fiscal/receipts/12/credit",
-      { reason: "partial refund", amount_cents: 500 },
+      { reason: "partial refund", amount_cents: 500, request_id: "req-1" },
     );
   });
 

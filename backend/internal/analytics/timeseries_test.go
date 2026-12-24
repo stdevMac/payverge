@@ -13,9 +13,9 @@ import (
 func TestDayExpressionForDialect(t *testing.T) {
 	// UTC (or nil) preserves the original byte-identical expressions.
 	require.Equal(t, "strftime('%Y-%m-%d', recognized_events.recognized_at)",
-		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", time.UTC))
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", time.UTC, 0))
 	require.Equal(t, "to_char(recognized_events.recognized_at, 'YYYY-MM-DD')",
-		dayExpressionForDialect("postgres", "recognized_events.recognized_at", time.UTC))
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", time.UTC, 0))
 
 	// A business timezone shifts the column into local wall-clock before
 	// extracting the date: Postgres via AT TIME ZONE (DST-correct), SQLite via a
@@ -23,9 +23,15 @@ func TestDayExpressionForDialect(t *testing.T) {
 	dubai, err := time.LoadLocation("Asia/Dubai")
 	require.NoError(t, err)
 	require.Equal(t, "to_char((recognized_events.recognized_at)::timestamptz AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')",
-		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai))
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai, 0))
 	require.Equal(t, "strftime('%Y-%m-%d', datetime(recognized_events.recognized_at, '+14400 seconds'))",
-		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai))
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai, 0))
+
+	// A 04:00 service-day cutoff moves the wall clock back before taking the date.
+	require.Equal(t, "to_char((recognized_events.recognized_at)::timestamptz AT TIME ZONE 'Asia/Dubai' - INTERVAL '240 minutes', 'YYYY-MM-DD')",
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai, 240))
+	require.Equal(t, "strftime('%Y-%m-%d', datetime(recognized_events.recognized_at, '+14400 seconds'), '-240 minutes')",
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai, 240))
 }
 
 // TestGetDailySeriesBucketsDaysInBusinessTimezone locks AN-MON-2 (Layer B, SQL
@@ -121,6 +127,36 @@ func TestGetDailySeriesBucketsByStoredDayBoundary(t *testing.T) {
 
 // mkPaidBill seeds a confirmed crypto payment on a paid bill, so that the
 // recognized-payments CTE picks it up via the confirmed_at branch.
+// A fully refunded bill is not a sold bill, on its own day or on the refund day.
+func TestGetDailySeriesLeavesRefundedBillsOutOfTheTicket(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	business := database.Business{Name: "Refund Series Bistro"}
+	require.NoError(t, db.GetGorm().Create(&business).Error)
+	day := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	refund := func(billNo string, at time.Time) {
+		t.Helper()
+		require.NoError(t, db.GetGorm().Model(&database.Payment{}).Where("tx_hash = ?", "series_"+billNo).
+			Updates(map[string]any{"status": database.PaymentStatusRefunded, "reversed_at": at, "updated_at": at}).Error)
+	}
+	mkPaidBill(t, db, business.ID, "KEPT", 5000, 0, day)
+	mkPaidBill(t, db, business.ID, "SAME-DAY", 5000, 0, day)
+	mkPaidBill(t, db, business.ID, "NEXT-DAY", 6000, 0, day)
+	refund("SAME-DAY", day.Add(2*time.Hour))
+	refund("NEXT-DAY", day.Add(22*time.Hour))
+
+	series, err := NewAnalyticsService(db).GetDailySeries(business.ID, day, day.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	require.Len(t, series.Buckets, 2)
+	assert.InDelta(t, 110, series.Buckets[0].Revenue, 0.01)
+	assert.Equal(t, 2, series.Buckets[0].Bills)
+	assert.InDelta(t, 55, series.Buckets[0].AverageTicket, 0.01)
+	assert.Equal(t, 4, series.Buckets[0].Transactions, "every payment and refund is an event")
+	assert.InDelta(t, -60, series.Buckets[1].Revenue, 0.01)
+	assert.Equal(t, 0, series.Buckets[1].Bills)
+	assert.Zero(t, series.Buckets[1].AverageTicket)
+	assert.Equal(t, 1, series.Buckets[1].Transactions)
+}
+
 func mkPaidBill(t *testing.T, db *database.DB, businessID uint, billNo string, amountCents, tipCents int64, at time.Time) {
 	t.Helper()
 	bill := database.Bill{

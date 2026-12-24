@@ -6,6 +6,490 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+This release fixes several hundred problems, big and small, found in a review of the
+whole product, from payments and invoices to the kitchen screen and staff schedules.
+
+- **Guests** see the right total before they pay, and messages in their own
+  language when something goes wrong.
+- **Staff** can try a payment again after an error, and keep unpaid bills and food
+  still being cooked on screen.
+- **Owners** get refunds, chargebacks and failed invoices shown in Payverge, and
+  reports that agree with each other.
+
+### Upgrade notes
+
+The new version changes the database (migration `000002`) when it first starts. It
+runs by itself, but **you cannot simply switch back**: 1.1.0 refuses to start
+afterwards. Going back means restoring the backup taken before the upgrade, and
+losing what was recorded since. The installer takes that backup for you; see
+[upgrades.md](self-hosting/upgrades.md#rolling-back). Do not undo the migration by
+hand: it refuses when that would lose invoices.
+There are no new required settings.
+
+The migration mostly adds empty columns, but it also changes existing data in two
+cases: it switches the daily briefing off for people it can recognise as unsubscribed,
+and it removes Telegram bot tokens from stored error messages.
+
+**Before you upgrade**
+
+- **Upgrading by hand?** Take a backup first; only the installer does it for you.
+  Replace all the deploy files, not only the image version.
+- **Coolify and Dokploy:** update your compose file from the new template. Without it,
+  the switches for Stripe and PayPal, Google sign-in, Telegram and Resend have no
+  effect.
+- **Live venues with a PayPal sandbox account or a Stripe test key** can no longer
+  take new payments with it, and guests no longer see that option. Enter the live
+  credentials. Older test payments can still be refunded.
+- **Check Default Currency in Settings** if it differs from Display Currency. Bills,
+  reports and exports now name the Default Currency, in which online payments were
+  already charged. The numbers do not change.
+- **Check these limits in `.env`.** Values you set yourself still win over the new,
+  wider defaults: remove `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE=300`,
+  `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE=5`, `STAFF_AUTH_RATE_LIMIT_BURST=2` and
+  `MAX_PAYMENT_AMOUNT_CENTS=100000000` if you have them. The two staff limits were
+  ignored by the deploy files until now.
+
+**Right after you upgrade**
+
+- **Reload open dashboard, kitchen and staff tabs** so they use the new version.
+- **Replace your Telegram bot token** with BotFather and enter the new one; see
+  Security below.
+- **Validate the invoicing setup again after you change it.** After a change of tax ID
+  or between testing and production, press Validate. Production needs its own
+  certificate. A credit note is only issued for invoices made with the current tax
+  ID and environment; see
+  [argentina-afip.md](fiscal/argentina-afip.md#changing-the-setup-later).
+- **Go through the failed invoices.** Invoices and credit notes that failed for good
+  now appear under "Needs attention" in Invoices, also the old ones. Retry them, or
+  mark those you already settled at the tax authority as resolved.
+- **Mercado Pago: register the webhook.** Refunds and chargebacks of Point and QR
+  payments, and chargebacks of online payments, only arrive when the Mercado Pago
+  application sends the Order and Chargebacks events; see
+  [payments.md](self-hosting/payments.md#mercadopago). Before its first QR charge, a
+  venue also needs its full address or an existing register ID.
+- **PayPal: add "Customer dispute created"** to the webhook in your PayPal account, so
+  that staff hear about disputes.
+- **Stripe with your own keys:** open its settings. If the form says that no webhook
+  secret is saved, enter it again. 1.1.0 could lose it when Stripe was turned off and on.
+- **Give staff their positions.** Open each person in Team and tick what they work.
+  Until then, open shifts, swaps and department messages reach nobody.
+- **Open the shifts copied into a published week** with 1.1.0 and save them. Until
+  then the staff do not see them.
+- **Check tables whose seats you changed** in Tables. Reservations may still use the
+  old number. Change the seats once more, or open the floor plan and publish it.
+- **Check the names in floor plans** that you saved but never published. Publishing
+  now writes the names and seats of the plan to the tables, and moves tables that are
+  not on the plan to Unassigned. QR codes, bills and reservations are kept.
+- **Check switches that were saved as on although you turned them off:** loyalty
+  program, bundles, special features and delivery zones. The upgrade cannot tell
+  these apart. Turn them off once more.
+- **Check your delivery settings and opening hours.** 1.1.0 could save a delivery fee
+  of 5, free delivery from 30, a limit of 5 deliveries at once, or hours of 09:00 to
+  17:00 that nobody chose.
+- **Open the daily and weekly report settings** once and check the hour, the day and
+  the timezone.
+- **Correct wrong amounts by hand.** An amount typed as `1.500` may have been saved as
+  1.50. Delivery bills changed on an older version may have lost their delivery fee or
+  driver tip. Bills merged before this version can still apply an offer twice when a
+  dish is changed: check their total before the guests pay.
+
+**Marketing consent**
+
+- Promotions, newsletters and birthday offers are now off until a guest turns them on.
+- Consent that older versions assumed is **not** cleared, so older customers can still
+  show as opted in without having chosen it. Do not use those marks for a mailing.
+- To clear it, run this right after the upgrade. It also removes consent that was
+  genuine, for every venue on the server, and cannot be undone. Take a backup first.
+  In the install directory, open the database with
+  `docker compose exec postgres psql -U payverge -d payverge` and enter:
+
+  ```sql
+  BEGIN;
+  UPDATE customer_businesses
+     SET opt_in_email = false, opt_in_marketing = false, opt_in_sms = false
+   WHERE opt_in_email OR opt_in_marketing OR opt_in_sms;
+  UPDATE customer_preferences
+     SET receive_promotions = false, receive_newsletters = false,
+         receive_birthday_offers = false
+   WHERE receive_promotions OR receive_newsletters OR receive_birthday_offers;
+  COMMIT;
+  ```
+
+**What you will notice**
+
+- **Sales figures of past periods can change.** "Service day starts at" now applies to
+  every sales report, so sales after midnight count for the evening before. Cash and
+  card tips are included in the platform totals, and offers and combos in food cost.
+  Labour cost uses the rate of the position worked.
+- **Free delivery and the order minimum** now look at the order before discounts. With
+  an automatic offer, some orders get free delivery or are accepted that were not
+  before.
+- **Delivery zones by city** also accept guests who enter a postal code. If two zones
+  fit, the lower fee applies.
+- **Browser printing** needs one dashboard tab in view, for example in its own window.
+  Tickets that waited for a disabled printer are released once. Those older than 30
+  minutes do not print by themselves; staff can still send them.
+- **Tables marked as not reservable** are really no longer offered to guests.
+- **More messages to staff and guests.** Staff are told about moved and removed shifts,
+  swaps and rejected hours. Guests get a confirmation for bookings that staff enter,
+  if confirmation emails are on, which is the default.
+- **The Telegram daily summary** comes at 08:00 venue time when it is switched on, also
+  without the email report.
+- **Fewer feedback emails.** They go only to guests who agreed to email, from venues
+  with a Google or Trustpilot review page.
+- **Unsubscribed means unsubscribed.** The unsubscribe link now stops the daily briefing
+  too. For people who used it before, the upgrade does this only where it can recognise
+  them, such as the first administrator. An account made on the sign-up page kept no
+  sign of it: those people must click the link once more. Owners who turned "Reports &
+  analytics" off and still get the briefing must turn it off again. The choice applies
+  to all venues of an account.
+- **Suspended venues** are back in their owner's list, locked. Permanently closed
+  venues no longer have a public page.
+- **Printed menus** use fixed two-letter marks for allergens. Do not mix them with
+  older printouts. Dishes tagged "Shellfish" or "Nuts" print that word; choose the
+  exact allergen to get a mark.
+- **Generated photos** count at their real price, about $0.04 each, towards
+  `AI_DAILY_BUDGET_USD`.
+
+**For administrators and integrations**
+
+- **Uploaded photos** whose address still names an old domain are repaired at the first
+  start. The files must already be in place.
+- **Logos on QR codes** need CORS headers when files are on S3-compatible storage; see
+  [storage.md](self-hosting/storage.md). Without them the code has no logo.
+- `CRYPTO_REFUND_MAINNET_ENABLED` is no longer read; remove it from `.env`. Crypto
+  refunds left on "Confirming" are now checked, and applied to the bill.
+- **Proxies** in front of Payverge must allow requests of up to 3 minutes for the AI
+  menu wizard, and `DELETE` on `/api/v1/email/unsubscribe`.
+- **Demo restaurants** that Demo Center created stay public. Suspend them, or set
+  `PRIMARY_VENUE` to your own venue.
+- **Monitoring:** copy the new `deploy/monitoring/alerts.yml` into Prometheus. The old
+  rules miss the first failed email.
+- **Restore drills:** use `deploy/docker-compose.drill.yml`, as described in
+  [backups.md](self-hosting/backups.md#restore-drill). Reinstall the cron lines of a
+  public demo; the old ones did not run for a normal user.
+- **WhatsApp build only:** the first start creates its tables, so the database user
+  must be allowed to do that.
+- **Invoicing API.** Issuing an invoice or credit note that cannot be queued answers
+  `409` or `400` with a reason; before, it answered `202` and nothing happened. Send a
+  `request_id` with a credit note so that a repeated request does not credit twice.
+- **Cash register API.** Send an `idempotency_key` with each cash movement, so that a
+  repeated request does not count twice; see
+  [admin.md](self-hosting/admin.md#taking-cash-open-the-cash-register-first). Without one, a
+  repeated request is a new movement.
+- **Accounting API.** Payroll runs have at most 1000 lines, and references that start
+  with `recurring:` are refused.
+- **Reservations and delivery API.** Confirming a booking that is not on the waitlist,
+  and cancelling or failing a delivery that already ended otherwise, answer `409`.
+  Giving a waitlisted booking a table by updating it confirms it.
+- **Other API answers.** A stock change below zero answers `409` instead of `400`. The
+  promo code check answers `500` when the database fails; `404` still means an invalid
+  code. Closed venues answer `404` on their public booking routes. Some Mercado Pago,
+  payroll and invoice errors have a more precise code.
+
+### Security
+
+- **Telegram bot token.** Older versions could write it to the server log and the
+  database, and show it to venue managers. Everyone who connected a bot should replace
+  the token. If you shared logs, also replace the key in your RPC address. The upgrade
+  removes tokens from old stored errors, but backups made before it can still hold them.
+- **Test cards on live servers.** A live server accepted PayPal sandbox accounts and
+  Stripe test keys, so a bill could be paid without real money. It no longer does. If a
+  venue used one, compare its paid bills with the payment provider.
+- **Staff permissions.** A manager could pass on a permission that the owner had taken
+  away from them, also through an invitation or a change of role. This is refused now.
+  If you took permissions away from a manager, review the staff they manage.
+- **Staff who come back.** Someone removed and invited again got their old extra
+  permissions back. Check the permissions of people you invited again.
+- **Assistant conversations.** Staff with access to the help assistant could read other
+  people's conversations with it in the same venue. Now they can read only those they
+  started, and the owner can read all. Older conversations are for the owner only.
+  Platform administrators could open every conversation. Now they can open only those that
+  were sent to support, on request or automatically when the assistant failed to answer.
+- **Shared devices.** Signing out now stops that person's notifications and clears their
+  assistant conversation, so the next person does not see them.
+- **Delivery tracking.** The tracking page no longer shows the driver's name and phone
+  number once the order is finished.
+- **Restore drills.** A restored copy could email your guests or contact payment
+  providers. Following the new guide, it runs cut off from the internet.
+
+### Features
+
+- Credit a wrong invoice in full, then issue a corrected one for the same bill.
+- Failed invoices and credit notes are listed with the reason and a Retry button.
+- Refunds and chargebacks of Mercado Pago Point and QR payments show on the bill.
+- Change the driver of a delivery that is already assigned or on its way.
+- Delivery zones and drivers with past orders can be removed.
+- Choose the positions each staff member works, with an hourly rate for each.
+- A list of rejected hours, where managers can correct an entry and send it back.
+- See who has confirmed a staff document and who has not.
+- An approved crypto refund can be cancelled while the USDC has not been sent.
+- Guests can change their cookie choice, and subscribe again from the unsubscribe page.
+- PNG and WebP photos of a menu can be imported.
+- Your own accounting categories can be used on entries, reports and exports.
+
+### Fixes
+
+**In 1.1.0, guests could not order a dish with a paid extra.** The cart showed an error
+and the order button stayed off. This is fixed. If you use paid extras, upgrade soon.
+
+**Payments and bills**
+
+- Two guests who pay the same split share no longer fill the bill with it, not even for
+  a moment. Before, the invoice could go out too early and the last guest's own payment
+  could be refunded. The second payment is still refunded automatically.
+- Changing, voiding or merging items on a delivery bill keeps the delivery fee and the
+  driver's tip.
+- Typing `1.500` or `1,500` as an amount no longer records 1.50. In currencies without
+  cents it means 1500; where it could mean two things, the screen asks.
+- A payment that was refused, for example because the cash register is closed, can be
+  tried again.
+- If the connection drops while you record cash put in or taken out, press the same button
+  again without changing anything: it is counted once.
+- The same goes for a refund and for closing the cash register: repeating them after a
+  lost answer does not do them twice.
+- Venues that use yen, won and other currencies without cents no longer accept half
+  units. A third decimal, as in 1.234 Kuwaiti dinars, is refused instead of rounded. The
+  menu editor and the API name the venue's own currency instead of dollars. Dishes
+  already saved with such a price can still be sold and edited, and expenses, wages and
+  food cost keep their cents.
+- Pressing Create again after a lost connection finishes the same bill and sends its
+  order to the kitchen.
+- Two people who edit a bill at the same moment no longer save a wrong total.
+- If you edit an offer after guests have ordered, their discount stays in proportion.
+  Changing a dish on a merged bill no longer applies an offer twice.
+- A merge keeps the guest's rewards account and invoice details, and is refused in the
+  first minutes of a guest's USDC payment on the bill that would disappear.
+- When a double payment is taken off a closed bill and the table already has a new one,
+  staff get an alert that names both bills and the missing amount.
+- Turning ordering off no longer hides open bills. Record payment always opens the form
+  of the bill on screen, and alerts open the right bill.
+- Payment requests show staff the full amount with the tip, and close by themselves when
+  they are settled or expire.
+- Earlier card payments can be refunded after a provider is turned off, and turning it
+  on again keeps its keys.
+- Refunds made in PayPal, and Stripe chargebacks of venues with their own keys, now
+  reach the bill.
+- Point and QR charges say "completed" only once the payment is on the bill, and are
+  refused when the bill owes less.
+- Crypto refunds on Base are checked and completed by themselves after you enter the
+  transaction hash. USDC payments come back when the blockchain connection returns.
+- At a table where a delivery order ran out of time, guests can still pay the table's bill
+  with USDC.
+- Guests whose wallet is on another network are asked to switch it, and large bills in
+  currencies such as the Indonesian rupiah can be paid with USDC.
+- Guests who see no way to pay get a Retry button once staff open the register.
+- Points cannot be redeemed while another guest's payment on its way would no longer
+  fit the lower total.
+- Rewards members get their visit and points also when staff open the bill.
+
+**Invoices and accounting**
+
+- Invoices are saved correctly after a change of point of sale or tax ID, or from
+  testing to production. Before, an authorized invoice could fail to be saved.
+- Argentine credit notes use the tax of the original invoice, not today's rate. If it
+  cannot be confirmed, the credit note is refused.
+- A bill refunded in full before its invoice went out is no longer invoiced.
+- Sending an invoice again really emails and prints it, and the printed one with CAE and
+  QR code comes out even when the receipt was already printed.
+- Invoice PDFs show the right date for sales after 21:00 in Argentina.
+- Accounting shows a dash and "Try again" when totals could not be loaded, not zeros.
+- Payroll stops on an amount it cannot read, instead of leaving that person out.
+- Entries, payroll and recurring entries accept larger amounts and a decimal comma.
+
+**Kitchen, printing and menu**
+
+- If your inventory is set to refuse overselling, guests can no longer order more of a
+  dish than is left, also for delivery, and the message names the dish.
+- The kitchen screen no longer says "Live Updates" while it is offline, and a double tap
+  on Start no longer shows an error.
+- Food still being prepared stays on the kitchen screen after the guest pays, and
+  tickets follow the bill to another table.
+- The kitchen screen warns when live updates stop or orders fail to load.
+- Tickets keep printing with several dashboard tabs open, and those of a disabled
+  printer go to another one. A ticket that waited is dropped once its order is served.
+- Tickets, bills and receipts show the venue's time, the counter or delivery, the points
+  discount, delivery fee and tip, and what is still due.
+- A bill that becomes paid without a new payment prints its receipt within seconds.
+- Receipt emails list tax, fees, tips and discounts, so the lines add up to the total.
+- If someone else changes the menu while you edit a dish, your save no longer overwrites
+  another dish, and a late photo no longer lands on another one.
+- Bundles can be ordered again after one of their dishes was deleted and added again.
+- Offers for a category show on its dishes, and dishes keep their own translated options.
+- The menu opens in its original language for editing, so a translation is never saved
+  over it by mistake.
+- Imported menus read prices such as `$12.000` and `R$ 45` correctly.
+- Pressing Save again after a lost connection no longer adds the same stock twice.
+
+**Reservations, tables and delivery**
+
+- Two guests who book the last tables at the same moment both get one if two are free.
+- A table shows as reserved only when its booking is within 12 hours. Later bookings are
+  listed with their date.
+- The page to cancel a booking names the restaurant, and offers nothing when the booking
+  is already cancelled.
+- A delivery must be accepted before it can be moved on or marked as delivered. The first
+  column in Dispatch is now called "To confirm".
+- A change in the floor plan is kept when you leave the editor while it is saving.
+- Tables need a name and cannot have a negative number of seats.
+- Staff can book every service of the day, also after midnight. Giving a waitlisted party
+  a table confirms the booking and tells the guest.
+- The same online booking sent twice is one booking, and reminders still go out after you
+  turn off new reservations.
+- A late guest marked as a no-show can be seated on the original booking.
+- Publishing a floor plan again no longer creates copies of its tables with new QR codes.
+  Seats and names stay the same in Tables, floor plan and reservations.
+- QR codes with a logo are easier to scan, and the print sheet uses your saved style.
+- The delivery cart shows automatic offers, so the guest sees the total of the bill. If
+  the total goes up during checkout, the guest is asked first.
+- An order no longer expires while its USDC payment may still be on its way.
+- Emails about cancelled and expired orders say how much the guest already paid.
+- Cancelling a delivery sent from a table no longer closes the table's whole bill.
+- The public page and the AI waiter quote the fees of your delivery zones.
+
+**Guest pages and sign-in**
+
+- Phone numbers and addresses read in the right order on Arabic pages.
+- A guest's profile names each restaurant and uses its currency.
+- The unsubscribe page recognises people who unsubscribed on an older version.
+- Guests on the restaurant's Wi-Fi no longer block staff or each other, and a whole shift
+  can sign in at once.
+- A short server failure no longer signs people out. The page waits and loads by itself.
+- Guest and dashboard sessions in the same browser no longer sign each other out.
+- Search and dietary filters look through the whole menu and ignore accents.
+- The cart names a dish that sold out, and says when the venue is closed.
+- Special hours and closed dates show on the public page, in the venue's timezone.
+- Connection errors, slow payments and the offline page are explained in all 21 guest
+  languages.
+- The cookie banner no longer covers the cart on phones.
+- Administrators can sign in during maintenance and turn it off, and searching users in
+  the platform admin works again.
+- Old login codes and password emails queued by 1.0.3 are no longer sent once they have
+  expired.
+
+**Staff and schedule**
+
+- The staff portal is no longer hidden under the site header, and shows every time in the
+  venue's timezone.
+- When someone is removed from the team, their coming shifts become open shifts.
+- Shifts longer than 24 hours, breaks longer than the shift, shifts outside their week
+  and hours that have not been worked yet are refused.
+- The same request for time off or to give up a shift is sent only once.
+- Direct messages show the name of the other person.
+- The weekly schedule shows full names.
+- Copying last week into a published week publishes the shifts and tells each person
+  once. Pressing it twice no longer duplicates them.
+- Clocking in finds the scheduled shift, and corrected hours cannot overlap others.
+- Old hours waiting for approval no longer disappear from the review.
+- Checklists and shift notes use the venue's day, also after midnight.
+- Phone notifications work with more push services, and wait up to 24 hours for a phone
+  that is offline.
+
+**Reports, marketing and AI**
+
+- A refund no longer counts as one more payment of its method, and the unpaid bill of a
+  cancelled delivery no longer counts as money owed.
+- Daily and weekly reports keep arriving after you change the time or one fails.
+- Charts for today, yesterday or the last days show the right number of days for venues
+  whose day ends after midnight.
+- Card payments no longer count as one single customer, and today is compared with the
+  same hours of yesterday.
+- The daily briefing uses your own opening hours, and can be switched off in the account
+  page.
+- Guests who turn promotions off show as opted out in the customer list and export.
+- Marketing text stays when the AI cannot write a caption, and ideas look at the last 30
+  days of sales.
+- A temporary bounce no longer blocks an email address for good.
+- The AI waiter no longer adds a dish when a guest only asks about it, and understands
+  several dishes in one message.
+- The AI waiter no longer suggests dishes for an allergy the menu cannot filter on.
+- The Director uses the venue's currency, and prepared changes can still be applied when
+  you come back within the hour.
+- Large menus can be imported from photos, for up to 5 minutes, without paying twice for
+  a slow one. AI works with an OpenAI account as the guide describes.
+- When the AI is down and you ask the help assistant to contact support, it still shows the
+  matching guide, and says that your request was not sent.
+- Telegram alerts continue after a group becomes a supergroup.
+
+**Installer, backups and server**
+
+- The installer no longer suggests deleting your data when it finds an existing install,
+  and works on servers with strict file permissions. It tries a download again after a
+  short network failure.
+- A backup missed while the server was off is taken when it starts again. Off-site copies
+  leave out unfinished backups.
+- Uploaded photos and the business page keep working after you change the domain.
+- Alerts fire on the first failed email, undelivered invoice or expired refund.
+- The guides for moving to a new server and for saving uploaded files are corrected.
+- The Business Page saves only what you changed, keeps new gallery photos and no longer
+  loses text typed during a save.
+- Labels that were missing in the dashboard, most of them in Spanish, are there, for
+  example in the activity log and payroll.
+- Menus, dialogs and buttons that were out of reach on phones and tablets can be used.
+- Long dialogs scroll, so their buttons can always be reached.
+- The business name can no longer be saved empty.
+
+### Other changes
+
+- Updated components: Node.js 26.15.1 in the frontend image, and the libraries for
+  S3-compatible storage (AWS SDK), encryption and networking in the backend.
+- Settings that never had an effect are gone: the hold duration of reservations and the
+  minor curfew in the schedule.
+- Guides corrected for email, payments, AI providers, storage, alerts and Argentine
+  invoicing.
+
+### Known limits
+
+- **Not tested against the real services:** the changes for Stripe, PayPal, Mercado Pago
+  and its terminals, wallets and USDC, ARCA, Telegram, AI providers and receipt printers
+  were tested with simulated answers only. Try a small payment, a refund and a printed
+  ticket before a busy service.
+- The new texts in the guest languages were not reviewed by native speakers.
+- Electronic invoicing for Argentina is in beta. PDFs and tickets of invoices issued
+  before this version still show a 21% tax split, and a bill invoiced in testing stays
+  marked as invoiced in production.
+- Refunds use the provider account that is saved now. After you switch accounts, refund
+  older payments in the old account's own dashboard.
+- Mercado Pago may refuse a correct address for QR charges, notably in the city of Buenos
+  Aires. Create a register there and enter its ID. A chargeback of a Point or QR payment
+  older than about three months only raises an alert.
+- A USDC payment protects its bill against merging and redeemed points for 5 minutes. One
+  sent later can still arrive. Voiding a bill during a USDC payment is not blocked.
+- Lowering a quantity on a bill does not tell the kitchen once the order is approved.
+- If a new bill's order fails to send and staff close the form instead of pressing Create
+  again, the order cannot be sent from the bill later.
+- After you edit an offer, the discount on open bills is an estimate. It can be off for a
+  fixed amount, or when you also changed its dishes.
+- A bill with a fractional price in a currency charged without cents may not be payable
+  online. Take that payment at the counter. Amounts with three decimals, as in Kuwait,
+  are refused.
+- If you lower the tax or service rate while a bill is partly paid, the next order on it
+  uses the new rate, and guests may have paid more than the new total. The bill then
+  counts as paid and no alert says so. Compare its paid amount with its total and refund
+  the difference.
+- A refund does not take back the points the guest earned with the bill. Correct them
+  with "Adjust points" on the customer in the CRM.
+- Extra tables that repeated publishing created before are not deleted, because their QR
+  codes may be printed. Delete those you do not use.
+- Accounting entries, payroll periods and invoices keep the calendar date, not the service
+  day. Shift times in the staff portal follow the device's timezone.
+- The AI waiter tells orders and questions apart with English and Spanish word lists, so
+  an unusual sentence can be misread. It is no substitute for asking staff about
+  allergies.
+- An owner with several venues cannot stop the daily briefing for only one of them.
+- `deploy/upgrade-postgres.sh`, needed only for installs from before 1.0.0, does not
+  understand comments, extra spaces or `export` on the `COMPOSE_PROJECT_NAME`,
+  `DB_USER` and `BACKUP_DIR` lines of `.env`. Write them as `KEY=value` first.
+- Guest password resets need a working email provider.
+- HTTPS on an IP address instead of a domain, and the Coolify, Dokploy, Render and Railway
+  templates, have not been tested on real servers.
+
+### Contributors
+
+Thank you to Marcos Maceo, who wrote the changes in this release.
+
 ## [1.1.0](https://github.com/stdevMac/payverge/compare/v1.0.3...v1.1.0) (2026-12-24)
 
 This release is mostly about getting everyday service right: bills, payments,

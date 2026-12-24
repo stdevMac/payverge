@@ -32,6 +32,11 @@ func TestNormalizeAndValidateCounterPrefix_TrimsThenAcceptsWithinMax(t *testing.
 	got, err = normalizeAndValidateCounterPrefix("ABCDE")
 	require.NoError(t, err)
 	assert.Equal(t, "ABCDE", got)
+
+	// An accented letter is one character, though two bytes.
+	got, err = normalizeAndValidateCounterPrefix("Salón")
+	require.NoError(t, err)
+	assert.Equal(t, "Salón", got)
 }
 
 func TestNormalizeAndValidateCounterPrefix_RejectsTooLongAfterTrim(t *testing.T) {

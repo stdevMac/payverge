@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,7 +97,7 @@ func TestInstanceInfoDefaults(t *testing.T) {
 	}
 	wantFeatures := map[string]bool{
 		"ai": false, "whatsapp": false, "telegram": false, "email": false,
-		"google_oauth": false, "crypto": false, "fiscal_ar": true,
+		"google_oauth": false, "crypto": false, "crypto_payments": false, "fiscal_ar": true,
 	}
 	if len(features) != len(wantFeatures) {
 		t.Errorf("features has %d keys, want %d: %#v", len(features), len(wantFeatures), features)
@@ -155,7 +156,7 @@ func TestInstanceInfoConfigured(t *testing.T) {
 	}
 	features := body["features"].(map[string]any)
 	wantFeatures := map[string]bool{
-		"telegram": true, "email": true, "google_oauth": true, "crypto": true,
+		"telegram": true, "email": true, "google_oauth": true, "crypto": true, "crypto_payments": true,
 		"fiscal_ar": true,
 		// WhatsApp needs the whatsmeow build tag as well as the env switch.
 		"whatsapp": services.WhatsAppBuilt,
@@ -307,6 +308,34 @@ func BenchmarkInstanceInfoHandler(b *testing.B) {
 			r.ServeHTTP(w, req)
 		}
 	})
+}
+
+// TestInstanceInfoCryptoPaymentsFollowsRPC: guests must not be offered USDC
+// while the settlement RPC has not answered since startup, and must be offered
+// it again as soon as it has, not when a cached payload expires.
+func TestInstanceInfoCryptoPaymentsFollowsRPC(t *testing.T) {
+	clearInstanceTestEnv(t)
+	SetInstanceRuntime(InstanceRuntime{CryptoEnabled: true})
+	var up atomic.Bool
+	SetCryptoPaymentsReady(up.Load)
+
+	_, body := getInstance(t)
+	features := body["features"].(map[string]any)
+	if features["crypto_payments"] != false || features["crypto"] != true {
+		t.Fatalf("RPC down: %#v, want crypto_payments off and crypto (wallet sign-in) on", features)
+	}
+
+	up.Store(true)
+	SetCryptoPaymentsReady(up.Load)
+	_, body = getInstance(t)
+	if features := body["features"].(map[string]any); features["crypto_payments"] != true {
+		t.Fatalf("RPC back: %#v, want crypto_payments on", features)
+	}
+
+	config.SetDemoModeForTesting(t, true)
+	if BuildInstanceInfo().Features.CryptoPayments {
+		t.Fatal("features.crypto_payments = true under DEMO_MODE")
+	}
 }
 
 // TestInstanceInfoDemoModeHidesCrypto: DEMO_MODE refuses the guest crypto

@@ -154,9 +154,10 @@
     "errors": {
       "openFailed": "Couldn't open the register.",
       "movementFailed": "Couldn't record the movement.",
+      "movementUnknown": "No answer from the server, so the movement may already be saved. Press the same button again without changing anything: it will not be counted twice.",
       "closeFailed": "Couldn't close the register.",
       "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
-      "amountInvalid": "Enter a valid amount.",
+      "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "loadFailed": "Couldn't load this session"
     },
     "viewSessionDetail": "View session {id} detail",
@@ -257,12 +258,12 @@
       "redeemExplanation": "{rate} point(s) = {amount} discount at checkout.",
       "cashbackHint": "Effective reward rate ≈ {pct}% of spend (earn ÷ redeem).",
       "rateRequired": "Enter a points rate to save.",
-      "rateInvalid": "Enter a valid number (for example 1 or 2.5).",
+      "rateInvalid": "Enter a number without a thousands separator, for example 2.5 or 1500.",
       "rateOutOfRange": "Earn rate must be between 0 and 100.",
       "redeemRateOutOfRange": "Redeem rate must be between 0 and 10000.",
       "tierLadder": "Tier ladder",
       "preview": "Preview",
-      "invalidLoaded": "This tier ladder needs repair before it can be previewed or saved. Give every tier a unique name and increasing spend threshold.",
+      "invalidLoaded": "Every tier needs its own name and a higher spend threshold than the tier before it. You can preview and save once this is fixed.",
       "loadError": "Couldn't load your loyalty program. Nothing was changed.",
       "retry": "Retry",
       "noCustomers": "No customers yet.",
@@ -294,12 +295,10 @@
     "searchPlaceholder": "Search by name, email, or phone...",
     "addCustomer": "Add Customer",
     "customerNamePlaceholder": "Full name",
-    "phonePlaceholder": "+1 555 123 4567",
     "validation": {
       "nameRequired": "Name is required.",
       "emailRequired": "Email is required.",
       "emailInvalid": "Enter a valid email address.",
-      "phoneInvalid": "Enter a valid phone number (digits only, at least 7).",
       "nameEmailRequired": "Name and email are required to save."
     },
     "customerList": "Customer List",
@@ -391,6 +390,7 @@
       "overrideRequired": "Acknowledge the active bill before saving",
       "reservationConflict": "Already reserved for this time",
       "capacityConflict": "Too small for this party",
+      "notReservable": "Not reservable",
       "tableClearedForPartySize": "The selected table is too small for this party size. Choose another table."
     },
     "todayCard": {
@@ -410,6 +410,9 @@
       "statusError": "Failed to update reservation status.",
       "waitlistPromoted": "Waitlist reservation promoted.",
       "waitlistError": "Failed to promote waitlist reservation.",
+      "createdWaitlist": "No table fits this booking. The guest is on the waitlist, not confirmed.",
+      "updatedWaitlist": "No table fits the new details. This booking is now on the waitlist, not confirmed.",
+      "seatNoTable": "No free table for this party. Edit the booking, choose another table, then seat them.",
       "tableAssigned": "Table assigned.",
       "tableError": "Failed to assign table.",
       "cancelSuccess": "Reservation cancelled successfully.",
@@ -604,8 +607,6 @@
       "maxCoversPerSlot": "Maximum covers per slot",
       "maxCoversPerSlotDesc": "Set to 0 to disable slot-wide cover limits.",
       "minutesUnit": "minutes",
-      "holdDuration": "Hold duration",
-      "holdDurationDesc": "How long to hold pending reservations before staff follows up.",
       "autoAssignTables": "Auto-assign tables",
       "autoAssignTablesDesc": "Automatically attach the smallest available table when a booking fits.",
       "noShowGracePeriod": "No-show grace period",
@@ -643,6 +644,7 @@
         "nameRequired": "Enter a provider name.",
         "urlInvalid": "Enter a full link that starts with https://.",
         "urlWrongProvider": "Enter a {provider} link. For any other site, set the icon source to Custom.",
+        "urlHidden": "Guests will not see this link. Enter the link to your own {provider} page.",
         "iconRequired": "Choose a provider, or add an icon.",
         "incomplete": "Complete the highlighted partner links before saving.",
         "fallbackNote": "Direct reservations stay primary. Partner links are treated as fallback options rather than disabling your internal booking flow."
@@ -770,9 +772,7 @@
     "validation": {
       "customerNameRequired": "Customer name is required.",
       "customerPhoneRequired": "Phone number is required.",
-      "customerPhoneInvalid": "Enter a valid phone number (digits only, at least 7).",
-      "outsideOperatingWindow": "That start time cannot finish before closing (duration and service buffer).",
-      "timeOutsideHours": "Selected time is outside operating hours."
+      "customerPhoneInvalid": "Enter a valid phone number (digits only, at least 7)."
     },
     "historyNotes": {
       "assignedTo": "Assigned to {name}",
@@ -1392,7 +1392,7 @@
         "totalTips": "Total Tips",
         "transactions": "Transactions",
         "bills": "Bills",
-        "uniqueCustomers": "Unique Customers",
+        "uniqueCustomers": "Identified Customers",
         "averageTicket": "Average Ticket"
       },
       "liveActivity": {
@@ -1415,7 +1415,10 @@
         "crypto": "Crypto",
         "card": "Card",
         "cash": "Cash",
-        "digitalWallet": "Digital Wallet"
+        "digitalWallet": "Digital Wallet",
+        "cross_chain": "Cross-chain",
+        "wallet": "Wallet",
+        "other": "Other"
       },
       "hourlyBreakdown": {
         "title": "Hourly Performance",
@@ -1629,6 +1632,8 @@
       "avgRevenuePerItem": "Avg Revenue/Item",
       "bills": "Bills",
       "avgPrice": "Avg Price",
+      "offerDiscounts": "Total revenue is after {amount} in offer discounts.",
+      "cappedList": "Top {shown} of {total} items by revenue. The totals above include all of them.",
       "showMore": "Show {count} more"
     },
     "tipReports": {
@@ -1687,7 +1692,7 @@
     "menuBuilder": {
       "title": "Menu Builder",
       "subtitle": "Create and manage your digital menu",
-      "versionConflict": "Menu was modified by another user. Refreshing...",
+      "versionConflict": "Someone else changed the menu, so it was reloaded. Please check and try again.",
       "sanitization": {
         "title": "Review menu changes",
         "description": "Some unsupported values will be removed. Review every change before saving.",
@@ -1828,7 +1833,11 @@
       },
       "aiOnboarding": {
         "drawerTitle": "Generate or import a menu",
-        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate."
+        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate.",
+        "discardTitle": "Discard this menu?",
+        "discardBody": "The menu is not saved yet. If you close now, it and your changes are lost.",
+        "discardConfirm": "Discard",
+        "discardKeep": "Keep working"
       },
       "search": {
         "placeholder": "Search menu items...",
@@ -1864,7 +1873,7 @@
         "syncTranslationsAria": "Translate menu into all other languages",
         "syncTranslationsTooltip": "Translate the menu from the default language into every other configured language.",
         "syncing": "Syncing {done}/{total}…",
-        "syncError": "Failed to sync translations",
+        "syncError": "Part of the menu was not translated. Try again later.",
         "syncCancelled": "Sync cancelled",
         "syncCancelAria": "Cancel translation sync",
         "hasChanges": "You have unsaved language changes",
@@ -2040,7 +2049,7 @@
           "fetchError": "Failed to load offers. Please refresh.",
           "generateImageError": "Failed to generate the offer image. Please try again.",
           "discountPercentMax": "Percentage discounts cannot exceed 100%.",
-          "discountValueRequired": "Discount must be greater than 0."
+          "discountValueRequired": "Enter a discount greater than 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "inventoryBlockedChip": "Paused by inventory",
         "inventoryBlockedTooltip": "The dish this offer targets can't be made right now, so guests don't see the offer."
@@ -2080,7 +2089,8 @@
           "imageDescription": "Upload or generate one image to represent this bundle.",
           "imageDefaultName": "Bundle deal",
           "imageDefaultDescription": "A promotional food bundle visual for a restaurant.",
-          "generateImage": "Generate image with AI"
+          "generateImage": "Generate image with AI",
+          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "buttons": {
           "cancel": "Cancel",
@@ -2128,6 +2138,7 @@
         "updateSuccess": "Category updated successfully",
         "addError": "Failed to add category",
         "updateError": "Failed to update category",
+        "gone": "This category is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete category",
         "createFirstDescription": "Create your first menu category to start building your restaurant menu.",
         "itemSingular": "item",
@@ -2142,6 +2153,7 @@
         "deleteItem": "Delete Item",
         "addError": "Failed to add item",
         "updateError": "Failed to update item",
+        "gone": "This item is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete item",
         "itemName": "Item Name",
         "itemDescription": "Item Description",
@@ -2261,6 +2273,7 @@
         "optionName": "Option Name",
         "optionPrice": "Option Price",
         "optionNamePlaceholder": "Enter option name",
+        "optionUnfinished": "Finish this add-on with a name and a price, or clear both fields.",
         "optionPricePlaceholder": "Enter additional price",
         "currency": "Currency",
         "imagesSection": "Images",
@@ -2298,13 +2311,15 @@
         "clear": "Clear",
         "reorder": "Drag to reorder",
         "reorderCategory": "Drag to reorder category",
-        "saving": "Saving…"
+        "saving": "Saving…",
+        "uploadingPhoto": "Uploading photo…"
       },
       "validation": {
         "categoryNameRequired": "Category name is required",
         "itemNameRequired": "Item name is required",
         "itemPriceRequired": "Item price is required",
-        "invalidPrice": "Please enter a valid price"
+        "invalidPrice": "Enter a valid price. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
+        "priceAboveZero": "Enter a price above 0."
       },
       "status": {
         "available": "Available",
@@ -3027,7 +3042,17 @@
             "sign_in_link_issued": "Sign-in link created",
             "pin_set": "PIN set",
             "pin_reset": "PIN reset",
-            "loyalty_points_adjusted": "Loyalty points adjusted"
+            "loyalty_points_adjusted": "Loyalty points adjusted",
+            "coverage_claimed": "Open shift requested",
+            "coverage_swap_requested": "Shift change requested",
+            "coverage_accepted": "Shift change accepted",
+            "coverage_decided": "Coverage request decided",
+            "coverage_cancelled": "Coverage request cancelled",
+            "timeoff_decided": "Time off request decided",
+            "announcement_deleted": "Announcement deleted",
+            "timeentry_approved": "Time entry approved",
+            "timeentry_rejected": "Time entry rejected",
+            "timeentry_edited": "Time entry edited"
           },
           "messages": {
             "roleChanged": "Role changed from {oldRole} to {newRole}",
@@ -3096,6 +3121,22 @@
           "sensitiveConfirmButton": "Yes, apply change",
           "sensitiveConfirmCancel": "Cancel"
         },
+        "staffPositions": {
+          "title": "Positions",
+          "subtitle": "Open shifts, swaps and department messages reach only people with a matching position.",
+          "empty": "No positions yet. Add them in Team, under Positions.",
+          "primary": "Primary",
+          "makePrimary": "Make primary",
+          "rate": "Hourly rate",
+          "rateHint": "Actual labor cost uses the rate of the position on the scheduled shift. Hours without a scheduled shift, or without a rate for that position, use the primary position's rate. If that has none either, the person's own hourly rate applies, unless they are salaried.",
+          "saveRate": "Save rate",
+          "rateSaved": "Hourly rate saved",
+          "ratedError": "This position has a pay rate, so only the owner can remove it.",
+          "saveError": "Could not save the change. Try again.",
+          "loadError": "Couldn't load positions.",
+          "retry": "Retry",
+          "loading": "Loading positions…"
+        },
         "compensation": {
           "title": "Compensation",
           "subtitle": "Owner-only. Used to estimate labor cost.",
@@ -3110,7 +3151,8 @@
           "save": "Save compensation",
           "saved": "Compensation saved",
           "saveError": "Could not save compensation",
-          "loadError": "Couldn't load compensation."
+          "loadError": "Couldn't load compensation.",
+          "invalidAmount": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
         },
         "rbacCategories": {
           "business": "Business",
@@ -3640,6 +3682,8 @@
           "targetOccupied": "That table already has an open check — pick a free one or merge instead.",
           "noActiveBill": "This table has no open check to clear or move.",
           "mergePayments": "Can't merge checks that already have payments — settle them first.",
+          "mergePaymentInProgress": "A guest is paying this check with crypto right now. Wait for the payment, or try again in 5 minutes.",
+          "mergeLoyalty": "Both checks have a loyalty discount. Remove one of them before merging.",
           "reservationClaimed": "Another teammate is working this reservation.",
           "sameTable": "Pick a different table.",
           "pickTarget": "Pick a target table.",
@@ -3963,7 +4007,9 @@
           "disconnectSuccess": "Stripe disconnected",
           "disconnectError": "Could not disconnect Stripe. Try again.",
           "disconnectConfirm": "Disconnect Stripe for this business? Guests will not be able to pay with card until you reconnect or enter keys manually.",
-          "oauthConnectedHint": "This business uses Stripe Connect. Platform webhooks handle payment events. You can optionally add a per-account webhook signing secret below."
+          "oauthConnectedHint": "This business uses Stripe Connect. Platform webhooks handle payment events. You can optionally add a per-account webhook signing secret below.",
+          "webhookSecretMissing": "No signing secret saved. Unless your administrator set one for the whole server, Payverge will not hear from Stripe about payments, refunds and disputes.",
+          "webhookSecretAccountChanged": "You are changing both keys. Enter the signing secret of the new account too: the saved one is removed when you save."
         },
         "paypal": {
           "title": "Configure PayPal Integration",
@@ -3981,7 +4027,7 @@
           "clientSecretPlaceholder": "Your PayPal Client Secret",
           "clientIdDescription": "Your PayPal application Client ID",
           "clientSecretDescription": "Your PayPal application Client Secret (keep this secure)",
-          "environmentDescription": "Choose Sandbox for testing, Live for production",
+          "environmentDescription": "Live takes real payments. Sandbox is only for a test server; a production server refuses it.",
           "credentialsConfigured": "PayPal credentials configured successfully",
           "secureConnection": "Secure connection with PayPal API",
           "connectAccountMessage": "Connect your PayPal account to configure and test PayPal payments",
@@ -4003,11 +4049,11 @@
           "credentialsHelpLogin": "Log in with your PayPal account",
           "credentialsHelpCreateApp": "Create a new application or select existing one",
           "credentialsHelpCopyKeys": "Copy your \"Client ID\" and \"Client Secret\"",
-          "credentialsHelpSandbox": "Use sandbox credentials for testing",
+          "credentialsHelpSandbox": "Use sandbox credentials only on a test server",
           "advancedSettings": "Advanced Settings",
           "required": "Required",
           "advancedFeaturesInfo": "Advanced Features:",
-          "webhookInfo": "Webhook ID enables real-time payment notifications",
+          "webhookInfo": "Webhook ID enables real-time payment notifications. In PayPal, subscribe the webhook to \"Checkout order\", \"Payment capture\" and \"Customer dispute created\"",
           "brandNameInfo": "Brand name personalizes the checkout experience",
           "setupGuideTitle": "PayPal Setup Guide",
           "setupGuideDescription": "Open the PayPal developer dashboard in a new tab, create an app, then paste the generated credentials back into this form.",
@@ -4037,6 +4083,11 @@
           "publicKeyPlaceholder": "APP_USR-… production Public Key",
           "webhookSecretPlaceholder": "Secret from MercadoPago Webhooks",
           "webhookSecretDescription": "Required to verify MercadoPago payment notifications",
+          "webhookUrl": "Webhook URL",
+          "webhookUrlHint": "In your Mercado Pago application, open Webhooks, add this URL in production mode and turn on the Order (Point and QR) and Chargebacks events. Without it, Point and QR payments take longer to appear on the bill, and their refunds and chargebacks do not appear at all.",
+          "externalPosId": "Register for QR charges (optional)",
+          "externalPosIdHint": "External ID of a register you already have in Mercado Pago. Leave it empty and Payverge creates one at your business address with the first QR charge.",
+          "webhookSecretAccountChanged": "You are changing both keys. Enter the webhook secret of the new account too: the saved one belongs to the old account.",
           "credentialsConfigured": "MercadoPago credentials configured successfully",
           "mode": "Mode",
           "testMode": "Test Mode",
@@ -4121,6 +4172,9 @@
           "manageProfileDesc": "Update your Trustpilot business settings",
           "integrationStatus": "Integration Status",
           "readyToCollect": "Ready to collect customer reviews",
+          "connectedTitle": "Connected to Trustpilot",
+          "active": "Active",
+          "reconfigure": "Reconfigure",
           "integrationConfigured": "Trustpilot integration configured successfully",
           "business": "Business",
           "reviewsCollectedAutomatically": "Reviews are being collected automatically",
@@ -4396,7 +4450,8 @@
       "invalidNumber": "Enter valid numeric values before saving this item.",
       "invalidCurrentQuantity": "Current quantity cannot be negative.",
       "invalidReorderThreshold": "Reorder threshold cannot be negative.",
-      "invalidCostPerUnit": "Cost per unit cannot be negative.",
+      "ambiguousCostPerUnit": "This cost can be read two ways. Write {decimal} if it is a decimal or {thousands} if it is thousands.",
+      "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "saveItem": "Failed to save inventory item.",
       "deleteItem": "Failed to delete inventory item.",
       "selectMenuItem": "Select a menu item before saving a recipe.",
@@ -4742,7 +4797,7 @@
         "netProfitLoss": "Net profit / loss",
         "collectionGap": "Collection gap",
         "collectionGapHint": "Remaining due on checks created in this date range (open, partial, abandoned, or closed) — billed minus collected",
-        "collectionGapScope": "Outstanding is as of {end} and lists remaining balances, including checks from before {start}.",
+        "collectionGapScope": "Checks from before {start} are not included. Outstanding shows their total as of {end}.",
         "netIncludesEstimatedCogs": "Includes estimated food cost from recipe-mapped dishes",
         "netCogsCaveat": "Includes estimated food cost from only {coverage}% of sales with recipes — treat net as directional until inventory/recipes are complete",
         "netCogsCaveatUnknown": "Includes estimated food cost from partial recipe coverage — treat net as directional until inventory/recipes are complete",
@@ -4988,7 +5043,7 @@
       "cancel": "Cancel",
       "errors": {
         "amountRequired": "Enter an amount.",
-        "amountPositive": "Amount must be greater than zero.",
+        "amountPositive": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
         "descriptionRequired": "Enter a description.",
         "categoryRequired": "Select a category."
       },
@@ -5090,6 +5145,8 @@
         "periodInvalid": "End date must be on or after the start date.",
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
+        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
+        "periodOverlap": "A payroll run already covers some of these dates. Choose other dates or open the existing run.",
         "grossRequired": "Enter a gross amount greater than zero."
       },
       "keepDraft": "Close and keep draft",
@@ -5196,6 +5253,19 @@
         "pdfFailed": "Could not download the invoice PDF. Try again.",
         "printFailed": "Could not print the invoice. Download the PDF and print it from there.",
         "exportFailed": "Could not export the invoices."
+      },
+      "setupRequired": "To issue invoices, set up e-invoicing above and choose Manual or Automatic.",
+      "failed": {
+        "title": "Not issued",
+        "hint": "The tax authority did not issue these documents. Fix the cause, then retry. If you already settled one with the tax authority, mark it as resolved.",
+        "credentialsExpired": "The tax authority certificate has expired. Upload a new one in E-invoicing, then retry.",
+        "changeCustomer": "Change customer details",
+        "nothingElse": "No other invoices need attention",
+        "resolve": "Mark as resolved",
+        "resolveTitle": "Mark as resolved?",
+        "resolveBody": "Do this only if you already settled this document for bill {bill} with the tax authority, or if it is not needed. Nothing will be issued, and it will leave this list.",
+        "resolved": "Marked as resolved.",
+        "resolveFailed": "Could not mark it as resolved."
       }
     },
     "receiptDetail": {
@@ -5225,13 +5295,16 @@
       "creditAmount": "Amount (optional)",
       "creditAmountHint": "Leave blank for full total ({max}). Partial must be ≤ original.",
       "ncLetter": "Will issue nota de crédito {letter}",
-      "creditAmountInvalid": "Enter an amount greater than zero and up to {max}.",
+      "creditAmountInvalid": "Enter an amount greater than zero and up to {max}, without a thousands separator.",
       "feedback": {
         "creditQueued": "Credit note queued.",
         "creditFailed": "Could not issue the credit note.",
         "deliveryQueued": "Delivery queued again.",
         "deliveryFailed": "Could not retry the delivery."
-      }
+      },
+      "creditAlreadyQueued": "Nothing new was queued. A credit note for this invoice is already being processed. Wait until it is authorized, then check the invoice.",
+      "creditTestInvoice": "This invoice was issued in the test environment, so it has no legal value and needs no credit note.",
+      "creditOtherIssuer": "This invoice was issued under an earlier invoice setup. Issue its credit note directly with the tax authority."
     },
     "issueInvoice": {
       "title": "Issue invoice",
@@ -5279,7 +5352,18 @@
       "emptyHint": "Try searching by table or guest name, or issue by bill ID below.",
       "alreadyIssued": "Already invoiced",
       "viewInvoice": "View invoice",
-      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one."
+      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
+      "notConfiguredError": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
+      "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced.",
+      "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
+      "receiverInvalid": "Check the customer’s document number for typing mistakes. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
+      "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again.",
+      "billReceiverUsed": "The customer details saved on the bill will be used. Change a field below to replace them all.",
+      "reissue": "Issue corrected invoice",
+      "creditedInFull": "Credited in full",
+      "lastAttemptFailed": "Last attempt failed:",
+      "receiverNameRequired": "Factura A needs the customer’s name. Add it and try again.",
+      "reissueNotAllowed": "This invoice can’t be replaced yet. It must be credited in full, and nothing on this bill can still be processing."
     },
     "payrollRuns": {
       "title": "Payroll Runs",
@@ -5304,7 +5388,11 @@
       "saveEntry": "Failed to save entry.",
       "savePayroll": "Failed to save payroll run.",
       "markPaid": "Failed to mark payroll run paid.",
-      "reportingDateRangeInvalid": "Reporting end date must be on or after the start date."
+      "reportingDateRangeInvalid": "Reporting end date must be on or after the start date.",
+      "reportingDateRangeTooLong": "Choose a range of 400 days or less.",
+      "loadSummary": "Could not load the accounting totals.",
+      "retry": "Try again",
+      "currencyUnknown": "The currency of this venue could not be loaded, so new entries and payroll are turned off. Reload the page to try again."
     },
     "warnings": {
       "title": "Accounting warnings",
@@ -5389,7 +5477,21 @@
         "current": "Current",
         "previous": "Previous",
         "delta": "Delta"
-      }
+      },
+      "sections": {
+        "revenue": "Income",
+        "costs": "Costs",
+        "net": "Result"
+      },
+      "lines": {
+        "revenue": "Revenue (recognized)",
+        "otherIncome": "Other income",
+        "cogs": "COGS (food cost)",
+        "labor": "Labor (paid payroll)",
+        "opex": "Operating expenses",
+        "net": "Net profit / loss"
+      },
+      "printFailed": "Could not open the print dialog. Try again."
     },
     "recurring": {
       "title": "Recurring entries",
@@ -5403,7 +5505,7 @@
       "create": "New template",
       "cancelCreate": "Cancel",
       "save": "Save template",
-      "createInvalid": "Description and positive amount are required.",
+      "createInvalid": "Enter a description and an amount greater than zero, without a thousands separator (for example 1500, or 1500.50 if your currency has cents).",
       "createError": "Could not create template.",
       "updateError": "Could not update template.",
       "pause": "Pause",
@@ -5417,12 +5519,13 @@
         "nextRun": "Next run"
       },
       "retry": "Retry",
-      "deleteError": "Could not delete template."
+      "deleteError": "Could not delete template.",
+      "nextOn": "next on {date}"
     },
     "outstanding": {
       "title": "Outstanding bills",
       "count": "{count} unpaid",
-      "asOf": "As of {end} — remaining balances, including checks from before this range.",
+      "asOf": "As of {end}: unpaid checks created in this range. Checks from before this range are only added up, not listed.",
       "loading": "Loading…",
       "loadError": "Could not load outstanding bills.",
       "empty": "No remaining balances as of this period end.",
@@ -5432,7 +5535,9 @@
       "age": "Age",
       "ageDays": "{days}d",
       "viewError": "Could not open this bill.",
-      "loadingBill": "Loading bill…"
+      "loadingBill": "Loading bill…",
+      "carriedOver": "Older unpaid checks, from before {start}: {count}, {amount} in total. To list them, choose an earlier start date.",
+      "emptyInRange": "No unpaid checks were created in this range."
     },
     "attachments": {
       "title": "Attachments",
@@ -5650,7 +5755,11 @@
       "claimed": "Claimed",
       "resolved": "Resolved",
       "dismissed": "Dismissed"
-    }
+    },
+    "txHash": "Transaction",
+    "copyTxHash": "Copy transaction hash",
+    "txHashCopied": "Copied",
+    "viewTx": "View on explorer"
   },
   "dateRange": {
     "startDate": "Start Date",

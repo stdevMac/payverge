@@ -56,14 +56,17 @@ jest.mock("@nextui-org/react", () => {
       onPress,
       isDisabled,
       startContent,
+      className,
     }: React.PropsWithChildren<{
       "aria-label"?: string;
       onPress?: () => void;
       isDisabled?: boolean;
       startContent?: React.ReactNode;
+      className?: string;
     }>) => (
       <button
         type="button"
+        className={className}
         aria-label={ariaLabel}
         disabled={isDisabled}
         onClick={onPress}
@@ -193,7 +196,7 @@ function renderEditor(locale: OperatorLocale = "en") {
   mockLocale = locale;
   return render(
     <MenuReviewEditor
-      businessId={7}
+      businessId={7} currency="USD"
       extractedMenu={extractedMenu}
       onImport={jest.fn()}
       onCancel={jest.fn()}
@@ -244,6 +247,13 @@ describe("MenuReviewEditor accessible names (#575)", () => {
     expect(computeAccessibleName(milanesa)).not.toBe(
       computeAccessibleName(empanada),
     );
+  });
+
+  it("always shows the delete-category button, not only on hover", () => {
+    renderEditor("en");
+    expect(
+      screen.getByRole("button", { name: /delete category/i }),
+    ).not.toHaveClass("opacity-0");
   });
 
   it("does not leave Spanish review fields named only as a space", () => {

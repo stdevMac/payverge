@@ -351,6 +351,8 @@ func CreateReservation(c *gin.Context) {
 		})
 	}
 
+	sendStaffBookingEmail(reservation)
+
 	c.JSON(http.StatusCreated, reservation)
 }
 
@@ -716,6 +718,10 @@ func UpdateReservation(c *gin.Context) {
 	// guest email; that branch supersedes the generic update email so the guest
 	// receives exactly one email per transition.
 	approvalKind := approvalOutcomeEmailKind(previousStatus, updatedReservation)
+	// Leaving the waitlist is the guest's first confirmation. It carries the new
+	// details, so no update email follows.
+	confirmationSent := previousStatus == "waitlist" && updatedReservation.Status == "confirmed" &&
+		sendStaffBookingEmail(updatedReservation)
 	if approvalKind == "confirmed" || approvalKind == "declined" {
 		business, err := database.GetBusinessByID(updatedReservation.BusinessID)
 		if err != nil {
@@ -729,16 +735,20 @@ func UpdateReservation(c *gin.Context) {
 		if err == nil && updatedReservation.CustomerEmail != "" {
 			sendReservationNoShowEmail(updatedReservation, business)
 		}
-	} else if updatedReservation.CustomerEmail != "" {
+	} else if !confirmationSent && updatedReservation.CustomerEmail != "" {
 		// Send update email only when material fields changed AND status is
 		// not cancelled/no_show (those have their own dedicated emails).
 		statusIsTerminal := updatedReservation.Status == "cancelled" || updatedReservation.Status == "no_show"
 		materialChange := !previousReservationTime.Equal(updatedReservation.ReservationTime) ||
 			previousPartySize != updatedReservation.PartySize
-		if !statusIsTerminal && materialChange {
+		movedToWaitlist := updatedReservation.Status == "waitlist" && previousStatus != "waitlist"
+		if !statusIsTerminal && (materialChange || movedToWaitlist) {
 			business, err := database.GetBusinessByID(updatedReservation.BusinessID)
 			if err != nil {
 				log.Printf("Failed to get business for reservation update email: %v", err)
+			} else if updatedReservation.Status == "waitlist" {
+				// The plain update email reads as if the table were still booked.
+				reservationApprovalEmailHook("waitlist", updatedReservation, business)
 			} else {
 				sendReservationUpdatedEmail(updatedReservation, business)
 			}
@@ -773,6 +783,12 @@ func CancelReservation(c *gin.Context) {
 		return
 	}
 
+	// Already cancelled: nothing to change, and the guest was told once.
+	if reservation.Status == "cancelled" {
+		c.JSON(http.StatusOK, gin.H{"message": "Reservation was already cancelled"})
+		return
+	}
+
 	// Get business details for email
 	business, err := database.GetBusinessByID(reservation.BusinessID)
 	if err != nil {
@@ -795,7 +811,7 @@ func CancelReservation(c *gin.Context) {
 	invalidateReservationAvailability(businessID)
 
 	// Exactly one guest email per outcome: declined for pending requests,
-	// the generic cancellation email for everything else.
+	// the generic cancellation email for a confirmed or waitlisted booking.
 	switch approvalOutcomeEmailKind(previousStatus, updatedReservation) {
 	case "declined":
 		reservationApprovalEmailHook("declined", updatedReservation, business)
@@ -894,6 +910,18 @@ func MarkReservationNoShow(c *gin.Context) {
 	var input services.ReservationTransitionInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		RespondBindError(c, err)
+		return
+	}
+
+	// The automatic pass may have marked it while this screen was open. The
+	// guest already got that email.
+	current, err := database.GetReservationByBusinessAndID(businessID, uint(reservationID))
+	if err != nil {
+		respondReservationLookupError(c, businessID, uint(reservationID), err)
+		return
+	}
+	if current.Status == "no_show" {
+		c.JSON(http.StatusOK, current)
 		return
 	}
 
@@ -1107,11 +1135,17 @@ func CreatePublicReservation(c *gin.Context) {
 	}
 	input.CustomerEmail = canonical
 
-	reservation, err := getReservationService().CreateReservation(business.ID, input, "customer", true)
+	reservation, repeated, err := getReservationService().CreateGuestReservation(business.ID, input)
 	if err != nil {
 		// Occupancy conflict + domain validation pass through; DB failures
 		// collapse via the shared sanitizer (CO-1).
 		respondReservationWriteError(c, err)
+		return
+	}
+	if repeated {
+		// The guest sent the same request again; the venue and the guest were
+		// already told about this booking.
+		respondGuestReservationCreated(c, reservation)
 		return
 	}
 	invalidateReservationAvailability(business.ID)
@@ -1195,6 +1229,10 @@ func CreatePublicReservation(c *gin.Context) {
 		})
 	}
 
+	respondGuestReservationCreated(c, reservation)
+}
+
+func respondGuestReservationCreated(c *gin.Context, reservation *database.TableReservation) {
 	if reservation.Status == "pending" {
 		deadline := services.ReservationApprovalDeadline(reservation.CreatedAt, reservation.ReservationTime).UTC().Format(time.RFC3339)
 		// Guest-safe public view plus the approval deadline for pending requests.

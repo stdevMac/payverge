@@ -116,23 +116,18 @@ func (rs *ReportScheduler) schedulerLoop() {
 	}
 }
 
-// checkAndSendDueReports checks for reports that are due and sends them
+// checkAndSendDueReports sends the email reports that are due and queues the
+// Telegram daily summaries.
 func (rs *ReportScheduler) checkAndSendDueReports() {
-	rs.runOnce(time.Now())
+	now := time.Now()
+	rs.runOnce(now)
+	rs.enqueueTelegramDailySummaries(now)
 }
 
 // resolveReportCurrency returns the ISO 4217 code report money should be
-// rendered in: the business display currency, then the default currency, then
-// USD as a last resort.
+// rendered in: the currency the amounts are stored in.
 func resolveReportCurrency(business *database.Business) string {
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
-	return currency
+	return database.BusinessBillingCurrency(business)
 }
 
 // formatReportMoney renders a major-unit dollar amount (analytics reports emit

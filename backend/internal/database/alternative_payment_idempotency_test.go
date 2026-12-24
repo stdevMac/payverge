@@ -286,3 +286,25 @@ func requireCashRegisterSessionTotals(t *testing.T, businessID uint, salesCents 
 	require.Equal(t, salesCents, session.CashSalesCents)
 	require.Equal(t, refundsCents, session.CashRefundsCents)
 }
+
+// Half a yen cannot be handed over, but a bill that already has one on it must
+// still be payable to the end.
+func TestCreateConfirmedAlternativePayment_WholeUnitCurrency(t *testing.T) {
+	setupPaymentLedgerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&BillSplitShare{}))
+	biz := &Business{Name: "Ramen Co", IsActive: true, DefaultCurrency: "JPY"}
+	require.NoError(t, db.Create(biz).Error)
+	bill := &Bill{BusinessID: biz.ID, BillNumber: "JPY-1", Status: BillStatusOpen, Items: "[]", TotalAmount: 100050}
+	require.NoError(t, db.Create(bill).Error)
+	pay := func(key string, amount, tip int64) error {
+		_, _, err := CreateConfirmedAlternativePayment(&AlternativePayment{
+			BillID: bill.ID, ParticipantAddr: "counter", Amount: amount, TipAmountCents: tip,
+			PaymentMethod: PaymentMethodCard, IdempotencyKey: key,
+		}, nil)
+		return err
+	}
+	require.ErrorIs(t, pay("half", 50, 0), ErrAmountHasDecimals)
+	require.ErrorIs(t, pay("half-tip", 50000, 50), ErrAmountHasDecimals)
+	require.NoError(t, pay("whole", 50000, 10000))
+	require.NoError(t, pay("rest", 50050, 0))
+}

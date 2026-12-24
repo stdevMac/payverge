@@ -220,7 +220,7 @@ func enrichPrintJobsWithSourceLabels(db *gorm.DB, businessID uint, jobs []databa
 	for i, job := range jobs {
 		out[i] = printJobListItem{PrintJob: job}
 		switch job.SourceType {
-		case "bill", "reprint":
+		case "bill", "reprint", database.PrintSourceFiscalReceipt:
 			if job.SourceID != 0 {
 				billIDs = append(billIDs, job.SourceID)
 			}
@@ -275,7 +275,7 @@ func enrichPrintJobsWithSourceLabels(db *gorm.DB, businessID uint, jobs []databa
 	for i := range out {
 		job := out[i].PrintJob
 		switch job.SourceType {
-		case "bill", "reprint":
+		case "bill", "reprint", database.PrintSourceFiscalReceipt:
 			if row, ok := billByID[job.SourceID]; ok {
 				out[i].BillNumber = row.BillNumber
 				out[i].TableName = row.TableName

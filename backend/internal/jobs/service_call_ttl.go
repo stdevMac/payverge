@@ -73,7 +73,8 @@ func (j *ServiceCallTTLJanitor) run(stopCh, done chan struct{}) {
 	}
 }
 
-// RunOnce expires one bounded batch of stale service calls. Exported for tests.
+// RunOnce expires one bounded batch of stale service calls, and one of alerts
+// for guest payment requests that lapsed. Exported for tests.
 func (j *ServiceCallTTLJanitor) RunOnce() {
 	if j == nil || j.svc == nil {
 		return
@@ -81,9 +82,13 @@ func (j *ServiceCallTTLJanitor) RunOnce() {
 	n, err := j.svc.ExpireStaleServiceCalls(context.Background(), time.Now())
 	if err != nil {
 		log.Printf("[service-call-ttl] sweep failed: %v", err)
-		return
-	}
-	if n > 0 {
+	} else if n > 0 {
 		log.Printf("[service-call-ttl] expired %d stale service calls", n)
+	}
+	n, err = j.svc.ResolveStalePaymentRequestAlerts(context.Background(), time.Now())
+	if err != nil {
+		log.Printf("[service-call-ttl] payment request sweep failed: %v", err)
+	} else if n > 0 {
+		log.Printf("[service-call-ttl] closed %d stale payment request alerts", n)
 	}
 }

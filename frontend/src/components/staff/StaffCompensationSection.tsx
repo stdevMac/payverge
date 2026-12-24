@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Input, SelectItem, Button } from "@nextui-org/react";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { SelectItem, Button } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { toast } from "react-hot-toast";
 import {
@@ -23,6 +25,7 @@ export interface StaffCompensationSectionProps {
     save: string;
     saved: string;
     saveError: string;
+    invalidAmount: string;
     /** Shown when the initial load fails for a real reason (not a 403). */
     loadError?: string;
   };
@@ -34,6 +37,13 @@ function errStatus(err: unknown): number | undefined {
     return (err as { response?: { status?: number } }).response?.status;
   }
   return undefined;
+}
+
+/** Empty clears the pay; null is text that is not a usable amount. */
+export function parsePay(text: string): number | null {
+  if (!text.trim()) return 0;
+  const amount = tryParseLocaleDecimal(text, { currency: "" });
+  return amount !== null && amount >= 0 ? amount : null;
 }
 
 const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["", "hourly", "salaried"];
@@ -81,14 +91,17 @@ export default function StaffCompensationSection({
     };
   }, [businessId, staffId]);
 
+  const payInvalid =
+    parsePay(hourlyRate) === null || parsePay(annualSalary) === null;
+
   const handleSave = useCallback(async () => {
-    if (loadFailed) return;
+    if (loadFailed || payInvalid) return;
     setSaving(true);
     try {
       await staffCompensationApi.updateCompensation(businessId, String(staffId), {
         employment_type: employmentType,
-        hourly_rate: asDollars(Number(hourlyRate) || 0),
-        annual_salary: asDollars(Number(annualSalary) || 0),
+        hourly_rate: asDollars(parsePay(hourlyRate) ?? 0),
+        annual_salary: asDollars(parsePay(annualSalary) ?? 0),
       });
       toast.success(labels.saved);
     } catch {
@@ -104,6 +117,7 @@ export default function StaffCompensationSection({
     annualSalary,
     labels,
     loadFailed,
+    payInvalid,
   ]);
 
   return (
@@ -129,29 +143,29 @@ export default function StaffCompensationSection({
           <SelectItem key="salaried">{labels.employmentTypes.salaried}</SelectItem>
         </LabelledSelect>
 
-        <Input
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.01"
+        <DecimalInput
+          min={0}
+          currency=""
           size="sm"
           label={labels.hourlyRate}
           aria-label={labels.hourlyRate}
           value={hourlyRate}
           onValueChange={setHourlyRate}
+          isInvalid={parsePay(hourlyRate) === null}
+          errorMessage={labels.invalidAmount}
           isDisabled={loading || loadFailed}
         />
 
-        <Input
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="1"
+        <DecimalInput
+          min={0}
+          currency=""
           size="sm"
           label={labels.annualSalary}
           aria-label={labels.annualSalary}
           value={annualSalary}
           onValueChange={setAnnualSalary}
+          isInvalid={parsePay(annualSalary) === null}
+          errorMessage={labels.invalidAmount}
           isDisabled={loading || loadFailed}
         />
       </div>
@@ -168,7 +182,7 @@ export default function StaffCompensationSection({
           color="primary"
           onPress={handleSave}
           isLoading={saving}
-          isDisabled={loading || loadFailed}
+          isDisabled={loading || loadFailed || payInvalid}
         >
           {labels.save}
         </Button>

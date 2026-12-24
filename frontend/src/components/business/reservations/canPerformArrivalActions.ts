@@ -46,6 +46,32 @@ export function canSeatNow(
   );
 }
 
+/** A visit older than this is history, not a party at the door. */
+const LATE_ARRIVAL_HOURS = 12;
+
+/**
+ * The no-show mark is automatic, minutes after the slot. A party that arrives
+ * after it is still seated on its own booking, so its guest and bill stay
+ * together.
+ */
+export function canSeatLateArrival(
+  reservation: { reservation_time: string | Date; status: string },
+  now: Date = new Date(),
+): boolean {
+  const lateMs =
+    now.getTime() - new Date(reservation.reservation_time).getTime();
+  return (
+    reservation.status === "no_show" &&
+    lateMs >= 0 &&
+    lateMs <= LATE_ARRIVAL_HOURS * 60 * 60_000
+  );
+}
+
+/** The backend refuses to cancel a booking that is already over. */
+export function canCancelReservation(status: string): boolean {
+  return !["completed", "no_show", "cancelled"].includes(status);
+}
+
 /**
  * No-show affordance. Deliberately does NOT get the early-seating grace: a
  * guest cannot be a no-show before the reservation has even started.

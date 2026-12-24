@@ -38,7 +38,7 @@
     "save": "Save changes"
   },
   "disableConfirmTitle": "Disable printer",
-  "disableConfirmBody": "Disable “{name}”? It stays in the list but won't receive new jobs. You can re-enable it anytime.",
+  "disableConfirmBody": "Disable “{name}”? It stays in the list but won't receive new jobs. Tickets still waiting for it go to another printer that can take them. You can re-enable it anytime.",
   "status": {
     "pending": "Pending",
     "queued": "Queued",
@@ -130,7 +130,7 @@
     "lastError": "Error: {error}",
     "dismissError": "Dismiss error",
     "reconnect": "Reconnect now",
-    "setupHint": "Keep this browser tab open. Browser print dialogs require you to confirm Printed / Retry / Cancel — jobs are never auto-marked printed.",
+    "setupHint": "Keep this browser tab open and in view: a tab in the background cannot print. Browser print dialogs require you to confirm Printed / Retry / Cancel — jobs are never auto-marked printed.",
     "idle": "Idle",
     "confirmTitle": "Confirm print",
     "confirmBody": "Did the receipt print successfully? Confirm only after the physical copy is done.",

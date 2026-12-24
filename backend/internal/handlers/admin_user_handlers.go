@@ -172,6 +172,8 @@ func (h *AdminUserHandler) AdminCloseAccount(c *gin.Context) {
 		return
 	}
 
+	forgetPublicBusiness(&business)
+
 	logAdminActionBestEffort(adminUserID, uint(userID), "close_account", map[string]interface{}{
 		"reason":      req.Reason,
 		"business_id": business.ID,
@@ -247,10 +249,10 @@ func (h *AdminUserHandler) AdminResetPassword(c *gin.Context) {
 	resetLink := adminGetFrontendBaseURL() + "/reset-password?token=" + url.QueryEscape(token)
 	htmlBody, textBody := adminResetPasswordEmailBodies(resetLink)
 
-	if err := mailer.SendCustomEmail([]string{user.Email}, "Reset Your Password", htmlBody, textBody); err != nil {
+	if err := mailer.SendCustomPasswordResetEmail([]string{user.Email}, "Reset Your Password", htmlBody, textBody); err != nil {
 		log.Printf("[Admin ResetPassword] Failed to send reset email for user %d: %v", userID, err)
 		if errors.Is(err, emails.ErrRecipientSuppressed) {
-			server.RespondWithError(c, http.StatusConflict, "EMAIL_SUPPRESSED", "This address is on the email suppression list after a bounce or complaint, so no reset link was sent")
+			server.RespondWithError(c, http.StatusConflict, "EMAIL_SUPPRESSED", "This address is on the email suppression list after a bounce or complaint, so no reset link was sent. Try again in a day")
 			return
 		}
 		server.RespondWithError(c, http.StatusBadGateway, "EMAIL_SEND_FAILED", "The reset email could not be sent. Check the email settings and try again")

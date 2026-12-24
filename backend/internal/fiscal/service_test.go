@@ -222,14 +222,14 @@ func TestServiceIssueReceipt_EnqueuesManualMode(t *testing.T) {
 	require.Equal(t, database.FiscalStatusPending, job.Status)
 }
 
-func TestServiceIssueReceipt_DoesNothingWhenBillUnpaid(t *testing.T) {
+func TestServiceIssueReceipt_RefusesUnpaidBill(t *testing.T) {
 	db := newFiscalTestDB(t)
 	createFiscalSettings(t, db, 15, database.FiscalModeManual)
 	createFiscalBill(t, db, 15, 15, database.BillStatusOpen, 0)
 
 	svc := NewService(db, NewProviderRegistry())
 	err := svc.IssueReceipt(context.Background(), 15, 15, "manager")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrBillNotPaid)
 
 	require.Zero(t, countFiscalJobs(t, db))
 }

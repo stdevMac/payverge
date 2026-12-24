@@ -57,11 +57,10 @@ const dueReportSchedulesBatchLimit = 50
 // Business is not loaded: the renderer reloads it by ID. Every schedule
 // column is selected because UpdateReportSchedule saves the struct.
 //
-// A schedule whose current occurrence cannot be claimed right now is left
-// out: a dead-lettered (or already sent) occurrence never advances
-// next_send_at, and a retry_wait or live lease is not claimable until later.
-// Those rows keep the oldest next_send_at, so without this filter enough of
-// them would fill every bounded batch and starve every other schedule.
+// A schedule whose current occurrence is only waiting (retry_wait or a live
+// lease) is left out: it keeps the oldest next_send_at, so without this filter
+// enough of them would fill every bounded batch and starve the others. A sent or
+// dead-lettered occurrence is returned, because the worker moves it on.
 func (db *DB) GetDueReportSchedules(beforeTime time.Time) ([]ReportSchedule, error) {
 	var schedules []ReportSchedule
 	err := db.conn.
@@ -74,11 +73,9 @@ func (db *DB) GetDueReportSchedules(beforeTime time.Time) ([]ReportSchedule, err
 			SELECT 1 FROM report_deliveries d
 			WHERE d.schedule_id = report_schedules.id
 			  AND d.scheduled_for = report_schedules.next_send_at
-			  AND (d.state IN ?
-			    OR (d.state IN ? AND d.next_attempt_at > ?)
+			  AND ((d.state IN ? AND d.next_attempt_at > ?)
 			    OR (d.state = ? AND d.lease_expires_at > ?))
 		)`,
-			[]ReportDeliveryState{ReportDeliveryStateDeadLetter, ReportDeliveryStateSent},
 			[]ReportDeliveryState{ReportDeliveryStatePending, ReportDeliveryStateRetryWait}, beforeTime,
 			ReportDeliveryStateLeased, beforeTime,
 		).

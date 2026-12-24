@@ -21,7 +21,7 @@ import {
   rememberLastGoodOperatorMenu,
 } from "./lastGoodOperatorMenu";
 
-export function useMenuData(businessId: number) {
+export function useMenuData(businessId: number, canReadLanguages = true) {
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
 
@@ -68,6 +68,8 @@ export function useMenuData(businessId: number) {
   const [isLanguageLoading, setIsLanguageLoading] = useState(false);
   const [currentViewLanguage, setCurrentViewLanguage] = useState<string>("");
   const [languagesLoaded, setLanguagesLoaded] = useState(false);
+  // The menu on screen holds translated text, also while the original is loading.
+  const [isMenuTranslated, setIsMenuTranslated] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
   // Tracks async-job progress so the button can show a real "Syncing 240/1200…"
   // bar (progress = strings processed, total = strings to process). Null when
@@ -86,49 +88,69 @@ export function useMenuData(businessId: number) {
   const cancelSyncRef = useRef(false);
   const loadMenuRequestIdRef = useRef(0);
 
-  const loadBusiness = useCallback(async () => {
+  // Language the menu text is written in, as the server sees it: "" until known.
+  const sourceLanguageRef = useRef("");
+  const adoptSourceLanguage = useCallback((code: string) => {
+    sourceLanguageRef.current = code;
+    setDefaultLanguage(code);
+    setCurrentViewLanguage(code);
+  }, []);
+
+  const loadBusiness = useCallback(async (): Promise<Business | null> => {
     try {
       const businessData = await businessApi.getBusiness(businessId);
       setBusiness(businessData);
       setDefaultCurrency(businessData.default_currency || "USD");
+      return businessData;
     } catch (error) {
       console.error("Failed to load business data:", error);
+      return null;
     }
   }, [businessId]);
 
-  const loadLanguages = useCallback(async () => {
+  const loadLanguages = useCallback(async (
+    businessRequest: Promise<Business | null>,
+  ) => {
+    // The server translates the menu whenever the requested language differs from
+    // the business's own default. Assuming another one (a venue may have no
+    // language rows yet, or their request may fail) would load a machine
+    // translation into the editor as if it were the original text.
+    const sourceLanguage = async (rowDefault = ""): Promise<string> => {
+      const businessData = await businessRequest;
+      if (!businessData) return rowDefault;
+      return businessData.default_language?.trim() || rowDefault || "en";
+    };
     try {
       setIsLanguageLoading(true);
       const supported = await getSupportedLanguages();
       setSupportedLanguages(supported);
 
-      const businessLangs = await getBusinessLanguages(businessId);
+      const businessLangs = canReadLanguages
+        ? await getBusinessLanguages(businessId)
+        : [];
       setBusinessLanguages(businessLangs);
 
-      const selectedCodes = businessLangs.map((bl) => bl.language_code);
-      setSelectedLanguages(selectedCodes);
-
-      const defaultLang = businessLangs.find((bl) => bl.is_default);
-      if (defaultLang) {
-        setDefaultLanguage(defaultLang.language_code);
-        setCurrentViewLanguage(defaultLang.language_code);
-      } else {
-        setDefaultLanguage("en");
-        setCurrentViewLanguage("en");
-      }
+      const source = await sourceLanguage(
+        businessLangs.find((bl) => bl.is_default)?.language_code,
+      );
+      setSelectedLanguages(
+        businessLangs.length > 0
+          ? businessLangs.map((bl) => bl.language_code)
+          : [source].filter(Boolean),
+      );
+      adoptSourceLanguage(source);
       setLanguagesLoaded(true);
     } catch (error) {
       console.error("Failed to load languages:", error);
-      setDefaultLanguage("en");
-      setCurrentViewLanguage("en");
+      adoptSourceLanguage(await sourceLanguage());
       setLanguagesLoaded(true);
     } finally {
       setIsLanguageLoading(false);
     }
-  }, [businessId]);
+  }, [adoptSourceLanguage, businessId, canReadLanguages]);
 
   const loadMenu = useCallback(
-    async (language?: string) => {
+    async (language?: string): Promise<MenuCategory[] | undefined> => {
       const requestId = ++loadMenuRequestIdRef.current;
       try {
         // Keep last-good visible during a refresh so a flake cannot flash the
@@ -145,6 +167,12 @@ export function useMenuData(businessId: number) {
           return;
         }
 
+        // Neither the business nor its languages could be read: the menu was
+        // asked for without a language, so this is the original.
+        if (!language && !sourceLanguageRef.current && menuData?.language) {
+          adoptSourceLanguage(menuData.language);
+        }
+
         if (menuData) {
           // Track menu version for optimistic concurrency control
           if (menuData.version !== undefined) {
@@ -155,11 +183,19 @@ export function useMenuData(businessId: number) {
           const nextOrderability = menuData.item_orderability ?? {};
           setMenu(nextMenu);
           setItemOrderability(nextOrderability);
-          rememberLastGoodOperatorMenu(businessId, {
-            menu: nextMenu,
-            version: menuData.version ?? 0,
-            orderability: nextOrderability,
-          });
+          // A translated view is never kept: the cached menu is shown, editable,
+          // before the languages are known.
+          const isOriginal =
+            !language || language === sourceLanguageRef.current;
+          setIsMenuTranslated(!isOriginal);
+          if (isOriginal) {
+            rememberLastGoodOperatorMenu(businessId, {
+              menu: nextMenu,
+              version: menuData.version ?? 0,
+              orderability: nextOrderability,
+            });
+          }
+          return nextMenu;
         } else {
           setMenu([]);
           setItemOrderability({});
@@ -173,6 +209,7 @@ export function useMenuData(businessId: number) {
         const lastGood = readLastGoodOperatorMenu(businessId);
         if (lastGood && lastGood.menu.length > 0) {
           setMenu(lastGood.menu);
+          setIsMenuTranslated(false);
           setMenuVersion(lastGood.version);
           setItemOrderability(lastGood.orderability);
         }
@@ -184,7 +221,7 @@ export function useMenuData(businessId: number) {
         }
       }
     },
-    [businessId],
+    [adoptSourceLanguage, businessId],
   );
 
   /**
@@ -227,7 +264,7 @@ export function useMenuData(businessId: number) {
             break;
           }
           if (status.status === "failed") {
-            setSyncError(status.message || tString("languages.syncError"));
+            setSyncError(tString("languages.syncError"));
             return false;
           }
           await new Promise((r) => setTimeout(r, 1200));
@@ -299,7 +336,7 @@ export function useMenuData(businessId: number) {
             defaultLanguage: defaultCode,
           }),
         );
-        await loadLanguages();
+        await loadLanguages(loadBusiness());
       } catch (error) {
         console.error("Failed to update languages:", error);
         setError(tString("languages.saveError"));
@@ -307,17 +344,16 @@ export function useMenuData(businessId: number) {
         setIsLanguageLoading(false);
       }
     },
-    [businessId, loadLanguages, tString],
+    [businessId, loadBusiness, loadLanguages, tString],
   );
 
   useEffect(() => {
-    loadBusiness().catch((err) => console.error("loadBusiness failed:", err));
-    loadLanguages().catch((err) => console.error("loadLanguages failed:", err));
+    loadLanguages(loadBusiness()).catch((err) => console.error("loadLanguages failed:", err));
   }, [loadBusiness, loadLanguages]);
 
   useEffect(() => {
-    if (languagesLoaded && defaultLanguage) {
-      loadMenu(currentViewLanguage || defaultLanguage).catch((err) =>
+    if (languagesLoaded) {
+      loadMenu(currentViewLanguage || defaultLanguage || undefined).catch((err) =>
         console.error("loadMenu failed:", err),
       );
     }
@@ -348,6 +384,7 @@ export function useMenuData(businessId: number) {
     currentViewLanguage,
     setCurrentViewLanguage,
     languagesLoaded,
+    isMenuTranslated,
     handleTranslateMenu,
     handleSyncAllTranslations,
     cancelSyncAllTranslations,

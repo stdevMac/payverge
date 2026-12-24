@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -299,7 +300,7 @@ func shapeBillListResponse(rows []database.BillListRow, currency string) []billL
 
 func respondWithPaginatedBills(c *gin.Context, business *database.Business, result *database.PaginatedResult[database.BillListRow]) {
 	c.JSON(http.StatusOK, gin.H{
-		"bills":       shapeBillListResponse(result.Data, database.BusinessDisplayCurrency(business)),
+		"bills":       shapeBillListResponse(result.Data, database.BusinessBillingCurrency(business)),
 		"total":       result.Total,
 		"page":        result.Page,
 		"page_size":   result.PageSize,
@@ -401,7 +402,7 @@ var sendAdminNewSignupEmailHook = services.SendAdminNewSignupEmailForBusiness
 
 // Business update request
 type UpdateBusinessRequest struct {
-	Name string `json:"name"`
+	Name *string `json:"name"`
 	// A blank logo or wallet leaves the stored value; the Clear flags empty it.
 	Logo             *string                   `json:"logo"`
 	Address          *database.BusinessAddress `json:"address"`
@@ -546,7 +547,10 @@ func validateStorefrontImageURL(raw string) error {
 
 // validateBannerImagesJSON accepts an empty value, an empty list, or JSON null.
 // Any other value must be a JSON array of at most 20 storefront image URLs.
-func validateBannerImagesJSON(raw string) error {
+// URLs already in stored (the row's current value) may be kept: the page editor
+// sends every banner with every save, so one that no longer validates must not
+// block an unrelated edit.
+func validateBannerImagesJSON(raw, stored string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "[]" || raw == "null" {
 		return nil
@@ -558,7 +562,12 @@ func validateBannerImagesJSON(raw string) error {
 	if len(urls) > 20 {
 		return errors.New("invalid banner images")
 	}
+	var kept []string
+	_ = json.Unmarshal([]byte(stored), &kept)
 	for _, rawURL := range urls {
+		if slices.Contains(kept, rawURL) {
+			continue
+		}
 		if err := validateStorefrontImageURL(rawURL); err != nil {
 			return err
 		}
@@ -638,7 +647,7 @@ func CreateBusiness(c *gin.Context) {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Logo must be an uploaded image")
 		return
 	}
-	if err := validateBannerImagesJSON(req.BannerImages); err != nil {
+	if err := validateBannerImagesJSON(req.BannerImages, ""); err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Banner images must be uploaded images")
 		return
 	}
@@ -795,12 +804,13 @@ func CreateBusiness(c *gin.Context) {
 
 // GetMyBusinesses retrieves businesses the actor may open. Owners and demo
 // owners see their venues; platform admins also see active demos so list and
-// GET /inside/businesses/:id share one rule.
+// GET /inside/businesses/:id share one rule. Venues a platform admin suspended
+// are listed too, with is_active=false.
 func GetMyBusinesses(c *gin.Context) {
 	// Check token type to determine how to look up businesses
 	tokenType, _ := c.Get("token_type")
 
-	var businesses []database.Business
+	var businesses, suspended []database.Business
 	var err error
 
 	switch tokenType {
@@ -814,6 +824,9 @@ func GetMyBusinesses(c *gin.Context) {
 			return
 		}
 		businesses, err = database.ListBusinessesForInsideUser(userID, hasPlatformAdminRole(c))
+		if err == nil {
+			suspended, err = database.ListSuspendedBusinessesForOwner(userID, "")
+		}
 	case "web3":
 		// Web3 user - look up by wallet address
 		userAddress, exists := c.Get("address")
@@ -822,6 +835,9 @@ func GetMyBusinesses(c *gin.Context) {
 			return
 		}
 		businesses, err = database.GetBusinessByOwnerAddress(userAddress.(string))
+		if err == nil {
+			suspended, err = database.ListSuspendedBusinessesForOwner(0, userAddress.(string))
+		}
 	default:
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
@@ -832,7 +848,7 @@ func GetMyBusinesses(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, businesses)
+	c.JSON(http.StatusOK, append(businesses, suspended...))
 }
 
 // GetBusiness retrieves a specific business by ID or businessId
@@ -955,6 +971,12 @@ func UpdateBusiness(c *gin.Context) {
 		return
 	}
 
+	// Blank, not absent: the owner emptied the field.
+	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The business name cannot be empty")
+		return
+	}
+
 	if !req.foldClearFlags() {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "A field cannot be set and cleared in the same request")
 		return
@@ -973,22 +995,22 @@ func UpdateBusiness(c *gin.Context) {
 		}
 	}
 
-	if req.Logo != nil && *req.Logo != "" {
+	if req.Logo != nil && *req.Logo != "" && *req.Logo != business.Logo {
 		if err := validateStorefrontImageURL(*req.Logo); err != nil {
 			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Logo must be an uploaded image")
 			return
 		}
 	}
 	if req.BannerImages != nil {
-		if err := validateBannerImagesJSON(*req.BannerImages); err != nil {
+		if err := validateBannerImagesJSON(*req.BannerImages, business.BannerImages); err != nil {
 			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Banner images must be uploaded images")
 			return
 		}
 	}
 
 	// Update business fields
-	if req.Name != "" {
-		business.Name = req.Name
+	if req.Name != nil {
+		business.Name = strings.TrimSpace(*req.Name)
 	}
 	if req.Logo != nil {
 		business.Logo = *req.Logo
@@ -1525,6 +1547,7 @@ func CreateBill(c *gin.Context) {
 
 	// Push SSE event for new bill — hydrate leftover $0 / year-1 children so
 	// globalBills does not ingest the raw snapshot.
+	bill.Currency = database.BusinessBillingCurrency(business)
 	if err := database.HydrateBillSnapshotForWire(bill); err != nil {
 		log.Printf("bill.created snapshot hydrate failed: bill_id=%d error=%v", bill.ID, err)
 		bill.Items = ""
@@ -1691,6 +1714,44 @@ func GetBill(c *gin.Context) {
 	})
 }
 
+// copyBillItemsWrite keeps the preloaded relations of a response bill and takes
+// the columns an item edit owns, and the fresh payment state, from the locked row.
+func copyBillItemsWrite(bill, updated *database.Bill) {
+	bill.Subtotal = updated.Subtotal
+	bill.TaxAmount = updated.TaxAmount
+	bill.ServiceFeeAmount = updated.ServiceFeeAmount
+	bill.TotalAmount = updated.TotalAmount
+	bill.LoyaltyDiscountCents = updated.LoyaltyDiscountCents
+	bill.LoyaltyPointsRedeemed = updated.LoyaltyPointsRedeemed
+	bill.LoyaltyRedeemedByCustomerID = updated.LoyaltyRedeemedByCustomerID
+	bill.Items = updated.Items
+	bill.UpdatedAt = updated.UpdatedAt
+	bill.PaidAmount = updated.PaidAmount
+	bill.Status = updated.Status
+}
+
+// respondBillQuantityTooLarge refuses a bill line above the limit that orders
+// have, which a slip of the finger could otherwise turn into a million dishes.
+func respondBillQuantityTooLarge(c *gin.Context) {
+	RespondWithError(c, http.StatusBadRequest, services.OrderErrCodeQuantityExceeded,
+		fmt.Sprintf("Quantity must be %d or fewer", services.MaxOrderItemQuantity))
+}
+
+// billQuantityTooLarge reports a line above the limit, except one that the bill
+// already has: it must not stop the rest of the bill from being edited.
+func billQuantityTooLarge(items, existing []database.BillItem) bool {
+	had := make(map[string]int, len(existing))
+	for _, item := range existing {
+		had[item.ID] = item.Quantity
+	}
+	for _, item := range items {
+		if item.Quantity > services.MaxOrderItemQuantity && item.Quantity > had[item.ID] {
+			return true
+		}
+	}
+	return false
+}
+
 // UpdateBill updates an existing bill
 func UpdateBill(c *gin.Context) {
 	billID, err := strconv.ParseUint(c.Param("bill_id"), 10, 32)
@@ -1728,9 +1789,11 @@ func UpdateBill(c *gin.Context) {
 		return
 	}
 
-	beforeSubtotal := bill.Subtotal
-	beforeTotal := bill.TotalAmount
-	req.Items = preserveBundleOccurrences(req.Items, existingItems)
+	database.FillSnapshotOnlyFields(req.Items, existingItems)
+	if billQuantityTooLarge(req.Items, existingItems) {
+		respondBillQuantityTooLarge(c)
+		return
+	}
 
 	// Normalize every line through the shared line-subtotal rule (options
 	// included; bundle children stay $0), then ApplyBillTotals for tax/service.
@@ -1739,29 +1802,38 @@ func UpdateBill(c *gin.Context) {
 	for i := range req.Items {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
-	database.ApplyBillTotals(bill, req.Items, business)
-	subtotal := money.MajorFromCents(bill.Subtotal)
-	totalAmount := money.MajorFromCents(bill.TotalAmount)
+	actor := getBusinessActionActor(c)
 
-	historyEvents := []database.BillHistoryEvent{
-		{
-			BillID:     bill.ID,
-			BusinessID: bill.BusinessID,
-			EventType:  database.BillHistoryEventBillUpdated,
-			Actor:      getBusinessActionActor(c),
-			Details: map[string]interface{}{
-				"items_before": len(existingItems),
-				"items_after":  len(req.Items),
-				// Money keys are dollars (same contract as CreateBill/CloseBill).
-				"subtotal_before": float64(beforeSubtotal) / 100.0,
-				"subtotal_after":  subtotal,
-				"total_before":    float64(beforeTotal) / 100.0,
-				"total_after":     totalAmount,
+	// The totals come from the locked row: a payment, a loyalty redemption or a
+	// delivery fee that landed since the read above must not be overwritten.
+	updatedBill, items, err := database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+		if locked.Status != database.BillStatusOpen {
+			return nil, nil, database.ErrBillNotPayable
+		}
+		beforeSubtotal := locked.Subtotal
+		beforeTotal := locked.TotalAmount
+		if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {
+			return nil, nil, err
+		}
+		return req.Items, []database.BillHistoryEvent{
+			{
+				BillID:     locked.ID,
+				BusinessID: locked.BusinessID,
+				EventType:  database.BillHistoryEventBillUpdated,
+				Actor:      actor,
+				Details: map[string]interface{}{
+					"items_before": len(current),
+					"items_after":  len(req.Items),
+					// Money keys are dollars (same contract as CreateBill/CloseBill).
+					"subtotal_before": float64(beforeSubtotal) / 100.0,
+					"subtotal_after":  money.MajorFromCents(locked.Subtotal),
+					"total_before":    float64(beforeTotal) / 100.0,
+					"total_after":     money.MajorFromCents(locked.TotalAmount),
+				},
 			},
-		},
-	}
-
-	if err := database.UpdateBillWithHistory(bill, req.Items, historyEvents); err != nil {
+		}, nil
+	})
+	if err != nil {
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
 			return
@@ -1774,27 +1846,29 @@ func UpdateBill(c *gin.Context) {
 		return
 	}
 
+	copyBillItemsWrite(bill, updatedBill)
 	publishBillUpdatedEvent(bill)
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":  bill,
-		"items": req.Items,
+		"items": items,
 	})
 }
 
-func preserveBundleOccurrences(items, existingItems []database.BillItem) []database.BillItem {
-	occurrenceByID := make(map[string]string, len(existingItems))
-	for _, item := range existingItems {
-		if item.BundleOccurrenceID != "" {
-			occurrenceByID[item.ID] = item.BundleOccurrenceID
+// isStoredMenuItemPrice reports whether the menu lists this dish at this price.
+func isStoredMenuItemPrice(businessID uint, itemID string, price float64) bool {
+	_, categories, err := database.GetMenuByBusinessID(businessID)
+	if err != nil {
+		return false
+	}
+	for _, category := range categories {
+		for _, item := range category.Items {
+			if item.ID == itemID {
+				return item.Price == price
+			}
 		}
 	}
-	for i := range items {
-		if items[i].BundleOccurrenceID == "" {
-			items[i].BundleOccurrenceID = occurrenceByID[items[i].ID]
-		}
-	}
-	return items
+	return false
 }
 
 // AddBillItem adds an item to an existing bill
@@ -1816,6 +1890,10 @@ func AddBillItem(c *gin.Context) {
 	}
 	if req.Quantity <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be greater than zero"})
+		return
+	}
+	if req.Quantity > services.MaxOrderItemQuantity {
+		respondBillQuantityTooLarge(c)
 		return
 	}
 
@@ -1842,6 +1920,13 @@ func AddBillItem(c *gin.Context) {
 		return
 	}
 
+	// A dish that an older version saved with a finer price can still be sold, as
+	// in an order.
+	if !money.IsChargeablePrice(*req.Price, business.DefaultCurrency) &&
+		!isStoredMenuItemPrice(business.ID, req.MenuItemID, *req.Price) {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, unchargeablePriceMessage(business.DefaultCurrency))
+		return
+	}
 	priceCents := money.CentsFromMajor(*req.Price)
 
 	// Create new bill item — line subtotal includes option surcharges.
@@ -1858,12 +1943,14 @@ func AddBillItem(c *gin.Context) {
 
 	// Append under the row lock against the bill's current items so a
 	// concurrent add/approval is never dropped by our stale snapshot.
-	updatedBill, items, err := database.UpdateBillWithHistoryFn(bill.ID, func(locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+	updatedBill, items, err := database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 		beforeSubtotal := locked.Subtotal
 		beforeTotal := locked.TotalAmount
 		next := append(current, newItem)
 		// Single-source tax/service/total (keeps loyalty discount net).
-		database.ApplyBillTotals(locked, next, business)
+		if err := database.ApplyBillTotals(tx, locked, next, business); err != nil {
+			return nil, nil, err
+		}
 		return next, []database.BillHistoryEvent{
 			{
 				BillID:     locked.ID,
@@ -1894,16 +1981,7 @@ func AddBillItem(c *gin.Context) {
 		return
 	}
 
-	// Keep the preloaded relations of the response bill; take the columns the
-	// locked write owns (and the fresh payment state) from the locked row.
-	bill.Subtotal = updatedBill.Subtotal
-	bill.TaxAmount = updatedBill.TaxAmount
-	bill.ServiceFeeAmount = updatedBill.ServiceFeeAmount
-	bill.TotalAmount = updatedBill.TotalAmount
-	bill.Items = updatedBill.Items
-	bill.UpdatedAt = updatedBill.UpdatedAt
-	bill.PaidAmount = updatedBill.PaidAmount
-	bill.Status = updatedBill.Status
+	copyBillItemsWrite(bill, updatedBill)
 	publishBillUpdatedEvent(bill)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -1932,7 +2010,7 @@ func AdjustBillItem(c *gin.Context) {
 		return
 	}
 
-	bill, _, err := database.GetBillByID(uint(billID))
+	bill, items, err := database.GetBillByID(uint(billID))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Bill not found"})
 		return
@@ -1962,6 +2040,9 @@ func AdjustBillItem(c *gin.Context) {
 		return
 	case !req.Void && req.Quantity != nil && *req.Quantity <= 0:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be greater than zero"})
+		return
+	case req.Quantity != nil && billQuantityTooLarge([]database.BillItem{{ID: itemID, Quantity: *req.Quantity}}, items):
+		respondBillQuantityTooLarge(c)
 		return
 	}
 

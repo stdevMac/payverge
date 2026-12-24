@@ -29,41 +29,57 @@ func buildBillInputFromBill(ctx context.Context, db *gorm.DB, billID uint, busin
 		return formatters.BillInput{}, fmt.Errorf("load bill %d: %w", billID, err)
 	}
 
-	return billInputFromLoadedBill(bill, lang)
+	return billInputFromLoadedBill(ctx, db, bill, lang)
 }
 
-func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillInput, error) {
+func billInputFromLoadedBill(ctx context.Context, db *gorm.DB, bill database.Bill, lang string) (formatters.BillInput, error) {
 	items, err := decodeBillItems(bill.Items)
 	if err != nil {
 		return formatters.BillInput{}, err
 	}
 
-	currency := bill.Business.DisplayCurrency
-	if currency == "" {
-		currency = bill.Business.DefaultCurrency
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	currency := database.BusinessBillingCurrency(&bill.Business)
 
 	// Compose address from the embedded BusinessAddress struct.
 	a := bill.Business.Address
 	address := strings.TrimSpace(strings.Join([]string{a.Street, a.City, a.State}, " "))
 
+	place := loadTicketPlace(ctx, db, bill)
+	fee, tip := place.charges(&bill)
+
 	return formatters.BillInput{
 		BusinessName:     bill.Business.Name,
 		BusinessAddress:  address,
-		TableName:        bill.Table.Name,
+		TableName:        place.table,
+		CounterName:      place.counter,
+		Delivery:         place.deliveryInfo(),
 		BillNumber:       bill.BillNumber,
-		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt),
+		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt, database.ResolveBusinessLocation(&bill.Business)),
 		Items:            items,
 		Subtotal:         centsToDollars(bill.Subtotal),
 		TaxAmount:        centsToDollars(bill.TaxAmount),
 		ServiceFeeAmount: centsToDollars(bill.ServiceFeeAmount),
+		DeliveryFee:      centsToDollars(fee),
+		DriverTip:        centsToDollars(tip),
+		LoyaltyDiscount:  centsToDollars(printedLoyaltyDiscountCents(bill, fee+tip)),
 		Total:            centsToDollars(bill.TotalAmount),
+		PaidAmount:       centsToDollars(bill.PaidAmount),
+		AmountDue:        centsToDollars(max(bill.TotalAmount-bill.PaidAmount, 0)),
 		Currency:         currency,
 		Language:         lang,
 	}, nil
+}
+
+// printedLoyaltyDiscountCents is what the redeemed points took off the total.
+// It can be less than the stored discount, which may exceed what is left on the
+// bill after lines were voided. deliveryCents is the delivery fee and driver tip
+// in the total.
+func printedLoyaltyDiscountCents(bill database.Bill, deliveryCents int64) int64 {
+	if bill.LoyaltyDiscountCents <= 0 {
+		return 0
+	}
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount + deliveryCents
+	return max(gross-bill.TotalAmount, 0)
 }
 
 // buildReceiptInputFromBill extends buildBillInputFromBill with payment details.
@@ -92,7 +108,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		Order("id DESC").
 		Find(&alts).Error
 
-	base, err := billInputFromLoadedBill(bill, lang)
+	base, err := billInputFromLoadedBill(ctx, db, bill, lang)
 	if err != nil {
 		return formatters.ReceiptInput{}, err
 	}
@@ -122,9 +138,10 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID uint) *formatters.FiscalTicketInfo {
 	var receipt database.FiscalReceipt
 	if err := db.WithContext(ctx).
-		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition").
+		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request", "issuer_tax_id").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
-		Order("id DESC").
+		// The invoice, not a later partial credit note.
+		Order("CASE WHEN action = 'credit_note' THEN 1 ELSE 0 END, id DESC").
 		First(&receipt).Error; err != nil {
 		return nil
 	}
@@ -151,11 +168,18 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 		EmitterIVA:    display.HumanTaxCondition(settings.TaxCondition),
 		CAE:           strings.TrimSpace(strDeref(receipt.AuthCode)),
 	}
+	// The tax id is the one that issued the receipt, not the current setting.
+	if issued := strings.TrimSpace(strDeref(receipt.IssuerTaxID)); issued != "" {
+		info.EmitterCUIT = issued
+	}
 	if receipt.AuthExpiresAt != nil && !receipt.AuthExpiresAt.IsZero() {
 		info.CAEExpiry = receipt.AuthExpiresAt.Format("02/01/2006")
 	}
 	if display.IsTransparencyLegendType(receipt.ReceiptType) {
 		_, vat := display.SplitInclusiveVAT(receipt.TotalAmountCents, display.DefaultArgentinaVATRate)
+		if split := display.StoredDeclaredSplit(receipt.RawRequest, receipt.TotalAmountCents); split != nil {
+			vat = split.VATCents
+		}
 		info.IVAContained = display.FormatARS(vat)
 		info.OtherTaxes = display.FormatARS(0)
 	}
@@ -228,7 +252,7 @@ func latestTenderDetails(payments []database.Payment, alts []database.Alternativ
 // kitchenLineItems maps order lines to what a line cook reads: modifiers from
 // Options, notes from SpecialRequests, allergens joined by MenuItemID. Discounts
 // and bundle headers are left out; a bundle's dishes are lines of their own.
-func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[string][]string) []formatters.KitchenLineItem {
+func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[string][]string, lang string) []formatters.KitchenLineItem {
 	lines := make([]formatters.KitchenLineItem, 0, len(orderItems))
 	for _, oi := range orderItems {
 		if !database.IsKitchenOrderItem(oi) {
@@ -242,7 +266,7 @@ func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[str
 		}
 		var allergens []string
 		if oi.MenuItemID != "" {
-			allergens = allergensByItemID[oi.MenuItemID]
+			allergens = formatters.AllergenLabels(lang, allergensByItemID[oi.MenuItemID])
 		}
 		lines = append(lines, formatters.KitchenLineItem{
 			Name:      oi.MenuItemName,
@@ -280,20 +304,20 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 	// rather than block the kitchen on a menu lookup).
 	allergensByItemID := loadAllergenIndex(ctx, db, order.BusinessID)
 
-	tableName := ""
-	if order.Bill.Table.ID != 0 {
-		tableName = order.Bill.Table.Name
-	}
+	place := loadTicketPlace(ctx, db, order.Bill)
 
 	return formatters.KitchenTicketInput{
-		BusinessName: order.Business.Name,
-		TableName:    tableName,
-		BillNumber:   order.Bill.BillNumber,
-		OrderNumber:  order.OrderNumber,
-		CreatedAt:    formatters.FormatTicketTime(lang, order.CreatedAt),
-		OrderNotes:   order.Notes,
-		Items:        kitchenLineItems(orderItems, allergensByItemID),
-		Language:     lang,
+		BusinessName:   order.Business.Name,
+		TableName:      place.table,
+		CounterName:    place.counter,
+		DeliveryNumber: place.delivery.DeliveryNumber,
+		CustomerName:   place.delivery.CustomerName,
+		BillNumber:     order.Bill.BillNumber,
+		OrderNumber:    order.OrderNumber,
+		CreatedAt:      formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
+		OrderNotes:     formatters.LocalizeOrderNote(lang, order.Notes),
+		Items:          kitchenLineItems(orderItems, allergensByItemID, lang),
+		Language:       lang,
 	}, nil
 }
 

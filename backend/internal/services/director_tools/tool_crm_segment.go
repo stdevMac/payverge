@@ -16,7 +16,7 @@ import (
 //   - vip               — top decile by total_spent (at least 1 row when any exist)
 //   - churning          — last_visit_at older than 30 days AND visit_count >= 2
 //   - new               — created within the last 14 days
-//   - opt_in_marketing  — opt_in_marketing flag set
+//   - opt_in_marketing  — opted in to marketing and the guest still accepts promotions
 type CRMSegmentTool struct{}
 
 // crmSegmentFilters is the allow-list surfaced in the schema and used to
@@ -117,7 +117,8 @@ func (t *CRMSegmentTool) Run(_ context.Context, args map[string]any, env ToolEnv
 
 	case "opt_in_marketing":
 		if err := gormDB.
-			Where("business_id = ? AND opt_in_marketing = ?", env.BusinessID, true).
+			Where("business_id = ?", env.BusinessID).
+			Where(database.MarketingConsentSQL).
 			Find(&rows).Error; err != nil {
 			return ToolResult{}, fmt.Errorf("get_crm_segment: opt_in query failed: %w", err)
 		}
@@ -148,8 +149,8 @@ func (t *CRMSegmentTool) Run(_ context.Context, args map[string]any, env ToolEnv
 			data["last_visit_median_days_ago"] = medianDaysAgo
 		}
 		summary = fmt.Sprintf(
-			"%s segment: %d customers, avg spend $%s",
-			humanLabelForFilter(filter), size, humanizeMoney(avgSpend),
+			"%s segment: %d customers, avg spend %s",
+			humanLabelForFilter(filter), size, env.money(avgSpend),
 		)
 	} else {
 		data["no_data_reason"] = fmt.Sprintf(

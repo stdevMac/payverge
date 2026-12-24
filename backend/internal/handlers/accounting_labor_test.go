@@ -219,7 +219,7 @@ func TestLaborCost_DefaultBasisIsByteCompatiblePayroll(t *testing.T) {
 func TestLaborCost_ActualBasisOwnerSeesDollars(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gormDB := setupLaborHandlerDB(t)
-	require.NoError(t, gormDB.AutoMigrate(&database.StaffPosition{}, &database.TimeEntry{}))
+	require.NoError(t, gormDB.AutoMigrate(&database.StaffPosition{}, &database.Shift{}, &database.TimeEntry{}))
 	business := createAccountingHandlerBusiness(t, "0xActualOwner")
 	staff := createAccountingRoleStaff(t, business.ID, database.StaffRoleServer)
 	seedApprovedActualHours(t, business.ID, staff.ID)
@@ -269,7 +269,7 @@ func TestLaborCost_ActualBasisOwnerSeesDollars(t *testing.T) {
 func TestLaborCost_ActualBasisNonFinancialHidesDollars(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gormDB := setupLaborHandlerDB(t)
-	require.NoError(t, gormDB.AutoMigrate(&database.StaffPosition{}, &database.TimeEntry{}))
+	require.NoError(t, gormDB.AutoMigrate(&database.StaffPosition{}, &database.Shift{}, &database.TimeEntry{}))
 	business := createAccountingHandlerBusiness(t, "0xActualNF")
 	srv := createAccountingRoleStaff(t, business.ID, database.StaffRoleServer)
 	kitchen := createAccountingRoleStaff(t, business.ID, database.StaffRoleKitchen)

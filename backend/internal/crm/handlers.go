@@ -194,7 +194,7 @@ func (h *Handler) LogoutCustomer(c *gin.Context) {
 			h.revokeCustomerRefreshSession(refreshRaw)
 		}
 	}
-	utils.ClearAllAuthCookies(c)
+	utils.ClearCustomerAuthCookies(c)
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Logged out successfully"})
 }
 
@@ -619,7 +619,7 @@ func (h *Handler) DeleteCustomerAccount(c *gin.Context) {
 			log.Printf("[CRM] Failed to revoke customer sessions for deleted account %d: %v", customerID, err)
 		}
 	}
-	utils.ClearAllAuthCookies(c)
+	utils.ClearCustomerAuthCookies(c)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Account deleted successfully"})
 }
@@ -742,6 +742,8 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to add customer")
 		return
 	}
+
+	connection.ApplyGuestOptOut(customer.Preferences)
 
 	// Consent chokepoint: the response embeds only a minimal customer view.
 	// When the guest has not opted in to cross-business sharing, the operator
@@ -1101,7 +1103,8 @@ func (h *Handler) ExportCustomers(c *gin.Context) {
 	// first page query) becomes a 500 instead of a 200 with a header-only file;
 	// once bytes are committed, later failures can only be logged.
 	c.Header("Content-Type", "text/csv")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=customers_%d_%s.csv", business.ID, time.Now().Format("20060102")))
+	loc := database.ResolveBusinessLocation(business)
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=customers_%d_%s.csv", business.ID, time.Now().In(loc).Format("20060102")))
 
 	writer := csv.NewWriter(c.Writer)
 
@@ -1131,8 +1134,8 @@ func (h *Handler) ExportCustomers(c *gin.Context) {
 			fmt.Sprintf("%.2f", customer.TotalSpent),
 			currency,
 			fmt.Sprintf("%v", customer.VisitCount),
-			formatTime(customer.LastVisitAt),
-			formatTime(customer.FirstVisitAt),
+			formatTime(customer.LastVisitAt, loc),
+			formatTime(&customer.FirstVisitAt, loc),
 			fmt.Sprintf("%v", customer.OptInMarketing),
 			fmt.Sprintf("%v", customer.OptInEmail),
 			fmt.Sprintf("%v", customer.OptInSMS),
@@ -1158,18 +1161,12 @@ func (h *Handler) ExportCustomers(c *gin.Context) {
 	}
 }
 
-// Helper function to format time
-func formatTime(t interface{}) string {
-	if t == nil {
+// formatTime renders a visit time on the venue's clock; no visit is blank.
+func formatTime(t *time.Time, loc *time.Location) string {
+	if t == nil || t.IsZero() {
 		return ""
 	}
-	if timeVal, ok := t.(*time.Time); ok && timeVal != nil {
-		return timeVal.Format("2006-01-02 15:04:05")
-	}
-	if timeVal, ok := t.(time.Time); ok {
-		return timeVal.Format("2006-01-02 15:04:05")
-	}
-	return ""
+	return t.In(loc).Format("2006-01-02 15:04:05")
 }
 
 // GetCRMStatus returns the current CRM enabled status for a business

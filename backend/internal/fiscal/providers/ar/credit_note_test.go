@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +57,7 @@ func TestMapCreditNoteToWSFE_FacturaB(t *testing.T) {
 	origNum := "7"
 	input := validCreditNoteInput("factura_b", &origNum)
 
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 
 	require.NoError(t, err)
 	// Nota de crédito B → type code 8
@@ -84,7 +85,7 @@ func TestMapCreditNoteToWSFE_FacturaA(t *testing.T) {
 	input.Settings.TaxID = "20111111112"
 	input.Settings.PointOfSale = intPtr(1)
 
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 
 	require.NoError(t, err)
 	require.Equal(t, 3, p.ReceiptTypeCode, "nota de crédito A is type code 3")
@@ -103,7 +104,7 @@ func TestMapCreditNoteToWSFE_FacturaC(t *testing.T) {
 	input := validCreditNoteInput("factura_c", &origNum)
 	input.OriginalReceipt.ReceiptType = "factura_c"
 
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 
 	require.NoError(t, err)
 	require.Equal(t, 13, p.ReceiptTypeCode, "nota de crédito C is type code 13")
@@ -116,7 +117,7 @@ func TestMapCreditNoteToWSFE_FacturaC(t *testing.T) {
 func TestMapCreditNoteToWSFE_MissingOriginalReceiptNumber(t *testing.T) {
 	input := validCreditNoteInput("factura_b", nil) // nil ReceiptNumber
 
-	_, err := MapCreditNoteToWSFE(input)
+	_, err := mapCreditNoteAt21(input)
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "receipt number")
@@ -127,7 +128,7 @@ func TestMapCreditNoteToWSFE_UnknownOriginalReceiptType(t *testing.T) {
 	input := validCreditNoteInput("factura_b", &origNum)
 	input.OriginalReceipt.ReceiptType = "nota_x" // unsupported
 
-	_, err := MapCreditNoteToWSFE(input)
+	_, err := mapCreditNoteAt21(input)
 
 	require.Error(t, err)
 }
@@ -279,6 +280,17 @@ func TestProviderIssueCreditNote_RequestCAEError(t *testing.T) {
 // Helpers
 // ---------------------------------------------------------------------------
 
+// mapCreditNoteAt21 maps a credit note for an original declared at 21% (0% for
+// factura_c) with nothing exempt.
+func mapCreditNoteAt21(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
+	split := display.DeclaredSplit{NetCents: input.OriginalReceipt.TotalAmountCents}
+	if input.OriginalReceipt.ReceiptType != "factura_c" {
+		split.VATRate = 21
+		split.NetCents, split.VATCents = fiscal.SplitInclusiveVAT(input.OriginalReceipt.TotalAmountCents, 21)
+	}
+	return MapCreditNoteToWSFE(input, split)
+}
+
 func validCreditNoteInput(origReceiptType string, origReceiptNumber *string) fiscal.CreditNoteInput {
 	pos := 3
 	return fiscal.CreditNoteInput{
@@ -287,6 +299,8 @@ func validCreditNoteInput(origReceiptType string, origReceiptNumber *string) fis
 			PointOfSale: &pos,
 		},
 		OriginalReceipt: database.FiscalReceipt{
+			Environment:      stringPtr("sandbox"),
+			IssuerTaxID:      stringPtr("20123456789"),
 			ReceiptType:      origReceiptType,
 			ReceiptNumber:    origReceiptNumber,
 			TotalAmountCents: 12100, // 121.00 ARS inclusive of 21% IVA
@@ -307,7 +321,7 @@ func TestMapCreditNoteToWSFE_FacturaACarriesRecipientCUIT(t *testing.T) {
 	input.OriginalReceipt.CustomerDocNumber = stringPtr("20111111112") // valid mod-11
 	input.OriginalReceipt.CustomerTaxCondition = stringPtr("responsable_inscripto")
 
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 	require.NoError(t, err)
 	require.Equal(t, 3, p.ReceiptTypeCode, "nota de crédito A is type code 3")
 	require.Equal(t, 80, p.DocTypeCode, "NC-A must carry recipient DocTipo 80 (CUIT)")
@@ -323,7 +337,7 @@ func TestMapCreditNoteToWSFE_FacturaAMonotributo(t *testing.T) {
 	input.OriginalReceipt.CustomerDocNumber = stringPtr("20111111112")
 	input.OriginalReceipt.CustomerTaxCondition = stringPtr("monotributo")
 
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 	require.NoError(t, err)
 	require.Equal(t, 3, p.ReceiptTypeCode)
 	require.Equal(t, 80, p.DocTypeCode)
@@ -348,7 +362,7 @@ func TestMapCreditNoteToWSFE_BAndCCarryOriginalRecipient(t *testing.T) {
 			input := validCreditNoteInput(tc.receiptType, &origNum)
 			input.OriginalReceipt.CustomerDocType = &tc.docType
 			input.OriginalReceipt.CustomerDocNumber = &tc.docNumber
-			p, err := MapCreditNoteToWSFE(input)
+			p, err := mapCreditNoteAt21(input)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantType, p.DocTypeCode)
 			require.Equal(t, tc.wantNumber, p.DocNumber)
@@ -372,7 +386,7 @@ func TestMapCreditNoteToWSFE_AssociatesOriginalPointOfSale(t *testing.T) {
 			input := validCreditNoteInput("factura_b", &origNum)
 			input.OriginalReceipt.ProviderReceiptID = &tc.providerID
 			input.Settings.PointOfSale = intPtr(5)
-			p, err := MapCreditNoteToWSFE(input)
+			p, err := mapCreditNoteAt21(input)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantAssoc, p.AssocPointOfSale)
 			require.Equal(t, 5, p.PointOfSale)
@@ -385,7 +399,7 @@ func TestMapCreditNoteToWSFE_AssociatesOriginalPointOfSale(t *testing.T) {
 func TestMapCreditNoteToWSFE_FacturaBStaysConsumerFinal(t *testing.T) {
 	origNum := "7"
 	input := validCreditNoteInput("factura_b", &origNum)
-	p, err := MapCreditNoteToWSFE(input)
+	p, err := mapCreditNoteAt21(input)
 	require.NoError(t, err)
 	require.Equal(t, 99, p.DocTypeCode)
 	require.Equal(t, int64(0), p.DocNumber)
@@ -402,10 +416,13 @@ func validCreditNoteInputWithSettings() fiscal.CreditNoteInput {
 			PointOfSale: &pos,
 		},
 		OriginalReceipt: database.FiscalReceipt{
+			Environment:      stringPtr("sandbox"),
+			IssuerTaxID:      stringPtr("20123456789"),
 			ReceiptType:      "factura_b",
 			ReceiptNumber:    &origNum,
 			TotalAmountCents: 12100,
 			Currency:         "ARS",
+			RawRequest:       display.DeclaredSplit{VATRate: 21, NetCents: 10000, VATCents: 2100}.RawRequest(),
 		},
 		Reason:   "factura anulada",
 		IssuedAt: time.Date(2026, 6, 19, 0, 0, 0, 0, time.UTC),

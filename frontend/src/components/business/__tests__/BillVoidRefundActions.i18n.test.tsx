@@ -140,6 +140,30 @@ it("refunds a confirmed alternative payment by alternative_payment_id", async ()
   );
 });
 
+it("names the steps of a crypto refund in the log", async () => {
+  (getBillAudit as jest.Mock).mockResolvedValueOnce({
+    entries: ["request", "approve", "reject", "submit"].map((action, id) => ({
+      id,
+      action,
+      target_type: "payment",
+      created_at: "2026-06-13T12:00:00Z",
+    })),
+  });
+  render(
+    <BillVoidRefundActions
+      bill={makeBill()}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+  for (const action of ["request", "approve", "reject", "submit"]) {
+    expect(
+      await screen.findByText(`billManager.voidRefund.audit.${action}`),
+    ).toBeInTheDocument();
+  }
+});
+
 it("offers an interrupted card refund again and explains a refusal", async () => {
   const toast = (await import("react-hot-toast")).default;
   const showError = jest.spyOn(toast, "error").mockReturnValue("");
@@ -269,4 +293,55 @@ it("hides void and refund from staff without bills:refund", async () => {
   expect(screen.queryByRole("button")).toBeNull();
   mockStaff.isStaff = false;
   mockStaff.permissions = [];
+});
+
+it("repeats a refund whose answer was lost with the same key", async () => {
+  const refund = refundBillPayment as jest.Mock;
+  refund.mockReset();
+  const bill = {
+    bill: {
+      id: 99,
+      bill_number: "B-1",
+      status: "partial",
+      paid_amount: 12,
+      payments: [],
+      alternative_payments: [
+        { id: 7, bill_id: 99, amount: 12, payment_method: "cash", status: "confirmed" },
+      ],
+    },
+  } as unknown as Parameters<typeof BillVoidRefundActions>[0]["bill"];
+  render(
+    <BillVoidRefundActions bill={bill} onRefresh={() => {}} onCloseParent={() => {}} currency="USD" />,
+  );
+  fireEvent.click(await screen.findByText("Reembolsar pago"));
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "wrong dish" } });
+  const press = async (times: number) => {
+    const buttons = screen.getAllByText("Reembolsar pago");
+    fireEvent.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(refund).toHaveBeenCalledTimes(times));
+    if (times < 4) {
+      await waitFor(() =>
+        expect(
+          buttons[buttons.length - 1].closest("button"),
+        ).not.toHaveAttribute("data-loading", "true"),
+      );
+    }
+    return refund.mock.calls[times - 1][2].idempotencyKey;
+  };
+  refund.mockRejectedValueOnce(new Error("Network Error"));
+  const lost = await press(1);
+  // The first request is still being worked on: that is no refusal.
+  refund.mockRejectedValueOnce(
+    Object.assign(new Error("early"), {
+      response: { status: 425, data: { error: "Original request still in flight" } },
+    }),
+  );
+  expect(await press(2)).toBe(lost);
+  // Refused for good: the next press is a new request.
+  refund.mockRejectedValueOnce(
+    Object.assign(new Error("no"), { response: { status: 409, data: { error: "no" } } }),
+  );
+  expect(await press(3)).toBe(lost);
+  refund.mockResolvedValueOnce({ bill: {} });
+  expect(await press(4)).not.toBe(lost);
 });

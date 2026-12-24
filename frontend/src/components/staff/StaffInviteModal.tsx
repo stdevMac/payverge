@@ -88,6 +88,7 @@ export default function StaffInviteModal({
   };
   return (
     <Modal
+      scrollBehavior="inside"
       isOpen={isOpen}
       onClose={() => {
         setErrors({});

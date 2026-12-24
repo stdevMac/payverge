@@ -399,10 +399,14 @@ type CompConsultarResponse struct {
 	IssueDate     time.Time // parsed from CbteFch ("YYYYMMDD"); zero if unparseable
 	CAEExpiresAt  time.Time // parsed from FchVto ("YYYYMMDD"); zero if unparseable
 	ImpTotal      string    // raw decimal string, e.g. "121.00"
-	MonId         string    // currency code, e.g. "PES"
-	MonCotiz      string    // raw exchange-rate decimal string, e.g. "1.000000"
-	DocTipo       int       // recipient document type code
-	DocNro        int64     // recipient document number
+	ImpNeto       string    // raw decimal strings of the declared split
+	ImpIVA        string
+	ImpOpEx       string
+	AlicuotaIDs   []int  // Iva>AlicIva ids; one at most on vouchers we issue
+	MonId         string // currency code, e.g. "PES"
+	MonCotiz      string // raw exchange-rate decimal string, e.g. "1.000000"
+	DocTipo       int    // recipient document type code
+	DocNro        int64  // recipient document number
 	Errors        []struct {
 		Code int
 		Msg  string
@@ -438,6 +442,10 @@ func (c *wsfeClient) CompConsultar(ctx context.Context, cuit, ptoVta, cbteTipo, 
 		CbteFch   string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>CbteFch"`
 		FchVto    string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>FchVto"`
 		ImpTotal  string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>ImpTotal"`
+		ImpNeto   string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>ImpNeto"`
+		ImpIVA    string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>ImpIVA"`
+		ImpOpEx   string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>ImpOpEx"`
+		Alicuotas []int  `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>Iva>AlicIva>Id"`
 		MonId     string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>MonId"`
 		MonCotiz  string `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>MonCotiz"`
 		DocTipo   int    `xml:"Body>FECompConsultarResponse>FECompConsultarResult>ResultGet>DocTipo"`
@@ -456,6 +464,10 @@ func (c *wsfeClient) CompConsultar(ctx context.Context, cuit, ptoVta, cbteTipo, 
 		CAE:           out.CAE,
 		ReceiptNumber: out.CbteDesde,
 		ImpTotal:      strings.TrimSpace(out.ImpTotal),
+		ImpNeto:       out.ImpNeto,
+		ImpIVA:        out.ImpIVA,
+		ImpOpEx:       out.ImpOpEx,
+		AlicuotaIDs:   out.Alicuotas,
 		MonId:         strings.TrimSpace(out.MonId),
 		MonCotiz:      strings.TrimSpace(out.MonCotiz),
 		DocTipo:       out.DocTipo,

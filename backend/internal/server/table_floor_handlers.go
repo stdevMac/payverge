@@ -97,6 +97,7 @@ func SeatTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusCreated, gin.H{
 		"bill":     bill,
 		"table_id": table.ID,
@@ -126,6 +127,7 @@ func ClearTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusOK, gin.H{
 		"bill":     bill,
 		"table_id": table.ID,
@@ -167,6 +169,7 @@ func TransferTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusOK, gin.H{
 		"bill":          bill,
 		"from_table_id": table.ID,
@@ -370,6 +373,11 @@ func respondFloorError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "Cannot merge checks that already have payments — settle them first",
 			"code":  "merge_payments_block",
+		})
+	case errors.Is(err, database.ErrFloorMergePaymentOnItsWay):
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "A guest is paying this check with crypto right now — wait for the payment, or try again in 5 minutes",
+			"code":  "merge_payment_in_progress",
 		})
 	case errors.Is(err, database.ErrFloorMergeLoyaltyBlock):
 		c.JSON(http.StatusConflict, gin.H{

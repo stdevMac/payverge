@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} entfernen"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nBitte fügen Sie {names} über das Menü hinzu.",
     "addedChat": "\n\n✅ Ich habe {qty} × {name} zu Ihrem Warenkorb hinzugefügt.",
     "addedToast": "{qty} × {name} zum Warenkorb hinzugefügt!",
     "addItemAria": "{name} zur Bestellung hinzufügen",
@@ -180,7 +181,6 @@
     "orderSummary": "Bestellübersicht",
     "orderTime": "Bestellt um {time}",
     "paid": "Bezahlt",
-    "paidAtCashier": "An der Kasse bezahlt",
     "payExactAmount": "Exakten Betrag zahlen",
     "payNow": "Jetzt bezahlen",
     "payWithCashier": "An der Kasse bezahlen (Bar/Karte)",
@@ -245,7 +245,7 @@
     "unknownItem": "Unbekannter Artikel",
     "waitingApproval": "Warten auf Genehmigung",
     "activeOrders": "Aktive Bestellungen",
-    "activeOrdersNote": "Diese Bestellungen werden zubereitet. Sie erscheinen auf Ihrer Rechnung, wenn sie fertig sind.",
+    "activeOrdersNote": "Diese Bestellungen sind in Arbeit. Eine Bestellung steht auf Ihrer Rechnung, sobald das Restaurant sie annimmt.",
     "splitLiveTitle": "Teilen und deinen Anteil bezahlen",
     "splitLiveDescription": "Reserviere den Betrag, den du übernehmen möchtest, und bezahle ihn mit deiner bevorzugten Methode.",
     "splitChooseMethod": "Teilungsmethode wählen",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Ihr Anteil (inkl. Steuern)",
     "splitSelectedItemsTotal": "Ausgewählte Artikel",
     "splitAmountOverRemaining": "Das ist mehr als der Restbetrag — Ihr Anteil wird auf den Rest begrenzt.",
+    "amountUnclear": "Geben Sie den Betrag ohne Tausendertrennzeichen ein, zum Beispiel 1500 oder 1500,50.",
     "splitAmountNonPositive": "Geben Sie einen positiven Betrag ein.",
     "splitPeopleOutOfRange": "Geben Sie zwischen {min} und {max} Personen ein.",
     "splitSharesOutOfRange": "Sie können zwischen {min} und {max} Anteile übernehmen.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Fügen Sie {amount} mehr hinzu, um den Mindestbestellwert zu erreichen.",
       "belowMinimum": "Die Zwischensumme der Bestellung ({subtotal}) liegt unter dem Mindestbestellwert ({minimum}).",
       "feeChanged": "Ihre Bestellung wurde geändert; bitte überprüfen Sie die aktualisierte Liefergebühr ({fee}) und klicken Sie erneut auf „Bestellung aufgeben\", um zu bestätigen.",
+      "totalChanged": "Der Gesamtbetrag ist jetzt {total}. Prüfen Sie ihn und klicken Sie erneut auf „Bestellung aufgeben“.",
       "feeLabel": "Gebühr",
       "updated": "aktualisiert",
       "nameRequired": "Bitte geben Sie Ihren Namen ein.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Reservierung bestätigt.",
         "pleaseNote": "Bitte beachten:",
         "confirmationRequired": "Ihre Reservierung wird vom Restaurant bestätigt",
-        "arriveTime": "Bitte erscheinen Sie innerhalb von 15 Minuten Ihrer Reservierungszeit",
+        "arriveTime": "Bitte erscheinen Sie innerhalb von {minutes} Minuten Ihrer Reservierungszeit",
         "cancellationPolicy": "Stornierungen müssen mindestens {hours} Stunden im Voraus erfolgen",
         "modal": {
           "title": "Reservierung angefragt!",
@@ -647,7 +649,7 @@
           "time": "Uhrzeit",
           "party": "Personenanzahl",
           "important": "Wichtig:",
-          "importantDesc": "Bitte erscheinen Sie innerhalb von 15 Minuten Ihrer Reservierungszeit. Ihr Tisch wird 15 Minuten nach Ihrer Reservierungszeit freigehalten.",
+          "importantDesc": "Bitte erscheinen Sie innerhalb von {minutes} Minuten Ihrer Reservierungszeit. Ihr Tisch wird {minutes} Minuten nach Ihrer Reservierungszeit freigehalten.",
           "importantWaitlistDesc": "Kommen Sie erst, wenn diese Wartelistenanfrage bestätigt ist. Das Restaurant benachrichtigt Sie, wenn ein Tisch frei wird.",
           "viewInfo": "Restaurantinfo ansehen",
           "checkMenu": "Speisekarte ansehen"
@@ -787,6 +789,9 @@
       "readMore": "Mehr lesen",
       "viewOriginal": "Original ansehen",
       "viewOnGoogle": "Auf Google ansehen",
+      "previousReview": "Vorherige Bewertung",
+      "nextReview": "Nächste Bewertung",
+      "goToReview": "Zu Bewertung {n}",
       "viewAllReviews": "Alle Bewertungen ansehen"
     },
     "reviewsBadge": "Erfahrungsberichte",
@@ -800,6 +805,7 @@
     "whenOpen": "Wann wir geöffnet sind",
     "whyChooseUs": "Warum uns wählen",
     "announcement": {
+      "closed": "Geschlossen",
       "specialHours": "Besondere Öffnungszeiten",
       "dismiss": "Hinweis schließen"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Wir konnten diese Lieferung nicht finden. Bitte überprüfen Sie Ihren Link.",
     "cancelledReasonPaymentExpired": "Das Zahlungsfenster ist abgelaufen, bevor die Bestellung bezahlt wurde.",
     "cancelledReasonFromRestaurant": "Grund vom Restaurant: {reason}",
+    "cancelledPaid": "Sie haben {amount} bezahlt. Das Restaurant wird sich wegen dieses Betrags bei Ihnen melden.",
     "courierPickedUpAnnouncement": "Der Kurier hat Ihre Bestellung abgeholt",
     "couriersNamed": "Partner: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Laktosefrei",
       "nut-free": "Nussfrei",
       "mild": "Mild",
+      "spicy": "Scharf",
       "low-sodium": "Natriumarm"
     },
     "each": "pro Stück",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "Ein Artikel in Ihrem Warenkorb ist nicht mehr verfügbar. Bitte überprüfen Sie Ihren Warenkorb und versuchen Sie es erneut.",
     "orderErrorOptionNotFound": "Eine der ausgewählten Optionen ist nicht mehr verfügbar. Bitte entfernen Sie sie und versuchen Sie es erneut.",
     "orderErrorQuantityExceeded": "Das Maximum pro Artikel beträgt {max}. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
+    "orderErrorInsufficientStock": "Für die gewählte Menge ist nicht mehr genug da. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
+    "orderErrorInsufficientStockNamed": "{name}: Für die gewählte Menge ist nicht mehr genug da. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
     "orderErrorTooManyItems": "Ihre Bestellung hat zu viele Positionen (max. {max}). Bitte teilen Sie sie in kleinere Bestellungen auf.",
     "orderErrorTextTooLong": "Eine Notiz in Ihrer Bestellung ist zu lang (max. {max} Zeichen). Bitte kürzen Sie sie und versuchen Sie es erneut.",
     "orderErrorGeneric": "Ihre Bestellung wurde nicht aufgegeben. Bitte versuchen Sie es erneut oder wenden Sie sich an das Personal.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Wir konnten diese Überweisung nicht automatisch der Rechnung zuordnen. Zeigen Sie dem Personal den Transaktions-Hash unten. Bezahlen Sie nicht noch einmal.",
     "noBrowserWallet": "In diesem Browser wurde keine Wallet gefunden. Öffnen Sie diese Seite im Browser Ihrer Wallet-App oder wählen Sie eine andere Zahlungsmethode.",
     "walletConnectRejected": "Die Verbindung zur Wallet wurde abgelehnt. Versuchen Sie es erneut, wenn Sie bereit sind.",
-    "walletConnectFailed": "Verbindung zu Ihrer Wallet nicht möglich. Bitte versuchen Sie es erneut."
+    "walletConnectFailed": "Verbindung zu Ihrer Wallet nicht möglich. Bitte versuchen Sie es erneut.",
+    "walletWrongNetwork": "Ihre Wallet ist in einem anderen Netzwerk. Wechseln Sie zu {network} und versuchen Sie es erneut."
   },
   "paymentStatus": {
     "cancelledBody": "Ihre Zahlung per {method} wurde storniert.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Statusprüfungen",
     "takingLongerBody": "Einige Zahlungsmethoden können mehrere Minuten dauern. Sie können dieses Fenster schließen und später zurückkehren.",
     "takingLongerTitle": "Dauert es länger als erwartet?",
-    "timedOutBody": "Wir konnten Ihre Zahlung per {method} nicht innerhalb von 5 Minuten bestätigen. Bitte prüfen Sie Ihren Zahlungsverlauf oder wenden Sie sich an den Support.",
+    "timedOutBody": "Die Bestätigung Ihrer Zahlung per {method} dauert länger als üblich. Wir prüfen im Hintergrund weiter, und Ihre Rechnung wird automatisch aktualisiert, sobald die Zahlung bestätigt ist. Sie können dieses Fenster schließen. Falls die Bestätigung nicht bald kommt, wenden Sie sich bitte an das Personal.",
     "timedOutTitle": "Überprüfung abgelaufen",
     "title": "Zahlungsstatus",
     "tryAgain": "Erneut versuchen",

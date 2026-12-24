@@ -130,7 +130,7 @@ func (s *TranslationService) TranslateMenuItemToLanguages(businessID uint, itemI
 
 	var errs []error
 	for _, langCode := range targetLanguages {
-		if name != "" && !s.hasFreshTranslation(businessID, "menu_item", itemID, "name", langCode, name) {
+		if strings.TrimSpace(name) != "" && !s.hasFreshTranslation(businessID, "menu_item", itemID, "name", langCode, name) {
 			nameTranslation, err := s.translateTextWithSource(name, "", langCode)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("item %d name -> %s: %w", itemID, langCode, err))
@@ -140,7 +140,7 @@ func (s *TranslationService) TranslateMenuItemToLanguages(businessID uint, itemI
 			}
 		}
 
-		if description != "" && !s.hasFreshTranslation(businessID, "menu_item", itemID, "description", langCode, description) {
+		if strings.TrimSpace(description) != "" && !s.hasFreshTranslation(businessID, "menu_item", itemID, "description", langCode, description) {
 			descTranslation, err := s.translateTextWithSource(description, "", langCode)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("item %d description -> %s: %w", itemID, langCode, err))
@@ -186,7 +186,7 @@ func (s *TranslationService) TranslateCategoryToLanguages(businessID uint, categ
 
 	var errs []error
 	for _, langCode := range targetLanguages {
-		if name != "" && !s.hasFreshTranslation(businessID, "category", categoryID, "name", langCode, name) {
+		if strings.TrimSpace(name) != "" && !s.hasFreshTranslation(businessID, "category", categoryID, "name", langCode, name) {
 			nameTranslation, err := s.translateTextWithSource(name, "", langCode)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("category %d name -> %s: %w", categoryID, langCode, err))
@@ -196,7 +196,7 @@ func (s *TranslationService) TranslateCategoryToLanguages(businessID uint, categ
 			}
 		}
 
-		if description != "" && !s.hasFreshTranslation(businessID, "category", categoryID, "description", langCode, description) {
+		if strings.TrimSpace(description) != "" && !s.hasFreshTranslation(businessID, "category", categoryID, "description", langCode, description) {
 			descTranslation, err := s.translateTextWithSource(description, "", langCode)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("category %d description -> %s: %w", categoryID, langCode, err))

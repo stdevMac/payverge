@@ -21,6 +21,7 @@ const item = {
 } as unknown as MenuItem;
 
 const baseProps = {
+  currency: "USD",
   item,
   originalCategoryIndex: 0,
   originalItemIndex: 0,

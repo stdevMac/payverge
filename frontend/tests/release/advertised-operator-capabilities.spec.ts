@@ -1447,18 +1447,31 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(Number(wconfig.day_of_week)).toBe(1);
     expect(wconfig.timezone).toBe("America/New_York");
 
-    // Disable is honored for BOTH cadences — each config read then 404s (reversible).
-    for (const pid of [daily!.id, weekly!.id]) {
+    // Disable is honored for BOTH cadences: the plugin is listed as off, and its
+    // settings are kept so that turning it on again does not start from scratch.
+    for (const [pid, name, hour] of [
+      [daily!.id, "daily_email_report", 7],
+      [weekly!.id, "weekly_email_report", 8],
+    ] as const) {
       const disable = await api.post(
         `${API_BASE}/inside/businesses/${businessId}/plugins/${pid}/disable`,
         { headers: authHeaders(), data: {} },
       );
       expect(disable.status(), await disable.text()).toBe(200);
+      const after = await api.get(
+        `${API_BASE}/inside/businesses/${businessId}/plugins`,
+        { headers: authHeaders() },
+      );
+      expect(after.status()).toBe(200);
+      const entry = ((await after.json()).plugins as Array<{ name: string; is_enabled: boolean }>)
+        .find((p) => p.name === name);
+      expect(entry?.is_enabled ?? false).toBe(false);
       const cfgAfter = await api.get(
         `${API_BASE}/inside/businesses/${businessId}/plugins/${pid}/config`,
         { headers: authHeaders() },
       );
-      expect(cfgAfter.status()).toBe(404);
+      expect(cfgAfter.status(), await cfgAfter.text()).toBe(200);
+      expect(Number((await cfgAfter.json()).config.hour)).toBe(hour);
     }
     // NOTE: the underlying ReportSchedule row + actual email dispatch (Resend in
     // prod / Postmark) are not exercised here — covered by unit tests. This

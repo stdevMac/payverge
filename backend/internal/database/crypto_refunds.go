@@ -59,21 +59,16 @@ var (
 // has no receipt for the submitted hash. CanCorrectCryptoRefundTxHash reads it.
 const cryptoRefundTxNotFoundNote = "transaction not yet mined: no receipt found for the submitted hash"
 
-// cryptoRefundMainnetDeferredNote is the last_error of a mainnet refund whose
-// hash was never looked up because mainnet confirmation is switched off.
-const cryptoRefundMainnetDeferredNote = "mainnet confirmation deferred (CRYPTO_REFUND_MAINNET_ENABLED=false)"
-
 // CanCorrectCryptoRefundTxHash reports whether an in-flight refund's hash may
-// be replaced: only while the latest chain check found no transaction for it, or
-// while no check has run because mainnet confirmation is off. Once a receipt
-// exists the transfer is being confirmed, and swapping the hash could hide a
-// payout that really happened.
+// be replaced: only while the latest chain check found no transaction for it.
+// Once a receipt exists the transfer is being confirmed, and swapping the hash
+// could hide a payout that really happened.
 func CanCorrectCryptoRefundTxHash(row *PaymentRefund) bool {
 	return row != nil &&
 		row.Status == PaymentRefundStatusConfirming &&
 		row.LedgerAppliedAt == nil &&
 		row.LastError != nil &&
-		(*row.LastError == cryptoRefundTxNotFoundNote || *row.LastError == cryptoRefundMainnetDeferredNote)
+		*row.LastError == cryptoRefundTxNotFoundNote
 }
 
 // cryptoRefundTerminalStatuses free the one-active-per-payment slot.
@@ -91,8 +86,7 @@ var cryptoRefundClaimableStatuses = []PaymentRefundStatus{
 }
 
 // IsCryptoRefundChainAllowlisted reports whether chainID/token may be refunded
-// via the noncustodial flow. Mainnet (8453, 1) is allowlisted for *verification*
-// but mainnet *submission* is gated separately by CRYPTO_REFUND_MAINNET_ENABLED.
+// via the noncustodial flow. Mainnet (8453, 1) always is.
 // The testnets (Base Sepolia 84532, Sepolia 11155111) are allowlisted only
 // outside production, matching guest settlement intake: production never
 // accepts free-to-mint testnet USDC, so it never refunds against it either.
@@ -109,11 +103,6 @@ func IsCryptoRefundChainAllowlisted(chainID int, token string) bool {
 	default:
 		return false
 	}
-}
-
-// IsMainnetCryptoRefundChain reports Base mainnet or Ethereum mainnet.
-func IsMainnetCryptoRefundChain(chainID int) bool {
-	return chainID == 8453 || chainID == 1
 }
 
 // MaskRefundAddress returns a short operator-safe form (0x1234…abcd). Empty
@@ -750,21 +739,6 @@ func MarkCryptoRefundTxNotFound(refundID uint, txHash string) error {
 	return MarkCryptoRefundConfirming(refundID, txHash, 0, cryptoRefundTxNotFoundNote)
 }
 
-// MarkCryptoRefundMainnetDeferred keeps a mainnet refund confirming while
-// mainnet confirmation is off. The result of an earlier check, made while it was
-// on, is kept: it decides whether the hash may still be corrected.
-func MarkCryptoRefundMainnetDeferred(row *PaymentRefund) error {
-	note := cryptoRefundMainnetDeferredNote
-	if row.LastError != nil && strings.TrimSpace(*row.LastError) != "" {
-		note = *row.LastError
-	}
-	txHash := ""
-	if row.SubmittedTxHash != nil {
-		txHash = strings.TrimSpace(*row.SubmittedTxHash)
-	}
-	return MarkCryptoRefundConfirming(row.ID, txHash, row.Confirmations, note)
-}
-
 // MarkCryptoRefundConfirming records partial confirmation progress for the hash
 // that was verified. It is a no-op when the operator has since corrected it.
 func MarkCryptoRefundConfirming(refundID uint, txHash string, confirmations int, lastErr string) error {
@@ -1027,15 +1001,17 @@ func refundBillPaymentTx(tx *gorm.DB, billID, paymentID uint, actor, reason stri
 	}
 
 	eventDetails := map[string]interface{}{
-		"payment_id":      payment.ID,
-		"payment_method":  payment.PaymentMethod,
-		"amount":          payment.Amount,
-		"tip_amount":      payment.TipAmount,
-		"paid_before":     bill.PaidAmount,
-		"paid_after":      newPaid,
-		"status_before":   string(bill.Status),
-		"status_after":    string(newStatus),
-		"crypto_on_chain": true,
+		"payment_id":     payment.ID,
+		"payment_method": payment.PaymentMethod,
+		// Dollars — BillHistoryEvent.Details has no MarshalJSON conversion.
+		"amount":                float64(payment.Amount) / 100.0,
+		"tip_amount":            float64(payment.TipAmount) / 100.0,
+		"paid_before":           float64(bill.PaidAmount) / 100.0,
+		"paid_after":            float64(newPaid) / 100.0,
+		"status_before":         string(bill.Status),
+		"status_after":          string(newStatus),
+		"crypto_on_chain":       true,
+		historyAmountsInDollars: true,
 	}
 	event := BillHistoryEvent{
 		BillID:     bill.ID,
@@ -1058,6 +1034,26 @@ func refundBillPaymentTx(tx *gorm.DB, billID, paymentID uint, actor, reason stri
 		return nil, nil, err
 	}
 	return &refreshedBill, &refreshedPayment, nil
+}
+
+// historyAmountsInDollars marks an on-chain refund event whose amounts are in
+// dollars. Releases up to 1.1.0 wrote cents and no marker.
+const historyAmountsInDollars = "amounts_in_dollars"
+
+// AfterFind converts the cents amounts of on-chain refund events written by
+// releases up to 1.1.0, so every reader sees dollars like in all other events.
+func (e *BillHistoryEvent) AfterFind(*gorm.DB) error {
+	if e.EventType != BillHistoryEventPaymentRefunded ||
+		e.Details["crypto_on_chain"] != true || e.Details[historyAmountsInDollars] == true {
+		return nil
+	}
+	for _, key := range []string{"amount", "tip_amount", "paid_before", "paid_after"} {
+		if cents, ok := e.Details[key].(float64); ok {
+			e.Details[key] = cents / 100.0
+		}
+	}
+	e.Details[historyAmountsInDollars] = true
+	return nil
 }
 
 // commonChecksumOrRaw normalizes 0x addresses to a stable lower-hex form.

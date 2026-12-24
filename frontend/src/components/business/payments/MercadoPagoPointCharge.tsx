@@ -16,7 +16,6 @@ import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { useQuery } from "@tanstack/react-query";
 import { CreditCard, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
-import axios from "axios";
 import {
   mercadoPagoPointAPI,
   paymentPluginAPI,
@@ -24,6 +23,12 @@ import {
 } from "@/api/plugins";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { PLUGIN } from "@/constants/plugins";
+import { getApiErrorCode, getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
+import {
+  isMercadoPagoChargeErrorCode,
+  mercadoPagoChargeError,
+  mercadoPagoFreshBalance,
+} from "./mercadoPagoError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -41,6 +46,7 @@ const TERMINAL_ORDER_STATUSES = new Set([
   "cancelled",
   "expired",
   "failed",
+  "refunded",
 ]);
 
 function terminalStorageKey(businessId: string): string {
@@ -208,7 +214,8 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
     } else if (
       liveStatus === "cancelled" ||
       liveStatus === "expired" ||
-      liveStatus === "failed"
+      liveStatus === "failed" ||
+      liveStatus === "refunded"
     ) {
       setPhase("done");
     }
@@ -227,7 +234,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
     if (needsPdv) {
       return;
     }
-    const normalized = normalizeMoneyInput(amount);
+    const normalized = normalizeMoneyInput(amount, currency, remaining);
     if (normalized === null) {
       toast.error(t("errors.amountInvalid"));
       return;
@@ -250,27 +257,26 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
       setPhase("polling");
       toast.success(t("toasts.charged"));
     } catch (err) {
-      let message = t("toasts.chargeFailed");
-      if (axios.isAxiosError(err)) {
-        const status = err.response?.status;
-        const data = err.response?.data as
-          | { error?: string; order_id?: string; code?: string }
-          | undefined;
-        if (status === 409 && data?.order_id) {
-          // Resume polling an existing pending order.
-          setOrderId(data.order_id);
-          setPhase("polling");
-          toast.error(t("errors.pendingConflict"));
-          setCharging(false);
-          return;
-        }
-        if (status === 409) {
-          message = t("errors.terminalBusy");
-        } else if (typeof data?.error === "string" && data.error) {
-          message = data.error;
-        }
+      const status = getApiErrorStatus(err);
+      const data = getApiErrorData(err) as { order_id?: string } | undefined;
+      if (status === 409 && data?.order_id) {
+        // Resume polling an existing pending order.
+        setOrderId(data.order_id);
+        setPhase("polling");
+        toast.error(t("errors.pendingConflict"));
+        return;
       }
-      toast.error(message);
+      toast.error(
+        status === 409 &&
+          !isMercadoPagoChargeErrorCode(getApiErrorCode(err))
+          ? t("errors.terminalBusy")
+          : mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")),
+      );
+      const balance = mercadoPagoFreshBalance(err);
+      if (balance !== null) {
+        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        onPaymentSettled?.(); // reloads the bill
+      }
     } finally {
       setCharging(false);
     }
@@ -331,6 +337,10 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
         return t("status.expired");
       case "failed":
         return t("status.failed");
+      case "refunded":
+        return t("status.refunded");
+      case "recording":
+        return t("status.recording");
       default:
         return t("status.pending");
     }
@@ -351,7 +361,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
         {t("chargeButton")}
       </Button>
 
-      <Modal isOpen={isOpen} onClose={handleClose} size="md">
+      <Modal scrollBehavior="inside" isOpen={isOpen} onClose={handleClose} size="md">
         <ModalContent>
           <ModalHeader className="border-b border-warm-200">
             {t("modalTitle")}
@@ -436,16 +446,17 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                   min={0}
                   step={0.01}
                   maxFractionDigits={2}
+                  currency={currency}
                   value={amount}
                   onValueChange={setAmount}
                   description={t("amountHint", {
                     remaining: formatCurrency(remaining),
                   })}
                   isInvalid={
-                    amount.trim() !== "" && normalizeMoneyInput(amount) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                   }
                   errorMessage={
-                    amount.trim() !== "" && normalizeMoneyInput(amount) === null
+                    amount.trim() !== "" && normalizeMoneyInput(amount, currency, remaining) === null
                       ? t("errors.amountInvalid")
                       : undefined
                   }
@@ -471,7 +482,8 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                     className="h-10 w-10 text-emerald-600"
                     aria-hidden
                   />
-                ) : displayStatus === "pending" ? (
+                ) : displayStatus === "pending" ||
+                  displayStatus === "recording" ? (
                   <Loader2
                     className="h-10 w-10 animate-spin text-brand"
                     aria-hidden
@@ -523,17 +535,19 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                 <Button variant="light" onPress={handleClose}>
                   {t("cancel")}
                 </Button>
-                <Button
-                  variant="flat"
-                  className="font-semibold text-rose-700"
-                  isLoading={cancelling}
-                  onPress={() => {
-                    void handleCancelOrder();
-                  }}
-                  data-testid="mp-point-cancel-order"
-                >
-                  {t("cancelCharge")}
-                </Button>
+                {displayStatus !== "recording" ? (
+                  <Button
+                    variant="flat"
+                    className="font-semibold text-rose-700"
+                    isLoading={cancelling}
+                    onPress={() => {
+                      void handleCancelOrder();
+                    }}
+                    data-testid="mp-point-cancel-order"
+                  >
+                    {t("cancelCharge")}
+                  </Button>
+                ) : null}
               </>
             ) : null}
 

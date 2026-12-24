@@ -44,7 +44,7 @@ const (
 // demoAssetURL returns the public URL of an embedded demo asset (rel is
 // relative to seedAssetPrefix, e.g. "carta/provoleta.jpg"). It is resolved at
 // seed time through s3.PublicURL, so the same seed yields
-// "<PUBLIC_URL>/media/demo-arg/assets/..." on local storage and
+// "/media/demo-arg/assets/..." on local storage and
 // "<S3_PUBLIC_BASE_URL>/demo-arg/assets/..." behind a CDN — never a
 // third-party host.
 func demoAssetURL(rel string) string {

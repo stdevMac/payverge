@@ -98,6 +98,29 @@ export const PROVIDER_CATALOG: ProviderCatalogItem[] = [
 ];
 
 /**
+ * True for a branded link the storefront hides: the provider's own home page
+ * (https://www.opentable.com) or a demo-seed placeholder whose path ends in
+ * "-demo" ("/r/acme-demo", not "/r/demo-kitchen"). Rows with a custom icon are
+ * never placeholders; their address is often a whole site.
+ */
+export const isProviderPlaceholderUrl = (
+  providerKey: string | undefined,
+  url: string,
+): boolean => {
+  if (!providerKey) return false;
+  try {
+    const { hostname, pathname } = new URL(url);
+    if (/-demo($|\/)/i.test(pathname)) return true;
+    const hosts =
+      PROVIDER_CATALOG.find((provider) => provider.key === providerKey)
+        ?.hosts ?? [];
+    return pathname === "/" && hosts.includes(hostname.replace(/^www\./, ""));
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Couriers only — the delivery partner picker must not offer reservation
  * platforms like OpenTable/Resy (#829).
  */

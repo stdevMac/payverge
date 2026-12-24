@@ -104,7 +104,7 @@ export default function BusinessAboutTab({
               </p>
             )}
             {addressSummary && (
-              <p className="mt-4 text-sm text-gray-500">{addressSummary}</p>
+              <p className="mt-4 text-sm text-gray-500"><bdi>{addressSummary}</bdi></p>
             )}
             {onViewMenu && (
               <button

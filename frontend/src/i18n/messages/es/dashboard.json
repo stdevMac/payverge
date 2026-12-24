@@ -108,6 +108,7 @@
       "adminChip": "Vista admin",
       "combinedNote": "Los totales incluyen solo tus negocios. Otros {count} aparecen porque eres administrador de plataforma."
     },
+    "suspendedChip": "Suspendido",
     "businessMetrics": "Métricas del negocio",
     "portfolioSubtitle": "Rendimiento combinado de tus negocios.",
     "todayRevenue": "Ingresos de hoy",
@@ -142,6 +143,8 @@
       "wow": "vs 7 días previos",
       "openFullAnalytics": "Abrir analíticas completas",
       "loadError": "No se pudo cargar la tendencia.",
+      "missingVenues": "Faltan en este gráfico porque no se pudieron cargar: {venues}.",
+      "retry": "Reintentar",
       "noData": "Aún no hay datos"
     },
     "grainToday": "hoy",
@@ -211,6 +214,12 @@
       }
     },
     "documents": {
+      "linkError": "Escribe una dirección web, como https://example.com/manual.",
+      "viewAcks": "Ver quién confirmó",
+      "hideAcks": "Ocultar",
+      "ackCount": "{acked} de {total} confirmaron",
+      "ackPending": "Falta: {names}",
+      "ackConfirmedBy": "Confirmaron: {names}",
       "new": "Nuevo documento",
       "docTitle": "Título",
       "titlePlaceholder": "ej. Manual del empleado",

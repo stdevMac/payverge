@@ -1,5 +1,5 @@
 // src/components/dashboard/weekOverWeekDelta.test.ts
-import { weekOverWeekDelta } from "./weekOverWeekDelta";
+import { averageTicketWeekOverWeekDelta, weekOverWeekDelta } from "./weekOverWeekDelta";
 import type { TimeseriesBucket } from "@/api/analytics";
 import { asDollars } from "@/types/money";
 
@@ -40,7 +40,7 @@ describe("weekOverWeekDelta", () => {
       100, 100, 100, 100, 100, 100, 100,
       120, 120, 120, 120, 120, 120, 120,
     ]);
-    const delta = weekOverWeekDelta(buckets, (b) => b.average_ticket as number);
+    const delta = weekOverWeekDelta(buckets, (b) => b.revenue as number);
     expect(delta!).toBeCloseTo(20, 5);
   });
 
@@ -52,5 +52,44 @@ describe("weekOverWeekDelta", () => {
     // prior7 all zero, last7 all 50 → would be +Infinity%; suppress instead.
     const buckets = series([0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50]);
     expect(weekOverWeekDelta(buckets, (b) => b.revenue as number)).toBeNull();
+  });
+});
+
+describe("averageTicketWeekOverWeekDelta", () => {
+  // Every open day takes `bills` checks of `ticket` each; null is a closed day.
+  const days = (values: ([number, number] | null)[]): TimeseriesBucket[] =>
+    series(values.map(() => 0)).map((bucket, i) => {
+      const [bills, ticket] = values[i] ?? [0, 0];
+      return {
+        ...bucket,
+        bills,
+        revenue: asDollars(bills * ticket),
+        average_ticket: asDollars(ticket),
+      };
+    });
+  const week = (day: [number, number]) => Array(7).fill(day);
+
+  it("does not read closed days as a lower ticket", () => {
+    const lastWeek = [...Array(5).fill([10, 40]), null, null];
+    expect(
+      averageTicketWeekOverWeekDelta(days([...week([10, 40]), ...lastWeek])),
+    ).toBeCloseTo(0, 5);
+  });
+
+  it("weighs days by their bills", () => {
+    // 1 bill of 100 and 60 of 40 is a ticket of 40.98, not the 48.57 daily mean.
+    const lastWeek = [[1, 100], ...Array(6).fill([10, 40])];
+    expect(
+      averageTicketWeekOverWeekDelta(
+        days([...week([10, 40]), ...lastWeek] as [number, number][]),
+      ),
+    ).toBeCloseTo(2.459, 2);
+  });
+
+  it("returns null when either window has no bills or the series is short", () => {
+    const closed = Array(7).fill(null);
+    expect(averageTicketWeekOverWeekDelta(days([...closed, ...week([1, 40])]))).toBeNull();
+    expect(averageTicketWeekOverWeekDelta(days([...week([1, 40]), ...closed]))).toBeNull();
+    expect(averageTicketWeekOverWeekDelta(days(week([1, 40])))).toBeNull();
   });
 });

@@ -6,7 +6,12 @@ import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Search } from "lucide-react";
 import type { Locale } from "@/i18n/localeRegistry";
 import type { IssuableBill, IssueReceiverOverride } from "@/api/fiscal";
-import { resolveReceiptType } from "@/api/fiscal";
+import {
+  FISCAL_BILL_NOT_PAID,
+  FISCAL_NOT_CONFIGURED,
+  FISCAL_RECEIPT_ALREADY_ISSUED,
+  resolveReceiptType,
+} from "@/api/fiscal";
 import {
   useIssuableBills,
   useIssueInvoice,
@@ -19,6 +24,11 @@ import {
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import {
+  RUNTIME_CONTROL_DISABLED,
+  translatedErrorOr,
+} from "@/utils/localizedError";
+import { getTranslation } from "@/i18n/getTranslation";
 import DetailDrawer from "../shared/DetailDrawer";
 import {
   accountingPrimaryButtonClass,
@@ -32,6 +42,8 @@ export type IssueInvoiceDrawerProps = {
   locale: Locale;
   currency: string;
   businessTimezone?: string | null;
+  /** Search to open the bill list with. */
+  initialSearch?: string;
   t: (key: string, params?: Record<string, string | number>) => string;
   /** Optional success side-effect (toast / parent banner). */
   onSuccess?: () => void;
@@ -67,27 +79,23 @@ const TAX_CONDITIONS = [
   { key: "exento", labelKey: "issueInvoice.receiver.condition.exento" },
 ] as const;
 
-// Backend code (server.ErrCodeFiscalReceiptAlreadyIssued): the bill already has a
-// live fiscal receipt. The picker marks those rows and swaps Issue for "View
-// invoice", but the manual bill-ID field below bypasses the picker entirely.
-const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
+// Backend codes for a receiver the operator has to correct in this form.
+const FISCAL_RECEIVER_INVALID = "fiscal_receiver_invalid";
+const FISCAL_RECEIVER_ID_REQUIRED = "fiscal_receiver_id_required";
+const FISCAL_RECEIVER_NAME_REQUIRED = "fiscal_receiver_name_required";
+const FISCAL_REISSUE_NOT_ALLOWED = "fiscal_reissue_not_allowed";
 
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
+// The picker marks bills with a live fiscal receipt and lists paid ones only,
+// but the manual bill-ID field below bypasses the picker entirely.
+const issueErrorKeys: Record<string, string> = {
+  [FISCAL_RECEIPT_ALREADY_ISSUED]: "issueInvoice.alreadyIssuedError",
+  [FISCAL_NOT_CONFIGURED]: "issueInvoice.notConfiguredError",
+  [FISCAL_BILL_NOT_PAID]: "issueInvoice.notPaidError",
+  [FISCAL_RECEIVER_INVALID]: "issueInvoice.receiverInvalid",
+  [FISCAL_RECEIVER_ID_REQUIRED]: "issueInvoice.receiverIdRequired",
+  [FISCAL_RECEIVER_NAME_REQUIRED]: "issueInvoice.receiverNameRequired",
+  [FISCAL_REISSUE_NOT_ALLOWED]: "issueInvoice.reissueNotAllowed",
+};
 
 function parsePositiveBillId(value: string): number | null {
   const trimmed = value.trim();
@@ -130,11 +138,12 @@ export default function IssueInvoiceDrawer({
   locale,
   currency,
   businessTimezone = null,
+  initialSearch = "",
   t,
   onSuccess,
   onViewExisting,
 }: IssueInvoiceDrawerProps) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
   const [issuedIds, setIssuedIds] = useState<Set<number>>(() => new Set());
   const [issuingBillId, setIssuingBillId] = useState<number | null>(null);
@@ -151,6 +160,10 @@ export default function IssueInvoiceDrawer({
   const [docNumber, setDocNumber] = useState("");
   const [taxCondition, setTaxCondition] = useState("consumidor_final");
   const [customerName, setCustomerName] = useState("");
+  const [receiverEdited, setReceiverEdited] = useState(false);
+  // "Issue by ID" does not know the customer data of the bill. Until the operator
+  // changes a field, the bill's own data is used and nothing is previewed.
+  const usesBillReceiver = manualMode && !receiverEdited;
   const [typePreview, setTypePreview] = useState<{
     receiptType: string;
     letter: string;
@@ -167,7 +180,7 @@ export default function IssueInvoiceDrawer({
   // Reset local UI state whenever the drawer opens.
   useEffect(() => {
     if (!open) return;
-    setSearch("");
+    setSearch(initialSearch);
     setIssuedIds(new Set());
     setIssuingBillId(null);
     setSuccessMessage(null);
@@ -181,7 +194,7 @@ export default function IssueInvoiceDrawer({
     setTaxCondition("consumidor_final");
     setCustomerName("");
     setTypePreview(null);
-  }, [open]);
+  }, [open, initialSearch]);
 
   // Auto-dismiss success banner.
   useEffect(() => {
@@ -198,7 +211,7 @@ export default function IssueInvoiceDrawer({
 
   // Live type preview via server ResolveIssuableReceiptTypeForCountry.
   useEffect(() => {
-    if (!open || (!selectedBill && !manualMode)) {
+    if (!open || usesBillReceiver || (!selectedBill && !manualMode)) {
       setTypePreview(null);
       return;
     }
@@ -234,6 +247,7 @@ export default function IssueInvoiceDrawer({
     open,
     selectedBill,
     manualMode,
+    usesBillReceiver,
     docType,
     docNumber,
     taxCondition,
@@ -266,6 +280,7 @@ export default function IssueInvoiceDrawer({
       setDocNumber(d.docNumber);
       setTaxCondition(d.taxCondition);
       setCustomerName(d.name);
+      setReceiverEdited(false);
     },
     [],
   );
@@ -286,7 +301,13 @@ export default function IssueInvoiceDrawer({
     setErrorMessage(null);
     setIssuingBillId(billId);
     issueMutation.mutate(
-      { billId, receiver: buildReceiver() },
+      {
+        billId,
+        receiver: usesBillReceiver ? undefined : buildReceiver(),
+        ...(selectedBill?.reissuable && selectedBill.existing_receipt_id
+          ? { reissueOf: selectedBill.existing_receipt_id }
+          : {}),
+      },
       {
         onSuccess: () => {
           setIssuedIds((prev) => {
@@ -311,15 +332,23 @@ export default function IssueInvoiceDrawer({
           onSuccess?.();
         },
         onError: (err) => {
-          if (
-            getApiErrorCode(err) === FISCAL_RECEIPT_ALREADY_ISSUED ||
-            getApiErrorStatus(err) === 409
-          ) {
-            // #907: this used to come back 202 {"ok":true} and the drawer showed
-            // "Invoice issue queued" for a bill that already had a factura.
+          // #907: these used to come back 202 {"ok":true} and the drawer showed
+          // "Invoice issue queued" for an invoice that was never queued.
+          const code = getApiErrorCode(err) ?? "";
+          const status = getApiErrorStatus(err);
+          if (issueErrorKeys[code]) {
+            setErrorMessage(t(issueErrorKeys[code]));
+          } else if (status === 409) {
             setErrorMessage(t("issueInvoice.alreadyIssuedError"));
+          } else if (status === 404) {
+            setErrorMessage(t("issueInvoice.billNotFound"));
+          } else if (code === RUNTIME_CONTROL_DISABLED) {
+            // fiscal_enabled is off on a fresh install. Same copy as the fiscal tab.
+            setErrorMessage(
+              String(getTranslation("fiscal.serviceUnavailable", locale)),
+            );
           } else {
-            setErrorMessage(mutationErrorMessage(err, t("issueInvoice.error")));
+            setErrorMessage(translatedErrorOr(err, locale, t("issueInvoice.error")));
           }
           setIssuingBillId(null);
         },
@@ -331,7 +360,9 @@ export default function IssueInvoiceDrawer({
     issuingBillId,
     issueMutation,
     buildReceiver,
+    usesBillReceiver,
     onSuccess,
+    locale,
     t,
   ]);
 
@@ -390,15 +421,23 @@ export default function IssueInvoiceDrawer({
             data-testid="issue-receiver-form"
           >
             <div className="rounded-xl border border-brand/20 bg-brand/5 px-3 py-2 text-sm text-ink-800">
-              <span className="font-medium">
-                {t("issueInvoice.typePreview")}:{" "}
-              </span>
-              {letterLoading ? (
-                <Spinner size="sm" />
-              ) : (
-                <span data-testid="letter-preview">
-                  {typePreviewLabel || "—"}
+              {usesBillReceiver ? (
+                <span data-testid="bill-receiver-used">
+                  {t("issueInvoice.billReceiverUsed")}
                 </span>
+              ) : (
+                <>
+                  <span className="font-medium">
+                    {t("issueInvoice.typePreview")}:{" "}
+                  </span>
+                  {letterLoading ? (
+                    <Spinner size="sm" />
+                  ) : (
+                    <span data-testid="letter-preview">
+                      {typePreviewLabel || "—"}
+                    </span>
+                  )}
+                </>
               )}
             </div>
 
@@ -413,7 +452,9 @@ export default function IssueInvoiceDrawer({
               selectedKeys={new Set([docType])}
               onSelectionChange={(keys) => {
                 const v = Array.from(keys)[0];
-                if (typeof v === "string") setDocType(v);
+                if (typeof v !== "string") return;
+                setDocType(v);
+                setReceiverEdited(true);
               }}
               variant="bordered"
               classNames={{
@@ -434,7 +475,10 @@ export default function IssueInvoiceDrawer({
                 labelPlacement="outside"
                 placeholder=" "
                 value={docNumber}
-                onValueChange={setDocNumber}
+                onValueChange={(v) => {
+                  setDocNumber(v);
+                  setReceiverEdited(true);
+                }}
                 variant="bordered"
                 classNames={{
                   inputWrapper:
@@ -452,7 +496,10 @@ export default function IssueInvoiceDrawer({
               labelPlacement="outside"
               placeholder=" "
               value={customerName}
-              onValueChange={setCustomerName}
+              onValueChange={(v) => {
+                setCustomerName(v);
+                setReceiverEdited(true);
+              }}
               variant="bordered"
               classNames={{
                 inputWrapper:
@@ -470,7 +517,9 @@ export default function IssueInvoiceDrawer({
               selectedKeys={new Set([taxCondition])}
               onSelectionChange={(keys) => {
                 const v = Array.from(keys)[0];
-                if (typeof v === "string") setTaxCondition(v);
+                if (typeof v !== "string") return;
+                setTaxCondition(v);
+                setReceiverEdited(true);
               }}
               variant="bordered"
               classNames={{
@@ -693,6 +742,11 @@ function IssuableBillRow({
       ? bill.existing_receipt_id
       : null;
 
+  const reissuable = existingId != null && bill.reissuable === true;
+  const issueLabel = reissuable
+    ? t("issueInvoice.reissue")
+    : t("issueInvoice.issue");
+
   return (
     <li
       data-testid={`issuable-bill-${bill.bill_id}`}
@@ -724,10 +778,20 @@ function IssuableBillRow({
           </span>
           {existingId != null ? (
             <span className="font-medium text-brand-700">
-              {t("issueInvoice.alreadyIssued")}
+              {reissuable
+                ? t("issueInvoice.creditedInFull")
+                : t("issueInvoice.alreadyIssued")}
             </span>
           ) : null}
         </div>
+        {bill.last_error_code || bill.last_error_message ? (
+          <p className="mt-0.5 break-words text-xs text-rose-700">
+            {t("issueInvoice.lastAttemptFailed")}{" "}
+            {bill.last_error_code === "credentials_expired"
+              ? t("invoices.failed.credentialsExpired")
+              : bill.last_error_message || bill.last_error_code}
+          </p>
+        ) : null}
       </div>
       {existingId != null && onViewExisting ? (
         <Button
@@ -743,7 +807,8 @@ function IssuableBillRow({
         >
           {t("issueInvoice.viewInvoice")}
         </Button>
-      ) : (
+      ) : null}
+      {existingId == null || !onViewExisting || reissuable ? (
         <Button
           type="button"
           size="sm"
@@ -751,14 +816,14 @@ function IssuableBillRow({
           isDisabled={issueDisabled && !issuing}
           isLoading={issuing}
           onPress={onIssue}
-          aria-label={`${t("issueInvoice.issue")} ${operatorBillDisplayNumber({
+          aria-label={`${issueLabel} ${operatorBillDisplayNumber({
             id: bill.bill_id,
             bill_number: bill.bill_number,
           })}`}
         >
-          {issuing ? t("issueInvoice.issuing") : t("issueInvoice.issue")}
+          {issuing ? t("issueInvoice.issuing") : issueLabel}
         </Button>
-      )}
+      ) : null}
     </li>
   );
 }

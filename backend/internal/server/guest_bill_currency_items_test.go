@@ -100,6 +100,8 @@ func TestGetBillByNumberPublicServesBusinessCurrency(t *testing.T) {
 	business := createARSGuestBusiness(t, "ARSTOK01")
 	table := createGuestPublicTable(t, business.ID, "ARSTOK01")
 	bill := createGuestARSBill(t, business.ID, table.ID, `[{"name":"Asado","quantity":1,"price":18550,"subtotal":18550}]`)
+	// The bill is in pesos whatever guests see prices converted to.
+	require.NoError(t, database.GetDB().Model(business).Update("display_currency", "USD").Error)
 
 	recorder.statements = nil
 	w := httptest.NewRecorder()
@@ -361,6 +363,8 @@ func TestCreateGuestOrderServesBusinessCurrency(t *testing.T) {
 	require.Equal(t, http.StatusCreated, firstW.Code, firstW.Body.String())
 	firstBill, _ := guestBillPayload(t, firstW)
 	assert.Equal(t, "ARS", firstBill["currency"], "a guest order confirmation on an ARS venue must not claim USD")
+	assert.Contains(t, firstW.Body.String(), `"order":{`)
+	assert.NotContains(t, firstW.Body.String(), "USD")
 
 	// Replay: same X-Request-Id returns the stored order and a bill loaded by
 	// the replay reader, which is a separate read with the same blind spot.
@@ -373,5 +377,6 @@ func TestCreateGuestOrderServesBusinessCurrency(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, replayW.Code, replayW.Body.String())
 	replayBill, _ := guestBillPayload(t, replayW)
+	assert.NotContains(t, replayW.Body.String(), "USD")
 	assert.Equal(t, "ARS", replayBill["currency"], "the replayed guest order must carry the venue currency too")
 }

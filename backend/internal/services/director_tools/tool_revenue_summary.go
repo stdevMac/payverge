@@ -58,7 +58,7 @@ func (t *RevenueSummaryTool) HumanLabel(locale string) string {
 
 // Description is the model-facing tool description sent to the provider.
 func (t *RevenueSummaryTool) Description() string {
-	return "Returns total revenue, tips, transaction count, bill count, unique guests, and average ticket for a day/week/month window. Call for sales totals, 'how much did we make', revenue, or average-check questions. Set compare_to_prior=true to also get the previous equal-length window and the deltas for trend/'vs last week' questions."
+	return "Returns total revenue, tips, transaction count, bill count, and average ticket for a day/week/month window. identified_customers counts only payers who could be recognized: card and most guest payments are anonymous, so never report it as the number of guests; when it is absent, the number is unknown. Call for sales totals, 'how much did we make', revenue, or average-check questions. Set compare_to_prior=true to also get the previous equal-length window and the deltas for trend/'vs last week' questions."
 }
 
 // Schema declares the argument shape the model sees.
@@ -119,18 +119,18 @@ func (t *RevenueSummaryTool) Run(_ context.Context, args map[string]any, env Too
 	}
 
 	humanSummary := fmt.Sprintf(
-		"Revenue: $%s across %d transactions (avg ticket $%s)",
-		humanizeMoney(revenue),
+		"Revenue: %s across %d transactions (avg ticket %s)",
+		env.money(revenue),
 		summary.TransactionCount,
-		humanizeMoney(summary.AverageTicket),
+		env.money(summary.AverageTicket),
 	)
 	if period == "day" && floorRemaining != 0 {
 		humanSummary = fmt.Sprintf(
-			"Collected today: $%s. Remaining on open checks: $%s. %d transactions (avg ticket $%s)",
-			humanizeMoney(summary.TotalRevenue),
-			humanizeMoney(floorRemaining),
+			"Collected today: %s. Remaining on open checks: %s. %d transactions (avg ticket %s)",
+			env.money(summary.TotalRevenue),
+			env.money(floorRemaining),
 			summary.TransactionCount,
-			humanizeMoney(summary.AverageTicket),
+			env.money(summary.AverageTicket),
 		)
 	}
 
@@ -140,8 +140,10 @@ func (t *RevenueSummaryTool) Run(_ context.Context, args map[string]any, env Too
 		"tips":           summary.TotalTips,
 		"transactions":   summary.TransactionCount,
 		"bills":          summary.BillCount,
-		"unique_guests":  summary.UniqueCustomers,
 		"average_ticket": summary.AverageTicket,
+	}
+	if summary.UniqueCustomers > 0 || summary.TransactionCount == 0 {
+		data["identified_customers"] = summary.UniqueCustomers
 	}
 	if period == "day" {
 		data["collected_revenue"] = summary.TotalRevenue
@@ -153,6 +155,10 @@ func (t *RevenueSummaryTool) Run(_ context.Context, args map[string]any, env Too
 		length := summary.EndDate.Sub(summary.StartDate)
 		priorEnd := summary.StartDate
 		priorStart := summary.StartDate.Add(-length)
+		if now := time.Now(); period == "day" && now.After(summary.StartDate) && now.Before(summary.EndDate) {
+			// The day is still running: compare with the same hours yesterday.
+			priorEnd = priorStart.Add(now.Sub(summary.StartDate))
+		}
 		if prior, perr := provider.GetPaymentWindowSummary(env.BusinessID, priorStart, priorEnd); perr == nil && prior != nil {
 			data["prior"] = map[string]any{
 				"revenue":        prior.TotalRevenue,

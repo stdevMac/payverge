@@ -16,6 +16,8 @@ interface TierEditorProps {
   tiers: LoyaltyTier[];
   onChange: (tiers: LoyaltyTier[]) => void;
   currency?: string;
+  /** A threshold cannot be read, so saving would keep the old one. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 /** Currency glyph/code for the threshold prefix (locale-aware, not bare "USD"). */
@@ -90,6 +92,7 @@ export default function TierEditor({
   tiers,
   onChange,
   currency = "USD",
+  onInvalidChange,
 }: TierEditorProps) {
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -112,19 +115,21 @@ export default function TierEditor({
     setThresholdTexts(tiers.map((t) => String(t.min_lifetime_spent ?? 0)));
   }, [tiers]);
 
-  // Per-keystroke commit: validate thresholds only (never names). A transient
-  // duplicate name mid-typing must not drop the edit. On threshold failure we
-  // surface the message inline and drop the bad edit so an overlapping
-  // threshold never reaches `onChange` (and thus the save path).
-  const commit = (next: LoyaltyTier[]): boolean => {
-    const violation = validateTiers(next);
-    if (violation) {
-      setError(violation);
-      return false;
-    }
-    setError(null);
+  const thresholdInvalid = (text = "") =>
+    text.trim() !== "" &&
+    tryParseLocaleDecimal(text, { currency, allowDecimals: true }) === null;
+  const anyThresholdInvalid = thresholdTexts.some(thresholdInvalid);
+  useEffect(() => {
+    onInvalidChange?.(anyThresholdInvalid);
+  }, [anyThresholdInvalid, onInvalidChange]);
+
+  // Per-keystroke commit: validate thresholds only (never names). The parent
+  // always gets the edit, valid or not, so it holds what the fields show:
+  // raising two tiers in a row passes through an invalid ladder. The parent
+  // refuses to save one.
+  const commit = (next: LoyaltyTier[]) => {
+    setError(validateTiers(next));
     onChange(next);
-    return true;
   };
 
   // Name-field blur: now that the operator has finished typing, run the full
@@ -188,6 +193,8 @@ export default function TierEditor({
           <DecimalInput
             min={0}
             maxFractionDigits={2}
+            currency={currency}
+            allowDecimals
             label={t("tierThreshold")}
             labelPlacement="outside"
             value={thresholdTexts[i] ?? String(tier.min_lifetime_spent ?? 0)}
@@ -203,9 +210,12 @@ export default function TierEditor({
               update(i, { min_lifetime_spent: n });
             }}
             isInvalid={
-              (thresholdTexts[i] ?? "").trim() !== "" &&
-              tryParseLocaleDecimal(thresholdTexts[i] ?? "") === null
+              thresholdInvalid(thresholdTexts[i])
             }
+            errorMessage={getTranslation(
+              "businessDashboard.crm.loyalty.rateInvalid",
+              locale,
+            )}
             startContent={
               <span
                 className="text-ink-500 text-sm"

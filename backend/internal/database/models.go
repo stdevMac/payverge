@@ -379,7 +379,9 @@ type BusinessOperatingException struct {
 	Business         Business  `gorm:"foreignKey:BusinessID" json:"-"`
 }
 
-// BusinessSpecialFeature represents a special feature/amenity for a business
+// BusinessSpecialFeature represents a special feature/amenity for a business.
+// IsActive has no gorm default on purpose: with one, a feature saved as switched
+// off would be stored as active (see Offer.IsActive).
 type BusinessSpecialFeature struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	BusinessID   uint      `gorm:"index;not null" json:"business_id"`
@@ -387,7 +389,7 @@ type BusinessSpecialFeature struct {
 	Description  string    `json:"description"`
 	Icon         string    `json:"icon"` // Icon name for frontend
 	DisplayOrder int       `gorm:"default:0" json:"display_order"`
-	IsActive     bool      `gorm:"default:true" json:"is_active"`
+	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	// Business relation: see BusinessGalleryImage for rationale. Returned
@@ -680,7 +682,11 @@ type BillItem struct {
 	// component rows. Snapshot-only: bill reads merge it back into relational
 	// rows by item ID before a normal mutation rebuilds the JSON snapshot.
 	BundleOccurrenceID string `gorm:"-" json:"bundle_occurrence_id,omitempty"`
-	SourceOfferID      *uint  `json:"source_offer_id,omitempty"`
+	// DiscountGroup keeps the lines without an order that came from another bill
+	// in a merge apart, so that each offer still covers only the dishes of its
+	// own bill. Snapshot-only, like BundleOccurrenceID.
+	DiscountGroup string `gorm:"-" json:"discount_group,omitempty"`
+	SourceOfferID *uint  `json:"source_offer_id,omitempty"`
 	// OrderID links a bill item back to the approved order that added it, so that
 	// cancelling that order can remove exactly its items and recompute the bill.
 	// NULL for items added directly (not via an order). See settleBillTx.
@@ -1039,7 +1045,7 @@ func (CashRegisterSession) TableName() string { return "cash_register_sessions" 
 type CashRegisterMovement struct {
 	ID                   uint                     `gorm:"primaryKey" json:"id"`
 	BusinessID           uint                     `gorm:"index;index:idx_cash_register_movements_business_occurred,priority:1;not null" json:"business_id"`
-	SessionID            uint                     `gorm:"index;index:idx_cash_register_movements_session_occurred,priority:1;not null" json:"session_id"`
+	SessionID            uint                     `gorm:"index;index:idx_cash_register_movements_session_occurred,priority:1;uniqueIndex:idx_cash_register_movements_idempotency,where:idempotency_key IS NOT NULL,priority:1;not null" json:"session_id"`
 	MovementType         CashRegisterMovementType `gorm:"size:32;not null;check:cash_register_movements_type_check,movement_type IN ('cash_sale','cash_refund','cash_in','cash_out');uniqueIndex:idx_cash_register_movements_alt_payment_type_unique,where:alternative_payment_id IS NOT NULL,priority:1" json:"movement_type"`
 	AmountCents          int64                    `gorm:"not null;check:cash_register_movements_amount_check,amount_cents > 0" json:"amount_cents"`
 	Reason               string                   `gorm:"size:80;not null;default:'';check:cash_register_movements_manual_reason_check,movement_type NOT IN ('cash_in','cash_out') OR length(trim(reason)) > 0" json:"reason"`
@@ -1049,8 +1055,11 @@ type CashRegisterMovement struct {
 	ActorUserID          *uint                    `gorm:"index" json:"actor_user_id,omitempty"`
 	ActorStaffID         *uint                    `gorm:"index" json:"actor_staff_id,omitempty"`
 	ActorLabel           string                   `gorm:"size:255;not null;default:''" json:"actor_label"`
-	OccurredAt           time.Time                `gorm:"index:idx_cash_register_movements_session_occurred,priority:2,sort:desc;index:idx_cash_register_movements_business_occurred,priority:2,sort:desc;not null" json:"occurred_at"`
-	CreatedAt            time.Time                `json:"created_at"`
+	// IdempotencyKey names one intended cash in or out, so a repeated request
+	// does not record it twice. Never sent to clients.
+	IdempotencyKey *string   `gorm:"size:64;uniqueIndex:idx_cash_register_movements_idempotency,where:idempotency_key IS NOT NULL,priority:2" json:"-"`
+	OccurredAt     time.Time `gorm:"index:idx_cash_register_movements_session_occurred,priority:2,sort:desc;index:idx_cash_register_movements_business_occurred,priority:2,sort:desc;not null" json:"occurred_at"`
+	CreatedAt      time.Time `json:"created_at"`
 
 	Session            CashRegisterSession `gorm:"foreignKey:SessionID;constraint:OnDelete:CASCADE" json:"-"`
 	AlternativePayment *AlternativePayment `gorm:"foreignKey:AlternativePaymentID;constraint:OnDelete:SET NULL" json:"-"`
@@ -1645,7 +1654,9 @@ type Offer struct {
 	Business Business `gorm:"foreignKey:BusinessID" json:"-"`
 }
 
-// Bundle represents a group of items sold together
+// Bundle represents a group of items sold together. IsActive has no gorm default
+// on purpose: with one, a bundle created as inactive would go on sale at once
+// (see Offer.IsActive). The CreateBundle handler sets the default.
 type Bundle struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
 	BusinessID  uint      `gorm:"index;not null" json:"business_id"`
@@ -1655,7 +1666,7 @@ type Bundle struct {
 	Currency    string    `json:"currency"`
 	Image       string    `json:"image"`
 	Items       string    `gorm:"type:text" json:"items"` // JSON array of item IDs
-	IsActive    bool      `gorm:"default:true" json:"is_active"`
+	IsActive    bool      `json:"is_active"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	// Business relation: see Offer.Business for rationale — never
@@ -1892,7 +1903,7 @@ type CustomerBusiness struct {
 	FirstVisitAt       time.Time  `json:"first_visit_at"`
 	OptInMarketing     bool       `gorm:"default:false" json:"opt_in_marketing"`
 	OptInSMS           bool       `gorm:"default:false" json:"opt_in_sms"`
-	OptInEmail         bool       `gorm:"default:true" json:"opt_in_email"`
+	OptInEmail         bool       `json:"opt_in_email"`        // no gorm default: consent is never assumed
 	FavoriteItems      string     `json:"favorite_items"`      // JSON array of menu item IDs
 	DietaryPreferences string     `json:"dietary_preferences"` // JSON array of preferences
 	Allergies          string     `json:"allergies"`           // JSON array of allergies
@@ -1917,16 +1928,33 @@ func (CustomerBusiness) TableName() string {
 
 // CustomerPreferences represents customer's global preferences
 type CustomerPreferences struct {
-	ID                      uint      `gorm:"primaryKey" json:"id"`
-	CustomerID              uint      `gorm:"uniqueIndex;not null" json:"customer_id"`
-	PreferredLanguage       string    `gorm:"default:'en'" json:"preferred_language"`
-	PreferredCurrency       string    `gorm:"default:'USD'" json:"preferred_currency"`
-	ReceivePromotions       bool      `gorm:"default:true" json:"receive_promotions"`
-	ReceiveNewsletters      bool      `gorm:"default:true" json:"receive_newsletters"`
-	ReceiveBirthdayOffers   bool      `gorm:"default:true" json:"receive_birthday_offers"`
-	ShareDataWithBusinesses bool      `gorm:"default:true" json:"share_data_with_businesses"`
-	CreatedAt               time.Time `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
+	ID                uint   `gorm:"primaryKey" json:"id"`
+	CustomerID        uint   `gorm:"uniqueIndex;not null" json:"customer_id"`
+	PreferredLanguage string `gorm:"default:'en'" json:"preferred_language"`
+	PreferredCurrency string `gorm:"default:'USD'" json:"preferred_currency"`
+	// Opt-in choices. No gorm default:true on purpose: GORM would store true for
+	// a guest who was never asked.
+	ReceivePromotions       bool `json:"receive_promotions"`
+	ReceiveNewsletters      bool `json:"receive_newsletters"`
+	ReceiveBirthdayOffers   bool `json:"receive_birthday_offers"`
+	ShareDataWithBusinesses bool `json:"share_data_with_businesses"`
+	// When the guest turned the switch on; nil while it is off, and for an old
+	// default nobody chose. Venues the guest joins later follow these.
+	PromotionsOptedInAt  *time.Time `json:"-"`
+	NewslettersOptedInAt *time.Time `json:"-"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+}
+
+// AllowsPromotions reports whether the guest accepts promotions from venues.
+func (p *CustomerPreferences) AllowsPromotions() bool {
+	return p != nil && p.ReceivePromotions
+}
+
+// AllowsEmail reports whether the guest accepts promotional email from venues.
+// A guest without stored preferences was never asked, so the answer is no.
+func (p *CustomerPreferences) AllowsEmail() bool {
+	return p != nil && (p.ReceivePromotions || p.ReceiveNewsletters)
 }
 
 // TableName method for CustomerPreferences model
@@ -2120,11 +2148,14 @@ func (DirectorConsoleMessage) TableName() string {
 // Earn and redeem rates are independent on purpose: using one field for both
 // made 1.25 pts/$ earn + 1.25 pts = $1 redeem into ~100% cashback.
 type LoyaltyProgram struct {
-	ID                        uint          `gorm:"primaryKey" json:"id"`
-	BusinessID                uint          `gorm:"uniqueIndex;not null" json:"business_id"`
-	Enabled                   bool          `gorm:"default:true" json:"enabled"`
-	PointsPerDollar           float64       `gorm:"default:1" json:"points_per_dollar"`                                                  // earn: points per $1 spent
-	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar;default:100" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
+	ID         uint `gorm:"primaryKey" json:"id"`
+	BusinessID uint `gorm:"uniqueIndex;not null" json:"business_id"`
+	// No gorm defaults on these three on purpose (the SQL defaults stay): GORM
+	// replaces a zero value with the tag default on Create, so the first save of
+	// a switched-off program would go live with rates nobody chose.
+	Enabled                   bool          `json:"enabled"`
+	PointsPerDollar           float64       `json:"points_per_dollar"`                                                       // earn: points per $1 spent
+	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
 	Tiers                     []LoyaltyTier `gorm:"foreignKey:LoyaltyProgramID;constraint:OnDelete:CASCADE" json:"tiers"`
 	CreatedAt                 time.Time     `gorm:"not null" json:"created_at"`
 	UpdatedAt                 time.Time     `gorm:"not null" json:"updated_at"`
@@ -2287,14 +2318,19 @@ type FiscalReceipt struct {
 	Status               FiscalStatus `gorm:"size:32;not null;default:'pending'" json:"status"`
 	ErrorCode            *string      `gorm:"size:64" json:"error_code"`
 	ErrorMessage         *string      `json:"error_message"`
-	// RawRequest/RawResponse persist the raw provider SOAP payloads for debugging.
-	// They are json:"-" so they never leak to a client through ListReceipts — the
-	// request can carry the WSAA token and other sensitive provider detail
-	// (F-RAWCOLS). The gorm jsonb directive is retained so AutoMigrate leaves the
-	// existing jsonb columns alone.
+	// RawRequest holds the split declared to the authority (fiscal
+	// display.DeclaredSplit); it is empty on receipts issued before that was kept.
+	// RawResponse is unused. Both are json:"-" so provider detail never reaches a
+	// client (F-RAWCOLS). The gorm jsonb directive is retained so AutoMigrate
+	// leaves the existing jsonb columns alone.
 	RawRequest  map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	RawResponse map[string]interface{} `gorm:"serializer:json;type:jsonb" json:"-"`
 	IssuedAt    *time.Time             `json:"issued_at"`
+	// Environment and IssuerTaxID are the setup the voucher was issued under. The
+	// authority numbers vouchers separately for each. Nil on rows written before
+	// they were kept, which must not be guessed.
+	Environment *string `gorm:"size:16" json:"environment"`
+	IssuerTaxID *string `gorm:"size:64" json:"issuer_tax_id"`
 	// DeliveredAt records when the authorized receipt was delivered to the
 	// customer (PDF emailed / queued for print). Nil means not-yet-delivered, so a
 	// later sweep can retry; once set it is the idempotency guard against
@@ -2332,6 +2368,13 @@ type FiscalJob struct {
 	// for a credit_note job. Nil credits the full original receipt total. Only
 	// meaningful when Action == credit_note.
 	CreditAmountCents *int64 `json:"credit_amount_cents"`
+	// AttemptedEnvironment and AttemptedIssuerTaxID are the setup that
+	// attempted_provider_receipt_id was sent under. Nil when it was recorded before they were kept.
+	AttemptedEnvironment *string `gorm:"size:16" json:"attempted_environment,omitempty"`
+	AttemptedIssuerTaxID *string `gorm:"size:64" json:"attempted_issuer_tax_id,omitempty"`
+	// ReissueOfReceiptID is the credited invoice that this issue job replaces. Only
+	// an operator can ask for one; nil for the bill's first invoice.
+	ReissueOfReceiptID *uint `json:"reissue_of_receipt_id,omitempty"`
 	// AttemptedProviderReceiptID is the encoded "<type>-<pos>-<number>" tuple last
 	// sent (or about to be sent) to the fiscal provider for this job. A retry
 	// reconciles this number before allocating LastAuthorized+1, so a lost
@@ -2462,6 +2505,10 @@ func (k PrintJobKind) IsValid() bool {
 	}
 	return false
 }
+
+// PrintSourceFiscalReceipt marks a receipt job that prints the bill's authorized
+// invoice. SourceID is the bill, as for "bill" and "reprint" jobs.
+const PrintSourceFiscalReceipt = "fiscal_receipt"
 
 // PrintJob represents one queued or completed print job.
 //

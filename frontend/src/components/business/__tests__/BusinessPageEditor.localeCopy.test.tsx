@@ -144,6 +144,7 @@ describe("BusinessPageEditor — operator locale copy (#694)", () => {
     const updateBusiness = businessApi.updateBusiness as jest.Mock;
     updateBusiness.mockClear();
     mockToast.showError.mockClear();
+    mockToast.showSuccess.mockClear();
     updateBusiness.mockRejectedValueOnce(new Error("offline"));
     render(<BusinessPageEditor businessId={1} />);
 
@@ -157,9 +158,7 @@ describe("BusinessPageEditor — operator locale copy (#694)", () => {
       target: { value: "Bienvenidos." },
     });
     fireEvent.click(screen.getByRole("button", { name: /Guard/i }));
-    await waitFor(() => expect(updateBusiness).toHaveBeenCalledTimes(2));
-    expect(updateBusiness.mock.calls[1][1]).not.toHaveProperty(
-      "welcome_message",
-    );
+    await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalled());
+    expect(updateBusiness).toHaveBeenCalledTimes(1);
   });
 });

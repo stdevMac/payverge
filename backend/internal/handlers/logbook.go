@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +17,8 @@ type LogbookHandler struct{ db *database.DB }
 func NewLogbookHandler(db *database.DB) *LogbookHandler { return &LogbookHandler{db: db} }
 
 const (
-	shiftNoteListLimit  = 200  // bounded feed: hard cap a single-day read
+	shiftNoteListLimit  = 200  // bounded feed: hard cap one read
+	shiftNoteMaxDays    = 7    // the longest window one read may cover
 	shiftNoteMaxContent = 4000 // free-text ceiling
 	shiftNoteDateLayout = "2006-01-02"
 )
@@ -24,7 +26,7 @@ const (
 // shiftNoteDTO is the POST body. AuthorStaffID is intentionally absent — the
 // author is taken from the staff session, never the client (anti-spoof).
 type shiftNoteDTO struct {
-	Date     string `json:"date"` // YYYY-MM-DD; empty → today (UTC)
+	Date     string `json:"date"` // YYYY-MM-DD; empty → the venue's today
 	Category string `json:"category"`
 	Content  string `json:"content"`
 	ShiftID  *uint  `json:"shift_id"`
@@ -51,17 +53,24 @@ func staffActorID(c *gin.Context) (uint, bool) {
 	}
 }
 
-// utcDay parses YYYY-MM-DD to midnight UTC; empty string → today (UTC).
-func utcDay(s string) (time.Time, bool) {
+// noteDay parses YYYY-MM-DD to that date's UTC midnight; empty → the venue's
+// current date. It answers the request itself when it returns false.
+func (h *LogbookHandler) noteDay(c *gin.Context, businessID uint, s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Now().UTC().Truncate(24 * time.Hour), true
+		loc, err := database.LoadBusinessLocation(h.db.GetGorm(), businessID)
+		if err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to resolve the venue's date")
+			return time.Time{}, false
+		}
+		s = time.Now().In(loc).Format(shiftNoteDateLayout)
 	}
 	d, err := time.Parse(shiftNoteDateLayout, s)
 	if err != nil {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "date must be YYYY-MM-DD")
 		return time.Time{}, false
 	}
-	return d.UTC(), true
+	return d, true
 }
 
 // Create logs one shift-handover note. Any staff may log (schedule:read). The
@@ -94,9 +103,8 @@ func (h *LogbookHandler) Create(c *gin.Context) {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "content too long")
 		return
 	}
-	forDate, ok := utcDay(in.Date)
+	forDate, ok := h.noteDay(c, businessID, in.Date)
 	if !ok {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "date must be YYYY-MM-DD")
 		return
 	}
 	note := &database.ShiftNote{
@@ -124,20 +132,21 @@ type shiftNoteResponse struct {
 	AuthorName string `json:"author_name"`
 }
 
-// List returns the date-scoped feed (?date=YYYY-MM-DD; default today), newest
-// first, each note enriched with its author_name. Bounded: one list read + one
+// List returns the feed of a date (?date=YYYY-MM-DD; default the venue's today)
+// and, with ?days=N (1 to 7), of the days before it, newest first, each note enriched with its author_name. Bounded: one list read + one
 // batched name lookup over the distinct authors — no N+1.
 func (h *LogbookHandler) List(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
 		return
 	}
-	day, ok := utcDay(c.Query("date"))
+	day, ok := h.noteDay(c, businessID, c.Query("date"))
 	if !ok {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "date must be YYYY-MM-DD")
 		return
 	}
-	notes, err := h.db.ListShiftNotes(businessID, day, day.Add(24*time.Hour), shiftNoteListLimit)
+	days, _ := strconv.Atoi(c.Query("days"))
+	days = min(max(days, 1), shiftNoteMaxDays)
+	notes, err := h.db.ListShiftNotes(businessID, day.AddDate(0, 0, 1-days), day.AddDate(0, 0, 1), shiftNoteListLimit)
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to list shift notes")
 		return

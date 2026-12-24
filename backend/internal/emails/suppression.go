@@ -57,6 +57,38 @@ type EmailDeliveryEvent struct {
 
 func (EmailDeliveryEvent) TableName() string { return "email_delivery_events" }
 
+// suppressedAccountMailRetry is how long after the last bounce or complaint a
+// suppressed address may be tried again with account mail. Another bounce starts
+// the wait again, and a delivery lifts the block (liftDelivered).
+const suppressedAccountMailRetry = 24 * time.Hour
+
+// accountMailTemplates are the emails a person asks for to get into their
+// account. Without them a blocked address could never recover.
+var accountMailTemplates = map[string]struct{}{
+	"email_verification": {},
+	"password_reset":     {},
+	"staff_invitation":   {},
+	"staff_login_code":   {},
+}
+
+// isHardBounce reports whether a provider bounce type blocks the address. A
+// payload without a type is treated as permanent.
+func isHardBounce(bounceType string) bool {
+	bounceType = strings.TrimSpace(bounceType)
+	return bounceType == "" || strings.EqualFold(bounceType, "permanent")
+}
+
+// blocks reports whether the suppression stops a message made from templateName.
+func (s *EmailSuppression) blocks(templateName string, now time.Time) bool {
+	if s.Reason == SuppressionReasonManual {
+		return true
+	}
+	if _, ok := accountMailTemplates[templateName]; !ok {
+		return true
+	}
+	return now.Before(s.LastEventAt.Add(suppressedAccountMailRetry))
+}
+
 type SuppressionStore interface {
 	Lookup(ctx context.Context, email string) (*EmailSuppression, error)
 }
@@ -95,7 +127,21 @@ func (s *GormSuppressionStore) Lookup(ctx context.Context, email string) (*Email
 	if err != nil {
 		return nil, err
 	}
+	// Releases up to 1.1.0 also stored temporary bounces, with the bounce type
+	// first in detail ("Transient:MailboxFull"). Those never block.
+	if bounceType, _, _ := strings.Cut(suppression.Detail, ":"); suppression.Reason == SuppressionReasonBounce && !isHardBounce(bounceType) {
+		return nil, nil
+	}
 	return &suppression, nil
+}
+
+// liftDelivered removes a bounce or provider block once a message sent after it
+// reached the mailbox. Complaints and manual blocks stay.
+func (s *GormSuppressionStore) liftDelivered(ctx context.Context, email string, deliveredAt time.Time) error {
+	return s.db.WithContext(ctx).
+		Where("email = ? AND reason IN ? AND last_event_at < ?", email,
+			[]SuppressionReason{SuppressionReasonBounce, SuppressionReasonProvider}, deliveredAt.UTC()).
+		Delete(&EmailSuppression{}).Error
 }
 
 func (s *GormSuppressionStore) Suppress(ctx context.Context, suppression EmailSuppression) error {
@@ -113,6 +159,20 @@ func (s *GormSuppressionStore) Suppress(ctx context.Context, suppression EmailSu
 	}
 	if suppression.LastEventAt.IsZero() {
 		suppression.LastEventAt = suppression.SuppressedAt
+	}
+	// A later bounce does not replace a complaint or a manual block, which a
+	// delivery never lifts: only the time of the last event moves.
+	stronger := []SuppressionReason{SuppressionReasonComplaint, SuppressionReasonManual}
+	if suppression.Reason == SuppressionReasonComplaint {
+		stronger = stronger[1:]
+	}
+	if suppression.Reason != SuppressionReasonManual {
+		kept := s.db.WithContext(ctx).Model(&EmailSuppression{}).
+			Where("email = ? AND reason IN ?", canonical, stronger).
+			Update("last_event_at", suppression.LastEventAt)
+		if kept.Error != nil || kept.RowsAffected > 0 {
+			return kept.Error
+		}
 	}
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "email"}},

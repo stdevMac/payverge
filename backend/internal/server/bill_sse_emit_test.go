@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -277,4 +278,37 @@ func TestRedeemAndUndoLoyalty_EmitBillUpdatedSSE(t *testing.T) {
 
 	types = collectBusinessEventTypes(ch, 250*time.Millisecond)
 	require.Contains(t, types, "bill.updated", "loyalty undo changes the bill total and must publish bill.updated")
+}
+
+func TestBillItemQuantityHasTheLimitOfAnOrder(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, setupBillSSEEmitTestDB(t).AutoMigrate(&database.Order{}))
+	business := createOwnedBusiness(t, "0xQtyOwner", "Quantity Biz")
+	bill := createBillSSEOpenBill(t, business.ID, 0)
+	router := newBillSSEOwnerRouter("0xQtyOwner")
+	router.PUT("/bills/:bill_id", UpdateBill)
+	router.POST("/bills/:bill_id/items", AddBillItem)
+	router.PATCH("/bills/:bill_id/items/:item_id", AdjustBillItem)
+	add := func(quantity int, price float64) *httptest.ResponseRecorder {
+		return performBusinessJSONRequest(t, router, http.MethodPost, fmt.Sprintf("/bills/%d/items", bill.ID), map[string]any{
+			"menu_item_id": "item-1", "name": "Soup", "price": price, "quantity": quantity,
+		})
+	}
+	require.Equal(t, http.StatusBadRequest, add(1000000, 6).Code)
+	w := add(50, 6)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body struct {
+		Items []database.BillItem `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	itemID := body.Items[0].ID
+	w = performBusinessJSONRequest(t, router, http.MethodPatch, fmt.Sprintf("/bills/%d/items/%s", bill.ID, itemID), map[string]any{"quantity": 51})
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	w = performBusinessJSONRequest(t, router, http.MethodPut, fmt.Sprintf("/bills/%d", bill.ID), map[string]any{
+		"items": []map[string]any{{"id": itemID, "name": "Soup", "price": 6, "quantity": 51}},
+	})
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+	require.NoError(t, database.GetDB().Model(business).Update("default_currency", "JPY").Error)
+	require.Equal(t, http.StatusBadRequest, add(1, 6.5).Code)
 }

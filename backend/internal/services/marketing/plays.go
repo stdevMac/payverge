@@ -44,6 +44,18 @@ type DaypartLoad struct {
 	WeakestLabel string  // e.g. "Tue 5–7pm"
 	PctBelowMean float64 // 0..1; how far below the mean the weakest window is
 	HeroItemName string  // a high-margin item to feature, if known
+	Weekday      time.Weekday
+	Hour         int // local hour the weakest window starts
+}
+
+// nextWindowStart is the start of the next weekday/hour window, or of the one
+// now is in.
+func nextWindowStart(now time.Time, weekday time.Weekday, hour int) time.Time {
+	days := (int(weekday) - int(now.Weekday()) + 7) % 7
+	if days == 0 && now.Hour() > hour {
+		days = 7
+	}
+	return time.Date(now.Year(), now.Month(), now.Day()+days, hour, 0, 0, 0, now.Location())
 }
 
 func popularTopName(items []analytics.ItemStats) string {
@@ -73,6 +85,11 @@ func featuredDishSuggestion(rep menuengineering.Report) *CampaignSuggestion {
 		}
 		// Weak suppress: zero-sold "stars" are classification noise.
 		if d.QtySold <= 0 {
+			continue
+		}
+		// No positive margin (a dish sold only inside combos has no price of its
+		// own): the copy below calls it one of the highest-margin dishes.
+		if d.MarginPerUnit <= 0 {
 			continue
 		}
 		if best == nil || d.QtySold > best.QtySold {
@@ -238,9 +255,10 @@ func happyHourSuggestion(d DaypartLoad) *CampaignSuggestion {
 	}
 }
 
-// attachHappyHourOffer pairs the slowest window with a live offer. Happy-hour
-// plays are suppressed when no live offer exists — posting "happy hour" without
-// a real discount invents a deal guests cannot redeem (#242).
+// attachHappyHourOffer pairs the slowest window with an offer that is live at
+// that window (now is its start). Happy-hour plays are suppressed when there is
+// none — posting "happy hour" without a real discount invents a deal guests
+// cannot redeem (#242).
 func attachHappyHourOffer(s *CampaignSuggestion, offers []database.Offer, now time.Time) *CampaignSuggestion {
 	if s == nil {
 		return nil

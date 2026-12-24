@@ -14,6 +14,10 @@ import {
 } from "../composition/compositions";
 import { chooseComposition, nextComposition } from "../composition/chooser";
 import * as photoCache from "../photo/cache";
+import {
+  loadGeneratedImageDraft,
+  persistGeneratedImageDraft,
+} from "../generatedImageAcceptance";
 import type { PhotoAnalysis } from "../photo/types";
 
 // Generated assets come from the deployment's CDN, which the same-origin media
@@ -289,6 +293,18 @@ describe("usePostComposer", () => {
     expect(api.generateMarketingCaption).not.toHaveBeenCalled();
   });
 
+  it("writes menu prices in the currency they are set in", async () => {
+    const { result } = renderHook(() =>
+      usePostComposer({
+        suggestion: { ...sugg, metrics: { price: 14 } } as CampaignSuggestion,
+        business: { ...business, default_currency: "EUR" },
+        t,
+      }),
+    );
+    await waitFor(() => expect(result.current.caption).toBe("AI caption"));
+    expect(result.current.slots.price).toContain("€");
+  });
+
   it("seeds photo from a suggestion and bootstraps an AI caption", async () => {
     const suggestion = {
       id: "x",
@@ -332,6 +348,99 @@ describe("usePostComposer", () => {
     expect(result.current.caption).toBe("Deferred AI caption");
     expect(result.current.initialCreative.caption).toBe(starter);
     expect(result.current.dirty).toBe(false);
+  });
+
+  it.each([
+    ["ai_unavailable", "caption_ai_unavailable"],
+    ["ai_generation_failed", "caption_failed"],
+  ])("keeps the text when the server answers %s", async (code, error) => {
+    (api.generateMarketingCaption as jest.Mock).mockImplementation(
+      async (_id, _req, _signal, onNoCaption) => {
+        onNoCaption?.(code);
+        return "";
+      },
+    );
+    const { result } = renderHook(() =>
+      usePostComposer({ business, suggestion: sugg, t }),
+    );
+    const starter = result.current.caption;
+    expect(starter).not.toBe("");
+    await waitFor(() => expect(result.current.error).toBe(error));
+    expect(result.current.caption).toBe(starter);
+    expect(result.current.dirty).toBe(false);
+
+    act(() => result.current.setCaption("My own words"));
+    act(() => result.current.setTone("playful"));
+    await waitFor(() =>
+      expect(api.generateMarketingCaption).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() => expect(result.current.isGeneratingCaption).toBe(false));
+    expect(result.current.caption).toBe("My own words");
+  });
+
+  describe("generated photo kept in the browser", () => {
+    const draft = (url: string) =>
+      persistGeneratedImageDraft({
+        suggestionId: sugg.id,
+        businessId: "42",
+        url,
+        providerUrl: url,
+        imageSource: "generated",
+        width: 800,
+        height: 1000,
+        status: "ready",
+        persistedAt: 1,
+      });
+    const saved = () => loadGeneratedImageDraft("42", sugg.id)?.url ?? null;
+    const open = () =>
+      renderHook(() => usePostComposer({ business, suggestion: sugg, t }))
+        .result;
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    it("is forgotten when the session that made it is discarded", async () => {
+      (api.generateMarketingImage as jest.Mock).mockResolvedValue({
+        url: "https://media.example.test/new.jpg",
+      });
+      const composer = open();
+      await act(async () => composer.current.regeneratePhoto());
+      expect(saved()).toBe("https://media.example.test/new.jpg");
+      act(() => composer.current.resetCreative());
+      expect(saved()).toBeNull();
+    });
+
+    it("goes back to the one from before when a new one is discarded", async () => {
+      draft("https://media.example.test/old.jpg");
+      (api.generateMarketingImage as jest.Mock).mockResolvedValue({
+        url: "https://media.example.test/new.jpg",
+      });
+      const composer = open();
+      await act(async () => composer.current.regeneratePhoto());
+      act(() => composer.current.resetCreative());
+      expect(saved()).toBe("https://media.example.test/old.jpg");
+    });
+
+    it("is forgotten when another photo is chosen, unless that is discarded", () => {
+      draft("https://media.example.test/old.jpg");
+      const composer = open();
+      act(() => composer.current.setPhoto("https://x.test/real.jpg", "upload"));
+      expect(saved()).toBeNull();
+      act(() => composer.current.resetCreative());
+      expect(saved()).toBe("https://media.example.test/old.jpg");
+    });
+
+    it("stays when 'use this photo' chooses that same photo", async () => {
+      const kept = "https://media.example.test/old.jpg";
+      draft(kept);
+      const composer = open();
+      await act(async () => {}); // the opening caption request
+      act(() => composer.current.setPhoto(kept, "generated"));
+      expect(saved()).toBe(kept);
+      act(() => composer.current.setPhoto("https://x.test/real.jpg", "upload"));
+      expect(saved()).toBeNull();
+      act(() => composer.current.setPhoto(kept, "generated"));
+      expect(saved()).toBe(kept);
+    });
   });
 
   it("never overwrites or cleans a user edit made before bootstrap resolves", async () => {

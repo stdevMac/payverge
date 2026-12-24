@@ -6,6 +6,7 @@ import { Check, ExternalLink, FileText } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonList } from "@/components/ui/skeletons";
 import type { DocumentRow } from "@/api/engagement";
+import { normalizeDocumentLink } from "@/utils/documentLink";
 
 // Presentational documents surface (Slice 9). Labels-prop contract; house style;
 // shared EmptyState; role="status" loading. Each row shows the title, a version
@@ -56,6 +57,8 @@ export default function DocumentsList({
         {docs.map((doc) => {
           const isAcked = ackedIds.has(doc.id);
           const busy = ackingId === doc.id;
+          // Links saved by older versions may lack the scheme or not be links.
+          const link = normalizeDocumentLink(doc.url);
           return (
             <li key={doc.id} className="rounded-xl border border-gray-200 p-4">
               <div className="flex items-start justify-between gap-3">
@@ -83,9 +86,11 @@ export default function DocumentsList({
                 </p>
               ) : null}
 
-              {doc.url ? (
+              {link === null ? (
+                <p className="mt-2 break-words text-sm text-ink-700">{doc.url}</p>
+              ) : link ? (
                 <a
-                  href={doc.url}
+                  href={link}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand transition hover:text-brand-800"

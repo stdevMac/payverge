@@ -1,4 +1,5 @@
 {
   "changeLanguage": "Change language",
-  "languageSelection": "Language selection"
+  "languageSelection": "Language selection",
+  "unsavedDescription": "You have unsaved changes. Changing the language now may discard them."
 }

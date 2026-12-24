@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,21 +136,30 @@ func GetPluginByName(name string) (*Plugin, error) {
 }
 
 // UpdatePlugin updates a plugin (admin only)
-func UpdatePlugin(id uint, updates Plugin) (*Plugin, error) {
+// It writes exactly the given columns, so a flag can be turned off and a text
+// cleared. A chosen is_active outranks the plugin's own default from then on.
+func UpdatePlugin(id uint, updates Plugin, columns []string) (*Plugin, error) {
 	var plugin Plugin
 	if err := db.First(&plugin, id).Error; err != nil {
 		return nil, fmt.Errorf("plugin not found")
 	}
 
-	if err := db.Model(&plugin).Updates(updates).Error; err != nil {
+	if len(columns) == 0 {
+		return &plugin, nil
+	}
+	if slices.Contains(columns, "is_active") {
+		updates.AdminActiveOverride = true
+		columns = append(slices.Clone(columns), "admin_active_override")
+	}
+	if err := db.Model(&plugin).Select(columns).Updates(updates).Error; err != nil {
 		return nil, fmt.Errorf("failed to update plugin: %w", err)
 	}
-	return &plugin, nil
+	return GetPluginByID(id)
 }
 
 // UpdatePluginForSync updates a plugin row from the authoritative Go registry
-// (SyncPluginsToDatabase). Unlike UpdatePlugin — which keeps partial-update
-// semantics for the admin PATCH endpoint by relying on GORM's zero-value skip —
+// (SyncPluginsToDatabase). Unlike UpdatePlugin — which writes only
+// the columns the admin PATCH endpoint received —
 // this path always writes the registry-managed columns via an explicit Select,
 // so that a zero value propagates. This matters most for is_active: GORM's
 // Updates(struct) silently skips is_active=false, which meant a plugin whose Go
@@ -183,16 +194,18 @@ func TogglePluginActive(id uint) (*Plugin, error) {
 		return nil, fmt.Errorf("plugin not found")
 	}
 
-	newStatus := !plugin.IsActive
-	if err := db.Model(&plugin).Updates(map[string]interface{}{
-		"is_active":             newStatus,
+	return SetPluginActive(id, !plugin.IsActive)
+}
+
+// SetPluginActive records the admin's choice, which outranks the plugin's own
+// default when plugins are synced at startup.
+func SetPluginActive(id uint, active bool) (*Plugin, error) {
+	if err := db.Model(&Plugin{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"is_active":             active,
 		"admin_active_override": true,
 	}).Error; err != nil {
-		return nil, fmt.Errorf("failed to toggle plugin status: %w", err)
+		return nil, fmt.Errorf("failed to set plugin status: %w", err)
 	}
-
-	plugin.IsActive = newStatus
-	plugin.AdminActiveOverride = true
 	return GetPluginByID(id)
 }
 
@@ -436,6 +449,23 @@ func ListBusinessesWithPluginEnabled(pluginName string) ([]uint, error) {
 	return ids, nil
 }
 
+// ListBusinessesWithPlugin returns the businesses that have saved settings for
+// the named plugin, turned on or not.
+func ListBusinessesWithPlugin(pluginName string) ([]uint, error) {
+	if db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	ids := []uint{}
+	err := db.Model(&BusinessPlugin{}).
+		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
+		Where("plugins.name = ?", pluginName).
+		Pluck("business_plugins.business_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list businesses with plugin %q: %w", pluginName, err)
+	}
+	return ids, nil
+}
+
 // GetBusinessPluginConfig returns the configuration for a business plugin
 func GetBusinessPluginConfig(businessID uint, pluginName string) (map[string]interface{}, error) {
 	var row struct {
@@ -533,6 +563,9 @@ func GetBusinessPaymentPluginConfigs(businessID uint, pluginNames []string) (map
 	return result, nil
 }
 
+// GetBusinessPluginConfigState returns the stored configuration whether or not the
+// plugin is on, and whether the business and the platform have it on.
+// ErrBusinessPluginNotEnabled means the business never saved one.
 func GetBusinessPluginConfigState(businessID uint, pluginName string) (map[string]interface{}, bool, bool, error) {
 	var row struct {
 		Config           string `gorm:"column:config"`
@@ -620,13 +653,59 @@ type MergeBusinessPluginConfigField struct {
 // never credential fields — the surrounding encrypted secret values in the blob
 // pass through untouched.
 func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields ...MergeBusinessPluginConfigField) error {
+	_, err := mergeBusinessPluginConfigFieldsIf(businessID, pluginName, nil, fields...)
+	return err
+}
+
+// ReplaceTelegramChatID moves a venue's Telegram link from oldChatID to
+// newChatID after Telegram upgraded the group to a supergroup. It writes only
+// while the stored chat is still oldChatID, so a reconnect to another chat at
+// the same moment wins, and reports whether it did.
+func ReplaceTelegramChatID(businessID uint, oldChatID, newChatID int64) (bool, error) {
+	return mergeBusinessPluginConfigFieldsIf(businessID, "telegram",
+		func(config map[string]interface{}) bool {
+			return fmt.Sprintf("%v", config["chat_id"]) == strconv.FormatInt(oldChatID, 10)
+		},
+		MergeBusinessPluginConfigField{Key: "chat_id", Value: strconv.FormatInt(newChatID, 10)},
+		MergeBusinessPluginConfigField{Key: "chat_type", Value: "supergroup"},
+	)
+}
+
+// ReplaceTelegramChatIDEverywhere applies ReplaceTelegramChatID to every venue
+// linked to oldChatID (several venues can share one staff group).
+func ReplaceTelegramChatIDEverywhere(oldChatID, newChatID int64) error {
 	if db == nil {
 		return gorm.ErrInvalidDB
 	}
-	if len(fields) == 0 {
-		return nil
+	var businessIDs []uint
+	if err := db.Raw(`
+		SELECT bp.business_id
+		FROM business_plugins bp
+		JOIN plugins p ON bp.plugin_id = p.id
+		WHERE p.name = 'telegram' AND bp.config LIKE ?
+	`, "%"+strconv.FormatInt(oldChatID, 10)+"%").Scan(&businessIDs).Error; err != nil {
+		return fmt.Errorf("failed to find telegram chat links: %w", err)
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	for _, businessID := range businessIDs {
+		if _, err := ReplaceTelegramChatID(businessID, oldChatID, newChatID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mergeBusinessPluginConfigFieldsIf is MergeBusinessPluginConfigFields with an
+// optional precondition on the locked, current config. It reports whether the
+// fields were written.
+func mergeBusinessPluginConfigFieldsIf(businessID uint, pluginName string, cond func(map[string]interface{}) bool, fields ...MergeBusinessPluginConfigField) (bool, error) {
+	if db == nil {
+		return false, gorm.ErrInvalidDB
+	}
+	if len(fields) == 0 {
+		return false, nil
+	}
+	written := false
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			ID     uint   `gorm:"column:id"`
 			Config string `gorm:"column:config"`
@@ -670,6 +749,9 @@ func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields 
 		if configMap == nil {
 			configMap = map[string]interface{}{}
 		}
+		if cond != nil && !cond(configMap) {
+			return nil
+		}
 		for _, f := range fields {
 			if f.Value == nil {
 				delete(configMap, f.Key)
@@ -685,8 +767,10 @@ func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields 
 			string(merged), time.Now(), row.ID).Error; e != nil {
 			return fmt.Errorf("failed to write merged plugin config: %w", e)
 		}
+		written = true
 		return nil
 	})
+	return written && err == nil, err
 }
 
 // isUnsupportedLockError reports whether a DB error is the "FOR UPDATE not
@@ -762,6 +846,24 @@ func CreateOrUpdatePluginTranslation(pluginID uint, languageCode, fieldName, con
 		return fmt.Errorf("failed to create/update plugin translation: %w", err)
 	}
 
+	return nil
+}
+
+// CreatePluginTranslationIfMissing leaves an existing translation as it is.
+func CreatePluginTranslationIfMissing(pluginID uint, languageCode, fieldName, content string) error {
+	translation := PluginTranslation{PluginID: pluginID, LanguageCode: languageCode, FieldName: fieldName, Content: content}
+	if err := db.Where("plugin_id = ? AND language_code = ? AND field_name = ?", pluginID, languageCode, fieldName).
+		FirstOrCreate(&translation).Error; err != nil {
+		return fmt.Errorf("failed to create plugin translation: %w", err)
+	}
+	return nil
+}
+
+// DeletePluginTranslations removes the translations of a text that was cleared.
+func DeletePluginTranslations(pluginID uint, fieldName string) error {
+	if err := db.Where("plugin_id = ? AND field_name = ?", pluginID, fieldName).Delete(&PluginTranslation{}).Error; err != nil {
+		return fmt.Errorf("failed to delete plugin translations: %w", err)
+	}
 	return nil
 }
 

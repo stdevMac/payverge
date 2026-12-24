@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import type { LoyaltyTier } from "@/api/loyalty";
 import TierEditor, { validateTiers, validateTiersOnCommit } from "./TierEditor";
@@ -241,7 +242,38 @@ describe("TierEditor (component)", () => {
     );
   });
 
-  it("does not call onChange when an edit collides on threshold", () => {
+  it("keeps a threshold typed out of order when the next tier is raised", () => {
+    const saved: LoyaltyTier[][] = [];
+    function Harness() {
+      const [tiers, setTiers] = React.useState([
+        tier({ name: "Bronze", min_lifetime_spent: 0 }),
+        tier({ name: "Silver", min_lifetime_spent: 500, sort_order: 1 }),
+        tier({ name: "Gold", min_lifetime_spent: 1000, sort_order: 2 }),
+      ]);
+      saved.push(tiers);
+      return <TierEditor tiers={tiers} onChange={setTiers} />;
+    }
+    render(<Harness />);
+
+    const type = (i: number, value: string) => {
+      const input = screen.getByTestId(`tier-threshold-${i}`);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    type(1, "1500");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Tier thresholds must increase.",
+    );
+    type(2, "3000");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("tier-threshold-1")).toHaveValue("1500");
+    expect(saved[saved.length - 1].map((x) => x.min_lifetime_spent)).toEqual([
+      0, 1500, 3000,
+    ]);
+  });
+
+  it("reports an edit that collides on threshold and shows the error", () => {
     const onChange = jest.fn();
     render(
       <TierEditor
@@ -258,10 +290,23 @@ describe("TierEditor (component)", () => {
     fireEvent.change(threshold, { target: { value: "0" } });
     fireEvent.blur(threshold);
 
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange.mock.calls[0][0][1].min_lifetime_spent).toBe(0);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Two tiers can't share the same threshold.",
     );
+  });
+
+  it("accepts a saved threshold with decimals in a currency without them", () => {
+    const onInvalidChange = jest.fn();
+    render(
+      <TierEditor
+        tiers={[tier({ name: "Silver", min_lifetime_spent: 250.5 })]}
+        currency="COP"
+        onChange={jest.fn()}
+        onInvalidChange={onInvalidChange}
+      />,
+    );
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
   });
 
   it("propagates a valid edit and clears any prior error", () => {

@@ -38,8 +38,10 @@ func NewAdminDemoHandler(service AdminDemoService) *AdminDemoHandler {
 	return &AdminDemoHandler{service: service}
 }
 
+// Get only reads. Demo restaurants are public and listed on the instance home,
+// so opening the page must not create them; Ensure does, on request.
 func (h *AdminDemoHandler) Get(c *gin.Context) {
-	h.respondSummary(c, true)
+	h.respondSummary(c, false)
 }
 
 func (h *AdminDemoHandler) Ensure(c *gin.Context) {

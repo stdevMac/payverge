@@ -73,6 +73,9 @@ function floorErrorMessage(
   if (code === "target_occupied") return tString("hostActions.errors.targetOccupied");
   if (code === "no_active_bill") return tString("hostActions.errors.noActiveBill");
   if (code === "merge_payments_block") return tString("hostActions.errors.mergePayments");
+  if (code === "merge_payment_in_progress")
+    return tString("hostActions.errors.mergePaymentInProgress");
+  if (code === "merge_loyalty_block") return tString("hostActions.errors.mergeLoyalty");
   if (code === "reservation_claimed") return tString("hostActions.errors.reservationClaimed");
   if (code === "reservation_arrival_window")
     return tString("hostActions.errors.reservationTooEarly");

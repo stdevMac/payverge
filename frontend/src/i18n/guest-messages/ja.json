@@ -19,6 +19,7 @@
     "removeNamedItem": "{name}を削除"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\n{names} はメニューから追加してください。",
     "addedChat": "\n\n✅ {name} を {qty} 個カートに追加しました。",
     "addedToast": "{name} を {qty} 個カートに追加しました！",
     "addItemAria": "{name} を注文に追加",
@@ -180,7 +181,6 @@
     "orderSummary": "注文概要",
     "orderTime": "{time}に注文",
     "paid": "支払い済み",
-    "paidAtCashier": "レジで支払い済み",
     "payExactAmount": "正確な金額を支払う",
     "payNow": "今すぐ支払う",
     "payWithCashier": "レジで支払う（現金/カード）",
@@ -245,7 +245,7 @@
     "unknownItem": "不明な商品",
     "waitingApproval": "承認待ち",
     "activeOrders": "アクティブな注文",
-    "activeOrdersNote": "これらの注文は準備中です。準備が整い次第、請求書に表示されます。",
+    "activeOrdersNote": "これらの注文は進行中です。注文はお店が承認した時点でお会計に追加されます。",
     "splitLiveTitle": "自分の分を分けて支払う",
     "splitLiveDescription": "支払いたい金額を確保してから、希望の方法で支払います。",
     "splitChooseMethod": "分け方を選択",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "あなたの負担額（税込）",
     "splitSelectedItemsTotal": "選択した商品",
     "splitAmountOverRemaining": "残額を超えています。お支払い分は残額までに制限されます。",
+    "amountUnclear": "桁区切りを付けずに金額を入力してください（例：1500 または 1500.50）。",
     "splitAmountNonPositive": "正の金額を入力してください。",
     "splitPeopleOutOfRange": "{min}〜{max}人で入力してください。",
     "splitSharesOutOfRange": "{min}〜{max}口まで分担できます。",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "最低注文金額を満たすには、あと {amount} 必要です。",
       "belowMinimum": "ご注文の小計（{subtotal}）が最低注文金額（{minimum}）を下回っています。",
       "feeChanged": "ご注文内容が変更されました。更新された配送料（{fee}）をご確認のうえ、もう一度「注文する」をクリックして確定してください。",
+      "totalChanged": "合計が{total}に変わりました。ご確認のうえ、もう一度「注文する」をクリックしてください。",
       "feeLabel": "手数料",
       "updated": "更新済み",
       "nameRequired": "お名前を入力してください。",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "予約が確定しました。",
         "pleaseNote": "ご注意：",
         "confirmationRequired": "ご予約はレストランによって確定されます",
-        "arriveTime": "ご予約時間の15分以内にお越しください",
+        "arriveTime": "ご予約時間の{minutes}分以内にお越しください",
         "cancellationPolicy": "キャンセルは {hours} 時間前までに行ってください",
         "modal": {
           "title": "予約リクエストを送信しました！",
@@ -647,7 +649,7 @@
           "time": "時間",
           "party": "人数",
           "important": "重要：",
-          "importantDesc": "ご予約時間の15分以内にお越しください。お席は予約時間から15分間お取り置きいたします。",
+          "importantDesc": "ご予約時間の{minutes}分以内にお越しください。お席は予約時間から{minutes}分間お取り置きいたします。",
           "importantWaitlistDesc": "キャンセル待ちのリクエストが確定するまで来店しないでください。席が空いた場合はレストランからご連絡します。",
           "viewInfo": "レストラン情報を見る",
           "checkMenu": "メニューを見る"
@@ -787,6 +789,9 @@
       "readMore": "もっと読む",
       "viewOriginal": "原文を見る",
       "viewOnGoogle": "Google で見る",
+      "previousReview": "前のレビュー",
+      "nextReview": "次のレビュー",
+      "goToReview": "レビュー{n}へ移動",
       "viewAllReviews": "すべてのレビューを見る"
     },
     "reviewsBadge": "お客様の声",
@@ -800,6 +805,7 @@
     "whenOpen": "営業時間のご案内",
     "whyChooseUs": "選ばれる理由",
     "announcement": {
+      "closed": "休業",
       "specialHours": "特別営業時間",
       "dismiss": "お知らせを閉じる"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "この配達が見つかりませんでした。リンクをご確認ください。",
     "cancelledReasonPaymentExpired": "お支払い期限までにご注文の支払いが完了しませんでした。",
     "cancelledReasonFromRestaurant": "レストランからの理由：{reason}",
+    "cancelledPaid": "{amount} をお支払い済みです。この金額についてはレストランからご連絡します。",
     "courierPickedUpAnnouncement": "配達員がご注文を受け取りました",
     "couriersNamed": "パートナー: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "乳製品不使用",
       "nut-free": "ナッツ不使用",
       "mild": "マイルド",
+      "spicy": "辛口",
       "low-sodium": "減塩"
     },
     "each": "各",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "カート内の商品がご利用いただけなくなりました。カートを確認してもう一度お試しください。",
     "orderErrorOptionNotFound": "選択したアドオンの一部がご利用いただけなくなりました。削除してもう一度お試しください。",
     "orderErrorQuantityExceeded": "1商品あたりの最大数量は{max}です。数量を減らしてもう一度お試しください。",
+    "orderErrorInsufficientStock": "ご希望の数量をご用意できる在庫がありません。数量を減らしてもう一度お試しください。",
+    "orderErrorInsufficientStockNamed": "{name}：ご希望の数量をご用意できる在庫がありません。数量を減らしてもう一度お試しください。",
     "orderErrorTooManyItems": "注文の行数が多すぎます（最大{max}行）。小さな注文に分割してください。",
     "orderErrorTextTooLong": "注文のメモが長すぎます（最大{max}文字）。短くしてもう一度お試しください。",
     "orderErrorGeneric": "注文は送信されませんでした。もう一度お試しいただくか、スタッフにお問い合わせください。",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "この送金をお会計に自動で反映できませんでした。下のトランザクションハッシュをスタッフにお見せください。再度お支払いにならないでください。",
     "noBrowserWallet": "このブラウザにウォレットが見つかりません。ウォレットアプリ内のブラウザでこのページを開くか、別のお支払い方法をお選びください。",
     "walletConnectRejected": "ウォレットの接続が拒否されました。準備ができたらもう一度お試しください。",
-    "walletConnectFailed": "ウォレットに接続できませんでした。もう一度お試しください。"
+    "walletConnectFailed": "ウォレットに接続できませんでした。もう一度お試しください。",
+    "walletWrongNetwork": "ウォレットが別のネットワークに接続されています。{network} に切り替えてもう一度お試しください。"
   },
   "paymentStatus": {
     "cancelledBody": "{method} でのお支払いがキャンセルされました。",
@@ -1533,7 +1544,7 @@
     "statusChecks": "ステータス確認",
     "takingLongerBody": "一部の支払い方法では処理に数分かかる場合があります。このウィンドウを閉じて後で戻ることができます。",
     "takingLongerTitle": "予想より時間がかかっていますか？",
-    "timedOutBody": "5分以内に {method} でのお支払いを確認できませんでした。お支払い履歴をご確認いただくか、サポートまでお問い合わせください。",
+    "timedOutBody": "{method} でのお支払いの確認に通常より時間がかかっています。バックグラウンドで確認を続けており、確認が取れ次第、お会計は自動的に更新されます。この画面は閉じても問題ありません。しばらくしても確認されない場合は、スタッフにお声がけください。",
     "timedOutTitle": "確認がタイムアウトしました",
     "title": "お支払い状況",
     "tryAgain": "再試行",

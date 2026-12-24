@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"gorm.io/gorm"
@@ -22,6 +23,10 @@ const (
 // ErrChatChannelNotFound is returned when a channel does not exist within the
 // caller's business (tenant-scoped lookups).
 var ErrChatChannelNotFound = errors.New("chat channel not found")
+
+// ErrChatRecipientNotFound is returned when a direct message is addressed to
+// someone who is not active staff of the business.
+var ErrChatRecipientNotFound = errors.New("chat recipient not found")
 
 // GetOrCreateVirtualChannel idempotently resolves the backing chat_channels row
 // for a virtual (role/dept) channel keyed by its partial-unique ref_key. Concurrent
@@ -190,6 +195,9 @@ func (d *DB) ListChannelsForStaff(businessID, staffID uint, role string) ([]Chat
 		Scan(&manual).Error; err != nil {
 		return nil, err
 	}
+	if err := d.nameDirectChannels(businessID, staffID, manual); err != nil {
+		return nil, err
+	}
 	out = append(out, manual...)
 	return out, nil
 }
@@ -250,9 +258,49 @@ func (d *DB) ListChannelsForOperator(businessID, staffID uint) ([]ChatChannel, e
 			Scan(&manual).Error; err != nil {
 			return nil, err
 		}
+		if err := d.nameDirectChannels(businessID, staffID, manual); err != nil {
+			return nil, err
+		}
 		out = append(out, manual...)
 	}
 	return out, nil
+}
+
+// nameDirectChannels names each direct channel after the other person in it. The
+// row has no name of its own: it differs by who is looking.
+func (d *DB) nameDirectChannels(businessID, staffID uint, channels []ChatChannel) error {
+	peers := make(map[int]uint)
+	ids := make([]uint, 0)
+	for i, ch := range channels {
+		var a, b uint
+		if ch.Type != ChatChannelTypeDirect {
+			continue
+		}
+		if n, _ := fmt.Sscanf(ch.RefKey, "dm:%d:%d", &a, &b); n != 2 {
+			continue
+		}
+		if a == staffID {
+			a = b
+		}
+		peers[i] = a
+		ids = append(ids, a)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []Staff
+	if err := d.GetGorm().Model(&Staff{}).Select("id", "name").
+		Where("business_id = ? AND id IN ?", businessID, ids).Find(&rows).Error; err != nil {
+		return err
+	}
+	names := make(map[uint]string, len(rows))
+	for _, row := range rows {
+		names[row.ID] = row.Name
+	}
+	for i, peer := range peers {
+		channels[i].Name = names[peer]
+	}
+	return nil
 }
 
 // CanReadChannel is the central privacy gate. It answers "may this staff member

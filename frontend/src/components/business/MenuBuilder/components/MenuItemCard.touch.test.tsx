@@ -2,6 +2,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MenuItemCard } from "./MenuItemCard";
+import { asDollars } from "@/types/money";
 import type { MenuItem } from "../../../../api/business";
 import type { InventoryMenuItemStatus } from "../../../../api/inventory";
 
@@ -23,6 +24,7 @@ const baseProps = {
   originalCategoryIndex: 0,
   originalItemIndex: 0,
   tString,
+  currency: "JPY",
   handleEditItem: jest.fn(),
   handleDeleteItem: jest.fn(),
   inventoryStatus: undefined,
@@ -159,4 +161,19 @@ it("reveals hidden allergen chips via popover (+N is not inert) (#185)", async (
   expect(
     await screen.findByText("items.allergenNames.treenuts"),
   ).toBeInTheDocument();
+});
+
+it("shows the price in the venue's currency, also for a dish saved as dollars", () => {
+  for (const viewMode of ["grid", "list"] as const) {
+    const { container, unmount } = render(
+      <MenuItemCard
+        {...baseProps}
+        item={{ ...item, price: asDollars(1500), currency: "USD" }}
+        viewMode={viewMode}
+      />,
+    );
+    expect(container.textContent).toMatch(/[¥￥]\s?1,500/);
+    expect(container.textContent).not.toContain("$");
+    unmount();
+  }
 });

@@ -43,6 +43,7 @@
       "runStartError": "No pudimos iniciarla. Volvé a intentarlo en un momento."
     },
     "documents": {
+      "linkError": "Escribí una dirección web, como https://example.com/manual.",
       "bodyPlaceholder": "Pegá el texto de la política",
       "save": "Publicá",
       "edit": "Editá",

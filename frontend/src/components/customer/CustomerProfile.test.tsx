@@ -68,7 +68,22 @@ jest.mock("@nextui-org/react", () => {
     CardBody: Passthrough,
     CardHeader: Passthrough,
     Chip: Passthrough,
-    Switch: () => <input type="checkbox" readOnly />,
+    Switch: ({
+      "aria-label": label,
+      isSelected,
+      onValueChange,
+    }: {
+      "aria-label"?: string;
+      isSelected?: boolean;
+      onValueChange?: (v: boolean) => void;
+    }) => (
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={!!isSelected}
+        onChange={(e) => onValueChange?.(e.target.checked)}
+      />
+    ),
     Avatar: () => <div />,
     Modal: ({
       children,
@@ -268,5 +283,84 @@ describe("CustomerProfile birthday is a calendar date", () => {
     expect(await screen.findByText("12.5.1990")).toBeInTheDocument();
     expect(screen.getByText("12.345")).toBeInTheDocument();
     expect(screen.getByText(/12\.5\.2026/)).toBeInTheDocument();
+  });
+});
+
+describe("CustomerProfile preferences", () => {
+  const savedPreferences = mockCustomer.preferences;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (crmAPI.getBusinesses as jest.Mock).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    mockCustomer.preferences = savedPreferences;
+  });
+
+  const openPreferences = () =>
+    fireEvent.click(screen.getAllByRole("button")[0]);
+
+  it("starts every switch off when the guest never chose", async () => {
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(box).not.toBeChecked();
+    }
+  });
+
+  it("forgets switches changed before Cancel", async () => {
+    mockCustomer.preferences = { share_data_with_businesses: true };
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    fireEvent.click(screen.getByLabelText("shareDataWithBusinesses"));
+    expect(screen.getByLabelText("shareDataWithBusinesses")).not.toBeChecked();
+    fireEvent.click(screen.getByText("cancel"));
+    expect(screen.queryByLabelText("shareDataWithBusinesses")).toBeNull();
+
+    openPreferences();
+    expect(screen.getByLabelText("shareDataWithBusinesses")).toBeChecked();
+    expect(crmAPI.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it("sends only the switches the guest changed", async () => {
+    (crmAPI.updatePreferences as jest.Mock).mockResolvedValue({});
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    fireEvent.click(screen.getByLabelText("shareDataWithBusinesses"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() =>
+      expect(crmAPI.updatePreferences).toHaveBeenCalledWith({
+        share_data_with_businesses: true,
+      }),
+    );
+  });
+
+  // refreshCustomer swallows its error and leaves the old customer in place.
+  it("shows the saved switches when the refresh after saving failed", async () => {
+    mockCustomer.preferences = {
+      receive_promotions: true,
+      receive_newsletters: true,
+    };
+    (crmAPI.updatePreferences as jest.Mock).mockResolvedValue({});
+    render(<CustomerProfile />);
+    await screen.findByText("profileInfo");
+    openPreferences();
+    fireEvent.click(screen.getByLabelText("receivePromotions"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() => expect(mockRefreshCustomer).toHaveBeenCalled());
+    await screen.findByText("profileInfo");
+
+    openPreferences();
+    expect(screen.getByLabelText("receivePromotions")).not.toBeChecked();
+    expect(screen.getByLabelText("receiveNewsletters")).toBeChecked();
+    fireEvent.click(screen.getByLabelText("shareDataWithBusinesses"));
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() =>
+      expect(crmAPI.updatePreferences).toHaveBeenLastCalledWith({
+        share_data_with_businesses: true,
+      }),
+    );
   });
 });

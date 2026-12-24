@@ -156,6 +156,62 @@ func TestServiceCreateManualMovementUpdatesOpenSessionTotals(t *testing.T) {
 	require.Equal(t, int64(700), updated.CashOutCents)
 }
 
+func TestServiceCreateManualMovementRepeatedKeyRecordsOnce(t *testing.T) {
+	db := openCashRegisterServiceTestDB(t)
+	svc := cashregister.NewServiceWithClock(db, fixedCashRegisterNow)
+	business := createCashRegisterBusiness(t, db, "biz-movement-key")
+	session := createOpenCashRegisterSession(t, db, business.ID, 0, fixedCashRegisterNow())
+	input := cashregister.ManualMovementInput{
+		BusinessID: business.ID, SessionID: session.ID, MovementType: database.CashRegisterMovementTypeCashIn,
+		AmountCents: 2500, Reason: "float", Note: "n", IdempotencyKey: "key-1",
+		Actor: database.CashRegisterActor{Label: "manager"},
+	}
+
+	first, _, err := svc.CreateManualMovement(context.Background(), input)
+	require.NoError(t, err)
+	again, updated, err := svc.CreateManualMovement(context.Background(), input)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, again.ID)
+	require.Equal(t, int64(2500), updated.CashInCents)
+
+	for name, change := range map[string]func(*cashregister.ManualMovementInput){
+		"type":   func(in *cashregister.ManualMovementInput) { in.MovementType = database.CashRegisterMovementTypeCashOut },
+		"amount": func(in *cashregister.ManualMovementInput) { in.AmountCents++ },
+		"reason": func(in *cashregister.ManualMovementInput) { in.Reason = "other" },
+		"note":   func(in *cashregister.ManualMovementInput) { in.Note = "other" },
+	} {
+		changed := input
+		change(&changed)
+		_, _, err = svc.CreateManualMovement(context.Background(), changed)
+		require.ErrorIs(t, err, cashregister.ErrIdempotencyKeyReused, name)
+	}
+
+	other := input
+	other.IdempotencyKey = "key-2"
+	_, updated, err = svc.CreateManualMovement(context.Background(), other)
+	require.NoError(t, err)
+	require.Equal(t, int64(5000), updated.CashInCents, "a new key is a new movement")
+	other.IdempotencyKey = ""
+	for range 2 {
+		_, updated, err = svc.CreateManualMovement(context.Background(), other)
+		require.NoError(t, err)
+	}
+	require.Equal(t, int64(10000), updated.CashInCents, "without a key every request counts")
+	other.IdempotencyKey = strings.Repeat("k", 65)
+	_, _, err = svc.CreateManualMovement(context.Background(), other)
+	require.ErrorIs(t, err, cashregister.ErrIdempotencyKeyLong)
+
+	// The answer was lost and the register was closed meanwhile.
+	_, err = svc.CloseSession(context.Background(), cashregister.CloseSessionInput{BusinessID: business.ID, SessionID: session.ID, CountedCashCents: 10000})
+	require.NoError(t, err)
+	again, _, err = svc.CreateManualMovement(context.Background(), input)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, again.ID)
+	other.IdempotencyKey = "key-3"
+	_, _, err = svc.CreateManualMovement(context.Background(), other)
+	require.ErrorIs(t, err, cashregister.ErrSessionClosed)
+}
+
 func TestServiceCloseSessionComputesBlindCloseSnapshotAndVariance(t *testing.T) {
 	db := openCashRegisterServiceTestDB(t)
 	closedAt := time.Date(2026, 6, 27, 22, 0, 0, 0, time.UTC)
@@ -206,12 +262,22 @@ func TestServiceCloseSessionRejectsDoubleClose(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = svc.CloseSession(context.Background(), cashregister.CloseSessionInput{
-		BusinessID:       business.ID,
-		SessionID:        session.ID,
-		CountedCashCents: 10000,
-		Actor:            database.CashRegisterActor{Label: "manager"},
-	})
+	repeat := func(counted int64, label string) (*database.CashRegisterSession, error) {
+		return svc.CloseSession(context.Background(), cashregister.CloseSessionInput{
+			BusinessID:       business.ID,
+			SessionID:        session.ID,
+			CountedCashCents: counted,
+			Actor:            database.CashRegisterActor{Label: label},
+		})
+	}
+	// The same close again: the first answer was lost, so give it once more.
+	closed, err := repeat(10000, "manager")
+	require.NoError(t, err)
+	require.Equal(t, database.CashRegisterSessionStatusClosed, closed.Status)
+
+	_, err = repeat(9000, "manager")
+	require.ErrorIs(t, err, cashregister.ErrSessionClosed)
+	_, err = repeat(10000, "other")
 	require.ErrorIs(t, err, cashregister.ErrSessionClosed)
 }
 
@@ -631,4 +697,31 @@ func failLastDeclaredOpeningFloatLookup(t *testing.T, db *gorm.DB, fail error) {
 		}
 	}))
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callback) })
+}
+
+func TestServiceRefusesHalfUnitsInCurrenciesWithoutDecimals(t *testing.T) {
+	db := openCashRegisterServiceTestDB(t)
+	svc := cashregister.NewServiceWithClock(db, fixedCashRegisterNow)
+	business := createCashRegisterBusiness(t, db, "biz-yen")
+	require.NoError(t, db.Model(&business).Update("default_currency", "JPY").Error)
+	ctx, actor := context.Background(), database.CashRegisterActor{Label: "manager"}
+
+	_, err := svc.OpenSession(ctx, cashregister.OpenSessionInput{BusinessID: business.ID, OpeningFloatCents: 50, Actor: actor})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+	session, err := svc.OpenSession(ctx, cashregister.OpenSessionInput{BusinessID: business.ID, OpeningFloatCents: 10000, Actor: actor})
+	require.NoError(t, err)
+	_, _, err = svc.CreateManualMovement(ctx, cashregister.ManualMovementInput{
+		BusinessID: business.ID, SessionID: session.ID, MovementType: database.CashRegisterMovementTypeCashIn, AmountCents: 50, Reason: "coins", Actor: actor,
+	})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+	_, err = svc.CloseSession(ctx, cashregister.CloseSessionInput{BusinessID: business.ID, SessionID: session.ID, CountedCashCents: 10050, Actor: actor})
+	require.ErrorIs(t, err, database.ErrAmountHasDecimals)
+
+	// A float an older version saved with half a yen is suggested without it.
+	require.NoError(t, db.Model(&database.CashRegisterSession{}).Where("id = ?", session.ID).Update("opening_float_cents", 10050).Error)
+	_, err = svc.CloseSession(ctx, cashregister.CloseSessionInput{BusinessID: business.ID, SessionID: session.ID, CountedCashCents: 10000, Actor: actor})
+	require.NoError(t, err)
+	snapshot, err := svc.Current(ctx, business.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 10000, *snapshot.SuggestedOpeningFloatCents)
 }

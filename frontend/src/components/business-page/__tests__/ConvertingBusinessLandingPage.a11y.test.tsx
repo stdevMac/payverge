@@ -143,6 +143,10 @@ function pageData(overrides: Record<string, unknown> = {}) {
     reservationPartnerLinks: [],
     reservationSettings: null,
     reservationSettingsLoading: false,
+    deliverySettingsFailed: false,
+    retryDeliverySettings: jest.fn(),
+    reservationSettingsFailed: false,
+    retryReservationSettings: jest.fn(),
     featureTabsReady: true,
     ...overrides,
   };
@@ -191,6 +195,24 @@ describe("ConvertingBusinessLandingPage storefront navigation", () => {
 
     expect(desktopTab(/menuTab/i)).toHaveAttribute("aria-selected", "true");
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps a #reservations deep link when the settings request failed", () => {
+    window.history.replaceState(null, "", "/b/core-kitchen#reservations");
+    useBusinessPageDataMock.mockReturnValue(
+      pageData({ reservationSettingsFailed: true }) as ReturnType<
+        typeof useBusinessPageData
+      >,
+    );
+    renderPage();
+
+    expect(desktopTab(/bookTable|reservations/i)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(window.location.hash).toBe("#reservations");
+    // Unknown is not available: the hero must not promise a booking.
+    expect(screen.queryByRole("button", { name: /book a table/i })).toBeNull();
   });
 
   it("renders a Delivery deep link without first selecting About while settings load", () => {

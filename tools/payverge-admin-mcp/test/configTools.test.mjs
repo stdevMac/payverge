@@ -395,6 +395,53 @@ test("update_menu_item retries a version conflict on top of the other save", asy
   assert.equal(retry.body.item.description, "Smoky");
 });
 
+function photoMenu(version, photos) {
+  const menu = menuFixture(version);
+  Object.assign(menu.parsed_categories[0].items[0], photos);
+  return menu;
+}
+
+test("update_menu_item keeps the photo list in step with the main photo", async () => {
+  const cases = [
+    ["replace", { image: "a", images: ["a", "b"] }, "new", { image: "new", images: ["new", "b"] }],
+    ["replace with the second photo", { image: "a", images: ["a", "b"] }, "b", { image: "b", images: ["b"] }],
+    ["repair an item an older version left out of step", { image: "new", images: ["a", "b"] }, "new", { image: "new", images: ["new", "b"] }],
+    ["only a list was stored", { images: ["a"] }, "new", { image: "new", images: ["new"] }],
+    ["only a single photo was stored", { image: "a" }, "new", { image: "new", images: ["new"] }],
+    ["clear", { image: "a", images: ["a", "b"] }, "", { image: "b", images: ["b"] }],
+    ["clear the last one", { image: "a", images: ["a"] }, "", { image: "", images: [] }],
+  ];
+  for (const [name, photos, image, expected] of cases) {
+    const { backend, tools } = runtime({
+      "GET /inside/businesses/1/menu": photoMenu(3, photos),
+      "PUT /inside/businesses/1/menu/items": { version: 4 },
+    });
+    const out = (await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image }, dry_run: false })).structuredContent;
+    const { item } = backend.writes()[0].body;
+    assert.deepEqual({ image: item.image, images: item.images }, expected, name);
+    assert.deepEqual(out.diff.map((entry) => entry.field), ["image"], name);
+  }
+});
+
+test("update_menu_item does not write an unchanged photo", async () => {
+  const { backend, tools } = runtime({ "GET /inside/businesses/1/menu": photoMenu(3, { image: "a", images: ["a", "b"] }) });
+  const out = (await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image: "a" }, dry_run: false })).structuredContent;
+  assert.equal(out.changed, false);
+  assert.equal(backend.writes().length, 0);
+});
+
+test("update_menu_item adds the photo to the photos stored at retry time", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(
+      photoMenu(3, { image: "a", images: ["a"] }),
+      photoMenu(4, { image: "a", images: ["a", "added meanwhile"] }),
+    ),
+    "PUT /inside/businesses/1/menu/items": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image: "new" }, dry_run: false });
+  assert.deepEqual(backend.writes()[1].body.item.images, ["new", "added meanwhile"]);
+});
+
 test("update_menu_item reports a conflict when the same field changed meanwhile", async () => {
   const fresh = menuFixture(4);
   fresh.parsed_categories[0].items[0].price = 14;
@@ -423,6 +470,36 @@ test("update_menu_category keeps a concurrent rename when it changes only the de
   assert.equal(retry.body.description, "From the grill");
   assert.equal(retry.body.version, 4);
   assert.equal(out.diff[0].changed, false);
+});
+
+// The category's stored dishes are resent and checked again, so older data can
+// need the same confirmation as any other menu write.
+test("update_menu_category explains a sanitization review and can be confirmed", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": menuFixture(),
+    "PUT /inside/businesses/1/menu/category/cat-1": (request) => (request.body.confirm_sanitization ? { version: 4 } : SANITIZATION_REVIEW),
+  });
+  const args = { business_id: 1, category_id: "cat-1", name: "Main courses", dry_run: false };
+  const review = await call(tools, "payverge_update_menu_category", args);
+  assertSanitizationError(review, "update category");
+  assert.match(review.structuredContent.error.hint, /removes/);
+  assert.match(review.structuredContent.error.hint, /payverge_update_menu_item/);
+  assert.equal("confirm_sanitization" in backend.writes()[0].body, false);
+
+  const preview = (await call(tools, "payverge_update_menu_category", { ...args, dry_run: true, confirm_sanitization: true })).structuredContent;
+  assert.equal(preview.request.body.confirm_sanitization, true);
+  const saved = (await call(tools, "payverge_update_menu_category", { ...args, confirm_sanitization: true })).structuredContent;
+  assert.equal(saved.saved, true);
+  assert.equal(backend.writes()[1].body.confirm_sanitization, true);
+});
+
+test("update_menu_category keeps the confirmation when it retries a version conflict", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), menuFixture(4)),
+    "PUT /inside/businesses/1/menu/category/cat-1": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  await call(tools, "payverge_update_menu_category", { business_id: 1, category_id: "cat-1", name: "Main courses", confirm_sanitization: true, dry_run: false });
+  assert.deepEqual(backend.writes().map((write) => write.body.confirm_sanitization), [true, true]);
 });
 
 test("update_menu_category resends the items and warns that sort_order resets", async () => {

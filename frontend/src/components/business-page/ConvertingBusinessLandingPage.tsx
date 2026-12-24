@@ -11,6 +11,7 @@ import {
   resolveStorefrontFontClass,
 } from "@/lib/storefront/theme";
 import { FloatingLanguageSelectorBusiness } from "@/components/guest/FloatingLanguageSelectorBusiness";
+import OptionalWidget from "@/components/shared/OptionalWidget";
 import { shouldShowAiWaiter } from "@/app/t/[tableCode]/menu/aiGate";
 import PublicMenuDisplay from "./PublicMenuDisplay";
 import BusinessHeroSection from "./BusinessHeroSection";
@@ -33,6 +34,7 @@ import { useBusinessOpenStatus } from "@/hooks/useBusinessOpenStatus";
 import { DEFAULT_DESIGN_SETTINGS } from "./designClasses";
 import { resolveStorefrontDisplayBusiness } from "./storefrontDisplayBusiness";
 import { findUpcomingException } from "./storefrontAnnouncement";
+import { withTodaysException } from "./storefrontHours";
 import {
   resolvePrimaryStorefrontCta,
   STOREFRONT_CTA_FALLBACKS,
@@ -109,9 +111,13 @@ export default function ConvertingBusinessLandingPage({
     deliveryPartnerLinks,
     deliverySettings,
     deliverySettingsLoading,
+    deliverySettingsFailed,
+    retryDeliverySettings,
     reservationsEnabled,
     reservationPartnerLinks,
     reservationSettingsLoading,
+    reservationSettingsFailed,
+    retryReservationSettings,
     featureTabsReady,
   } = useBusinessPageData(
     business.id,
@@ -162,6 +168,10 @@ export default function ConvertingBusinessLandingPage({
     businessTimezone,
     operatingExceptions,
   );
+  const listedHours = useMemo(
+    () => withTodaysException(operatingHours, operatingExceptions, businessDate),
+    [operatingHours, operatingExceptions, businessDate],
+  );
   const upcomingException = useMemo(
     () => findUpcomingException(operatingExceptions, businessTimezone),
     [operatingExceptions, businessTimezone],
@@ -185,8 +195,12 @@ export default function ConvertingBusinessLandingPage({
 
   const hasDeliveryTab = deliveryEnabled || deliveryPartnerLinks.length > 0;
   const hasReservationsTab = reservationsEnabled || reservationPartnerLinks.length > 0;
-  const showDeliveryTab = hasDeliveryTab || deliverySettingsLoading;
-  const showReservationsTab = hasReservationsTab || reservationSettingsLoading;
+  // A failed settings request says nothing about the feature: keep the tab and
+  // offer a retry there, but do not promote it (the hero uses has*Tab).
+  const showDeliveryTab =
+    hasDeliveryTab || deliverySettingsLoading || deliverySettingsFailed;
+  const showReservationsTab =
+    hasReservationsTab || reservationSettingsLoading || reservationSettingsFailed;
 
   const validTabs = useMemo(() => {
     const tabs = ["about", "menu"];
@@ -418,11 +432,14 @@ export default function ConvertingBusinessLandingPage({
             deliveryEnabled={deliveryEnabled}
             deliverySettings={deliverySettings}
             deliveryLoading={deliverySettingsLoading}
+            deliveryFailed={deliverySettingsFailed}
+            onRetry={retryDeliverySettings}
             deliveryPartnerLinks={deliveryPartnerLinks}
             designSettings={designSettings}
             onQuoteReady={handleDeliveryQuoteReady}
             currency={business.default_currency || "USD"}
             defaultCountry={business.address?.country || ""}
+            timezone={business.timezone}
             isBusinessOpen={isBusinessOpen}
             fulfillmentContext={fulfillmentContext}
             openAddressEditorToken={addressEditorToken}
@@ -440,6 +457,8 @@ export default function ConvertingBusinessLandingPage({
             reservationsEnabled={reservationsEnabled}
             reservationPartnerLinks={reservationPartnerLinks}
             reservationLoading={reservationSettingsLoading}
+            reservationFailed={reservationSettingsFailed}
+            onRetry={retryReservationSettings}
             designSettings={designSettings}
             t={t}
             onViewMenu={goToMenu}
@@ -452,7 +471,8 @@ export default function ConvertingBusinessLandingPage({
           <BusinessContactTab
             business={displayBusiness}
             designSettings={designSettings}
-            operatingHours={operatingHours}
+            operatingHours={listedHours}
+            businessDate={businessDate}
             t={t}
           />
         ) : (
@@ -462,9 +482,10 @@ export default function ConvertingBusinessLandingPage({
 
       <BusinessFooter
         business={displayBusiness}
-        operatingHours={operatingHours}
+        operatingHours={listedHours}
         businessDate={businessDate}
         designSettings={designSettings}
+        previewMode={previewMode}
         t={t}
       />
 
@@ -485,17 +506,19 @@ export default function ConvertingBusinessLandingPage({
           assistant session and emits assistant analytics from the dashboard.
           Gate on backend ai_available (plan + toggle), not leftover settings. */}
       {!previewMode && shouldShowAiWaiter(business) && (
-        <AiWaiter
-          businessId={business.id}
-          businessName={business.name}
-          aiName={business.ai_settings?.ai_name}
-          waiterMode={business.ai_waiter_mode}
-          menuData={menu}
-          bundles={bundles}
-          language={currentLanguage}
-          onAddToCart={() => {}}
-          mode="concierge"
-        />
+        <OptionalWidget name="AiWaiter">
+          <AiWaiter
+            businessId={business.id}
+            businessName={business.name}
+            aiName={business.ai_settings?.ai_name}
+            waiterMode={business.ai_waiter_mode}
+            menuData={menu}
+            bundles={bundles}
+            language={currentLanguage}
+            onAddToCart={() => {}}
+            mode="concierge"
+          />
+        </OptionalWidget>
       )}
     </>
   );

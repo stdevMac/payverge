@@ -7,6 +7,7 @@
  *
  * Storage and display both use the bare handle (no scheme, host, leading @,
  * or trailing slash). Profile URLs are rebuilt from the network + handle.
+ * A page without a vanity name has no handle; it is kept as its full address.
  */
 
 export type SocialNetwork =
@@ -81,6 +82,33 @@ const HOST_OWNER: Map<string, SocialNetwork> = (() => {
   return map;
 })();
 
+/** Paths whose first segment is not a handle. The match is what identifies the page. */
+const ADDRESS_PATHS: Partial<Record<SocialNetwork, RegExp>> = {
+  facebook:
+    /^(?:people\/[^/?#\s]+\/\d+|pages\/(?:category\/)?[^/?#\s]+\/[^/?#\s]+|(?:p|groups)\/[^/?#\s]+|share\/(?:[a-z]\/)?[^/?#\s]+)/i,
+  linkedin: /^(?:in|school)\/[^/?#\s]+/i,
+  youtube: /^(?:channel|c|user)\/[^/?#\s]+/i,
+};
+
+/**
+ * The canonical https address of a page that has no handle, null when it does,
+ * or "" when the address does not say which page it is.
+ */
+function profileAddress(network: SocialNetwork, path: string): string | null {
+  const base = `https://${NETWORKS[network].hosts[0]}/`;
+  if (network === "facebook" && /^profile\.php(?:[/?#]|$)/i.test(path)) {
+    const id = path.match(/[?&]id=(\d+)/)?.[1];
+    return id ? `${base}profile.php?id=${id}` : "";
+  }
+  const match = ADDRESS_PATHS[network]?.exec(path);
+  return match ? base + match[0] : null;
+}
+
+/** True for a normalized value that is a full address, not a handle. */
+export function isProfileAddress(value: string): boolean {
+  return value.startsWith("https://");
+}
+
 const PROFILE_BASE: Record<SocialNetwork, string> = {
   instagram: "https://instagram.com/",
   facebook: "https://facebook.com/",
@@ -126,6 +154,14 @@ export function normalize(
       }
       // Drop host; keep path/query/hash (path may be empty).
       rest = (hostPath[2] ?? "").replace(/^[/?#]/, "");
+      const address = profileAddress(network, rest);
+      if (address) return { ok: true, handle: address };
+      if (address === "") {
+        return {
+          ok: false,
+          error: `Invalid ${network} link: it does not say which page to open`,
+        };
+      }
     }
   }
 
@@ -174,5 +210,6 @@ export function socialProfileUrl(
 ): string {
   const h = (handle ?? "").trim().replace(/^@+/, "");
   if (!h) return "";
+  if (isProfileAddress(h)) return h;
   return `${PROFILE_BASE[network]}${h}`;
 }

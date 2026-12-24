@@ -191,6 +191,7 @@ function AccountPageInner() {
     modalConfirm: t("privacy.modalConfirm"),
     modalConfirming: t("privacy.modalConfirming"),
     modalError: t("privacy.modalError"),
+    modalLastAdminError: t("privacy.modalLastAdminError"),
     modalSuccess: t("privacy.modalSuccess"),
   };
 

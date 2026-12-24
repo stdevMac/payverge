@@ -26,6 +26,25 @@ it("computes suggested minimum order back to threshold", () => {
   expect(rows[1].suggested).toBe(5); // 5 - 0
 });
 
+it("shows quantities without floating-point noise", () => {
+  const item = (id: number, current: number, threshold: number) => ({
+    ...low[0],
+    id,
+    current_quantity: current,
+    reorder_threshold: threshold,
+  });
+  const rows = buildReorderRows(
+    [item(1, 0.9, 1.2), item(2, 0.1 + 0.2, 0.1 + 0.2), item(3, 0.9998, 1)],
+    [],
+  );
+  const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+  expect(byId[1]).toMatchObject({ onHand: 0.9, threshold: 1.2, suggested: 0.3 });
+  expect(byId[2]).toMatchObject({ onHand: 0.3, threshold: 0.3, suggested: 0 });
+  // A tiny shortage is still something to order.
+  expect(byId[3].suggested).toBe(0.001);
+  expect(buildReorderCsv(rows, [])).toContain("Flour,kg,0.9,1.2,0.3");
+});
+
 it("escapes formula-prefixed names in the CSV", () => {
   const csv = buildReorderCsv(buildReorderRows(low, []), [
     "Name",

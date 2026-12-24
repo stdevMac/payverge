@@ -130,6 +130,17 @@ beforeEach(() => {
 });
 
 describe("BusinessSettings saves", () => {
+  it("does not save an empty business name", async () => {
+    render(<BusinessSettings businessId={1} />);
+    fireEvent.change(await screen.findByDisplayValue("Demo"), {
+      target: { value: "  " },
+    });
+    expect(screen.getByText("Enter the business name.")).toBeInTheDocument();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mockShowError).toHaveBeenCalled());
+    expect(updateBusiness).not.toHaveBeenCalled();
+  });
+
   it("keeps the other sub-tab's edits unsaved after a save", async () => {
     render(<BusinessSettings businessId={1} />);
     fireEvent.change(await screen.findByDisplayValue("Demo"), {
@@ -250,5 +261,22 @@ describe("BusinessSettings saves", () => {
       within(dialog).getByRole("button", { name: "Discard changes" }),
     );
     expect(await screen.findByDisplayValue("Demo")).toBeInTheDocument();
+  });
+
+  it("keeps a payout address typed while the save ran", async () => {
+    mockSection = "payments";
+    let finish!: (v: unknown) => void;
+    updateBusiness.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    render(<BusinessSettings businessId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "tax 21" }));
+    fireEvent.click(saveButton());
+    const next = "0x3333333333333333333333333333333333333333";
+    fireEvent.change(screen.getByLabelText("tipping_address"), { target: { value: next } });
+    await act(async () =>
+      finish({ settlement_address: SETTLEMENT, tipping_address: TIPPING }),
+    );
+    expect(screen.getByLabelText("tipping_address")).toHaveValue(next);
+    expect(screen.getByLabelText("settlement_address")).toHaveValue(SETTLEMENT);
+    expect(saveButton()).toBeEnabled();
   });
 });

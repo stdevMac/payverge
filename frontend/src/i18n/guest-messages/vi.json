@@ -19,6 +19,7 @@
     "removeNamedItem": "Xóa {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nVui lòng thêm {names} từ thực đơn.",
     "addedChat": "\n\n✅ Tôi đã thêm {qty}x {name} vào giỏ hàng của bạn!",
     "addedToast": "Đã thêm {qty}x {name} vào giỏ hàng!",
     "addItemAria": "Thêm {name} vào đơn hàng của bạn",
@@ -180,7 +181,6 @@
     "orderSummary": "Tóm tắt đơn hàng",
     "orderTime": "Đặt lúc {time}",
     "paid": "Đã thanh toán",
-    "paidAtCashier": "Đã thanh toán tại quầy",
     "payExactAmount": "Trả đúng số tiền",
     "payNow": "Thanh toán ngay",
     "payWithCashier": "Thanh toán tại quầy (Tiền mặt/Thẻ)",
@@ -245,7 +245,7 @@
     "unknownItem": "Món không xác định",
     "waitingApproval": "Đang chờ phê duyệt",
     "activeOrders": "Đơn đang hoạt động",
-    "activeOrdersNote": "Những đơn này đang được chuẩn bị. Bạn sẽ thấy chúng trên hóa đơn khi sẵn sàng.",
+    "activeOrdersNote": "Những đơn này đang được xử lý. Đơn được thêm vào hóa đơn ngay khi nhà hàng nhận đơn.",
     "splitLiveTitle": "Chia và thanh toán phần của bạn",
     "splitLiveDescription": "Giữ số tiền bạn muốn thanh toán, rồi trả bằng phương thức bạn thích.",
     "splitChooseMethod": "Chọn cách chia",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Phần của bạn (có thuế)",
     "splitSelectedItemsTotal": "Món đã chọn",
     "splitAmountOverRemaining": "Nhiều hơn số dư còn lại — phần của bạn bị giới hạn ở số còn lại.",
+    "amountUnclear": "Nhập số tiền không có dấu phân cách hàng nghìn, ví dụ 1500 hoặc 1500,50.",
     "splitAmountNonPositive": "Nhập số tiền dương để giữ chỗ.",
     "splitPeopleOutOfRange": "Nhập từ {min} đến {max} người.",
     "splitSharesOutOfRange": "Bạn có thể trả từ {min} đến {max} phần.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Thêm {amount} nữa để đạt mức tối thiểu giao hàng.",
       "belowMinimum": "Tổng phụ ({subtotal}) thấp hơn mức tối thiểu giao hàng ({minimum}).",
       "feeChanged": "Đơn hàng đã thay đổi; vui lòng xem lại phí giao hàng ({fee}) và nhấn Đặt đơn lại để xác nhận.",
+      "totalChanged": "Tổng cộng hiện là {total}. Hãy kiểm tra và nhấn Đặt đơn lại.",
       "feeLabel": "Phí",
       "updated": "đã cập nhật",
       "nameRequired": "Vui lòng nhập tên của bạn.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Đặt bàn đã xác nhận.",
         "pleaseNote": "Lưu ý:",
         "confirmationRequired": "Đặt bàn sẽ được nhà hàng xác nhận",
-        "arriveTime": "Vui lòng đến trong vòng 15 phút sau giờ đặt",
+        "arriveTime": "Vui lòng đến trong vòng {minutes} phút sau giờ đặt",
         "cancellationPolicy": "Hủy phải báo trước ít nhất {hours} giờ",
         "modal": {
           "title": "Đã gửi yêu cầu đặt bàn!",
@@ -647,7 +649,7 @@
           "time": "Giờ",
           "party": "Số khách",
           "important": "Quan trọng:",
-          "importantDesc": "Vui lòng đến trong vòng 15 phút sau giờ đặt. Chúng tôi sẽ giữ bàn 15 phút sau giờ hẹn.",
+          "importantDesc": "Vui lòng đến trong vòng {minutes} phút sau giờ đặt. Chúng tôi sẽ giữ bàn {minutes} phút sau giờ hẹn.",
           "importantWaitlistDesc": "Đừng đến nhà hàng cho đến khi yêu cầu danh sách chờ này được xác nhận. Nhà hàng sẽ liên hệ nếu có bàn trống.",
           "viewInfo": "Xem thông tin nhà hàng",
           "checkMenu": "Xem thực đơn"
@@ -787,6 +789,9 @@
       "readMore": "Xem thêm",
       "viewOriginal": "Xem bản gốc",
       "viewOnGoogle": "Xem trên Google",
+      "previousReview": "Đánh giá trước",
+      "nextReview": "Đánh giá tiếp theo",
+      "goToReview": "Đến đánh giá {n}",
       "viewAllReviews": "Xem tất cả đánh giá"
     },
     "reviewsBadge": "Lời chứng thực",
@@ -800,6 +805,7 @@
     "whenOpen": "Khi nào chúng tôi mở cửa",
     "whyChooseUs": "Vì sao chọn chúng tôi",
     "announcement": {
+      "closed": "Đóng cửa",
       "specialHours": "Giờ đặc biệt",
       "dismiss": "Đóng thông báo"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Chúng tôi không tìm thấy đơn giao hàng này. Vui lòng kiểm tra liên kết của bạn.",
     "cancelledReasonPaymentExpired": "Thời hạn thanh toán đã hết trước khi đơn hàng được thanh toán.",
     "cancelledReasonFromRestaurant": "Lý do từ nhà hàng: {reason}",
+    "cancelledPaid": "Bạn đã thanh toán {amount}. Nhà hàng sẽ liên hệ với bạn về số tiền này.",
     "courierPickedUpAnnouncement": "Tài xế đã lấy đơn của bạn",
     "couriersNamed": "Đối tác: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Không sữa",
       "nut-free": "Không hạt",
       "mild": "Nhẹ",
+      "spicy": "Cay",
       "low-sodium": "Ít muối"
     },
     "each": "mỗi món",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "Một món trong giỏ hàng của bạn không còn khả dụng. Vui lòng kiểm tra giỏ hàng và thử lại.",
     "orderErrorOptionNotFound": "Một trong những tùy chọn đã chọn không còn khả dụng. Vui lòng xóa và thử lại.",
     "orderErrorQuantityExceeded": "Số lượng tối đa mỗi món là {max}. Vui lòng giảm số lượng và thử lại.",
+    "orderErrorInsufficientStock": "Không còn đủ cho số lượng bạn chọn. Vui lòng giảm số lượng và thử lại.",
+    "orderErrorInsufficientStockNamed": "{name}: Không còn đủ cho số lượng bạn chọn. Vui lòng giảm số lượng và thử lại.",
     "orderErrorTooManyItems": "Đơn hàng của bạn có quá nhiều dòng (tối đa {max}). Vui lòng chia thành các đơn hàng nhỏ hơn.",
     "orderErrorTextTooLong": "Ghi chú trên đơn hàng của bạn quá dài (tối đa {max} ký tự). Vui lòng rút ngắn và thử lại.",
     "orderErrorGeneric": "Đơn hàng của bạn chưa được gửi. Vui lòng thử lại hoặc nhờ nhân viên hỗ trợ.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Chúng tôi không thể tự động thêm khoản chuyển này vào hóa đơn. Hãy cho nhân viên xem mã băm giao dịch bên dưới. Đừng thanh toán lại.",
     "noBrowserWallet": "Không tìm thấy ví trong trình duyệt này. Hãy mở trang này bằng trình duyệt trong ứng dụng ví của bạn hoặc chọn phương thức thanh toán khác.",
     "walletConnectRejected": "Kết nối ví đã bị từ chối. Hãy thử lại khi bạn sẵn sàng.",
-    "walletConnectFailed": "Không thể kết nối với ví của bạn. Vui lòng thử lại."
+    "walletConnectFailed": "Không thể kết nối với ví của bạn. Vui lòng thử lại.",
+    "walletWrongNetwork": "Ví của bạn đang ở mạng khác. Hãy chuyển sang {network} rồi thử lại."
   },
   "paymentStatus": {
     "cancelledBody": "Thanh toán {method} của bạn đã bị hủy.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Kiểm tra trạng thái",
     "takingLongerBody": "Một số phương thức thanh toán có thể mất vài phút để xử lý. Bạn có thể đóng cửa sổ này và quay lại sau.",
     "takingLongerTitle": "Mất nhiều thời gian hơn dự kiến?",
-    "timedOutBody": "Chúng tôi không thể xác nhận thanh toán {method} của bạn trong 5 phút. Vui lòng kiểm tra lịch sử thanh toán hoặc liên hệ hỗ trợ.",
+    "timedOutBody": "Việc xác nhận thanh toán {method} của bạn đang mất nhiều thời gian hơn bình thường. Chúng tôi vẫn đang kiểm tra trong nền và hóa đơn của bạn sẽ tự động cập nhật khi thanh toán được xác nhận. Bạn có thể yên tâm đóng cửa sổ này. Nếu vẫn chưa được xác nhận sau ít phút, vui lòng hỏi nhân viên.",
     "timedOutTitle": "Hết thời gian xác minh",
     "title": "Trạng thái thanh toán",
     "tryAgain": "Thử lại",

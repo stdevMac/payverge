@@ -19,7 +19,7 @@
     "lastIssued": "Last invoice",
     "refresh": "Refresh",
     "editSetup": "Edit setup",
-    "sandboxBanner": "Invoices issued here are simulated — not legally valid. Switch to Production from Edit setup after AFIP/ARCA credentials validate.",
+    "sandboxBanner": "Invoices issued here are simulated — not legally valid. When AFIP/ARCA credentials validate, switch to Production from Edit setup, then upload your production certificate and validate again.",
     "sandboxBannerPrefix": "Sandbox",
     "demoBannerPrefix": "Demo",
     "demoBanner": "These invoices are practice documents only — not legally valid tax invoices. Switching Environment to Production here will not make them official."
@@ -161,7 +161,9 @@
       "error": "Could not issue invoice.",
       "hint": "Use the Bill # from the Bills tab. The bill must be paid first.",
       "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
-      "alreadyIssued": "This bill already has an invoice. Open it from the Invoices list instead of issuing a second one."
+      "alreadyIssued": "This bill already has an invoice. Open it from the Invoices list instead of issuing a second one.",
+      "notConfigured": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
+      "notPaid": "This bill is not fully paid yet. Only fully paid bills can be invoiced."
     },
     "retry": {
       "button": "Retry",
@@ -203,7 +205,8 @@
       "reasonLabel": "Reason (optional)",
       "reasonPlaceholder": "e.g. Order cancelled by customer",
       "confirm": "Issue credit note",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "alreadyQueued": "Nothing new was queued. A credit note for this invoice is already being processed. Wait until it is authorized, then check the invoice."
     },
     "cae": "CAE",
     "viewQr": "View AFIP QR",

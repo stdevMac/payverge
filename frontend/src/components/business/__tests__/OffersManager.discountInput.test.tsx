@@ -132,6 +132,21 @@ describe("L3-42 offer discount input keeps the decimal", () => {
     expect(input.value).toBe("10.");
   });
 
+  it("blocks a fixed discount that can be read two ways", async () => {
+    mockGetOffers.mockResolvedValue([
+      { ...offer, discount_type: "fixed", discount_value: 500 },
+    ]);
+    const input = await openEditor();
+
+    typeInto(input, "1.500");
+    fireEvent.blur(input);
+
+    expect(input.value).toBe("1.500");
+    expect(
+      screen.getByText(`${NS}.buttons.update`).closest("button"),
+    ).toBeDisabled();
+  });
+
   it("blocks submit while the discount is unparseable", async () => {
     const input = await openEditor();
 

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -94,4 +95,37 @@ func roundLockedBillToWholeUnitsTx(tx *gorm.DB, bill *Bill, currency string, now
 	}
 	bill.TaxAmount, bill.ServiceFeeAmount, bill.TotalAmount = tax, service, total
 	return nil
+}
+
+// ErrAmountHasDecimals refuses an amount with decimals in a currency without
+// them, such as half a yen.
+var ErrAmountHasDecimals = errors.New("amounts in this currency cannot have decimals")
+
+// RequireChargeableCentsTx refuses cents that the currency of the business
+// cannot be charged in. It only queries when there is a fraction to judge.
+func RequireChargeableCentsTx(tx *gorm.DB, businessID uint, cents int64) error {
+	if cents%100 == 0 {
+		return nil
+	}
+	var currency string
+	if err := tx.Model(&Business{}).Where("id = ?", businessID).Pluck("default_currency", &currency).Error; err != nil {
+		return fmt.Errorf("load currency of business %d: %w", businessID, err)
+	}
+	if money.ChargesWholeUnits(currency) {
+		return ErrAmountHasDecimals
+	}
+	return nil
+}
+
+// requireChargeableAmountsTx does the same for a counter payment. The exact rest
+// of the bill always passes: a bill from before whole-unit rounding, or with an
+// earlier half-unit payment, must still be payable.
+func requireChargeableAmountsTx(tx *gorm.DB, bill *Bill, amount, tip int64) error {
+	if err := RequireChargeableCentsTx(tx, bill.BusinessID, tip); err != nil {
+		return err
+	}
+	if amount == bill.TotalAmount-bill.PaidAmount {
+		return nil
+	}
+	return RequireChargeableCentsTx(tx, bill.BusinessID, amount)
 }

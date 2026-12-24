@@ -47,6 +47,11 @@ func TestDirectorFallbackCopyUsesRegionalSpanish(t *testing.T) {
 		t.Fatalf("expected Spanish fallback copy for es-AR, got %q", fallback.Summary)
 	}
 
+	unanswered := (&DirectorConsoleService{}).buildUnansweredResponse(7, "es-AR")
+	if !strings.Contains(unanswered.Summary, "Volvé a intentarlo") {
+		t.Fatalf("expected es-AR copy for an unanswered question, got %q", unanswered.Summary)
+	}
+
 	scope := buildScopeRedirectResponse(7, "es-AR")
 	if !strings.Contains(scope.Summary, "ayudarte") {
 		t.Fatalf("expected Spanish scope redirect copy for es-AR, got %q", scope.Summary)

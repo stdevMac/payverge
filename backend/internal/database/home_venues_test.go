@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 func seedHomeVenues(t *testing.T) {
@@ -17,6 +18,8 @@ func seedHomeVenues(t *testing.T) {
 	inactive := &Business{BusinessId: "v-off", Name: "Closed", CustomURL: "closed", BusinessPageEnabled: true, IsActive: true}
 	db.Create(inactive)
 	db.Model(&Business{}).Where("id = ?", inactive.ID).Update("is_active", false)
+	closedAt := time.Now()
+	db.Create(&Business{BusinessId: "v-shut", Name: "Account closed", CustomURL: "shut", BusinessPageEnabled: true, IsActive: true, ClosedAt: &closedAt})
 }
 
 func TestListPublishedVenuesAppliesPublishGate(t *testing.T) {
@@ -60,7 +63,7 @@ func TestFindPublishedVenueBySlugOrID(t *testing.T) {
 	if err != nil || byBusinessID == nil || byBusinessID.Name != "Alpha" {
 		t.Fatalf("business_id slug: %+v %v", byBusinessID, err)
 	}
-	for _, ref := range []string{"", "draft", "fixture", "closed", "missing", "999999", "v-draft", "v-test", "v-off", "v-noslug"} {
+	for _, ref := range []string{"", "draft", "fixture", "closed", "shut", "missing", "999999", "v-draft", "v-test", "v-off", "v-noslug"} {
 		got, err := FindPublishedVenue(ref)
 		if err != nil || got != nil {
 			t.Fatalf("ref %q must not resolve, got %+v %v", ref, got, err)

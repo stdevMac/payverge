@@ -21,6 +21,7 @@ import {
 } from "@/api/spaces";
 import type { TableWithStatus } from "@/api/business";
 import type { TableStatus } from "./TableRow";
+import { tableIsInRegion } from "../spaces/editor/geometry";
 import { liveMapNodeAffordance } from "./liveMapNode";
 import { findUnplacedActiveTables } from "./unplacedTables";
 
@@ -165,16 +166,17 @@ export default function TablesLiveMap({
       const status = live?.status ?? "available";
       if (statusFilter !== "all" && status !== statusFilter) return false;
       if (regionFilter !== "all") {
-        const rid = lt.region_id;
+        const regions = layout?.regions ?? [];
         if (regionFilter === "none") {
-          if (rid != null) return false;
-        } else if (String(rid ?? "") !== regionFilter) {
-          return false;
+          if (regions.some((r) => tableIsInRegion(lt, r))) return false;
+        } else {
+          const region = regions[Number(regionFilter)];
+          if (!region || !tableIsInRegion(lt, region)) return false;
         }
       }
       return true;
     });
-  }, [layout?.tables, statusById, statusFilter, regionFilter]);
+  }, [layout?.tables, layout?.regions, statusById, statusFilter, regionFilter]);
 
   // L3-26 residual: active tables missing from the published layout must not
   // vanish — list them so operators can still open detail (incl. occupied).
@@ -309,7 +311,7 @@ export default function TablesLiveMap({
               { key: "all", label: t("liveMap.regionAll") },
               { key: "none", label: t("liveMap.regionNone") },
               ...regions.map((r, i) => ({
-                key: String(r.id ?? i),
+                key: String(i),
                 label: r.name || t("liveMap.regionFallback", { n: i + 1 }),
               })),
             ]}

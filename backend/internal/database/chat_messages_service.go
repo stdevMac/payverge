@@ -125,10 +125,20 @@ func dmRefKey(staffA, staffB uint) string {
 // (and both ChatChannelMember rows) on first use. Idempotent: the canonical row is
 // keyed by the order-independent ref_key "dm:<lo>:<hi>" against the partial-unique
 // index, and the membership inserts ride ON CONFLICT DO NOTHING — so repeated calls
-// converge on one channel with exactly two members.
+// converge on one channel with exactly two members. staffB, the person written
+// to, must be active staff of the business; the returned channel has their name.
 func (d *DB) GetOrCreateDM(businessID, staffA, staffB uint) (*ChatChannel, error) {
 	if businessID == 0 || staffA == 0 || staffB == 0 || staffA == staffB {
 		return nil, ErrChatChannelNotFound
+	}
+	var peer Staff
+	if err := d.GetGorm().Select("id", "name").
+		Where("id = ? AND business_id = ? AND is_active = ?", staffB, businessID, true).
+		First(&peer).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrChatRecipientNotFound
+		}
+		return nil, err
 	}
 	refKey := dmRefKey(staffA, staffB)
 	var out ChatChannel
@@ -154,5 +164,6 @@ func (d *DB) GetOrCreateDM(businessID, staffA, staffB uint) (*ChatChannel, error
 	if err != nil {
 		return nil, err
 	}
+	out.Name = peer.Name
 	return &out, nil
 }

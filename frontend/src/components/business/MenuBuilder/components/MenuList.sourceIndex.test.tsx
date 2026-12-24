@@ -41,6 +41,7 @@ it("targets the second no-id duplicate-name category for add/edit/delete/reorder
       setMenu={jest.fn()}
       filteredMenu={[projectedSecond]}
       businessId={1}
+      currency="USD"
       tString={(key) => key}
       searchQuery=""
       searchFilter="all"
@@ -76,6 +77,7 @@ it("shows retry — not the empty-catalog CTA — when a fetch flake leaves no c
       setMenu={jest.fn()}
       filteredMenu={[]}
       businessId={86}
+      currency="USD"
       tString={(key) => key}
       searchQuery=""
       searchFilter="all"

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -59,6 +61,26 @@ var ErrCreditNoteExceedsReceipt = errors.New("credit note would exceed original 
 // amount alone is negative or larger than the receipt total — a malformed
 // request, distinct from a running-total conflict (ErrCreditNoteExceedsReceipt).
 var ErrCreditNoteAmountInvalid = errors.New("credit amount must be positive and at most the receipt total")
+
+// ErrCreditNoteAlreadyQueued is returned by IssueManualCreditNote when a credit
+// note is still being processed, so the operator's request queued nothing.
+var ErrCreditNoteAlreadyQueued = errors.New("a credit note for this receipt is already being processed")
+
+// ErrTestInvoice and ErrInvoiceOfOtherIssuer are returned by IssueManualCreditNote
+// for an invoice that was issued before the invoice setup changed: in the test
+// system, so that it needs no credit note, or under another tax id.
+var (
+	ErrTestInvoice          = errors.New("a test invoice needs no credit note")
+	ErrInvoiceOfOtherIssuer = errors.New("the invoice was issued under another invoice setup")
+)
+
+// ErrFiscalNotConfigured is returned by the manual issue path when the business
+// has no fiscal settings or its fiscal mode is off.
+var ErrFiscalNotConfigured = errors.New("fiscal invoicing is not set up for this business")
+
+// ErrBillNotPaid is returned by the manual issue path for a bill that is not
+// fully paid.
+var ErrBillNotPaid = errors.New("only fully paid bills can be invoiced")
 
 type Service struct {
 	db        *gorm.DB
@@ -208,7 +230,7 @@ func (s *Service) HandleBillPaid(ctx context.Context, input BillPaidInput) error
 	if settings.Mode == database.FiscalModeOff || settings.Mode == database.FiscalModeManual {
 		return nil
 	}
-	return s.enqueueIssueJob(&bill, settings, input.PaymentID, input.AlternativePaymentID, input.Actor, false)
+	return s.enqueueIssueJob(&bill, settings, input.PaymentID, input.AlternativePaymentID, nil, input.Actor, false)
 }
 
 // isProductionFiscalBusiness reports whether automatic fiscal enqueue is allowed
@@ -243,7 +265,7 @@ type ReceiverOverride struct {
 	CustomerDocType      string
 	CustomerDocNumber    string
 	CustomerTaxCondition string
-	CustomerName         string
+	CustomerName         *string // nil keeps the stored name; empty removes it
 }
 
 // ErrInvalidReceiver is returned when an issue override fails validation
@@ -261,26 +283,50 @@ var ErrCFIdentificationRequired = errors.New("consumidor final identification re
 // "queued" — so the operator was told work happened that never did (#907).
 var ErrReceiptAlreadyIssued = errors.New("bill already has a fiscal receipt")
 
+// ErrReceiverNameRequired is returned when a Factura A would name nobody.
+var ErrReceiverNameRequired = errors.New("factura A requires the customer's name")
+
+// ErrReissueNotAllowed is returned when a corrected invoice is asked for, but
+// the invoice to replace is not the bill's newest one, is not credited in full,
+// or a document of the bill is still being processed.
+var ErrReissueNotAllowed = errors.New("only an invoice credited in full can be replaced")
+
 func (s *Service) IssueReceipt(ctx context.Context, businessID, billID uint, actor string) error {
 	return s.IssueReceiptWithReceiver(ctx, businessID, billID, actor, nil)
 }
 
 // IssueReceiptWithReceiver enqueues a manual issue job, optionally applying
-// receiver overrides to the bill first (validated).
+// receiver overrides to the bill first (validated). Unlike the automatic paths
+// it never skips silently: the operator must learn that nothing was queued.
 func (s *Service) IssueReceiptWithReceiver(ctx context.Context, businessID, billID uint, actor string, override *ReceiverOverride) error {
+	return s.ReissueReceipt(ctx, businessID, billID, 0, actor, override)
+}
+
+// ReissueReceipt enqueues a corrected invoice for a paid bill whose invoice
+// creditedReceiptID was credited in full, for example because it named the wrong
+// customer. Only an operator asks for one: the automatic paths never invoice a
+// bill twice. With creditedReceiptID 0 it issues the bill's first invoice.
+func (s *Service) ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *ReceiverOverride) error {
+	// A refused request leaves the bill's customer data alone.
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.inTx(tx).issueReceipt(businessID, billID, creditedReceiptID, actor, override)
+	})
+}
+
+func (s *Service) issueReceipt(businessID, billID, creditedReceiptID uint, actor string, override *ReceiverOverride) error {
 	var bill database.Bill
-	if err := s.db.WithContext(ctx).Where("id = ? AND business_id = ?", billID, businessID).First(&bill).Error; err != nil {
+	if err := forUpdate(s.db).Where("id = ? AND business_id = ?", billID, businessID).First(&bill).Error; err != nil {
 		return err
-	}
-	if bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 {
-		return nil
 	}
 	settings, err := s.repo.GetActiveSettings(bill.BusinessID)
-	if err != nil || settings == nil {
+	if err != nil {
 		return err
 	}
-	if settings.Mode == database.FiscalModeOff {
-		return nil
+	if settings == nil || settings.Mode == database.FiscalModeOff {
+		return ErrFiscalNotConfigured
+	}
+	if bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 {
+		return ErrBillNotPaid
 	}
 	// The picker keeps already-invoiced bills visible and marks them with
 	// existing_receipt_id (#260), and the drawer swaps Issue for "View invoice"
@@ -291,18 +337,43 @@ func (s *Service) IssueReceiptWithReceiver(ctx context.Context, businessID, bill
 	if err != nil {
 		return err
 	}
-	if blockingID != 0 {
+	var reissueOf *uint
+	if creditedReceiptID != 0 {
+		allowed := blockingID == creditedReceiptID && !nothingSold(bill)
+		if allowed {
+			allowed, err = s.repo.mayReissue(businessID, bill.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if !allowed {
+			return ErrReissueNotAllowed
+		}
+		reissueOf = &creditedReceiptID
+	} else if blockingID != 0 {
 		return ErrReceiptAlreadyIssued
 	}
 	if override != nil {
-		if err := applyReceiverOverride(s.db.WithContext(ctx), &bill, override); err != nil {
+		if err := applyReceiverOverride(s.db, &bill, override); err != nil {
 			return err
+		}
+		if override.CustomerName != nil && bill.FiscalCustomerName == nil && issuesFacturaA(settings, &bill) {
+			return ErrReceiverNameRequired
 		}
 	}
 	if err := validateSynchronousIssue(settings, &bill); err != nil {
 		return err
 	}
-	return s.enqueueIssueJob(&bill, settings, nil, nil, actor, true)
+	return s.enqueueIssueJob(&bill, settings, nil, nil, reissueOf, actor, true)
+}
+
+func issuesFacturaA(settings *database.BusinessFiscalSettings, bill *database.Bill) bool {
+	return settings.Provider == "arca" && ResolveIssuableReceiptType(
+		settings.TaxCondition,
+		strValue(bill.FiscalCustomerTaxCondition),
+		strValue(bill.FiscalCustomerDocType),
+		strValue(bill.FiscalCustomerDocNumber),
+	) == "factura_a"
 }
 
 // validateSynchronousIssue mirrors the WSFE mapper's Factura B
@@ -448,18 +519,7 @@ func (s *Service) RetryReceipt(ctx context.Context, businessID, receiptID uint, 
 		if isActiveRetryJob(job) {
 			return nil
 		}
-		updates := map[string]interface{}{
-			"status":             database.FiscalStatusPending,
-			"attempts":           0,
-			"max_attempts":       retryMaxAttempts(job.MaxAttempts),
-			"next_attempt_at":    nil,
-			"last_error_code":    nil,
-			"last_error_message": nil,
-			"locked_at":          nil,
-			"locked_by":          nil,
-			"created_by":         defaultActor(actor),
-		}
-		return tx.Model(&job).Updates(updates).Error
+		return tx.Model(&job).Updates(revivedJobColumns(job, actor)).Error
 	})
 }
 
@@ -477,36 +537,15 @@ func (s *Service) RetryReceipt(ctx context.Context, businessID, receiptID uint, 
 // there is no sensible place to store it without inventing schema.
 //
 // amountCents is the fiscal amount to credit (net of tip): 0 credits the full
-// original receipt total (the operator-dashboard action); a positive value
-// credits exactly that amount (a partial refund). discriminator scopes the
-// idempotency key so multiple partial refunds against one receipt each get their
-// own credit note — an empty discriminator keeps the legacy single-credit-note
-// key (one nota de crédito per receipt) for the manual operator action.
+// original receipt total; a positive value credits exactly that amount (a
+// partial refund). discriminator scopes the idempotency key so multiple partial
+// refunds against one receipt each get their own credit note. The operator's
+// dashboard action is IssueManualCreditNote.
 func (s *Service) IssueCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, discriminator, reason, actor string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var receipt database.FiscalReceipt
-		// F-CREDITRACE: lock the original receipt row for the duration of the txn so
-		// two concurrent partial credits cannot both read the same running total and
-		// both pass the over-credit guard (which would create an illegal over-credit /
-		// negative-VAT position AFIP does not cross-check). Postgres-only; on SQLite
-		// the sequential guard below still holds.
-		query := tx.Where("id = ? AND business_id = ?", receiptID, businessID)
-		if rowLockingSupported(tx.Dialector.Name()) {
-			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
-		}
-		if err := query.First(&receipt).Error; err != nil {
+		receipt, err := lockCreditableReceipt(tx, businessID, receiptID, amountCents)
+		if err != nil {
 			return err
-		}
-		if !isCreditableReceipt(receipt) {
-			return ErrReceiptNotCreditable
-		}
-		if amountCents < 0 {
-			return ErrCreditNoteAmountInvalid
-		}
-		if amountCents > receipt.TotalAmountCents {
-			// Still an over-credit for the refund paths that branch on
-			// ErrCreditNoteExceedsReceipt; the dashboard maps it to 400.
-			return fmt.Errorf("%w: %w", ErrCreditNoteAmountInvalid, ErrCreditNoteExceedsReceipt)
 		}
 		// Build the idempotency key first so the over-credit guard can exclude
 		// this key from the running sum — a same-discriminator retry must not
@@ -563,9 +602,231 @@ func (s *Service) IssueCreditNote(ctx context.Context, businessID, receiptID uin
 		// unique idempotency_key guarantees at most one). No-op so repeated calls —
 		// e.g. a retried refund of the SAME payment — never enqueue a second credit
 		// note. Re-driving a terminal credit-note job is a deliberate operator
-		// action via RetryReceipt, not an implicit side effect here.
+		// action (IssueManualCreditNote), not an implicit side effect here.
 		_ = job
 		return nil
+	})
+}
+
+// lockCreditableReceipt loads the receipt to credit and validates the amount
+// (0 == full credit).
+//
+// F-CREDITRACE: the row stays locked for the duration of the txn so two
+// concurrent partial credits cannot both read the same running total and both
+// pass the over-credit guard (which would create an illegal over-credit /
+// negative-VAT position AFIP does not cross-check). Postgres-only; on SQLite the
+// sequential guard still holds.
+func lockCreditableReceipt(tx *gorm.DB, businessID, receiptID uint, amountCents int64) (database.FiscalReceipt, error) {
+	var receipt database.FiscalReceipt
+	query := tx.Where("id = ? AND business_id = ?", receiptID, businessID)
+	if rowLockingSupported(tx.Name()) {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	if err := query.First(&receipt).Error; err != nil {
+		return receipt, err
+	}
+	if !isCreditableReceipt(receipt) {
+		return receipt, ErrReceiptNotCreditable
+	}
+	if amountCents < 0 {
+		return receipt, ErrCreditNoteAmountInvalid
+	}
+	if amountCents > receipt.TotalAmountCents {
+		// Still an over-credit for the refund paths that branch on
+		// ErrCreditNoteExceedsReceipt; the dashboard maps it to 400.
+		return receipt, fmt.Errorf("%w: %w", ErrCreditNoteAmountInvalid, ErrCreditNoteExceedsReceipt)
+	}
+	return receipt, nil
+}
+
+// deadJobStatuses are those of a job the worker will not pick up again although
+// it produced no authorized receipt. Only an operator may revive one.
+var deadJobStatuses = []database.FiscalStatus{
+	database.FiscalStatusFailedPermanent,
+	database.FiscalStatusRejected,
+	database.FiscalStatusCancelled,
+}
+
+func isDeadJob(job database.FiscalJob) bool {
+	return slices.Contains(deadJobStatuses, job.Status)
+}
+
+// revivedJobColumns puts a dead job back in the queue. It leaves
+// attempted_provider_receipt_id alone, so a voucher the authority may already
+// have authorized is adopted instead of issued twice.
+func revivedJobColumns(job database.FiscalJob, actor string) map[string]interface{} {
+	return map[string]interface{}{
+		"status":             database.FiscalStatusPending,
+		"attempts":           0,
+		"max_attempts":       retryMaxAttempts(job.MaxAttempts),
+		"next_attempt_at":    nil,
+		"last_error_code":    nil,
+		"last_error_message": nil,
+		"locked_at":          nil,
+		"locked_by":          nil,
+		"created_by":         defaultActor(actor),
+	}
+}
+
+// eventCreditNoteRevived records which request put a dead credit note back in
+// the queue. The job keeps its own idempotency key, which a retried refund
+// looks up, so this is the only trace of the request.
+const eventCreditNoteRevived = "credit_note_revived"
+
+// jobsRevivedByRequest returns the ids of the receipt's credit-note jobs that
+// requestID revived.
+func jobsRevivedByRequest(tx *gorm.DB, receiptID uint, requestID string) (map[uint]bool, error) {
+	revived := map[uint]bool{}
+	if requestID == "" {
+		return revived, nil
+	}
+	var events []database.FiscalAuditEvent
+	if err := tx.Select("job_id", "metadata").
+		Where("receipt_id = ? AND event_type = ?", receiptID, eventCreditNoteRevived).
+		Find(&events).Error; err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		if event.JobID != nil && event.Metadata["request_id"] == requestID {
+			revived[*event.JobID] = true
+		}
+	}
+	return revived, nil
+}
+
+// IssueManualCreditNote is the operator's "credit this receipt" action. Unlike
+// IssueCreditNote, whose callers retry one refund, a nil error means a credit
+// note is on its way:
+//   - requestID identifies one confirmation of the dialog. Repeating it is a
+//     no-op; another id is another credit note, also for the same amount.
+//     Without an id (older clients) a request is refused while a credit note of
+//     that amount is still being processed.
+//   - a credit note of the same amount that failed for good is revived rather
+//     than issued next to the old one, which may exist at the authority.
+//   - ErrCreditNoteAlreadyQueued says nothing new was queued.
+//   - an invoice of an earlier setup is refused (ErrTestInvoice,
+//     ErrInvoiceOfOtherIssuer).
+//
+// amountCents 0 credits the full receipt.
+func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		receipt, err := lockCreditableReceipt(tx, businessID, receiptID, amountCents)
+		if err != nil {
+			return err
+		}
+		// The worker would refuse these too, but after the operator was told that
+		// the credit note is on its way.
+		settings, err := NewRepository(tx).GetActiveSettings(businessID)
+		if err != nil {
+			return err
+		}
+		if settings != nil && issuerOf(*settings).match(receipt.Environment, receipt.IssuerTaxID) == issuerOther {
+			if isTestVoucher(receipt.Environment) {
+				return ErrTestInvoice
+			}
+			return ErrInvoiceOfOtherIssuer
+		}
+		requested := amountCents
+		if requested == 0 {
+			requested = receipt.TotalAmountCents
+		}
+		// Every credit note of this receipt, with deferred ones that are not
+		// bound to a receipt yet (as in SumLiveCreditCents).
+		var jobs []database.FiscalJob
+		if err := tx.Where("action = ?", ActionCreditNote).
+			Where("(receipt_id = ? OR (receipt_id IS NULL AND bill_id = ? AND business_id = ?))",
+				receipt.ID, receipt.BillID, receipt.BusinessID).
+			Order("id DESC").Find(&jobs).Error; err != nil {
+			return err
+		}
+		keyOf := func(id string) string {
+			return fmt.Sprintf("business:%d:receipt:%d:action:credit_note:manual:req:%s", businessID, receiptID, id)
+		}
+		revived, err := jobsRevivedByRequest(tx, receipt.ID, requestID)
+		if err != nil {
+			return err
+		}
+		var dead *database.FiscalJob
+		sameAmountQueued := false
+		for i := range jobs {
+			job := &jobs[i]
+			amount := receipt.TotalAmountCents
+			if job.CreditAmountCents != nil {
+				amount = *job.CreditAmountCents
+			}
+			sameRequest := requestID != "" && (job.IdempotencyKey == keyOf(requestID) || revived[job.ID])
+			if sameRequest && !isDeadJob(*job) {
+				if amount != requested {
+					return ErrCreditNoteAlreadyQueued
+				}
+				return nil
+			}
+			if amount != requested {
+				continue
+			}
+			switch {
+			case isDeadJob(*job):
+				// Prefer the one that got as far as the authority.
+				if dead == nil || (dead.AttemptedProviderReceiptID == nil && job.AttemptedProviderReceiptID != nil) {
+					dead = job
+				}
+			case job.Status != database.FiscalStatusAuthorized:
+				sameAmountQueued = true
+			}
+		}
+		if requestID == "" {
+			if sameAmountQueued {
+				return ErrCreditNoteAlreadyQueued
+			}
+			requestID = uuid.NewString()
+		}
+		credited, err := s.repo.SumLiveCreditCents(tx, receipt, 0, "")
+		if err != nil {
+			return err
+		}
+		if credited+requested > receipt.TotalAmountCents {
+			if sameAmountQueued {
+				return ErrCreditNoteAlreadyQueued
+			}
+			return ErrCreditNoteExceedsReceipt
+		}
+		if dead != nil {
+			updates := revivedJobColumns(*dead, actor)
+			updates["receipt_id"] = receipt.ID
+			res := tx.Model(&database.FiscalJob{}).
+				Where("id = ? AND status = ?", dead.ID, dead.Status).Updates(updates)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return ErrCreditNoteAlreadyQueued // revived by someone else meanwhile
+			}
+			return tx.Create(&database.FiscalAuditEvent{
+				BusinessID: businessID,
+				ReceiptID:  &receipt.ID,
+				JobID:      &dead.ID,
+				Actor:      defaultActor(actor),
+				EventType:  eventCreditNoteRevived,
+				Message:    "operator requeued a failed credit note",
+				Metadata:   map[string]interface{}{"request_id": requestID},
+			}).Error
+		}
+		var creditAmount *int64
+		if amountCents > 0 {
+			creditAmount = &amountCents
+		}
+		return tx.Create(&database.FiscalJob{
+			BusinessID:        businessID,
+			SettingsID:        receipt.SettingsID,
+			ReceiptID:         &receipt.ID,
+			BillID:            receipt.BillID,
+			Action:            ActionCreditNote,
+			IdempotencyKey:    keyOf(requestID),
+			CreditAmountCents: creditAmount,
+			Status:            database.FiscalStatusPending,
+			MaxAttempts:       5,
+			CreatedBy:         defaultActor(actor),
+		}).Error
 	})
 }
 
@@ -643,11 +904,12 @@ func (s *Service) IssueCreditNoteDeferred(ctx context.Context, businessID, billI
 	})
 }
 
-// ResendReceipt re-drives delivery of an already-authorized receipt by creating
-// a new uniquely-keyed delivery attempt (requeue dead/succeeded channels and
-// ensure missing tasks exist). It is the operator "re-send / re-print" action —
-// NOT an inline side effect. A non-authorized receipt returns
-// ErrReceiptNotDeliverable; a missing receipt returns gorm.ErrRecordNotFound.
+// ResendReceipt sends an authorized invoice or credit note again: every channel
+// gets a new uniquely-keyed delivery attempt, and missing tasks are created. It
+// is the operator "re-send / re-print" action — NOT an inline side effect. A nil
+// error means that every channel is queued or already on its way. A
+// non-authorized receipt returns ErrReceiptNotDeliverable; a missing receipt
+// returns gorm.ErrRecordNotFound.
 func (s *Service) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	var receipt database.FiscalReceipt
 	if err := s.db.WithContext(ctx).
@@ -660,31 +922,32 @@ func (s *Service) ResendReceipt(ctx context.Context, businessID, receiptID uint,
 	}
 
 	now := s.now()
-	// Ensure tasks exist, then requeue every channel for a fresh attempt cycle.
-	s.enqueueDeliveryForAuthorizedReceipt(receipt.ID)
+	if err := s.enqueueDeliveryForAuthorizedReceipt(receipt.ID); err != nil {
+		return fmt.Errorf("create delivery tasks: %w", err)
+	}
 	tasks, err := s.repo.ListDeliveryTasksForReceipt(businessID, receipt.ID)
 	if err != nil {
 		return err
 	}
-	for i := range tasks {
-		task := tasks[i]
-		switch task.Status {
-		case database.FiscalDeliveryStatusSucceeded, database.FiscalDeliveryStatusDead,
-			database.FiscalDeliveryStatusPending:
-			// Force a new attempt: mark dead first if succeeded so Requeue accepts.
-			if task.Status == database.FiscalDeliveryStatusSucceeded {
-				_ = s.db.Model(&database.FiscalDeliveryTask{}).
-					Where("id = ?", task.ID).
-					Updates(map[string]interface{}{
-						"status":       database.FiscalDeliveryStatusDead,
-						"dead_at":      now,
-						"succeeded_at": nil,
-						"updated_at":   now,
-					}).Error
+	for _, task := range tasks {
+		if task.Status == database.FiscalDeliveryStatusLeased {
+			continue // being sent right now
+		}
+		if task.Status == database.FiscalDeliveryStatusSucceeded {
+			// Force a new attempt: Requeue accepts a dead task, not a succeeded one.
+			if err := s.db.WithContext(ctx).Model(&database.FiscalDeliveryTask{}).
+				Where("id = ? AND status = ?", task.ID, task.Status).
+				Updates(map[string]interface{}{
+					"status":       database.FiscalDeliveryStatusDead,
+					"dead_at":      now,
+					"succeeded_at": nil,
+					"updated_at":   now,
+				}).Error; err != nil {
+				return fmt.Errorf("requeue delivery task %d: %w", task.ID, err)
 			}
-			if _, rqErr := s.repo.RequeueDeliveryTask(task.ID, businessID, defaultActor(actor), now); rqErr != nil {
-				logger.Logger.Warnf("Fiscal resend: requeue task %d failed: %v", task.ID, rqErr)
-			}
+		}
+		if _, err := s.repo.RequeueDeliveryTask(task.ID, businessID, defaultActor(actor), now); err != nil {
+			return fmt.Errorf("requeue delivery task %d: %w", task.ID, err)
 		}
 	}
 
@@ -814,7 +1077,7 @@ func (s *Service) RetryDeliveryTask(ctx context.Context, businessID, taskID uint
 func (s *Service) loadBillForDeliveryMask(ctx context.Context, billID uint) (database.Bill, error) {
 	var bill database.Bill
 	err := s.db.WithContext(ctx).
-		Select("id", "business_id", "crm_customer_id").
+		Select("id", "business_id", "fiscal_customer_email", "crm_customer_id").
 		Where("id = ?", billID).
 		First(&bill).Error
 	return bill, err
@@ -866,10 +1129,15 @@ func (s *Service) enqueueIssueJob(
 	settings *database.BusinessFiscalSettings,
 	paymentID *uint,
 	alternativePaymentID *uint,
+	reissueOf *uint,
 	actor string,
 	reviveTerminal bool,
 ) error {
 	key := buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt)
+	if reissueOf != nil {
+		// One corrected invoice per credited one.
+		key = fmt.Sprintf("%s:reissue:%d", key, *reissueOf)
+	}
 	job, err := s.repo.CreateJobIfNotExists(CreateJobInput{
 		BusinessID:           bill.BusinessID,
 		SettingsID:           settings.ID,
@@ -878,6 +1146,7 @@ func (s *Service) enqueueIssueJob(
 		AlternativePaymentID: alternativePaymentID,
 		Action:               ActionIssueReceipt,
 		IdempotencyKey:       key,
+		ReissueOfReceiptID:   reissueOf,
 		CreatedBy:            actor,
 	})
 	if err != nil {
@@ -885,22 +1154,26 @@ func (s *Service) enqueueIssueJob(
 	}
 	// Automatic enqueue must never resurrect a permanently failed job (it
 	// would retry forever); an explicit operator action may.
-	if !reviveTerminal || job == nil || job.Status != database.FiscalStatusFailedPermanent {
+	if !reviveTerminal {
+		return reviveRepaidIssueJob(s.db, job, actor)
+	}
+	if job == nil || !isDeadJob(*job) {
 		return nil
 	}
 	return s.db.Model(&database.FiscalJob{}).
-		Where("id = ? AND status = ?", job.ID, database.FiscalStatusFailedPermanent).
-		Updates(map[string]interface{}{
-			"status":             database.FiscalStatusPending,
-			"attempts":           0,
-			"max_attempts":       retryMaxAttempts(job.MaxAttempts),
-			"next_attempt_at":    nil,
-			"last_error_code":    nil,
-			"last_error_message": nil,
-			"locked_at":          nil,
-			"locked_by":          nil,
-			"created_by":         defaultActor(actor),
-		}).Error
+		Where("id = ? AND status = ?", job.ID, job.Status).
+		Updates(revivedJobColumns(*job, actor)).Error
+}
+
+// reviveRepaidIssueJob queues the invoice of a paid bill again when its job was
+// closed only because the bill had been refunded before it was invoiced.
+func reviveRepaidIssueJob(db *gorm.DB, job *database.FiscalJob, actor string) error {
+	if job == nil || job.Status != database.FiscalStatusCancelled || strValue(job.LastErrorCode) != codeNothingToInvoice {
+		return nil
+	}
+	return db.Model(&database.FiscalJob{}).
+		Where("id = ? AND status = ?", job.ID, job.Status).
+		Updates(revivedJobColumns(*job, actor)).Error
 }
 
 // buildIdempotencyKey is the per-BILL issue-job key. It deliberately does NOT
@@ -914,7 +1187,8 @@ func (s *Service) enqueueIssueJob(
 //
 // Residual: a refund-then-repay of the same bill will not auto-reissue (the key
 // already exists). That edge is acceptable — auto-reissuing after a credit note is
-// not desired anyway — and is documented in the fiscal bug-fix spec.
+// not desired anyway — and is documented in the fiscal bug-fix spec. An operator
+// can ask for the new invoice (ReissueReceipt).
 func buildIdempotencyKey(businessID, billID uint, action string) string {
 	return fmt.Sprintf("business:%d:bill:%d:action:%s:split:none", businessID, billID, action)
 }

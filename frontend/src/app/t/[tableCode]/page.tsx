@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Spinner } from "@nextui-org/react";
 import { GuestTranslationProvider } from "../../../i18n/GuestTranslationProvider";
 import { serializeJsonLd } from "@/lib/seo/jsonLd";
-import { lookupGuestTable } from "@/lib/guest/lookupGuestTable";
+import { requestGuestTable } from "@/lib/guest/requestGuestTable";
 import { guestTablePageMetadata } from "@/lib/guest/guestTableMetadata";
 import { resolveGuestLocaleFromRequest } from "@/i18n/guestLocale.server";
 import { loadGuestMessages } from "@/i18n/guestMessages.server";
@@ -39,7 +39,7 @@ export default async function TablePage({ params, searchParams }: TablePageProps
   // PG-21: cookie / Accept-Language so SSR chrome matches hydration.
   const guestLocale = await resolveGuestLocaleFromRequest(rawLang);
   const initialMessages = await loadGuestMessages(guestLocale.locale);
-  const lookup = await lookupGuestTable(tableCode);
+  const lookup = await requestGuestTable(tableCode);
   if (lookup.kind === "not_found") {
     notFound();
   }
@@ -74,7 +74,7 @@ export default async function TablePage({ params, searchParams }: TablePageProps
 
 export async function generateMetadata({ params }: TablePageProps) {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode);
+  const lookup = await requestGuestTable(tableCode);
   const businessName =
     lookup.kind === "found" ? lookup.businessName : null;
   const guestLocale = await resolveGuestLocaleFromRequest(undefined);

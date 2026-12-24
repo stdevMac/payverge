@@ -32,7 +32,7 @@ func (s *opsV2HandlerStub) Ask(_ context.Context, req agents.OpsAskRequest) (*ag
 	return s.result, nil
 }
 
-func (s *opsV2HandlerStub) ListMessages(uint, uint) ([]database.OpsAssistantMessage, error) {
+func (s *opsV2HandlerStub) ListMessages(uint, uint, database.OpsAssistantViewer) ([]database.OpsAssistantMessage, error) {
 	s.listCallCount++
 	return s.messages, nil
 }

@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 let mockSearchParams: URLSearchParams | null = null;
 const mockShowError = jest.fn();
+const mockReplace = jest.fn();
 let mockPush = {
   isSupported: false,
   isSubscribed: false,
@@ -19,7 +20,7 @@ let mockPush = {
 };
 
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace }),
   useSearchParams: () => mockSearchParams,
   usePathname: () => "/staff/home",
 }));
@@ -28,6 +29,7 @@ const resolvedStaffAuth = {
   isInitialized: true,
   isLoading: false,
   isStaffUser: true,
+  sessionInfoError: false,
   staffData: {
     id: 7,
     name: "Test Staff",
@@ -156,6 +158,10 @@ jest.mock("./ChatList", () => ({
   __esModule: true,
   default: () => <div data-testid="chat-view">Chat</div>,
 }));
+jest.mock("./AnnouncementsFeed", () => ({
+  __esModule: true,
+  default: () => <div data-testid="announcements-view">Announcements</div>,
+}));
 
 jest.mock("./StaffMore", () => {
   const actual = jest.requireActual("./StaffMore");
@@ -185,6 +191,25 @@ describe("StaffDashboardShell deep-link resolution", () => {
     expect(screen.getByTestId("today-view")).toBeInTheDocument();
   });
 
+  it("waits here while an unclear session check is retried", () => {
+    const signedOut = {
+      ...resolvedStaffAuth,
+      isStaffUser: false,
+      staffData: null as unknown as typeof resolvedStaffAuth.staffData,
+    };
+    mockReplace.mockClear();
+    localStorage.setItem("payverge_had_session", "1");
+    mockStaffAuth = { ...signedOut, sessionInfoError: true };
+    const view = wrap(<StaffDashboardShell />);
+    expect(mockReplace).not.toHaveBeenCalled();
+    view.unmount();
+
+    mockStaffAuth = signedOut;
+    wrap(<StaffDashboardShell />);
+    expect(mockReplace).toHaveBeenCalledWith("/staff/login");
+    localStorage.removeItem("payverge_had_session");
+  });
+
   it("records resolved staff home once across ordinary rerenders", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -203,6 +228,18 @@ describe("StaffDashboardShell deep-link resolution", () => {
       </QueryClientProvider>,
     );
     expect(mockRecordDashboardVisit).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves room for the fixed site header and starts every tab at its top", async () => {
+    const scrollTo = jest.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const { container } = wrap(<StaffDashboardShell />);
+    // The header is 56px high, 64px from md on.
+    expect(container.firstElementChild).toHaveClass("pt-20");
+    scrollTo.mockClear();
+    fireEvent.click(screen.getAllByRole("button", { name: /chat/i })[0]);
+    expect(await screen.findByTestId("chat-view")).toBeInTheDocument();
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
   });
 
   it("renders the schedule tab when ?tab=schedule", () => {
@@ -229,6 +266,12 @@ describe("StaffDashboardShell deep-link resolution", () => {
     mockSearchParams = new URLSearchParams({ tab: "chat" });
     wrap(<StaffDashboardShell />);
     expect(screen.getByTestId("chat-view")).toBeInTheDocument();
+  });
+
+  it("opens the announcements a notification links to when ?tab=announcements", () => {
+    mockSearchParams = new URLSearchParams({ tab: "announcements" });
+    wrap(<StaffDashboardShell />);
+    expect(screen.getByTestId("announcements-view")).toBeInTheDocument();
   });
 
   it("renders the More tab with menu when ?tab=more", () => {
@@ -343,6 +386,29 @@ describe("StaffDashboardShell failures", () => {
       await waitFor(() => expect(mockShowError).toHaveBeenCalledWith(message));
     },
   );
+
+  it("offers alerts to the next person after someone turned them down", () => {
+    mockPush = { isSupported: true, isSubscribed: false, subscribe: jest.fn() };
+    const enable = { name: "staffNotifications.push.enable" };
+    const cat = wrap(<StaffDashboardShell />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "staffNotifications.push.dismiss" }),
+    );
+    expect(screen.queryByRole("button", enable)).toBeNull();
+    cat.unmount();
+
+    const again = wrap(<StaffDashboardShell />);
+    expect(screen.queryByRole("button", enable)).toBeNull();
+    again.unmount();
+
+    mockStaffAuth = {
+      ...resolvedStaffAuth,
+      staffData: { ...resolvedStaffAuth.staffData, id: 8 },
+    };
+    wrap(<StaffDashboardShell />);
+    expect(screen.getByRole("button", enable)).toBeInTheDocument();
+    mockStaffAuth = { ...resolvedStaffAuth };
+  });
 
   it("tells the coverage board a list failed and refetches only that one", async () => {
     const { coverageApi } = jest.requireMock("@/api/coverage");

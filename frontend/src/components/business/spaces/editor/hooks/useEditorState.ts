@@ -130,6 +130,7 @@ export function useEditorState({ initial }: UseEditorStateOptions) {
   const undoStack = useRef<EditorDocument[]>([]);
   const redoStack = useRef<EditorDocument[]>([]);
   const clipboard = useRef<ClipboardPayload | null>(null);
+  const dragBaseline = useRef<EditorDocument | null>(null);
   const docRef = useRef(doc);
   docRef.current = doc;
 
@@ -163,6 +164,25 @@ export function useEditorState({ initial }: UseEditorStateOptions) {
     setCanRedo(false);
   }, []);
 
+  /**
+   * Store the ids publish gave to new tables. Undo and redo snapshots get them
+   * too, so stepping back never offers the same table as a new one again.
+   */
+  const linkTables = useCallback((ids: Map<string, number>) => {
+    const link = (target: EditorDocument): EditorDocument => ({
+      ...target,
+      tables: target.tables.map((t) => ({
+        ...t,
+        table_id: ids.get(t.clientKey) ?? t.table_id,
+      })),
+    });
+    undoStack.current = undoStack.current.map(link);
+    redoStack.current = redoStack.current.map(link);
+    if (dragBaseline.current) dragBaseline.current = link(dragBaseline.current);
+    docRef.current = link(docRef.current);
+    setDoc(docRef.current);
+  }, []);
+
   /** Commit a mutation from current doc via updater (with history). */
   const commit = useCallback(
     (updater: (prev: EditorDocument) => EditorDocument) => {
@@ -176,8 +196,6 @@ export function useEditorState({ initial }: UseEditorStateOptions) {
    * Live preview mutation without history (pointer drag). Call commitDrag
    * once on pointerup to snapshot history from the pre-drag baseline.
    */
-  const dragBaseline = useRef<EditorDocument | null>(null);
-
   const beginDrag = useCallback(() => {
     dragBaseline.current = cloneDoc(docRef.current);
   }, []);
@@ -636,6 +654,7 @@ export function useEditorState({ initial }: UseEditorStateOptions) {
     selectedKeys,
     commit,
     replaceDocument,
+    linkTables,
     beginDrag,
     previewDoc,
     commitDrag,

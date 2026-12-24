@@ -35,6 +35,7 @@ func setupAccountingTestDB(t *testing.T) *gorm.DB {
 		&database.Business{},
 		&database.Staff{},
 		&database.Bill{},
+		&database.DeliveryOrder{},
 		&database.Payment{},
 		&database.AlternativePayment{},
 		&database.WithdrawalHistory{},
@@ -304,7 +305,7 @@ func BenchmarkGetSummary_MultiCurrency(b *testing.B) {
 	sqlDB.SetMaxOpenConns(1)
 	database.SetTestDB(gormDB)
 	if err := gormDB.AutoMigrate(
-		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.Payment{},
+		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.DeliveryOrder{}, &database.Payment{},
 		&database.AlternativePayment{}, &database.WithdrawalHistory{}, &database.ExchangeRate{},
 		&database.ManualLedgerEntry{}, &database.PayrollRun{}, &database.PayrollLineItem{}, &database.AccountingPeriodLock{},
 	); err != nil {
@@ -606,6 +607,31 @@ func TestServiceGetSummary_AbandonedBillCountsTowardCollectionGap(t *testing.T) 
 		"abandoned remaining due must be in collection_gap so Billed-Collected=Gap (got %.2f)", summary.CollectionGap)
 }
 
+// Nobody owes the bill of a delivery that was called off: unlike a walk-out's,
+// it is neither billed nor waiting to be collected.
+func TestServiceGetSummary_CalledOffDeliveryIsNotADebt(t *testing.T) {
+	setupAccountingTestDB(t)
+	business := createAccountingBusiness(t, "0xOwnerA", "alpha")
+	start := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
+	for number, status := range map[string]database.DeliveryStatus{
+		"B-CANCELLED": database.DeliveryStatusCancelled,
+		"B-FAILED":    database.DeliveryStatusFailed,
+		"B-DELIVERED": database.DeliveryStatusDelivered,
+	} {
+		bill := createAccountingBill(t, business.ID, number, 30, start.Add(time.Hour))
+		require.NoError(t, database.GetDB().Model(&database.Bill{}).Where("id = ?", bill.ID).
+			Update("status", database.BillStatusAbandoned).Error)
+		require.NoError(t, database.GetDB().Create(&database.DeliveryOrder{
+			BusinessID: business.ID, BillID: bill.ID, Status: status, DeliveryNumber: number,
+		}).Error)
+	}
+
+	summary, err := NewService(database.GetDBWrapper()).GetSummary(business.ID, start, start.Add(24*time.Hour))
+	require.NoError(t, err)
+	assert.InDelta(t, 30, summary.BilledTotal, 0.001)
+	assert.InDelta(t, 30, summary.CollectionGap, 0.001, "only the delivered one is owed")
+}
+
 func TestServiceVoidManualEntry_ExcludesEntryFromSummaryButPreservesRow(t *testing.T) {
 	setupAccountingTestDB(t)
 
@@ -824,6 +850,17 @@ func TestServiceCreateManualEntry_UsesBusinessDefaultCurrencyWhenOmitted(t *test
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "EUR", entry.Currency)
+}
+
+// The dashboard labels a venue that only set display_currency with it, so the
+// ledger has to count in it too.
+func TestServiceResolveCurrency_FallsBackToDisplayCurrency(t *testing.T) {
+	db := setupAccountingTestDB(t)
+	business := database.Business{Name: "Display only", DisplayCurrency: "EUR"}
+	require.NoError(t, db.Create(&business).Error)
+	require.NoError(t, db.Model(&business).Update("default_currency", "").Error)
+
+	require.Equal(t, "EUR", NewService(database.GetDBWrapper()).resolveCurrency(business.ID, ""))
 }
 
 func TestServiceCreateManualEntry_FallsBackWhenRequestedCurrencyIsMalformed(t *testing.T) {
@@ -2486,7 +2523,7 @@ func BenchmarkGetSummary(b *testing.B) {
 	sqlDB.SetMaxOpenConns(1)
 	database.SetTestDB(gormDB)
 	if err := gormDB.AutoMigrate(
-		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.Payment{},
+		&database.Business{}, &database.Staff{}, &database.Bill{}, &database.DeliveryOrder{}, &database.Payment{},
 		&database.AlternativePayment{}, &database.WithdrawalHistory{}, &database.ExchangeRate{},
 		&database.ManualLedgerEntry{}, &database.PayrollRun{}, &database.PayrollLineItem{},
 	); err != nil {

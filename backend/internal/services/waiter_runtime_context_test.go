@@ -66,6 +66,9 @@ func TestBuildWaiterRuntimeContext_IncludesOrderableMenuAndPromo(t *testing.T) {
 		require.NoError(t, database.GetDB().Create(&offer).Error)
 	}
 
+	require.NoError(t, database.GetDB().Create(&database.Bundle{BusinessID: biz.ID, Name: "Combo", Price: 10, IsActive: true,
+		Items: `[{"menu_item_id":"burger-old","name":"House Burger","quantity":1}]`}).Error)
+
 	// Soft-block "hidden" via inventory block table if available; otherwise
 	// assert the builder still returns both items when no stock grounding data.
 	ctx, err := BuildWaiterRuntimeContext(context.Background(), biz, "en")
@@ -79,6 +82,7 @@ func TestBuildWaiterRuntimeContext_IncludesOrderableMenuAndPromo(t *testing.T) {
 	assert.Contains(t, ctx.OffersJSON, "Lunch deal")
 	assert.NotContains(t, ctx.OffersJSON, "Private deal")
 	assert.NotContains(t, ctx.OffersJSON, secret)
+	assert.NotContains(t, ctx.BundlesJSON, "burger-old", "a recreated dish is listed with its current id")
 }
 
 func TestBuildWaiterRuntimeContext_ReservationEnabled(t *testing.T) {

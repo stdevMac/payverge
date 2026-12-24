@@ -13,12 +13,29 @@ var canonicalDietaryTags = map[string]struct{}{
 	"nut-free": {}, "mild": {}, "low-sodium": {},
 }
 
+// CanonicalDietaryTag returns the menu's ID for a tag however it is written
+// ("Vegan", "gluten_free"), by the same rule as services.CanonicalDietaryTagID.
+func CanonicalDietaryTag(v string) (string, bool) {
+	fold := strings.NewReplacer(" ", "", "_", "", "-", "")
+	key := fold.Replace(strings.ToLower(strings.TrimSpace(v)))
+	for tag := range canonicalDietaryTags {
+		if fold.Replace(tag) == key {
+			return tag, true
+		}
+	}
+	return "", false
+}
+
 // PriceChangeParams is the validated payload for menu.adjust_prices.
 type PriceChangeParams struct {
 	Scope     string  `json:"scope"`     // "all" | "category:<id>" | "item:<id>"
 	Mode      string  `json:"mode"`      // "percent" | "flat"
 	Value     float64 `json:"value"`     // > 0
 	Direction string  `json:"direction"` // "up" | "down"
+	// WholeUnits is set at propose time for a currency guests can only pay in
+	// whole units (JPY, CLP, COP…). It is stored with the proposal so that
+	// applying it writes exactly the previewed prices.
+	WholeUnits bool `json:"whole_units,omitempty"`
 }
 
 // AvailabilityParams is the validated payload for menu.set_availability.
@@ -66,9 +83,12 @@ func ParseAvailabilityParams(args map[string]any) (AvailabilityParams, error) {
 	p := AvailabilityParams{
 		Target: strOr(args, "target", "all"),
 	}
-	if av, ok := args["available"].(bool); ok {
-		p.Available = av
+	// A missing or mistyped flag must not read as "take it off the menu".
+	av, ok := args["available"].(bool)
+	if !ok {
+		return p, fmt.Errorf("propose_availability_change: available must be true or false")
 	}
+	p.Available = av
 	if err := validateScope(p.Target); err != nil {
 		return p, fmt.Errorf("propose_availability_change: %w", err)
 	}
@@ -84,34 +104,75 @@ func ParseContentEditParams(args map[string]any) (ContentEditParams, error) {
 	}
 	p.ItemID = itemID
 
-	if desc, ok := args["description"].(string); ok {
+	if raw, given := args["description"]; given && raw != nil {
+		desc, ok := raw.(string)
+		if !ok {
+			return p, fmt.Errorf("propose_content_edit: description must be text")
+		}
 		p.Description = &desc
 	}
-	if rawTags, ok := args["dietary_tags"].([]any); ok {
-		tags := make([]string, 0, len(rawTags))
-		for _, rt := range rawTags {
-			tag, ok := rt.(string)
-			if !ok {
-				return p, fmt.Errorf("propose_content_edit: dietary_tags must be strings")
-			}
-			tags = append(tags, tag)
-		}
-		p.DietaryTags = &tags
+	// ComputeContentEdit checks the tags against the menu and the dish.
+	tags, given, err := ParseTagList(args, "dietary_tags")
+	if err != nil {
+		return p, err
 	}
-
-	// Validate dietary tags against canonical set.
-	if p.DietaryTags != nil {
-		for _, tag := range *p.DietaryTags {
-			if _, ok := canonicalDietaryTags[tag]; !ok {
-				return p, fmt.Errorf("propose_content_edit: unknown dietary tag %q (allowed: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium)", tag)
-			}
-		}
+	if given {
+		p.DietaryTags = &tags
 	}
 
 	if p.Description == nil && p.DietaryTags == nil {
 		return p, fmt.Errorf("propose_content_edit: at least one of description or dietary_tags must be provided")
 	}
 	return p, nil
+}
+
+// ParseDietaryTags is ParseTagList for tags to add: they become menu IDs, and an
+// unknown tag is an error, so a requested tag is never dropped silently.
+func ParseDietaryTags(args map[string]any, key string) (tags []string, given bool, err error) {
+	raw, given, err := ParseTagList(args, key)
+	if err != nil || !given {
+		return nil, given, err
+	}
+	tags = make([]string, 0, len(raw))
+	for _, value := range raw {
+		tag, ok := CanonicalDietaryTag(value)
+		if !ok {
+			return nil, true, fmt.Errorf("propose_content_edit: unknown dietary tag %q (allowed: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium)", value)
+		}
+		tags = append(tags, tag)
+	}
+	return tags, true, nil
+}
+
+// ParseTagList reads a tag list argument: a JSON array, or the comma-separated
+// text some models send instead. given is false when the argument is absent; a
+// value of another type is an error.
+func ParseTagList(args map[string]any, key string) (tags []string, given bool, err error) {
+	switch raw := args[key].(type) {
+	case nil:
+		return nil, false, nil
+	case []string:
+		tags = append([]string{}, raw...)
+	case []any:
+		for _, rt := range raw {
+			tag, ok := rt.(string)
+			if !ok {
+				return nil, true, fmt.Errorf("propose_content_edit: %s must be strings", key)
+			}
+			tags = append(tags, tag)
+		}
+	case string:
+		tags = strings.Split(raw, ",")
+	default:
+		return nil, true, fmt.Errorf("propose_content_edit: %s must be a list of tags", key)
+	}
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if tag = strings.TrimSpace(tag); tag != "" {
+			out = append(out, tag)
+		}
+	}
+	return out, true, nil
 }
 
 // validateScope accepts "all", "category:<nonempty>", "item:<nonempty>".

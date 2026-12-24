@@ -112,6 +112,74 @@ func TestRateLimitWiring_BehaviorOnSharedRouter(t *testing.T) {
 	}
 }
 
+// Staff and guests on the venue's Wi-Fi share one public address. Guests who use
+// up their own read and write budgets, and keep polling after that, must leave
+// room for the staff's calls in the global limiter.
+func TestGlobalRateLimitLeavesRoomForStaffBehindVenueNAT(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	r.POST("/api/v1/inside/businesses/:id/bills/:bill_id/close", func(c *gin.Context) { c.Status(http.StatusOK) })
+	const venue = "203.0.113.7"
+	for i := 0; i < 2*middleware.GuestTableReadRequestsPerMinute; i++ {
+		guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T1/bill", venue)
+	}
+	for i := 0; i < middleware.GuestOrderWriteRequestsPerMinute; i++ {
+		guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/T1/order", venue)
+	}
+	for i := 0; i < 300; i++ {
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/api/v1/inside/businesses/1/bills/7/close", venue),
+			"staff request %d in a minute with busy guests was refused", i+1)
+	}
+}
+
+// Five people start a shift on the venue's Wi-Fi: each asks for a code and
+// enters it, all within seconds.
+func TestStaffSignInLimitFitsAShiftStart(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := middleware.AuthRateLimiter(middleware.StaffAuthRequestsPerMinute, middleware.StaffAuthBurst)
+	r := gin.New()
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	r.POST("/staff/request-login-code", limiter, ok)
+	r.POST("/staff/verify-login-code", limiter, ok)
+	for person := 1; person <= 5; person++ {
+		for _, path := range []string{"/staff/request-login-code", "/staff/verify-login-code"} {
+			require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, path, "203.0.113.7"), "person %d, %s", person, path)
+		}
+	}
+	limited := false
+	for i := 0; i < middleware.StaffAuthRequestsPerMinute && !limited; i++ {
+		limited = guestSweepRequest(t, r, http.MethodPost, "/staff/verify-login-code", "203.0.113.7") == http.StatusTooManyRequests
+	}
+	require.True(t, limited, "a flood of sign-in calls must still be limited")
+}
+
+// Every tablet in a venue renews its session at opening time, right after some
+// failed logins from the same address. None of them may be refused.
+func TestSessionRefreshHasItsOwnLimit(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	assert.Contains(t, string(src), `auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)`)
+	assert.Contains(t, string(src), `max(middleware.SessionRefreshRequestsPerMinute, intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10))`)
+	assert.Contains(t, string(src), `max(middleware.SessionRefreshBurst, intEnv("AUTH_RATE_LIMIT_BURST", 3))`)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	r.POST("/login", middleware.AuthRateLimiter(10, 3), ok)
+	r.POST("/refresh", middleware.AuthRateLimiter(middleware.SessionRefreshRequestsPerMinute, middleware.SessionRefreshBurst), ok)
+	const venue = "203.0.113.7"
+	for i := 0; i < 5; i++ {
+		guestSweepRequest(t, r, http.MethodPost, "/login", venue)
+	}
+	for device := 1; device <= 15; device++ {
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/refresh", venue), "device %d", device)
+	}
+	limited := false
+	for i := 0; i < middleware.SessionRefreshRequestsPerMinute && !limited; i++ {
+		limited = guestSweepRequest(t, r, http.MethodPost, "/refresh", venue) == http.StatusTooManyRequests
+	}
+	require.True(t, limited, "a flood of renewals must still be limited")
+}
+
 // TestRateLimitWiring_MainGoApplication asserts that main.go still wires
 // authLimiter and publicFormLimiter onto the sensitive public POST endpoints
 // called out in the Round 3 audit. This is a structural regression guard:
@@ -127,10 +195,10 @@ func TestRateLimitWiring_MainGoApplication(t *testing.T) {
 
 	// Sanity: the constructors we rely on must still be referenced, with
 	// production-strict defaults even though CI can override them via env.
-	require.Contains(t, body, `intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 300)`,
-		"main.go must default the global production limiter to 300 rpm")
-	require.Contains(t, body, `intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 1200)`,
-		"main.go must default the global development limiter to 1200 rpm")
+	require.Contains(t, body, `intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute)`,
+		"main.go must take the global limiter's default from middleware.GlobalRequestsPerMinute")
+	require.Contains(t, body, `intEnv("STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.StaffAuthRequestsPerMinute)`)
+	require.Contains(t, body, `intEnv("STAFF_AUTH_RATE_LIMIT_BURST", middleware.StaffAuthBurst)`)
 	require.Contains(t, body, `intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10)`,
 		"main.go must default the SIWE/CRM auth limiter to 10 rpm")
 	require.Contains(t, body, `intEnv("AUTH_RATE_LIMIT_BURST", 3)`,
@@ -179,6 +247,7 @@ func TestRateLimitWiring_MainGoApplication(t *testing.T) {
 	checks := []routeCheck{
 		{`GET("/email/unsubscribe"`, "publicFormLimiter"},
 		{`POST("/email/unsubscribe"`, "publicFormLimiter"},
+		{`DELETE("/email/unsubscribe"`, "publicFormLimiter"},
 		{`crmAuthRoutes.POST("/register"`, "authLimiter"},
 		{`crmAuthRoutes.POST("/login"`, "authLimiter"},
 		{`crmAuthRoutes.POST("/password/reset-request"`, "authLimiter"},
@@ -229,8 +298,8 @@ func TestCustomerRoutesUseTrustedOrigin(t *testing.T) {
 		"customer session routes should require trusted origins for mutations")
 	assert.Contains(t, sessionGroup, `customerSessionRoutes.GET("/session-info"`,
 		"customer session-info should remain on the trusted-origin guarded group; the middleware skips GET")
-	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/refresh", authLimiter`,
-		"customer refresh should preserve authLimiter")
+	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/refresh", sessionRefreshLimiter`,
+		"customer refresh should be rate limited apart from sign-in")
 	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/logout"`,
 		"customer logout should be registered on the guarded customer session group")
 

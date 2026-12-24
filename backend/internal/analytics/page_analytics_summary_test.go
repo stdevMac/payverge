@@ -343,6 +343,7 @@ func BenchmarkGetAnalyticsSummary(b *testing.B) {
 		mustExec(b, gormDB, `INSERT INTO page_views (session_id, page, timestamp, duration) VALUES (?, ?, ?, ?)`, sess, page, ts, 10)
 		mustExec(b, gormDB, `INSERT INTO session_summaries (session_id, first_seen, last_seen, total_page_views, total_duration, device_type, country) VALUES (?, ?, ?, ?, ?, 'desktop', 'US')`, sess, ts, ts, (i%3)+1, 30)
 		mustExec(b, gormDB, `INSERT INTO user_interactions (session_id, page, event_type, timestamp) VALUES (?, ?, 'click', ?)`, sess, page, ts)
+		mustExec(b, gormDB, `INSERT INTO user_interactions (session_id, page, event_type, event_label, event_value, timestamp) VALUES (?, ?, 'page_duration', ?, '{"duration":30}', ?)`, sess, page, page, ts)
 		if i%5 == 0 {
 			mustExec(b, gormDB, `INSERT INTO conversion_events (session_id, conversion_type, value, metadata, timestamp) VALUES (?, 'signup', 0, '', ?)`, sess, ts)
 		}

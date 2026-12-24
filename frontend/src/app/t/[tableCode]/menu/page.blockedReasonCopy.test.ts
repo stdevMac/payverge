@@ -59,7 +59,7 @@ describe("guest menu blocked-reason copy honesty (issue 822)", () => {
     // blockedReasonKind (out_of_stock outranks business_closed) — otherwise
     // the cart line says "closed" while the tile says "Out of Stock".
     const memoMatch = source.match(
-      /const quoteBlockedMessage = useMemo[\s\S]{0,1200}?\}, \[[^\]]*\]\);/,
+      /const quoteBlockedMessage = useMemo[\s\S]{0,1500}?\}, \[[^\]]*\]\);/,
     );
     expect(memoMatch).not.toBeNull();
     const memo = (memoMatch as RegExpMatchArray)[0];

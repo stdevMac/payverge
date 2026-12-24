@@ -656,7 +656,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             }
                             size="lg"
                             className={`font-medium tracking-wide transition-all duration-200 ${isItemAdded(itemKey)
-                              ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                              ? "bg-emerald-700 text-white hover:bg-emerald-800"
                               : "bg-brand text-white hover:bg-brand-dark hover:scale-110"
                               }`}
                             startContent={
@@ -941,7 +941,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                 {/* Success Animation Overlay */}
                 {isItemAnimating(itemKey) && (
                   <div className="absolute inset-0 bg-emerald-500/10 flex items-center justify-center z-10">
-                    <div className="bg-emerald-600 text-white px-3 py-1 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
+                    <div className="bg-emerald-700 text-white px-3 py-1 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
                       <Check className="w-3 h-3" />
                       <span className="text-xs font-medium">{t("menu.added")}</span>
                     </div>

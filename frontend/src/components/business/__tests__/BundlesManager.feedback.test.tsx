@@ -100,7 +100,7 @@ it("disables the Create button until name/price/items are valid (F19b)", async (
   expect(submitButton).toBeDisabled();
 });
 
-it("L3-17: paste with >2 decimals keeps magnitude (12.345 → 12.35, not 12345)", async () => {
+it("does not guess 12.345: it is neither 12.35 nor 12345", async () => {
   render(<BundlesManager businessId={1} />);
 
   const createButtons = await screen.findAllByText(
@@ -112,18 +112,13 @@ it("L3-17: paste with >2 decimals keeps magnitude (12.345 → 12.35, not 12345)"
   expect(priceInput).toHaveAttribute("type", "text");
   expect(priceInput).toHaveAttribute("inputmode", "decimal");
 
-  // DecimalInput keeps the raw string on change; clamp/round happens on blur
-  // (L3-17 design: no mid-keystroke parse that would turn 12.345 into 12345).
   fireEvent.change(priceInput, { target: { value: "12.345" } });
   expect(priceInput).toHaveValue("12.345");
   expect(priceInput).not.toHaveValue("12345");
 
   fireEvent.blur(priceInput);
-  await waitFor(() => {
-    expect(priceInput).toHaveValue("12.35");
-  });
-  expect(priceInput).not.toHaveValue("12345");
-  expect(priceInput).not.toHaveValue("1234.5");
+  expect(priceInput).toHaveValue("12.345");
+  expect(priceInput).toHaveAttribute("aria-invalid", "true");
 });
 
 it("shows an error toast and keeps the modal open when delete fails (F20b)", async () => {

@@ -91,6 +91,7 @@
     "copying": "Copiando…",
     "successTitle": "Semana anterior copiada",
     "successBody": "{count} turnos copiados — ajusta lo que necesites antes de publicar.",
+    "successBodyPublished": "{count} turnos copiados. El equipo ya puede verlos.",
     "emptyTitle": "Nada para copiar",
     "emptyBody": "La semana anterior no tiene turnos.",
     "errorTitle": "No se pudo copiar la semana anterior",

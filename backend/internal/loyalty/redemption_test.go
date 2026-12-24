@@ -707,3 +707,43 @@ func TestRedeemPointsRejectsFullyPaidBill(t *testing.T) {
 	require.NoError(t, db.First(&got, bill.ID).Error)
 	require.Zero(t, got.LoyaltyDiscountCents)
 }
+
+// A delivery fee is only in the bill's total. Points pay for the food, and
+// neither redeeming nor undoing may drop the fee.
+func TestRedeemAndUndoKeepDeliveryFee(t *testing.T) {
+	db := setupLoyaltyTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.DeliveryOrder{}))
+	const businessID, customerID uint = 1, 1
+	require.NoError(t, db.Create(&database.LoyaltyProgram{
+		BusinessID: businessID, Enabled: true, PointsPerDollar: 100, RedemptionPointsPerDollar: 100,
+	}).Error)
+	require.NoError(t, db.Create(&database.CustomerBusiness{
+		CustomerID: customerID, BusinessID: businessID, LoyaltyPoints: 5000, IsActive: true,
+	}).Error)
+	bill := &database.Bill{
+		BusinessID: businessID, TableID: 1, BillNumber: "LOYALTY-FEE", Items: "[]",
+		Status: database.BillStatusOpen, Subtotal: 2000, TotalAmount: 2700,
+	}
+	require.NoError(t, db.Create(bill).Error)
+	require.NoError(t, db.Create(&database.DeliveryOrder{
+		BusinessID: businessID, BillID: bill.ID, DeliveryNumber: "D-1", CustomerName: "Guest", CustomerPhone: "1",
+		Status: database.DeliveryStatusPending, DeliveryFee: 500, DriverTip: 200,
+	}).Error)
+	total := func() int64 {
+		var got database.Bill
+		require.NoError(t, db.First(&got, bill.ID).Error)
+		return got.TotalAmount
+	}
+
+	discount, _, _, err := RedeemPoints(db, customerID, bill.ID, businessID, 500)
+	require.NoError(t, err)
+	require.EqualValues(t, 500, discount)
+	require.EqualValues(t, 2200, total())
+	require.NoError(t, UndoRedemption(db, customerID, bill.ID, businessID))
+	require.EqualValues(t, 2700, total())
+
+	discount, _, _, err = RedeemPoints(db, customerID, bill.ID, businessID, 5000)
+	require.NoError(t, err)
+	require.EqualValues(t, 2000, discount, "points must not pay the delivery fee")
+	require.EqualValues(t, 700, total())
+}

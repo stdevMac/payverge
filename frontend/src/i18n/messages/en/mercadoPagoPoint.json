@@ -24,7 +24,9 @@
     "completed": "Payment completed on the terminal.",
     "cancelled": "Charge was cancelled or failed.",
     "expired": "The charge expired on the terminal.",
-    "failed": "Charge failed on the terminal."
+    "failed": "Charge failed on the terminal.",
+    "refunded": "The bill could not take this payment, so the money was sent back to the customer.",
+    "recording": "Paid. Adding the payment to the bill…"
   },
   "toasts": {
     "charged": "Charge sent to the terminal",
@@ -35,9 +37,17 @@
   },
   "errors": {
     "selectTerminal": "Select a terminal to continue.",
-    "amountInvalid": "Enter a valid amount greater than zero.",
+    "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
     "amountTooHigh": "Amount exceeds the remaining balance.",
     "terminalBusy": "That terminal is busy with another order. Try another terminal or cancel the open charge.",
-    "pendingConflict": "A Mercado Pago charge is already pending for this bill."
+    "pendingConflict": "A Mercado Pago charge is already pending for this bill.",
+    "reconnect": "Payverge cannot reach this Mercado Pago account. Ask the owner to reconnect it in Payments & apps.",
+    "permissionsMissing": "The Mercado Pago connection is missing store permissions. Ask the owner to reconnect it in Payments & apps.",
+    "rejected": "Mercado Pago refused this charge. Check the Mercado Pago account and try again.",
+    "chargeInProgress": "Another charge for this bill is being sent. Wait a few seconds and try again.",
+    "amountTooSmall": "The amount is too small to charge in this currency.",
+    "balanceChanged": "The bill's balance changed. Check the amount and try again.",
+    "currencyMismatch": "This Mercado Pago account charges in another currency than your business. Ask the owner to check the currency in Settings.",
+    "storeAddress": "Mercado Pago did not accept the business address. Ask the owner to check the street, city and state in Settings. Mercado Pago takes only the city names on its own list, and the city of Buenos Aires may not be on it. If the address is already right, the owner can enter the ID of an existing Mercado Pago register in Payments & apps."
   }
 }

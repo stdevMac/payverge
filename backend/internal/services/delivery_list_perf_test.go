@@ -426,10 +426,10 @@ func TestGetBusinessDeliveries_HydratesCentsNotDollars(t *testing.T) {
 	}
 }
 
-// 896-B: currency follows display_currency → default_currency → USD, the same
+// 896-B: currency follows default_currency → display_currency → USD, the same
 // precedence bills and orders use. businesses.default_currency has no DB
 // default, so the USD floor is what keeps the chip from rendering blank.
-func TestGetBusinessDeliveries_CurrencyPrefersDisplayThenDefaultThenUSD(t *testing.T) {
+func TestGetBusinessDeliveries_CurrencyPrefersDefaultThenDisplayThenUSD(t *testing.T) {
 	db := setupDeliveryPerfTestDB(t, nil)
 	businessID := seedDeliveryListData(t, db, 2)
 	svc := NewDeliveryService(db, nil)
@@ -452,16 +452,16 @@ func TestGetBusinessDeliveries_CurrencyPrefersDisplayThenDefaultThenUSD(t *testi
 	}
 
 	require.NoError(t, db.Model(&database.Business{}).Where("id = ?", businessID).
-		Update("default_currency", "ARS").Error)
+		Update("display_currency", "BRL").Error)
 	for _, currency := range currencies() {
-		require.Equal(t, "ARS", currency, "default_currency is the fallback")
+		require.Equal(t, "BRL", currency, "display_currency is the fallback")
 	}
 
 	require.NoError(t, db.Model(&database.Business{}).Where("id = ?", businessID).
-		Update("display_currency", "BRL").Error)
+		Update("default_currency", "ARS").Error)
 	for _, currency := range currencies() {
-		require.Equal(t, "BRL", currency,
-			"display_currency must win, or dispatch disagrees with every other screen")
+		require.Equal(t, "ARS", currency,
+			"the totals are stored in default_currency, so it must win")
 	}
 }
 
@@ -487,7 +487,7 @@ func TestGetDeliveryOrder_MoneyProjectionMatchesList(t *testing.T) {
 	require.NotNil(t, detail.DispatchTotalCents)
 	require.NotNil(t, listed.DispatchTotalCents)
 	require.Equal(t, *listed.DispatchTotalCents, *detail.DispatchTotalCents)
-	require.Equal(t, "BRL", detail.DispatchCurrency)
+	require.Equal(t, "ARS", detail.DispatchCurrency)
 	require.Equal(t, listed.DispatchCurrency, detail.DispatchCurrency)
 }
 
@@ -579,6 +579,28 @@ func BenchmarkGetAvailableDriversSQLite(b *testing.B) {
 		}
 		if len(rows) != len(drivers) {
 			b.Fatalf("expected %d drivers, got %d", len(drivers), len(rows))
+		}
+	}
+}
+
+// BenchmarkGetBusinessDeliveriesSinceUntilSQLite is the History tab and the
+// board's poll of finished orders.
+func BenchmarkGetBusinessDeliveriesSinceUntilSQLite(b *testing.B) {
+	db := setupDeliveryPerfTestDB(b, logger.Default.LogMode(logger.Silent))
+	businessID := seedDeliveryListData(b, db, 500)
+	service := NewDeliveryService(db, nil)
+	since, until := time.Now().Add(-48*time.Hour), time.Now().Add(time.Hour)
+	params := DeliveryListParams{Limit: 100, Since: &since, Until: &until}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		result, err := service.GetBusinessDeliveries(businessID, params)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(result.Deliveries) != 100 {
+			b.Fatalf("expected 100 deliveries, got %d", len(result.Deliveries))
 		}
 	}
 }

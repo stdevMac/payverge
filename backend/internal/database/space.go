@@ -240,10 +240,11 @@ func SoftDeleteRestaurantSpace(businessID, spaceID uint) error {
 	return nil
 }
 
-// DuplicateRestaurantSpace clones space metadata + draft/published layout JSON
-// into a new draft space for the same business. Relational elements/regions are
+// DuplicateRestaurantSpace clones space metadata into a new draft space for the
+// same business. rewriteLayout turns the source draft (or its published layout
+// when there is no draft) into the layout of the copy. Relational elements/regions are
 // not cloned here — callers in the domain service handle that when needed.
-func DuplicateRestaurantSpace(businessID, spaceID uint, newName string) (*RestaurantSpace, error) {
+func DuplicateRestaurantSpace(businessID, spaceID uint, newName string, rewriteLayout func(JSONRawMessage) (JSONRawMessage, error)) (*RestaurantSpace, error) {
 	src, err := GetRestaurantSpaceByID(businessID, spaceID)
 	if err != nil {
 		return nil, err
@@ -269,6 +270,9 @@ func DuplicateRestaurantSpace(businessID, spaceID uint, newName string) (*Restau
 	}
 	if len(clone.DraftLayoutJSON) == 0 && len(src.PublishedLayoutJSON) > 0 {
 		clone.DraftLayoutJSON = append(JSONRawMessage(nil), src.PublishedLayoutJSON...)
+	}
+	if clone.DraftLayoutJSON, err = rewriteLayout(clone.DraftLayoutJSON); err != nil {
+		return nil, err
 	}
 	if err := CreateRestaurantSpace(clone); err != nil {
 		return nil, err
@@ -318,6 +322,17 @@ func ListTablesBySpace(businessID, spaceID uint) ([]Table, error) {
 	return tables, nil
 }
 
+// ListActiveTablesBySpace is ListTablesBySpace without deleted tables. The
+// archive check needs those too, because one can still have an open bill.
+func ListActiveTablesBySpace(businessID, spaceID uint) ([]Table, error) {
+	tables := []Table{}
+	if err := db.Where("business_id = ? AND space_id = ? AND is_active = ?", businessID, spaceID, true).
+		Order("id ASC").Find(&tables).Error; err != nil {
+		return nil, fmt.Errorf("list active tables by space: %w", err)
+	}
+	return tables, nil
+}
+
 // ListUnassignedTables returns active tables with no space_id for a business.
 func ListUnassignedTables(businessID uint) ([]Table, error) {
 	var tables []Table
@@ -331,6 +346,7 @@ func ListUnassignedTables(businessID uint) ([]Table, error) {
 // TableLayoutPlacement is the relational projection of a published layout table.
 type TableLayoutPlacement struct {
 	TableID          uint
+	Name             string
 	RegionID         *uint
 	PosXMm           *int
 	PosYMm           *int

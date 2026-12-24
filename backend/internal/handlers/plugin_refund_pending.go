@@ -148,13 +148,14 @@ func holdNoticeDuringRefund(c *gin.Context, pluginName string, payment *database
 // noticeChangesPayment reports whether a notice moves money that is not booked
 // yet. A replayed total proves nothing about the refund in progress.
 func noticeChangesPayment(payment *database.Payment, response *plugins.WebhookResponse) bool {
+	newRefund := response.RefundedCumulativeCents != nil && *response.RefundedCumulativeCents > payment.ProviderRefundedCents
 	switch {
 	case response.DisputedCents != nil:
-		return *response.DisputedCents != payment.ProviderDisputedCents
+		return newRefund || *response.DisputedCents != payment.ProviderDisputedCents
 	case response.Status == "dispute_reinstated":
 		return false // carries no amount, so it is never booked
 	case response.RefundedCumulativeCents != nil:
-		return *response.RefundedCumulativeCents > payment.ProviderRefundedCents
+		return newRefund
 	default:
 		return true
 	}

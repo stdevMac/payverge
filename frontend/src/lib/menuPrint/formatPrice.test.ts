@@ -337,4 +337,10 @@ describe("formatMenuPrice", () => {
       }
     });
   });
+
+  it("prints a plain number when the currency is not a code", () => {
+    expect(
+      formatMenuPrice(12.5, "$", priceSpec({ symbol: "locale" }), "en"),
+    ).toBe("12.50");
+  });
 });

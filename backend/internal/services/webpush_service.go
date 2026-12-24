@@ -5,10 +5,13 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"gorm.io/gorm"
 )
 
@@ -26,8 +29,14 @@ type WebPushService struct {
 }
 
 // NewWebPushService creates a WebPushService. If vapidPub or vapidPriv are
-// empty, every send is a no-op (web push not configured).
+// empty, every send is a no-op (web push not configured). vapidSubj is an email
+// address, with or without the documented "mailto:", or an https: URL.
 func NewWebPushService(db *gorm.DB, vapidPub, vapidPriv, vapidSubj string) *WebPushService {
+	// webpush-go adds "mailto:" itself to anything but an https: URL.
+	vapidSubj = strings.TrimSpace(vapidSubj)
+	if len(vapidSubj) >= len("mailto:") && strings.EqualFold(vapidSubj[:len("mailto:")], "mailto:") {
+		vapidSubj = strings.TrimSpace(vapidSubj[len("mailto:"):])
+	}
 	return &WebPushService{
 		db: db, vapidPub: vapidPub, vapidPriv: vapidPriv, vapidSubj: vapidSubj,
 		httpClient:       newPushHTTPClient(),
@@ -36,12 +45,42 @@ func NewWebPushService(db *gorm.DB, vapidPub, vapidPriv, vapidSubj string) *WebP
 }
 
 // StaffPush is one localized push addressed to a staff member. UserID is the
-// account behind the staff row (0 = none).
+// account behind the staff row (0 = none). Key and ShiftStartsAt decide how long
+// the push service keeps it for an unreachable phone (see pushDelivery).
 type StaffPush struct {
 	StaffID uint
 	UserID  uint
 	Title   string
 	Body    string
+	Key     PushKey
+	// ShiftStartsAt is set on shift reminders only.
+	ShiftStartsAt time.Time
+}
+
+const (
+	// pushTTLLive is for pushes that mislead when they arrive late.
+	pushTTLLive = time.Minute
+	// pushTTLNotice outlasts a night in flight mode or without signal.
+	pushTTLNotice = 24 * time.Hour
+)
+
+// pushDelivery returns how long the push service should keep a push for a phone
+// it cannot reach, and whether to wake the phone for it.
+func pushDelivery(key PushKey, shiftStartsAt, now time.Time) (time.Duration, webpush.Urgency) {
+	switch key {
+	case PushKeyNewOrder, PushKeyNewDeliveryOrder:
+		return pushTTLLive, webpush.UrgencyHigh
+	case PushKeyShiftReminder:
+		// A reminder is useless once the shift has started.
+		if left := shiftStartsAt.Sub(now); left > pushTTLLive {
+			return min(left, pushTTLNotice), webpush.UrgencyHigh
+		}
+		return pushTTLLive, webpush.UrgencyHigh
+	case PushKeyNewReservation, PushKeyClaimStolen:
+		return pushTTLNotice, webpush.UrgencyHigh
+	default:
+		return pushTTLNotice, webpush.UrgencyNormal
+	}
 }
 
 // SendStaffPushes delivers each push to the devices the staff member enabled in
@@ -88,7 +127,7 @@ func (s *WebPushService) SendStaffPushes(businessID uint, pushes []StaffPush, ur
 			seen[sub.Endpoint] = struct{}{}
 			targets = append(targets, sub)
 		}
-		if err := s.deliverToSubscriptions(targets, p.Title, p.Body, url); err != nil {
+		if err := s.deliverToSubscriptions(targets, p.Title, p.Body, url, p.Key, p.ShiftStartsAt); err != nil {
 			return err
 		}
 	}
@@ -124,7 +163,7 @@ func (s *WebPushService) SendLocalizedPushToBusiness(businessID uint, key PushKe
 		return err
 	}
 
-	return s.deliverToSubscriptions(subs, title, body, url)
+	return s.deliverToSubscriptions(subs, title, body, url, key, time.Time{})
 }
 
 // loadActiveBusinessPushSubscriptions returns push rows for a business whose
@@ -152,8 +191,8 @@ func (s *WebPushService) loadActiveBusinessPushSubscriptions(businessID uint) ([
 	return subs, err
 }
 
-func (s *WebPushService) deliverToSubscriptions(subs []database.PushSubscription, title, body, url string) error {
-
+func (s *WebPushService) deliverToSubscriptions(subs []database.PushSubscription, title, body, url string, key PushKey, shiftStartsAt time.Time) error {
+	ttl, urgency := pushDelivery(key, shiftStartsAt, time.Now())
 	payload, _ := json.Marshal(map[string]string{
 		"title": title,
 		"body":  body,
@@ -186,10 +225,11 @@ func (s *WebPushService) deliverToSubscriptions(subs []database.PushSubscription
 			Subscriber:      s.vapidSubj,
 			VAPIDPublicKey:  s.vapidPub,
 			VAPIDPrivateKey: s.vapidPriv,
-			TTL:             60,
+			TTL:             int(ttl.Seconds()),
+			Urgency:         urgency,
 		})
 		if err != nil {
-			log.Printf("[WebPush] send error for endpoint %s: %v", endpointHost(sub.Endpoint), err)
+			log.Printf("[WebPush] send error for endpoint %s: %v", endpointHost(sub.Endpoint), httpclientx.RedactURLError(err))
 			continue
 		}
 		resp.Body.Close()

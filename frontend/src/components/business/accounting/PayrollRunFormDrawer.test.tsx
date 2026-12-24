@@ -267,6 +267,18 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
   });
 
+  it("does not prefill someone who left, but still offers them for a last pay", async () => {
+    getBusinessStaffMock.mockResolvedValue({
+      staff: [STAFF[0], { ...STAFF[1], is_active: false }],
+      pending_invitations: [],
+    });
+    renderDrawer();
+    await goToStep2();
+    await screen.findByDisplayValue("Dana Ruiz");
+    expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(1);
+    expect(screen.getByRole("option", { name: "Sam Lee" })).toBeInTheDocument();
+  });
+
   it("refreshes untouched defaults when a same-size roster changes", async () => {
     const { client } = renderDrawer();
     await goToStep2();
@@ -329,6 +341,30 @@ describe("PayrollRunFormDrawer", () => {
 
     // Net cell shows 105 (not currency-formatted necessarily — raw live number is fine)
     expect(screen.getByTestId("payroll-line-net-0")).toHaveTextContent("105");
+  });
+
+  it("stops on a pay it cannot read instead of leaving that person out", async () => {
+    renderDrawer({ lastPeriodEnd: "2026-01-12" });
+    await goToStep2();
+    await waitFor(() => {
+      expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+    });
+    const [first, second] = screen.getAllByLabelText("payrollForm.gross");
+    fireEvent.change(first, { target: { value: "500" } });
+    fireEvent.change(second, { target: { value: "1.500" } });
+    const next = within(screen.getByTestId("payroll-form-footer")).getByRole(
+      "button",
+      { name: "payrollForm.next" },
+    );
+    fireEvent.click(next);
+    expect(
+      screen.getAllByText("payrollForm.errors.amountInvalid").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("payrollForm.totals")).toBeNull();
+
+    fireEvent.change(second, { target: { value: "1500,50" } });
+    fireEvent.click(next);
+    expect(await screen.findByText("payrollForm.totals")).toBeInTheDocument();
   });
 
   it("Create draft posts only lines with gross > 0", async () => {
@@ -435,7 +471,58 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
   });
 
-  it("surfaces mutation errors inline with role=alert", async () => {
+  it.each(["payrollForm.bonus", "payrollForm.deduction"])(
+    "asks for the gross of someone who only has %s instead of leaving them out",
+    async (field) => {
+      renderDrawer();
+      await goToStep2();
+      await waitFor(() => {
+        expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+      });
+      await fillFirstLineGross("500");
+      fireEvent.change(screen.getAllByLabelText(field)[1], {
+        target: { value: "200" },
+      });
+      fireEvent.click(
+        within(screen.getByTestId("payroll-form-footer")).getByRole("button", {
+          name: "payrollForm.next",
+        }),
+      );
+      expect(
+        screen.getByText("Sam Lee: payrollForm.errors.grossRequired"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["an unknown failure", new Error("server says no"), "errors.savePayroll"],
+    [
+      "dates another run covers",
+      Object.assign(new Error("overlap"), {
+        status: 409,
+        response: {
+          status: 409,
+          data: {
+            error: "a payroll run already exists for an overlapping period",
+            code: "payroll_period_overlap",
+          },
+        },
+      }),
+      "payrollForm.errors.periodOverlap",
+    ],
+    [
+      "a switched-off server",
+      Object.assign(new Error("off"), {
+        status: 503,
+        response: {
+          status: 503,
+          data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+        },
+      }),
+      "Changes are switched off on this server.",
+    ],
+  ])("translates %s inline with role=alert", async (_name, error, expected) => {
     renderDrawer({ lastPeriodEnd: "2026-01-12" });
     await goToStep2();
     await waitFor(() => {
@@ -451,7 +538,7 @@ describe("PayrollRunFormDrawer", () => {
     await screen.findByText("payrollForm.totals");
 
     mockCreateMutate.mockImplementation((_payload, opts) => {
-      opts?.onError?.(new Error("server says no"));
+      opts?.onError?.(error);
     });
 
     fireEvent.click(
@@ -462,7 +549,7 @@ describe("PayrollRunFormDrawer", () => {
 
     await waitFor(() => {
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("server says no");
+      expect(alert).toHaveTextContent(expected);
     });
   });
 

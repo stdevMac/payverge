@@ -152,6 +152,9 @@ account already uses the same email or wallet. If several deleted accounts
 match, it lists their ids; run it again with `--user-id`. After the 30 days the
 data is gone and the account cannot be restored.
 
+The last active admin cannot delete their own account. Run `admin create` for
+someone else first.
+
 ## 3. Command reference
 
 ```text
@@ -251,7 +254,11 @@ The batch history and audit trail are listed at
 | `ADMIN_DEMO_AUTOMATION_ENABLED` | unset (off) | Hosted-demo behaviour: keep a demo for **every** admin and run the periodic demo-activity job. Leave it unset on a self-hosted install. `true` turns it on, and `false` also stops the activity job that `DEMO_DATA=true` would otherwise run. |
 
 On a default install neither variable is set. No demo jobs run, and nothing
-needs object storage.
+needs object storage. Opening Demo Center in the admin area shows what exists;
+it creates demo restaurants only when you press **Create demo restaurants**.
+They are public: they get their own pages and appear on the home page and in the
+sitemap next to your restaurants. Set `PRIMARY_VENUE` to keep your own venue at
+`/`.
 
 You can do the same thing on demand:
 
@@ -300,6 +307,12 @@ curl -X POST "$PUBLIC_URL/api/v1/inside/businesses/1/cash-register/sessions" \
 curl "$PUBLIC_URL/api/v1/inside/businesses/1/cash-register/current" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+To record cash put in or taken out, `POST .../sessions/{sessionId}/movements`
+with `movement_type` (`cash_in` or `cash_out`), `amount`, `reason` and an
+`idempotency_key` of up to 64 characters. Use a new key for each movement and the
+same key when you repeat a request: the answer is then the movement already
+recorded. The same key with other content gets `409 IDEMPOTENCY_KEY_REUSED`.
 
 Close the session at the end of the shift with
 `POST /api/v1/inside/businesses/{id}/cash-register/sessions/{sessionId}/close`.

@@ -221,6 +221,41 @@ func TestIssueCryptoQuote_RejectsFailedDeliveryOrder(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 }
 
+// A table's check goes on without a delivery that was called off.
+func TestIssueCryptoQuote_AllowsTableCheckWithCancelledDelivery(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "quote-del-table", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 50)
+	require.NoError(t, database.GetDB().Model(bill).Update("table_id", 7).Error)
+	createRegressionDeliveryOrder(t, business.ID, bill.ID, database.DeliveryStatusCancelled, nil)
+
+	w := performPaymentRegressionRequest(t, newCryptoQuoteRegressionRouter(t), http.MethodPost,
+		fmt.Sprintf("/guest/bill/%s/crypto-quote", bill.PublicToken),
+		map[string]any{"amount_paid": 50.0, "tip_amount": 0.0})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// The payment window belongs to the delivery, not to the table that pays with it.
+func TestIssueCryptoQuote_AllowsTableCheckWithLapsedDeliveryWindow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "quote-del-table-lapsed", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 50)
+	require.NoError(t, database.GetDB().Model(bill).Update("table_id", 7).Error)
+	lapsed := time.Now().Add(-time.Minute)
+	createRegressionDeliveryOrder(t, business.ID, bill.ID, database.DeliveryStatusConfirmed, &lapsed)
+
+	w := performPaymentRegressionRequest(t, newCryptoQuoteRegressionRouter(t), http.MethodPost,
+		fmt.Sprintf("/guest/bill/%s/crypto-quote", bill.PublicToken),
+		map[string]any{"amount_paid": 20.0, "tip_amount": 0.0})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
 func TestIssueCryptoQuote_RejectsExpiredDeliveryPaymentWindow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
@@ -537,4 +572,70 @@ func TestIssueCryptoQuote_AllowsExactRemainingPlusTip(t *testing.T) {
 	claims, err := parseCryptoQuote(resp.QuoteToken, []byte("quote-test-secret"), time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, int64(1250), claims.LocalCents)
+}
+
+// Amounts are in the venue's currency: a dinner is over a million rupiah and a
+// normal tip over 100,000 pesos. Only a tip out of proportion is refused.
+func TestCryptoQuoteAndPayment_HighDenominationAmounts(t *testing.T) {
+	cases := []struct {
+		name               string
+		bill, amount, tip  float64
+		wantCode           int
+		wantLocalUnitCents int64
+	}{
+		{"bill over a million", 1_200_000, 1_200_000, 0, http.StatusOK, 120_000_000},
+		{"tip over 100,000", 1_200_000, 1_200_000, 120_000, http.StatusOK, 132_000_000},
+		{"tip over 100,000 on a smaller bill", 90_000, 90_000, 110_000, http.StatusOK, 20_000_000},
+		{"tip still capped on a small bill", 20, 20, 100_001, http.StatusBadRequest, 0},
+		{"more than the bill owes", 1_200_000, 1_200_001, 0, http.StatusConflict, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+			setupPaymentRegressionDB(t)
+			business := createPaymentRegressionBusiness(t, "quote-high-denomination", nil, "")
+			// USD keeps the conversion at 1:1, so this also covers the largest
+			// micro-unit amounts.
+			require.NoError(t, database.GetDB().Model(&database.Business{}).
+				Where("id = ?", business.ID).
+				Update("default_currency", "USD").Error)
+			bill := createPaymentRegressionBill(t, business.ID, tc.bill)
+
+			router := newCryptoQuoteRegressionRouter(t)
+			w := performPaymentRegressionRequest(t, router, http.MethodPost,
+				fmt.Sprintf("/guest/bill/%s/crypto-quote", bill.PublicToken),
+				map[string]any{"amount_paid": tc.amount, "tip_amount": tc.tip})
+			require.Equal(t, tc.wantCode, w.Code, w.Body.String())
+			if tc.wantCode != http.StatusOK {
+				return
+			}
+			var resp cryptoQuoteResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			claims, err := parseCryptoQuote(resp.QuoteToken, []byte("quote-test-secret"), time.Now())
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLocalUnitCents, claims.LocalCents)
+
+			// The payment must accept what the quote accepted.
+			router.POST("/guest/bill/:bill_token/crypto-payment",
+				NewPaymentHandler(database.GetDBWrapper(), nil, &mockGuestPaymentVerifier{}, nil).ProcessCryptoPayment)
+			paid := performPaymentRegressionRequest(t, router, http.MethodPost,
+				fmt.Sprintf("/guest/bill/%s/crypto-payment", bill.PublicToken),
+				map[string]any{
+					"transaction_hash": testEVMTxHash("tx-high-denomination"),
+					"amount_paid":      tc.amount,
+					"tip_amount":       tc.tip,
+					"payment_method":   "USDC",
+					"quote_token":      resp.QuoteToken,
+				})
+			require.Equal(t, http.StatusOK, paid.Code, paid.Body.String())
+		})
+	}
+}
+
+// The largest amount the request accepts must not overflow micro-units.
+func TestCryptoRequestCapsFitMicrounits(t *testing.T) {
+	largest := dollarsToCents(100_000_000_000)
+	assert.Positive(t, centsToMicrounits(largest+largest))
+	assert.Equal(t, largest+largest, centsToMicrounits(largest+largest)/10_000)
 }

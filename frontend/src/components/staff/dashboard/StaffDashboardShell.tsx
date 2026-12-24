@@ -10,6 +10,7 @@ import React, {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Spinner } from "@nextui-org/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { readSessionHint } from "@/components/auth/AuthGate";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import {
   useSimpleLocale,
@@ -20,6 +21,7 @@ import {
   redirectToStaffLogin,
   type StaffData,
 } from "@/utils/staffAuth";
+import { PUSH_DISMISSED_KEY } from "@/utils/releasePushSubscription";
 import { coverageApi, type CancelKind } from "@/api/coverage";
 import { engagementBadgesApi } from "@/api/engagementBadges";
 import { positionsApi, type Position } from "@/api/positions";
@@ -49,11 +51,13 @@ import HoursHistory from "./HoursHistory";
 import { usePushSubscription } from "@/hooks/usePushSubscription";
 import { usePwaInstall } from "@/providers/PwaInstallProvider";
 import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
+import { useVenueTimeZone } from "@/hooks/useVenueTimeZone";
 
 export default function StaffDashboardShell() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { isInitialized, isLoading, isStaffUser, staffData } = useAuth();
+  const { isInitialized, isLoading, isStaffUser, sessionInfoError, staffData } =
+    useAuth();
   const { locale } = useSimpleLocale();
   const pwaInstall = usePwaInstall();
   const [installPending, setInstallPending] = useState(false);
@@ -78,6 +82,10 @@ export default function StaffDashboardShell() {
     setMoreSection(section);
     setTab("more");
   }, []);
+  // Each tab and section starts at its top, not where the last one was scrolled.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, moreSection]);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -102,10 +110,12 @@ export default function StaffDashboardShell() {
       if (mountedRef.current) setInstallPending(false);
     }
   }, [pwaInstall]);
-  const [pushDismissed, setPushDismissed] = useState(() => {
-    if (typeof localStorage === "undefined") return false;
-    return localStorage.getItem("staff_push_dismissed") === "1";
-  });
+  // Per person: on a shared device one "not now" does not speak for the others.
+  const [pushDismissedBy, setPushDismissedBy] = useState(() =>
+    typeof localStorage === "undefined"
+      ? null
+      : localStorage.getItem(PUSH_DISMISSED_KEY),
+  );
   const {
     isSupported: pushSupported,
     isSubscribed: pushSubscribed,
@@ -260,11 +270,13 @@ export default function StaffDashboardShell() {
   );
 
   // Auth guard: once auth has resolved, a non-staff visitor is bounced to login.
+  // While an unclear session check is being retried, wait on this page.
   useEffect(() => {
+    if (sessionInfoError && readSessionHint()) return;
     if (isInitialized && !isLoading && !isStaffUser) {
       router.replace("/staff/login");
     }
-  }, [isInitialized, isLoading, isStaffUser, router]);
+  }, [isInitialized, isLoading, isStaffUser, sessionInfoError, router]);
 
   const roleName = useMemo(() => {
     if (!staffData) return "";
@@ -308,7 +320,7 @@ export default function StaffDashboardShell() {
   );
 
   return (
-    <div className="mx-auto min-h-screen max-w-md px-4 pb-24 pt-4 md:max-w-2xl md:pb-8">
+    <div className="mx-auto min-h-screen max-w-md px-4 pb-24 pt-20 md:max-w-2xl md:pb-8">
       <DashboardPwaRecorder
         ready={Boolean(isInitialized && !isLoading && isStaffUser && staffData)}
       />
@@ -339,7 +351,8 @@ export default function StaffDashboardShell() {
         />
       </header>
 
-      {pushSupported && !pushSubscribed && !pushDismissed ? (
+      {pushSupported && !pushSubscribed &&
+      pushDismissedBy !== String(staffData.id) ? (
         <div className="mb-4 rounded-2xl border border-brand-200 bg-brand-50 p-4">
           <p className="mb-2 text-sm text-brand-900">{tn("push.prompt")}</p>
           <div className="flex gap-2">
@@ -354,8 +367,9 @@ export default function StaffDashboardShell() {
             <button
               type="button"
               onClick={() => {
-                localStorage.setItem("staff_push_dismissed", "1");
-                setPushDismissed(true);
+                const by = String(staffData.id);
+                localStorage.setItem(PUSH_DISMISSED_KEY, by);
+                setPushDismissedBy(by);
               }}
               className="rounded-full px-4 py-1.5 text-sm text-gray-600 transition hover:text-gray-900"
             >
@@ -387,6 +401,7 @@ export default function StaffDashboardShell() {
               openShiftsTitle: tt("openShiftsTitle"),
               claim: tt("claim"),
               claiming: tt("claiming"),
+              claimPending: tcv("status.pendingApproval"),
               claimSuccess: tt("claimSuccess"),
               seeAllOpen: tt("seeAllOpen"),
               pendingTitle: tt("pendingTitle"),
@@ -615,6 +630,7 @@ export default function StaffDashboardShell() {
                   rowSwap: tcv("row.swap"),
                   rowGiveup: tcv("row.giveup"),
                   rowClaim: tcv("row.claim"),
+                  rowCovering: tcv("row.covering"),
                   statusPending: tcv("status.pending"),
                   statusAccepted: tcv("status.accepted"),
                   statusPendingApproval: tcv("status.pendingApproval"),
@@ -705,6 +721,7 @@ export default function StaffDashboardShell() {
                   hoursUnit: th("hoursUnit"),
                   statusPending: th("statusPending"),
                   statusApproved: th("statusApproved"),
+                  statusRejected: th("statusRejected"),
                 }}
               />
             )}
@@ -759,6 +776,7 @@ function CoverageSection({
   const businessId = String(staff.business_id);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const timeZone = useVenueTimeZone(businessId);
 
   const openKey = queryKeys.coverage.open(businessId);
   const mineKey = queryKeys.coverage.mine(businessId, staff.id);
@@ -849,10 +867,11 @@ function CoverageSection({
         weekday: "short",
         hour: "numeric",
         minute: "2-digit",
+        timeZone,
       });
       return `${fmt.format(new Date(startsAt))} – ${fmt.format(new Date(endsAt))}`;
     },
-    [locale],
+    [locale, timeZone],
   );
 
   // A failed refresh keeps showing the lists already on screen.
@@ -864,6 +883,7 @@ function CoverageSection({
     <CoverageBoard
       open={openQuery.data ?? null}
       mine={mineQuery.data ?? null}
+      currentStaffId={staff.id}
       loading={openQuery.isLoading || mineQuery.isLoading}
       error={failedQueries.length > 0}
       retrying={failedQueries.some((query) => query.isFetching)}

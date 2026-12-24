@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 	"gorm.io/gorm"
 )
@@ -242,12 +243,19 @@ func (h *AdminBusinessHandler) ReactivateBusiness(c *gin.Context) {
 	h.setBusinessActive(c, business, adminUserID, req.Reason, true)
 }
 
+// forgetPublicBusiness drops the cached public views of a business, so guests
+// see an admin lock (or its end) right away.
+func forgetPublicBusiness(business *database.Business) {
+	services.InvalidateBusinessCustomURL(business.CustomURL)
+	services.InvalidatePublicGuestBusiness(business.ID)
+}
+
 // setBusinessActive is the admin suspend/reactivate: the admin lock is
 // is_active (closed_at is the separate, permanent closure).
 func (h *AdminBusinessHandler) setBusinessActive(c *gin.Context, business *database.Business, adminUserID uint, reason string, active bool) {
-	action, verb, already := "suspend_business", "suspend", "Business is already suspended"
+	action, verb, already := database.AdminActionSuspendBusiness, "suspend", "Business is already suspended"
 	if active {
-		action, verb, already = "reactivate_business", "reactivate", "Business is already active"
+		action, verb, already = database.AdminActionReactivateBusiness, "reactivate", "Business is already active"
 	}
 	result := h.DB.Model(&database.Business{}).
 		Where("id = ? AND is_active = ?", business.ID, !active).
@@ -260,6 +268,8 @@ func (h *AdminBusinessHandler) setBusinessActive(c *gin.Context, business *datab
 		server.RespondWithError(c, http.StatusConflict, "", already)
 		return
 	}
+
+	forgetPublicBusiness(business)
 
 	targetUserID := uint(0)
 	if business.UserID != nil {

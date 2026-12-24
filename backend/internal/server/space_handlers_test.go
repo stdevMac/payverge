@@ -962,8 +962,9 @@ func TestMaterializeCandidates_NeverReusesSameDisplayName(t *testing.T) {
 	PublishSpaceLayout(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	after, err := database.ListTablesBySpace(biz.ID, space.ID)
-	require.NoError(t, err)
+	// The plan has neither old Dup, so both leave the space, but they still exist.
+	var after []database.Table
+	require.NoError(t, database.GetDB().Where("business_id = ?", biz.ID).Find(&after).Error)
 	require.Len(t, after, 3, "candidate must create a new table, not reuse either Dup")
 	newCount := 0
 	for _, trow := range after {

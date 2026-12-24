@@ -5,7 +5,7 @@ import { reportMissingTranslation } from "@/i18n/missingTranslationReporter";
 const OPERATOR_ALLERGEN_NAME_PREFIX =
   "businessDashboard.dashboard.menuBuilder.items";
 
-const FALLBACK_LABEL: Record<string, string> = {
+export const ALLERGEN_FALLBACK_LABELS: Record<string, string> = {
   celery: "Celery",
   crustaceans: "Crustaceans",
   dairy: "Dairy",
@@ -68,5 +68,5 @@ export function allergenDisplayName(
   if (label && label !== key && compact(label) !== compact(id)) {
     return label;
   }
-  return FALLBACK_LABEL[id] ?? humanizeUnknownAllergen(token, locale);
+  return ALLERGEN_FALLBACK_LABELS[id] ?? humanizeUnknownAllergen(token, locale);
 }

@@ -8,6 +8,10 @@ import DeliveryPayPage from "./page";
 import toast from "react-hot-toast";
 import { guestDeliveryApi } from "@/api/delivery";
 import type { PublicDeliveryTrackingDto } from "@/api/delivery";
+import {
+  clearCryptoInflight,
+  writeCryptoInflight,
+} from "@/lib/cryptoPaymentResume";
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -81,6 +85,8 @@ jest.mock("@nextui-org/react", () => ({
   ),
 }));
 
+let mockReportBusy: ((busy: boolean) => void) | undefined;
+
 // Stub PaymentSection — we only verify it's mounted with the correct props.
 jest.mock("@/components/guest/PaymentSection", () => ({
   __esModule: true,
@@ -90,16 +96,25 @@ jest.mock("@/components/guest/PaymentSection", () => ({
     businessId: number;
     billToken: string;
     hideTip?: boolean;
-  }) => (
-    <div
-      data-testid="payment-section-stub"
-      data-bill-id={props.billId}
-      data-amount={props.amount}
-      data-business-id={props.businessId}
-      data-bill-number={props.billToken}
-      data-hide-tip={String(!!props.hideTip)}
-    />
-  ),
+    onPaymentBusyChange?: (busy: boolean) => void;
+  }) => {
+    mockReportBusy = props.onPaymentBusyChange;
+    const { onPaymentBusyChange } = props;
+    // Like the real component: "not busy" is reported on mount.
+    jest
+      .requireActual<typeof import("react")>("react")
+      .useEffect(() => onPaymentBusyChange?.(false), [onPaymentBusyChange]);
+    return (
+      <div
+        data-testid="payment-section-stub"
+        data-bill-id={props.billId}
+        data-amount={props.amount}
+        data-business-id={props.businessId}
+        data-bill-number={props.billToken}
+        data-hide-tip={String(!!props.hideTip)}
+      />
+    );
+  },
 }));
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -397,6 +412,55 @@ describe("live payment-window gate", () => {
     expect(
       screen.queryByTestId("payment-section-stub"),
     ).not.toBeInTheDocument();
+  });
+
+  it("lets a payment that is under way finish after the window and after a cancellation", async () => {
+    jest.useFakeTimers();
+    let tracked = buildTracking({
+      payment_expires_at: new Date(Date.now() + 3_000).toISOString(),
+    });
+    mockTrack.mockImplementation(async () => tracked);
+    render(<DeliveryPayPage />);
+    await screen.findByTestId("payment-section-stub");
+
+    act(() => mockReportBusy?.(true));
+    // The server cancels the order and withholds the bill token.
+    tracked = {
+      ...tracked,
+      status: "cancelled",
+      awaiting_payment: false,
+      bill: { ...tracked.bill!, public_token: undefined, paid_amount: 5 as any },
+    };
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(20_000);
+    });
+
+    const section = screen.getByTestId("payment-section-stub");
+    expect(section).toHaveAttribute("data-bill-number", "bill-capability-001");
+    expect(section).toHaveAttribute("data-amount", "25.5");
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+
+    // The guest closes the dialog: nothing is left to do here.
+    act(() => mockReportBusy?.(false));
+    expect(mockRouterReplace).toHaveBeenCalledWith("/delivery/DEL-X/track");
+    expect(screen.queryByTestId("payment-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("resumes a sent USDC transfer when the page is reopened after the window", async () => {
+    writeCryptoInflight({
+      billToken: "bill-capability-001",
+      txHash: "0xabc",
+      quoteToken: "quote",
+      confirmed: false,
+    });
+    mockTrack.mockResolvedValue(
+      buildTracking({ payment_expires_at: PAST_EXPIRY }),
+    );
+    render(<DeliveryPayPage />);
+
+    expect(await screen.findByTestId("payment-section-stub")).toBeInTheDocument();
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+    clearCryptoInflight("bill-capability-001");
   });
 
   it("re-fetches tracking on an interval and redirects when the order stops being payable", async () => {

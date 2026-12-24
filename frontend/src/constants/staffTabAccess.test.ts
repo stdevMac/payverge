@@ -62,10 +62,10 @@ describe("resolveStaffTabs", () => {
   });
 
   it("applies kitchenOrdersEnabled=false post-filter for non-activators", () => {
-    // Staff with bills:read but without settings:write loses bills when kitchen off
+    // Bills stays: open bills still have to be paid with ordering off.
     const perms = ["overview:read", "bills:read", "orders:read"];
     const tabs = resolveStaffTabs(perms, { kitchenOrdersEnabled: false });
-    expect(tabs).not.toContain("bills");
+    expect(tabs).toContain("bills");
     expect(tabs).not.toContain("kitchen");
   });
 

@@ -142,6 +142,7 @@ func TestChatDMCreateAndReadHTTP(t *testing.T) {
 	do, g, cleanup := newChatTestServer(t, 5, "server") // caller staff 5
 	defer cleanup()
 	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, g.Create(&database.Staff{ID: 6, BusinessID: 1, Name: "Bo", Email: "bo@example.com", IsActive: true}).Error)
 
 	w := do(http.MethodPost, "/b/1/chat/dm/6", map[string]interface{}{"content": "hey 6"})
 	require.Equal(t, http.StatusCreated, w.Code)
@@ -160,6 +161,10 @@ func TestChatDMCreateAndReadHTTP(t *testing.T) {
 	w = do(http.MethodGet, fmt.Sprintf("/b/1/chat/channels/%d/messages", chID), nil)
 	require.Equal(t, http.StatusOK, w.Code)
 
+	// Nobody with that id works here: there is no one to write to.
+	w = do(http.MethodPost, "/b/1/chat/dm/99", map[string]interface{}{"content": "hi"})
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+
 	// A no-content DM call just returns the (same) channel with 200.
 	w = do(http.MethodPost, "/b/1/chat/dm/6", nil)
 	require.Equal(t, http.StatusOK, w.Code)
@@ -171,6 +176,7 @@ func TestChatContentCapsHTTP(t *testing.T) {
 	do, g, cleanup := newChatTestServer(t, 5, "server") // caller staff 5
 	defer cleanup()
 	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, g.Create(&database.Staff{ID: 6, BusinessID: 1, Name: "Bo", Email: "bo@example.com", IsActive: true}).Error)
 	require.NoError(t, g.Create(&database.ChatChannel{ID: 40, BusinessID: 1, Type: database.ChatChannelTypeRole, RefKey: "role:server"}).Error)
 
 	atCap := strings.Repeat("a", database.ChatContentMaxRunes)
@@ -654,4 +660,18 @@ func TestChatOwnerReadMarkerClearsUnread(t *testing.T) {
 	require.NoError(t, g.Create(&database.ChatChannel{ID: 71, BusinessID: 1, Type: database.ChatChannelTypeDirect, RefKey: "dm:5:6"}).Error)
 	w = do(http.MethodPost, "/b/1/chat/channels/71/read", map[string]interface{}{})
 	require.Equal(t, http.StatusForbidden, w.Code)
+}
+
+// The bell and the push open the tab that shows the announcement: the chat tab
+// lists conversations only.
+func TestAnnouncementNotificationOpensAnnouncements(t *testing.T) {
+	do, g, cleanup := newChatTestServer(t, 1, "manager")
+	defer cleanup()
+	require.NoError(t, g.AutoMigrate(&database.User{}, &database.StaffNotification{}))
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, g.Create(&database.Staff{ID: 7, BusinessID: 1, Email: "s7@x.co", Name: "S", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "o"}).Error)
+	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/b/1/announcements", map[string]interface{}{"title": "T", "content": "C"}).Code)
+	var got database.StaffNotification
+	require.NoError(t, g.Where("staff_id = ?", 7).First(&got).Error)
+	require.Equal(t, "/staff/home?tab=announcements", got.URL)
 }

@@ -786,7 +786,7 @@ func TestProjectOrderabilityTx_DriftedBeefBlocksSteakNotHarvestBowl(t *testing.T
 	require.NoError(t, service.db.First(&business, table.BusinessID).Error)
 
 	require.NoError(t, service.db.Transaction(func(tx *gorm.DB) error {
-		projection, err := projectOrderabilityTx(tx, &business, categories, OrderabilityContextGuest, true)
+		projection, _, err := projectOrderabilityTx(tx, &business, categories, OrderabilityContextGuest, true)
 		require.NoError(t, err)
 		require.Equal(t, OrderabilityInventoryOut, projection["demo-steak"].State)
 		assert.False(t, projection["demo-steak"].Orderable)
@@ -1045,4 +1045,63 @@ func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
 
 	require.NoError(t, database.UpdateOrderStatus(second.Order.ID, database.OrderStatusApproved, "staff", ""))
 	require.Equal(t, 1, calls)
+}
+
+func TestGuestCheckoutKeepsDeliveryFeeOfCheck(t *testing.T) {
+	svc, table := setupGuestCheckoutTest(t)
+	first, err := svc.Checkout(context.Background(), checkoutInput(table.TableCode, "req-fee-1"))
+	require.NoError(t, err)
+	// Staff send a delivery from the table's check, as CreateDeliveryOrder does.
+	require.NoError(t, svc.db.Create(&database.DeliveryOrder{
+		BusinessID: table.BusinessID, BillID: first.Bill.ID, DeliveryNumber: "D-1", CustomerName: "Guest", CustomerPhone: "1",
+		Status: database.DeliveryStatusPending, DeliveryFee: 500,
+	}).Error)
+	require.NoError(t, svc.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
+		Update("total_amount", first.Bill.TotalAmount+500).Error)
+
+	second, err := svc.Checkout(context.Background(), checkoutInput(table.TableCode, "req-fee-2"))
+	require.NoError(t, err)
+	require.Equal(t, second.Bill.Subtotal+second.Bill.TaxAmount+500, second.Bill.TotalAmount)
+}
+
+// Stock 3, 1 per dish: 4 of them were accepted from the guest and could then
+// never be approved.
+func TestHardBlockRefusesMoreThanTheStockCovers(t *testing.T) {
+	service, table := setupGuestCheckoutTest(t)
+	seedInventoryBlockedBundle(t, service, table)
+	require.NoError(t, service.db.Model(&database.InventoryItem{}).Where("business_id = ?", table.BusinessID).Update("current_quantity", 3).Error)
+	lines := func(quantities ...int) []PromotionInputLine {
+		var out []PromotionInputLine
+		for _, q := range quantities {
+			out = append(out, PromotionInputLine{Name: "Burger", MenuItemID: "burger", Quantity: q, ItemType: OrderItemTypeMenuItem})
+		}
+		return out
+	}
+	quote := func(items []PromotionInputLine) error {
+		_, err := service.QuoteForTable(context.Background(), table.TableCode, items, "")
+		return err
+	}
+	require.NoError(t, quote(lines(3)))
+
+	for _, err := range []error{
+		quote(lines(4)),
+		quote(lines(2, 2)), // two lines of the same dish add up
+		func() error {
+			_, err := service.QuoteForBusiness(context.Background(), table.BusinessID, lines(4), "")
+			return err
+		}(),
+		func() error {
+			_, err := service.Checkout(context.Background(), GuestCheckoutInput{TableCode: table.TableCode, ClientRequestID: "too-many", Items: lines(4)})
+			return err
+		}(),
+	} {
+		var short *ItemNotOrderableError
+		require.ErrorAs(t, err, &short)
+		require.Equal(t, []ItemNotOrderableDetail{{MenuItemID: "burger", Reason: OrderabilityInsufficientStock}}, short.Items)
+	}
+
+	// In warn mode an order beyond the stock can be approved, so it is taken.
+	require.NoError(t, service.db.Model(&database.InventorySettings{}).Where("business_id = ?", table.BusinessID).
+		Update("availability_sync_mode", database.InventoryAvailabilityModeWarn).Error)
+	require.NoError(t, quote(lines(4)))
 }

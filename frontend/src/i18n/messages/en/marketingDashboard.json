@@ -242,7 +242,7 @@
   "starterCaption": {
     "featured_dish": "{name} is calling your name. Come taste why it's a favorite. {handle}",
     "move_item": "Have you tried our {name} yet? You're missing out. {handle}",
-    "happy_hour": "Happy hour is on — swing by and treat yourself. {handle}",
+    "happy_hour": "Join us for happy hour and treat yourself. {handle}",
     "win_back": "We miss you! Come back for your favorites. {handle}",
     "combo_deal": "Our {name} combo is the easy win tonight. {handle}",
     "offer": "{discount} — {name} is on now. Don't miss it! {handle}",
@@ -639,6 +639,7 @@
   },
   "errors": {
     "caption_item_required": "Add a dish or offer name before generating a caption.",
+    "caption_ai_unavailable": "This server has no AI set up, so your text stays as it is.",
     "caption_failed": "Couldn't generate a caption. Try again.",
     "caption_unavailable": "That dish or combo isn't sellable right now, so we didn't write a caption for it.",
     "image_failed": "Couldn't generate the photo. Try again.",

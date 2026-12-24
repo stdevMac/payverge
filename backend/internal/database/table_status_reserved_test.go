@@ -290,3 +290,28 @@ func TestGetTablesWithStatus_AbandonedBillWithPendingOrdersIsOccupied(t *testing
 	assert.Equal(t, "occupied", rows[0]["status"],
 		"abandoned check with pending guest sends must not read as Available")
 }
+
+// A booking days away must not keep the table out of the floor's free tables.
+func TestGetTablesWithStatusLeavesTableWithLaterBookingAvailable(t *testing.T) {
+	businessID := setupHostStandTableStatusDB(t)
+
+	table := Table{BusinessID: businessID, Name: "Table 5", TableCode: "HOST-T05", Capacity: 4, IsActive: true}
+	require.NoError(t, db.Create(&table).Error)
+	tableID := table.ID
+	require.NoError(t, db.Create(&TableReservation{
+		BusinessID:       businessID,
+		TableID:          &tableID,
+		CustomerName:     "Next Week",
+		PartySize:        4,
+		ReservationTime:  time.Now().UTC().Add(4 * 24 * time.Hour),
+		Duration:         90,
+		Status:           "confirmed",
+		ConfirmationCode: "HOST-RES-LATER",
+	}).Error)
+
+	rows, err := GetTablesWithStatus(businessID, false)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "available", rows[0]["status"])
+	assert.Equal(t, 1, rows[0]["reservations_count"], "the booking is still shown")
+}

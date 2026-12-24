@@ -216,7 +216,7 @@
     "cta": {
       "default": "VISÍTANOS",
       "featured_dish": "PRUÉBALO",
-      "happy_hour": "ÚNETE HOY",
+      "happy_hour": "ÚNETE",
       "move_item": "DESCÚBRELO",
       "win_back": "TE EXTRAÑAMOS",
       "combo_deal": "PIDE EL COMBO",
@@ -242,7 +242,7 @@
   "starterCaption": {
     "featured_dish": "{name} te está llamando. Ven a probar por qué es un favorito. {handle}",
     "move_item": "¿Ya probaste nuestro {name}? Te lo estás perdiendo. {handle}",
-    "happy_hour": "¡Llegó el happy hour! Pasa y date un gusto. {handle}",
+    "happy_hour": "Ven a nuestro happy hour y date un gusto. {handle}",
     "win_back": "¡Te extrañamos! Vuelve por tus favoritos. {handle}",
     "combo_deal": "Nuestro combo {name} es la mejor opción para hoy. {handle}",
     "offer": "{discount} — {name} está disponible ahora. ¡No te lo pierdas! {handle}",
@@ -639,6 +639,7 @@
   },
   "errors": {
     "caption_item_required": "Agrega el nombre de un plato u oferta antes de generar el texto.",
+    "caption_ai_unavailable": "Este servidor no tiene IA configurada, así que tu texto queda como está.",
     "caption_failed": "No se pudo generar el texto. Inténtalo de nuevo.",
     "caption_unavailable": "Ese plato o combo no se puede vender ahora, así que no escribimos un texto para promocionarlo.",
     "image_failed": "No se pudo generar la foto. Inténtalo de nuevo.",

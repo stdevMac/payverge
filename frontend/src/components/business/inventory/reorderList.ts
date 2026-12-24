@@ -11,6 +11,13 @@ export interface ReorderRow {
   suggested: number;
 }
 
+// Quantities are floats, so 1.2 - 0.9 is 0.29999999999999993.
+const roundQuantity = (value: number) => Number(value.toFixed(3));
+
+/** Rounded up, so that a tiny shortage does not turn into an order of 0. */
+const roundOrder = (value: number) =>
+  Math.ceil(Number((value * 1000).toFixed(6))) / 1000;
+
 export function buildReorderRows(
   lowStock: InventoryItemHealth[],
   outOfStock: InventoryItemHealth[],
@@ -22,9 +29,11 @@ export function buildReorderRows(
       id: item.id,
       name: item.name,
       unit: item.unit,
-      onHand: item.current_quantity,
-      threshold: item.reorder_threshold,
-      suggested: Math.max(item.reorder_threshold - item.current_quantity, 0),
+      onHand: roundQuantity(item.current_quantity),
+      threshold: roundQuantity(item.reorder_threshold),
+      suggested: roundOrder(
+        Math.max(item.reorder_threshold - item.current_quantity, 0),
+      ),
     }))
     .sort((a, b) => b.suggested - a.suggested);
 }

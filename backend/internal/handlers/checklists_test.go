@@ -282,3 +282,29 @@ func TestListRunsScopeBusiness(t *testing.T) {
 	require.NotNil(t, own.Data[0].AssignedStaffID)
 	require.Equal(t, uint(7), *own.Data[0].AssignedStaffID)
 }
+
+// At any moment one of these venues is on another calendar day than UTC.
+func TestChecklistRunIsDatedOnTheVenuesDay(t *testing.T) {
+	do, d, cleanup := newChecklistTestServer(t, 1, database.StaffRoleManager)
+	defer cleanup()
+	for i, zone := range []string{"Pacific/Kiritimati", "Pacific/Midway"} {
+		biz := uint(i + 1)
+		staffID := biz + 10
+		require.NoError(t, d.GetGorm().Create(&database.Business{ID: biz, BusinessId: fmt.Sprintf("biz-%d", biz), Timezone: zone}).Error)
+		require.NoError(t, d.GetGorm().Create(&database.Staff{ID: staffID, BusinessID: biz, Email: fmt.Sprintf("s%d@x.co", biz), Name: "S", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "o"}).Error)
+		tpl := &database.ChecklistTemplate{BusinessID: biz, Name: "Close", Kind: database.ChecklistKindClosing, CreatedByStaffID: 1, IsActive: true}
+		require.NoError(t, d.GetGorm().Create(tpl).Error)
+
+		w := do(http.MethodPost, fmt.Sprintf("/b/%d/checklists/runs", biz), map[string]any{"template_id": tpl.ID, "assigned_staff_id": staffID})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var resp struct {
+			Data struct {
+				ForDate string `json:"for_date"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		loc, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		require.Equal(t, time.Now().In(loc).Format("2006-01-02")+"T00:00:00Z", resp.Data.ForDate, zone)
+	}
+}

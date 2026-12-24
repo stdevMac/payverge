@@ -50,6 +50,7 @@ export default function DriverPerformance({ businessId }: DriverPerformanceProps
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const { data: business } = useDeliveryBusiness(businessId);
+  const businessTimezone = business?.timezone || null;
   const businessCurrency = business?.default_currency || "USD";
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
 
@@ -153,6 +154,9 @@ export default function DriverPerformance({ businessId }: DriverPerformanceProps
     }
   };
 
+  // Nothing collects ratings yet: only show them where some exist.
+  const hasRatings = drivers.some((d) => d.average_rating != null);
+
   if (loading) {
     return (
       <div className="space-y-3" data-testid="performance-loading">
@@ -210,7 +214,16 @@ export default function DriverPerformance({ businessId }: DriverPerformanceProps
               <TableColumn>{tString("performance.columns.completedWeek")}</TableColumn>
               <TableColumn>{allTimeHeader("avgDelivery")}</TableColumn>
               <TableColumn>{allTimeHeader("onTime")}</TableColumn>
-              <TableColumn>{allTimeHeader("rating")}</TableColumn>
+              {
+                // An empty array, because the table counts a null child.
+                (hasRatings
+                  ? [
+                      <TableColumn key="rating">
+                        {allTimeHeader("rating")}
+                      </TableColumn>,
+                    ]
+                  : []) as unknown as React.ReactElement<any>
+              }
               <TableColumn>{allTimeHeader("issues")}</TableColumn>
               <TableColumn>
                 <span className="sr-only">{tString("performance.columns.actions")}</span>
@@ -238,7 +251,15 @@ export default function DriverPerformance({ businessId }: DriverPerformanceProps
                   <TableCell>{d.completed_week}</TableCell>
                   <TableCell>{formatMinutes(d.avg_delivery_minutes)}</TableCell>
                   <TableCell>{formatRate(d.on_time_rate)}</TableCell>
-                  <TableCell>{formatRating(d.average_rating)}</TableCell>
+                  {
+                    (hasRatings
+                      ? [
+                          <TableCell key="rating">
+                            {formatRating(d.average_rating)}
+                          </TableCell>,
+                        ]
+                      : []) as unknown as React.ReactElement<any>
+                  }
                   <TableCell>
                     {d.failed_count + d.cancelled_count > 0 ? (
                       <Chip
@@ -286,6 +307,7 @@ export default function DriverPerformance({ businessId }: DriverPerformanceProps
           onClose={() => setSelectedDriverId(null)}
           tString={tString}
           currency={businessCurrency}
+          timeZone={businessTimezone}
         />
       ) : null}
     </div>

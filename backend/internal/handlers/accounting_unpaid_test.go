@@ -205,7 +205,7 @@ func TestGetUnpaidBills_CountSkipsTableJoin(t *testing.T) {
 	t.Cleanup(func() { database.SetTestDB(prev) })
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{}, &database.User{}, &database.Staff{},
-		&database.StaffPermissionDeny{}, &database.Table{}, &database.Bill{},
+		&database.StaffPermissionDeny{}, &database.Table{}, &database.Bill{}, &database.DeliveryOrder{},
 	))
 	server.InitializeRBAC(database.GetDBWrapper())
 

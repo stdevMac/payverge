@@ -289,8 +289,23 @@ export function MarketingSettingsDrawer({
     React.useState<AvoidPhrasesError>(null);
   const [avoidPhrasesDirty, setAvoidPhrasesDirty] = React.useState(false);
 
+  // Take the stored value for every field except one the operator is still
+  // typing in: text is only saved on blur, so it would be lost.
+  const storedRef = React.useRef(normalized);
   React.useEffect(() => {
-    setDraft(normalized);
+    const before = storedRef.current?.creative_profile;
+    storedRef.current = normalized;
+    setDraft((current) => {
+      if (!normalized?.creative_profile) return normalized;
+      const profile = { ...normalized.creative_profile };
+      for (const key of ["audience", "voice"] as const) {
+        const typed = current?.creative_profile?.[key];
+        if (typed !== undefined && typed !== before?.[key]) {
+          profile[key] = typed;
+        }
+      }
+      return { ...normalized, creative_profile: profile };
+    });
   }, [normalized]);
 
   React.useEffect(() => {

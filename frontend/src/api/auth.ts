@@ -63,6 +63,8 @@ export interface CurrentUser {
   auth_method: string;
   wallet_linked: boolean;
   wallet_address?: string;
+  /** Absent on backends older than this field. */
+  language_selected?: string;
   created_at: string;
 }
 
@@ -172,7 +174,12 @@ async function getAuthMethods(): Promise<{ methods: AuthMethod[] }> {
  * Request a password reset email
  */
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
-  const response = await axiosInstance.post("/auth/password/reset-request", { email });
+  const response = await axiosInstance.post(
+    "/auth/password/reset-request",
+    { email },
+    // The form shows the failure itself.
+    { _skipErrorToast: true } as any,
+  );
   return response.data;
 }
 

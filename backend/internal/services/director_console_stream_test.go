@@ -43,7 +43,7 @@ func newTextResponse(text string) *llm.Response {
 	return &llm.Response{Text: text}
 }
 
-func newServiceTestDB(t *testing.T) *database.DB {
+func newServiceTestDB(t testing.TB) *database.DB {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

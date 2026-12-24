@@ -43,6 +43,7 @@ describe("BannerImageUploader — removal hygiene (INT-7) + a11y overlay (A11Y-1
     const overlay = container.querySelector('[class*="group-hover:opacity-100"]');
     expect(overlay).not.toBeNull();
     expect(overlay!.className).toContain("group-focus-within:opacity-100");
+    expect(overlay).toHaveClass("[@media(hover:none)]:opacity-100");
   });
 });
 

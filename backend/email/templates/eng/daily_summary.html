@@ -1,7 +1,7 @@
-{{ define "subject" }}Today’s summary{{ end }}
+{{ define "subject" }}Summary for {{ .report_date }}{{ end }}
 {{ define "content" }}
 <h1 style="margin:0 0 14px 0; font-size:20px; line-height:1.3; color:#1c1917;">
-    Today’s summary
+    Summary for {{ .report_date }}
 </h1>
 
 <p style="margin:0 0 16px 0;">
@@ -9,12 +9,12 @@
 </p>
 
 <p style="margin:0 0 18px 0;">
-    Here’s a quick summary of today’s activity on Payverge.
+    Here’s a quick summary of that day on Payverge.
 </p>
 
 <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0; font-size:15px;">
     <tr>
-        <td style="padding:6px 0; color:#6b6b6b;">Orders</td>
+        <td style="padding:6px 0; color:#6b6b6b;">Bills</td>
         <td style="padding:6px 0; text-align:right; font-weight:600;">{{ .total_orders }}</td>
     </tr>
     <tr>

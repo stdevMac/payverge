@@ -62,7 +62,7 @@ describe("ChecklistRunner — runs overview", () => {
   it("selects a run when its row is pressed", () => {
     const onSelectRun = jest.fn();
     render(<ChecklistRunner runs={runs} {...baseProps} onSelectRun={onSelectRun} />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Open checklist" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Open checklist/ })[0]);
     expect(onSelectRun).toHaveBeenCalledWith(1);
   });
 
@@ -74,6 +74,31 @@ describe("ChecklistRunner — runs overview", () => {
   it("renders the loading state", () => {
     render(<ChecklistRunner runs={[]} {...baseProps} loading />);
     expect(screen.getByRole("status", { name: "Loading checklists" })).toBeInTheDocument();
+  });
+});
+
+describe("ChecklistRunner — checklist names", () => {
+  const named = (id: number, template_name: string): ChecklistRun => ({ ...runs[0], id, template_name });
+
+  it("tells two checklists of the same day apart", () => {
+    render(<ChecklistRunner runs={[named(1, "Opening"), named(2, "Closing")]} {...baseProps} />);
+    expect(screen.getByText("Opening")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open checklist, Closing, 2026-06-30T00:00:00Z" }),
+    ).toBeInTheDocument();
+  });
+
+  it("titles the open checklist with its name", () => {
+    render(
+      <ChecklistRunner
+        runs={runs}
+        {...baseProps}
+        selectedRunId={1}
+        detail={{ ...detail, run: named(1, "Opening") }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Opening" })).toBeInTheDocument();
+    expect(screen.getByText("2026-06-30T00:00:00Z")).toBeInTheDocument();
   });
 });
 

@@ -12,6 +12,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 
 let mockLocale = "en";
 
+jest.mock("next/navigation", () =>
+  require("@/test/nextNavigationMock").createStatefulNavigationMock(),
+);
+
 // i18n: echo keys verbatim so assertions stay deterministic.
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ isStaffUser: false }),
@@ -100,8 +104,12 @@ jest.mock("@/api/business", () => {
 // clicking a row opens it.
 jest.mock("../tables/TableDetailModal", () => ({
   __esModule: true,
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="table-detail-modal" /> : null,
+  default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? (
+      <button data-testid="table-detail-modal" onClick={onClose}>
+        close table
+      </button>
+    ) : null,
 }));
 
 jest.mock("react-hot-toast", () => ({
@@ -111,7 +119,32 @@ jest.mock("react-hot-toast", () => ({
 
 import toast from "react-hot-toast";
 import TableManager from "../TableManager";
+import { getTestUrl, resetTestUrl } from "@/test/nextNavigationMock";
 import { businessApi } from "@/api/business";
+
+describe("table link", () => {
+  beforeEach(() => resetTestUrl("/dashboard?tab=tables&tableId=37"));
+  afterEach(() => resetTestUrl("/"));
+
+  it("opens the table once and leaves the address when it closes", async () => {
+    render(<TableManager businessId={1} />);
+    fireEvent.click(await screen.findByTestId("table-detail-modal"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("table-detail-modal")).toBeNull(),
+    );
+    expect(getTestUrl()).toBe("/dashboard?tab=tables");
+  });
+
+  it("does not come back when the view is switched", async () => {
+    render(<TableManager businessId={1} />);
+    await screen.findByTestId("table-detail-modal");
+    fireEvent.click(screen.getByText("spacesTables.nav.spacesTables"));
+    await waitFor(() =>
+      expect(getTestUrl()).toContain("tablesView=spaces"),
+    );
+    expect(getTestUrl()).not.toContain("tableId");
+  });
+});
 
 describe("TableManager (list layout)", () => {
   beforeEach(() => {

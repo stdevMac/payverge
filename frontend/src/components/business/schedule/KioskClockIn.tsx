@@ -168,12 +168,15 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
   // ---- PIN pad ------------------------------------------------------------
   const padView =
     selected && !flash ? (
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
+      // Short screens get a tighter pad, and scroll if it still does not fit. The
+      // centring is on the inner element, so its top stays reachable.
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-full flex-col items-center justify-center gap-6 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="text-center">
           <button
             type="button"
             onClick={backToGrid}
-            className="mb-3 inline-flex items-center gap-1 text-sm text-ink-500 transition hover:text-ink-800"
+            className="mb-3 inline-flex [@media(max-height:700px)]:mb-0 items-center gap-1 text-sm text-ink-500 transition hover:text-ink-800"
           >
             <ChevronLeft className="h-4 w-4" />
             {t("back")}
@@ -204,13 +207,13 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
           {error || "·"}
         </p>
 
-        <div className="grid w-full max-w-xs grid-cols-3 gap-3">
+        <div className="grid w-full max-w-xs grid-cols-3 gap-3 [@media(max-height:700px)]:gap-2">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
             <button
               key={d}
               type="button"
               onClick={() => pressDigit(d)}
-              className="rounded-xl border border-warm-200 py-4 text-2xl font-medium text-ink-900 transition hover:bg-warm-50 active:bg-warm-100"
+              className="rounded-xl border border-warm-200 py-4 [@media(max-height:700px)]:py-2 text-2xl font-medium text-ink-900 transition hover:bg-warm-50 active:bg-warm-100"
             >
               {d}
             </button>
@@ -218,14 +221,14 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
           <button
             type="button"
             onClick={backToGrid}
-            className="rounded-xl py-4 text-sm text-ink-500 transition hover:bg-warm-50"
+            className="rounded-xl py-4 [@media(max-height:700px)]:py-2 text-sm text-ink-500 transition hover:bg-warm-50"
           >
             {t("cancel")}
           </button>
           <button
             type="button"
             onClick={() => pressDigit("0")}
-            className="rounded-xl border border-warm-200 py-4 text-2xl font-medium text-ink-900 transition hover:bg-warm-50 active:bg-warm-100"
+            className="rounded-xl border border-warm-200 py-4 [@media(max-height:700px)]:py-2 text-2xl font-medium text-ink-900 transition hover:bg-warm-50 active:bg-warm-100"
           >
             0
           </button>
@@ -233,7 +236,7 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
             type="button"
             onClick={backspace}
             aria-label={t("backspace")}
-            className="flex items-center justify-center rounded-xl py-4 text-ink-500 transition hover:bg-warm-50"
+            className="flex items-center justify-center rounded-xl py-4 [@media(max-height:700px)]:py-2 text-ink-500 transition hover:bg-warm-50"
           >
             <Delete className="h-6 w-6" />
           </button>
@@ -258,6 +261,7 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
         >
           {selected.on_clock ? t("clockOut") : t("clockIn")}
         </Button>
+      </div>
       </div>
     ) : null;
 

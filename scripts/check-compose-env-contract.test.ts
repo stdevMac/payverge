@@ -3,11 +3,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   checkComposeContract,
   forwardsEnvFile,
   overlayBase,
+  platformTemplateGaps,
   tryLoadYamlParser,
 } from "./check-compose-env-contract";
 
@@ -215,4 +217,45 @@ test("overlayBase resolves only docker-compose.<variant>.yml under deploy/", () 
   );
   assert.equal(overlayBase(root, "deploy/docker-compose.yml"), null);
   assert.equal(overlayBase(root, "docker-compose.prod-local.yml"), null);
+});
+
+test("a platform template must forward the integration variables of the deploy stack", () => {
+  const root = repo({
+    "deploy/docker-compose.yml": compose(["PAYMENT_PROVIDER_STRIPE_ENABLED", "TELEGRAM_TOKEN", "DB_HOST"]),
+    "deploy/platforms/README.md": "",
+    "deploy/platforms/coolify/docker-compose.yml": compose(["TELEGRAM_TOKEN"]),
+  });
+  assert.deepEqual(platformTemplateGaps(root, null), [
+    { file: "deploy/platforms/coolify/docker-compose.yml", missing: ["PAYMENT_PROVIDER_STRIPE_ENABLED"] },
+  ]);
+});
+
+test("a platform template must forward the email settings production requires", () => {
+  const resend = ["RESEND_API_KEY", "EMAIL_ALLOWED_FROM_DOMAINS", "EMAIL_SPF_DOMAIN", "EMAIL_DMARC_POLICY", "FROM_EMAIL"];
+  const root = repo({
+    "deploy/docker-compose.yml": compose([...resend, "EMAIL_TENANT_DAILY_CAP"]),
+    "deploy/platforms/coolify/docker-compose.yml": compose(["RESEND_API_KEY", "EMAIL_ALLOWED_FROM_DOMAINS", "FROM_EMAIL"]),
+  });
+  assert.deepEqual(platformTemplateGaps(root, null), [
+    { file: "deploy/platforms/coolify/docker-compose.yml", missing: ["EMAIL_DMARC_POLICY", "EMAIL_SPF_DOMAIN"] },
+  ]);
+});
+
+test("every compose file forwards the previous value of each payment webhook secret", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  for (const file of [
+    "docker-compose.yml",
+    "deploy/docker-compose.yml",
+    "deploy/platforms/coolify/docker-compose.yml",
+  ]) {
+    const text = fs.readFileSync(path.join(root, file), "utf8");
+    for (const name of [
+      "STRIPE_WEBHOOK_SECRET",
+      "STRIPE_PLUGIN_WEBHOOK_SECRET",
+      "STRIPE_CONNECT_WEBHOOK_SECRET",
+      "MERCADOPAGO_WEBHOOK_SECRET",
+    ]) {
+      assert.ok(text.includes(`- ${name}_PREVIOUS=\${${name}_PREVIOUS:-}`), `${file}: ${name}_PREVIOUS`);
+    }
+  }
 });

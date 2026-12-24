@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import React from "react";
 import { renderHook, act } from "@testing-library/react";
 import { asDollars } from "@/types/money";
 
@@ -82,7 +83,7 @@ function renderMutations() {
   );
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => jest.resetAllMocks());
 
 // ── handleGenerateBreakdown ──────────────────────────────────────────────────
 
@@ -708,4 +709,233 @@ it("a second Create category press while the first is saving sends nothing", asy
   expect(mockAddMenuCategory).toHaveBeenCalledTimes(1);
   expect(mockSetError).not.toHaveBeenCalledWith("categories.addError");
   expect(result.current.isSavingCategory).toBe(false);
+});
+
+// ── saving again after someone else changed the menu ─────────────────────────
+
+describe("saving again after a version conflict", () => {
+  type Menu = Parameters<typeof useMenuMutations>[0]["menu"];
+  const dish = (id: string, name: string, price: number, rest = {}) => ({
+    id,
+    name,
+    description: "",
+    price: asDollars(price),
+    is_available: true,
+    manual_available: true,
+    ...rest,
+  });
+  const conflict = { response: { status: 409 } };
+
+  /** Keeps menu, version and error in state, as MenuBuilder does. */
+  function renderLive(initial: Menu, afterReload: Menu | null) {
+    const onItemEditRebased = jest.fn();
+    const onCategoryEditRebased = jest.fn();
+    const onEditTargetGone = jest.fn();
+    const hook = renderHook(() => {
+      const [menu, setMenu] = React.useState(initial);
+      const [menuVersion, setMenuVersion] = React.useState(1);
+      const [error, setError] = React.useState<string | null>(null);
+      const mutations = useMenuMutations({
+        businessId: 7,
+        menu,
+        menuVersion,
+        setMenuVersion,
+        setMenu,
+        loadMenu: async () => {
+          setError(null); // as useMenuData does
+          await Promise.resolve();
+          if (!afterReload) return undefined;
+          setMenu(afterReload);
+          setMenuVersion(2);
+          return afterReload;
+        },
+        setError,
+        defaultCurrency: "USD",
+        tString: (key: string) => key,
+        onItemEditRebased,
+        onCategoryEditRebased,
+        onEditTargetGone,
+      });
+      return { ...mutations, menu, error };
+    });
+    return { ...hook, onItemEditRebased, onCategoryEditRebased, onEditTargetGone };
+  }
+
+  const pizza = dish("pizza", "Pizza", 12);
+  const burger = dish("burger", "Burger", 10, { images: ["burger.jpg"] });
+  const salad = dish("salad", "Salad", 8);
+  const mains = (...items: Menu[0]["items"]): Menu => [
+    { id: "mains", name: "Mains", description: "", items },
+  ];
+  const openBurger = (result: { current: ReturnType<typeof useMenuMutations> & { menu: Menu } }) =>
+    act(() => {
+      result.current.setSelectedCategoryIndex(0);
+      result.current.setSelectedItemIndex(1);
+      result.current.setEditingItem(result.current.menu[0].items[1]);
+    });
+
+  it("saves the dish that was opened, not the one now in its row", async () => {
+    mockUpdateMenuItem
+      .mockRejectedValueOnce(conflict)
+      .mockImplementationOnce(async (...a: unknown[]) => ({ version: 3, item: a[3] }));
+    // The salad above was deleted, so the burger's old row now holds the pizza.
+    const { result } = renderLive(mains(salad, burger, pizza), mains(burger, pizza));
+    openBurger(result);
+    const edited = { ...burger, price: asDollars(11) };
+
+    await act(async () => {
+      expect(await result.current.handleUpdateItem(edited)).toBe(false);
+    });
+    expect(result.current.error).toBe("versionConflict");
+    await act(async () => {
+      expect(await result.current.handleUpdateItem(edited)).toBe(true);
+    });
+
+    expect(mockUpdateMenuItem).toHaveBeenLastCalledWith(
+      7, 0, 0, expect.objectContaining({ id: "burger", price: 11 }), 2, "mains", "burger", false,
+    );
+    expect(result.current.menu[0].items.map((i) => [i.name, i.price])).toEqual([
+      ["Burger", 11],
+      ["Pizza", 12],
+    ]);
+  });
+
+  it("follows a dish that moved to another category", async () => {
+    mockUpdateMenuItem.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ version: 3 });
+    const { result } = renderLive(mains(salad, burger), [
+      ...mains(salad, pizza),
+      { id: "grill", name: "Grill", description: "", items: [burger] },
+    ]);
+    openBurger(result);
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await result.current.handleUpdateItem({ ...burger, price: asDollars(11) });
+      });
+    }
+    expect(mockUpdateMenuItem.mock.calls[1].slice(1, 3)).toEqual([1, 0]);
+    expect(mockUpdateMenuItem.mock.calls[1].slice(5, 7)).toEqual(["grill", "burger"]);
+  });
+
+  it("keeps a sold-out mark and a price the operator did not touch", async () => {
+    mockUpdateMenuItem.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ version: 3 });
+    const stored = { ...burger, price: asDollars(14), is_available: false, manual_available: false };
+    const { result, onItemEditRebased } = renderLive(mains(salad, burger), mains(salad, stored));
+    openBurger(result);
+    const edited = { ...burger, description: "With cheese" };
+    await act(async () => {
+      await result.current.handleUpdateItem(edited);
+    });
+    // The open form now shows the stored price under the operator's text.
+    const shown = onItemEditRebased.mock.calls[0][0];
+    expect(shown).toMatchObject({ description: "With cheese", price: 14, manual_available: false });
+    await act(async () => {
+      await result.current.handleUpdateItem(shown);
+    });
+    expect(mockUpdateMenuItem.mock.calls[1][3]).toMatchObject({
+      description: "With cheese",
+      price: 14,
+      is_available: false,
+      images: ["burger.jpg"],
+    });
+  });
+
+  it("an availability switch the operator did flip still wins", async () => {
+    mockUpdateMenuItem.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ version: 3 });
+    const { result, onItemEditRebased } = renderLive(
+      mains(salad, burger),
+      mains(salad, { ...burger, price: asDollars(14) }),
+    );
+    openBurger(result);
+    await act(async () => {
+      await result.current.handleUpdateItem({ ...burger, is_available: false });
+    });
+    await act(async () => {
+      await result.current.handleUpdateItem(onItemEditRebased.mock.calls[0][0]);
+    });
+    expect(mockUpdateMenuItem.mock.calls[1][3]).toMatchObject({ price: 14, is_available: false });
+  });
+
+  it("closes the window when the dish was deleted (404)", async () => {
+    mockUpdateMenuItem.mockRejectedValueOnce({ response: { status: 404 } });
+    const { result, onEditTargetGone } = renderLive(mains(salad, burger), mains(salad, pizza));
+    openBurger(result);
+    await act(async () => {
+      await result.current.handleUpdateItem(burger);
+    });
+    expect(onEditTargetGone).toHaveBeenCalledWith("update-item");
+    expect(result.current.error).toBe("items.gone");
+  });
+
+  it("leaves another dish's form alone when it was opened during the reload", async () => {
+    let fail!: (e: unknown) => void;
+    mockUpdateMenuItem.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const { result, onItemEditRebased, onEditTargetGone } = renderLive(
+      mains(salad, burger),
+      mains(salad),
+    );
+    openBurger(result);
+    let save!: Promise<unknown>;
+    act(() => {
+      save = result.current.handleUpdateItem(burger);
+    });
+    act(() => {
+      result.current.setSelectedItemIndex(0);
+      result.current.setEditingItem(result.current.menu[0].items[0]);
+    });
+    await act(async () => {
+      fail(conflict);
+      await save;
+    });
+    expect(onItemEditRebased).not.toHaveBeenCalled();
+    expect(onEditTargetGone).not.toHaveBeenCalled();
+    expect(result.current.editingItem?.id).toBe("salad");
+  });
+
+  it("matches a dish without an id by position and name only", async () => {
+    mockUpdateMenuItem.mockRejectedValueOnce(conflict);
+    const { id: _id, ...old } = burger;
+    const { result, onEditTargetGone } = renderLive(mains(salad, old), mains(burger, pizza));
+    openBurger(result);
+    await act(async () => {
+      await result.current.handleUpdateItem(old);
+    });
+    expect(onEditTargetGone).toHaveBeenCalledWith("update-item");
+  });
+
+  it("renames the category that was opened", async () => {
+    mockUpdateMenuCategory.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ version: 3 });
+    const drinks = { id: "drinks", name: "Drinks", description: "", items: [] };
+    const { result } = renderLive([...mains(), drinks], [
+      { ...drinks, description: "Cold" },
+      ...mains(),
+    ]);
+    act(() => {
+      result.current.setSelectedCategoryIndex(1);
+      result.current.setEditingCategory(result.current.menu[1]);
+    });
+    await act(async () => {
+      await result.current.handleUpdateCategory("Bar", "");
+    });
+    await act(async () => {
+      await result.current.handleUpdateCategory("Bar", "Cold");
+    });
+    expect(mockUpdateMenuCategory).toHaveBeenLastCalledWith(
+      7, 0, { id: "drinks", name: "Bar", description: "Cold" }, 2, "drinks", false,
+    );
+  });
+
+  it("adds the dish to the category that was chosen", async () => {
+    mockAddMenuItem.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ version: 3 });
+    const drinks = { id: "drinks", name: "Drinks", description: "", items: [] };
+    const { result } = renderLive([...mains(), drinks], [drinks, ...mains()]);
+    act(() => result.current.setSelectedCategoryIndex(1));
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await result.current.handleAddItem(dish("", "Cola", 3));
+      });
+    }
+    expect(mockAddMenuItem).toHaveBeenLastCalledWith(
+      7, 0, expect.objectContaining({ name: "Cola" }), 2, "drinks", false,
+    );
+  });
 });

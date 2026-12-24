@@ -58,10 +58,11 @@ describe("analytics api", () => {
             popularity: 75,
           },
         ],
+        summary: { item_count: 160, items_sold: 900, revenue: 5000 },
       },
     });
 
-    const items = await analyticsApi.getItemAnalytics("42", "month");
+    const { items, summary } = await analyticsApi.getItemAnalytics("42", "month");
 
     expect(axiosInstance.get).toHaveBeenCalledWith(
       "/inside/businesses/42/analytics/items?period=month",
@@ -73,6 +74,13 @@ describe("analytics api", () => {
         popularity_rank: 75,
       }),
     ]);
+    expect(summary).toEqual({
+      item_count: 160,
+      items_sold: 900,
+      revenue: 5000,
+      offer_discounts: 0,
+      categories: [],
+    });
   });
 
   it("normalizes dashboard top items to the shared item stats shape", async () => {

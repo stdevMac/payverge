@@ -711,13 +711,8 @@ func HandleAIWaiter(c *gin.Context) {
 
 	var deliveryContext string
 	if deliveryService := GetDeliveryService(); deliveryService != nil {
-		delSettings, _ := deliveryService.GetDeliverySettings(uint(businessID))
-		if delSettings != nil && !database.IsBusinessOperational(business) {
-			copy := *delSettings
-			copy.InHouseDeliveryEnabled = false
-			delSettings = &copy
-		}
-		deliveryContext = buildDeliveryContext(delSettings)
+		delSettings, fees, _ := waiterDeliverySettings(deliveryService, business)
+		deliveryContext = buildDeliveryContext(delSettings, fees)
 	}
 
 	businessAddress := fmt.Sprintf("%s, %s, %s %s, %s",
@@ -1172,9 +1167,6 @@ func GetAiWaiterMessages(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// resolveBusinessCurrency picks the customer-facing currency code for a
-// business, preferring DisplayCurrency, then DefaultCurrency, then "USD". This
-// mirrors the resolution used elsewhere (see business_handlers.go).
 func resolveAIWaiterRequestLanguage(business *database.Business, requested string, telemetryEvent *llm.AITelemetryEvent) (businessDefault, resolved, languageOutcome string) {
 	businessDefault = strings.TrimSpace(business.DefaultLanguage)
 	if businessDefault == "" {
@@ -1219,16 +1211,10 @@ func syncAiWaiterConversationLocale(conv *database.AiWaiterConversation, locale 
 	conv.Language = locale
 }
 
+// resolveBusinessCurrency names the currency of the prices and bill amounts the
+// assistant is given, which are not converted.
 func resolveBusinessCurrency(business *database.Business) string {
-	if business != nil {
-		if c := strings.TrimSpace(business.DisplayCurrency); c != "" {
-			return c
-		}
-		if c := strings.TrimSpace(business.DefaultCurrency); c != "" {
-			return c
-		}
-	}
-	return "USD"
+	return database.BusinessBillingCurrency(business)
 }
 
 // aiWaiterCurrencySymbol maps an ISO 4217 code to a display glyph, falling back
@@ -1272,7 +1258,7 @@ func waiterNeedsModel(locale, userMessage string, snapshot WaiterMenuSnapshot) b
 	if waiterInformationalIntent(intent) && len(matched) == 0 {
 		return false
 	}
-	return true
+	return !waiterDiscoveryOrderTurn(locale, userMessage, intent, matched)
 }
 
 func waiterVisitFactsFromContext(business *database.Business, resv *database.ReservationSettings, billSummary string) services.WaiterVisitFacts {
@@ -1297,45 +1283,51 @@ func waiterVisitFactsFromContext(business *database.Business, resv *database.Res
 	// Carry the venue's actual delivery configuration instead; the finalizer
 	// turns it into guest copy in the guest's own language.
 	if deliveryService := GetDeliveryService(); deliveryService != nil {
-		delSettings, derr := deliveryService.GetDeliverySettings(business.ID)
+		delSettings, fees, derr := waiterDeliverySettings(deliveryService, business)
 		if derr != nil {
 			// Leave DeliveryKnown false so the assistant defers to staff
 			// instead of claiming the venue does or does not deliver.
 			log.Printf("WARNING: failed to read delivery settings for business %d: %v", business.ID, derr)
 		} else if delSettings != nil {
-			// Both arms of the canonical public storefront gate, in the same
-			// order: the waiter must never advertise a channel the storefront
-			// itself hides.
-			if !database.IsBusinessOperational(business) {
-				// Keep the marketplace partners — they still take the order —
-				// but do not advertise in-house checkout, whose quote/create
-				// path refuses (403) for a business that is not operational.
-				copySettings := *delSettings
-				copySettings.InHouseDeliveryEnabled = false
-				delSettings = &copySettings
-			} else if delSettings.InHouseDeliveryEnabled && !deliveryService.InHouseDeliveryIsReachable(business.ID) {
-				// No active zone can match an address (#714), so in-house
-				// checkout cannot take the order. Quoting a delivery fee here
-				// would be a priced promise the guest cannot redeem; the
-				// marketplace partners stay.
-				copySettings := *delSettings
-				copySettings.InHouseDeliveryEnabled = false
-				delSettings = &copySettings
-			}
 			facts.DeliveryKnown = true
 			facts.DeliveryEnabled = delSettings.DeliveryEnabled
 			facts.DeliveryInHouse = delSettings.InHouseDeliveryEnabled
 			facts.DeliveryPartners = services.WaiterDeliveryPartnerNames(delSettings)
 			if delSettings.InHouseDeliveryEnabled {
-				// FlatDeliveryFee is int64 cents; format once here in the
-				// venue's own currency, the way BillSummary already is.
-				facts.DeliveryFeeLabel = fmt.Sprintf("%s%.2f",
-					aiWaiterCurrencySymbol(resolveBusinessCurrency(business)),
-					float64(delSettings.FlatDeliveryFee)/100.0)
+				// Cents, formatted once here in the venue's own currency, the
+				// way BillSummary already is.
+				symbol := aiWaiterCurrencySymbol(resolveBusinessCurrency(business))
+				facts.DeliveryFeeLabel = fmt.Sprintf("%s%.2f", symbol, float64(fees.Low)/100.0)
+				if fees.High > fees.Low {
+					facts.DeliveryFeeLabel += fmt.Sprintf(" – %s%.2f", symbol, float64(fees.High)/100.0)
+				}
 			}
 		}
 	}
 	return facts
+}
+
+// waiterDeliverySettings returns the delivery settings the waiter may talk
+// about, with the fees the active zones charge. In-house delivery is switched
+// off in the returned copy whenever the public storefront hides it: a venue
+// that is not operational (quote and create refuse with 403), or no active zone
+// that can match an address (#714). Marketplace partners stay.
+func waiterDeliverySettings(deliveryService *services.DeliveryService, business *database.Business) (*database.DeliverySettings, services.DeliveryFeeRange, error) {
+	var fees services.DeliveryFeeRange
+	settings, err := deliveryService.GetDeliverySettings(business.ID)
+	if err != nil || settings == nil || !settings.InHouseDeliveryEnabled {
+		return settings, fees, err
+	}
+	reachable := false
+	if database.IsBusinessOperational(business) {
+		fees, reachable = deliveryService.InHouseDeliveryFees(business.ID)
+	}
+	if !reachable {
+		copySettings := *settings
+		copySettings.InHouseDeliveryEnabled = false
+		settings = &copySettings
+	}
+	return settings, fees, nil
 }
 
 func buildServerBillContext(bill *database.Bill, items []database.BillItem, currency string) string {
@@ -1404,17 +1396,27 @@ func filterBundlesByHiddenItems(bundles []database.Bundle, hidden map[string]boo
 //   - in-house available -> direct order CTA
 //   - partner-only       -> "see partners" CTA
 //   - off                -> empty (caller should not mention delivery)
-func buildDeliveryContext(settings *database.DeliverySettings) string {
+//
+// fees come from the zones: the flat fee in the settings is not what a guest in
+// a zone pays.
+func buildDeliveryContext(settings *database.DeliverySettings, fees services.DeliveryFeeRange) string {
 	if settings == nil || !settings.DeliveryEnabled {
 		return ""
 	}
 	if settings.InHouseDeliveryEnabled {
-		return fmt.Sprintf(
-			"Delivery is ENABLED. We offer delivery with a flat fee of %.2f (Free for orders over %.2f). "+
-				"Please encourage them to use the 'Order Delivery' button on the page.",
-			float64(settings.FlatDeliveryFee)/100.0,
-			float64(settings.FreeDeliveryMinimum)/100.0,
-		)
+		fee := fmt.Sprintf("The delivery fee is %.2f.", float64(fees.Low)/100.0)
+		if fees.High > fees.Low {
+			fee = fmt.Sprintf("The delivery fee depends on the address, from %.2f to %.2f.",
+				float64(fees.Low)/100.0, float64(fees.High)/100.0)
+		} else if fees.High == 0 {
+			fee = "Delivery is free."
+		}
+		// 0 means the venue has no free-delivery amount.
+		if settings.FreeDeliveryMinimum > 0 && fees.High > 0 {
+			fee += fmt.Sprintf(" Delivery is free for orders of %.2f or more.", float64(settings.FreeDeliveryMinimum)/100.0)
+		}
+		return "Delivery is ENABLED. " + fee +
+			" Please encourage them to use the 'Order Delivery' button on the page."
 	}
 	// Partner-only path. Don't promise live quotes; point them at partners.
 	if settings.ThirdPartyEnabled {

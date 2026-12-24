@@ -31,6 +31,11 @@
       "title": "Connection Mode",
       "type": "string"
     },
+    "mp_external_pos_id": {
+      "type": "string",
+      "title": "External POS ID",
+      "description": "External id of an existing Mercado Pago POS for in-person QR charges; empty registers one at the venue's address"
+    },
     "country": {
       "default": "AR",
       "description": "Operating country for local payment methods",

@@ -98,3 +98,15 @@ describe("L5-13 LoyaltyTab rate decimals (real component)", () => {
     );
   });
 });
+
+it.each(["1.000", "1,500"])("does not save the rate %p as 1", async (typed) => {
+  render(<LoyaltyTab businessId={1} />);
+  const input = await screen.findByTestId("loyalty-points-rate");
+  fireEvent.change(input, { target: { value: typed } });
+  fireEvent.blur(input);
+  expect(input).toHaveValue(typed);
+  const save = screen.getByRole("button", { name: /save changes/i });
+  fireEvent.click(save);
+  expect(save).toBeDisabled();
+  expect(mockPutLoyalty).not.toHaveBeenCalled();
+});

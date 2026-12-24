@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "No pudimos iniciar el pago. Intentalo de nuevo.",
   "STRIPE_NOT_CONFIGURED": "Los pagos no están disponibles temporalmente. Intentalo de nuevo en unos minutos.",
   "CONFLICT": "Este cambio entra en conflicto con el estado actual. Actualizá la página e intentá de nuevo.",
+  "NETWORK_ERROR": "No pudimos contactar al servidor. Revisá tu conexión e intentá de nuevo.",
   "SERVER_ERROR": "Algo salió mal de nuestro lado. Intentá de nuevo.",
   "GENERIC_ERROR": "Algo salió mal. Intentá de nuevo.",
   "INVITE_EXPIRED": "Esta invitación expiró. Pedí una invitación nueva.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Esta visita todavía no se registró. Volvé a comprobarlo en un momento.",
   "request_id_required": "Falta un identificador obligatorio en esta solicitud. Probá de nuevo.",
   "loyalty_discount_already_applied": "Ya hay un descuento de lealtad en esta cuenta. Anulalo antes de canjear de nuevo.",
+  "loyalty_bill_being_paid": "Esta cuenta se está pagando en este momento, así que todavía no se pueden usar puntos. Probá de nuevo en unos minutos.",
   "loyalty_undo_not_owner": "Solo el invitado que aplicó este descuento de lealtad puede anularlo.",
   "loyalty_not_enabled": "Las recompensas de lealtad no están disponibles en este local.",
   "loyalty_rate_not_configured": "El canje de lealtad todavía no está configurado en este local.",
   "loyalty_points_too_small": "No hay puntos suficientes para aplicar un descuento.",
-  "no_loyalty_discount": "No hay un descuento de lealtad para anular en esta cuenta."
+  "no_loyalty_discount": "No hay un descuento de lealtad para anular en esta cuenta.",
+  "cash_session_required": "Abrí la caja registradora antes de cobrar en efectivo e intentá de nuevo.",
+  "payment_request_expired": "Esta solicitud de pago venció y no se puede confirmar.",
+  "image_dimensions_too_large": "Esta imagen tiene demasiados píxeles. Usá una de hasta {max_side} píxeles por lado y {max_megapixels} megapíxeles.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que vos no tenés. Pedile al propietario que lo haga."
 }

@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
   Spinner,
 } from "@nextui-org/react";
-import { Bell, History } from "lucide-react";
+import { Bell, Check, Copy, ExternalLink, History } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import EnableAlertSoundButton from "./EnableAlertSoundButton";
 import { useOptionalOperationalAlerts } from "./useOperationalAlerts";
@@ -26,7 +26,8 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { StatusChip, type StatusTone } from "@/components/ui/StatusChip";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { localizeAlert } from "./operationalAlertCopy";
+import { getNetwork } from "@/config/network";
+import { alertTxHashes, localizeAlert } from "./operationalAlertCopy";
 import { alertTabSpec } from "./alertNavigation";
 
 interface RecentAlertsPopoverProps {
@@ -43,6 +44,8 @@ interface RecentAlertsPopoverProps {
   hideNativeTitle?: boolean;
   /** Wave 4: navigate to the alert's home tab (handleSetActiveTab). */
   onNavigate?: (spec: string) => void;
+  /** Tabs this person may open; empty means no restriction. */
+  allowedTabs?: string[];
 }
 
 // open/claimed still need attention (or just got it) = warning tone;
@@ -78,6 +81,57 @@ const FILTER_CHIP_BASE =
 const FILTER_CHIP_ACTIVE = "bg-brand/10 text-brand";
 const FILTER_CHIP_IDLE = "bg-warm-100 text-ink-600 hover:bg-warm-200";
 
+function TxHashRow({ hash, t }: { hash: string; t: Translator }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard blocked: the full hash is on screen to select.
+    }
+  };
+  const copyLabel = t(
+    copied ? "recentAlerts.txHashCopied" : "recentAlerts.copyTxHash",
+  );
+  const explorer = getNetwork().blockExplorers?.default.url;
+  const iconClass =
+    "shrink-0 rounded p-0.5 text-ink-500 hover:bg-warm-100 hover:text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+  return (
+    <div className="mt-1 flex items-start gap-1.5 text-xs text-ink-600">
+      <span className="min-w-0 break-all">
+        {t("recentAlerts.txHash")}: <span className="font-mono">{hash}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={copyLabel}
+        title={copyLabel}
+        className={iconClass}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+        ) : (
+          <Copy className="h-3.5 w-3.5" aria-hidden />
+        )}
+      </button>
+      {explorer && (
+        <a
+          href={`${explorer}/tx/${hash}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t("recentAlerts.viewTx")}
+          title={t("recentAlerts.viewTx")}
+          className={iconClass}
+        >
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+      )}
+    </div>
+  );
+}
+
 /**
  * Panel body — owns the query. Kept as a separate component mounted only while
  * the popover is open, so the closed trigger never touches React Query (host
@@ -89,11 +143,13 @@ function RecentAlertsPanel({
   t,
   showSoundControl = false,
   onNavigate,
+  allowedTabs = [],
 }: {
   businessId: number;
   t: Translator;
   showSoundControl?: boolean;
   onNavigate?: (spec: string) => void;
+  allowedTabs?: string[];
 }) {
   const { locale } = useSimpleLocale();
   const alertsCtx = useOptionalOperationalAlerts();
@@ -206,7 +262,14 @@ function RecentAlertsPanel({
       ) : (
         <ul className="max-h-80 divide-y divide-warm-100 overflow-y-auto">
           {visible.map((alert) => {
-            const spec = onNavigate ? alertTabSpec(alert) : null;
+            const target = onNavigate ? alertTabSpec(alert) : null;
+            // A row that leads to a tab this person cannot open stays text.
+            const spec =
+              target &&
+              (allowedTabs.length === 0 ||
+                allowedTabs.includes(target.split("?")[0]))
+                ? target
+                : null;
             const localized = localizeAlert(alert, locale);
             const contextBody =
               localized.body && localized.body !== localized.title
@@ -281,6 +344,9 @@ function RecentAlertsPanel({
                 ) : (
                   <div>{rowInner}</div>
                 )}
+                {alertTxHashes(alert).map((hash) => (
+                  <TxHashRow key={hash} hash={hash} t={t} />
+                ))}
                 {actionLabel && alertsCtx && (
                   <button
                     type="button"
@@ -319,6 +385,7 @@ export default function RecentAlertsPopover({
   showSoundControl = false,
   hideNativeTitle = true,
   onNavigate,
+  allowedTabs,
 }: RecentAlertsPopoverProps) {
   const { locale } = useSimpleLocale();
   const [open, setOpen] = React.useState(false);
@@ -390,6 +457,7 @@ export default function RecentAlertsPopover({
               businessId={businessId}
               t={t}
               showSoundControl={showSoundControl}
+              allowedTabs={allowedTabs}
               onNavigate={
                 onNavigate
                   ? (spec) => {

@@ -1,7 +1,12 @@
 /** @jest-environment node */
 import { axiosInstance } from "@/api/tools/instance";
 import type { Order } from "@/api/orders";
-import { fetchActiveOrdersFeed, mergeActiveOrders } from "../activeOrdersFeed";
+import {
+  applyOrderUpdate,
+  dropSettledBillOrders,
+  fetchActiveOrdersFeed,
+  mergeActiveOrders,
+} from "../activeOrdersFeed";
 
 jest.mock("@/api/tools/instance", () => ({
   axiosInstance: { get: jest.fn() },
@@ -96,5 +101,99 @@ describe("dashboard active orders feed", () => {
     const feed = await fetchActiveOrdersFeed(8);
     expect(feed.failure).toBeUndefined();
     expect(mergeActiveOrders({ 1: [order(1, "pending")] }, feed)).toEqual({});
+  });
+});
+
+describe("row limits", () => {
+  const PAGE = 100;
+  /** Serves `total` orders per status list, in pages. */
+  const serveMany = (totals: Record<string, number>) =>
+    get.mockImplementation((url: string) => {
+      const params = new URL(url, "http://x").searchParams;
+      const total = totals[params.get("status") ?? ""] ?? 0;
+      const page = Number(params.get("page") ?? 1);
+      const size = Number(params.get("page_size") ?? PAGE);
+      const first = (page - 1) * size;
+      return Promise.resolve({
+        data: {
+          orders: Array.from(
+            { length: Math.max(0, Math.min(size, total - first)) },
+            (_, i) => order(first + i + 1, "delivered"),
+          ),
+          total,
+          page,
+          page_size: size,
+          total_pages: Math.ceil(total / size),
+        },
+      });
+    });
+
+  it("does not call the live queue cut when only the history is", async () => {
+    serveMany({ [LIVE]: 3, [TERMINAL]: 60 });
+    expect(await fetchActiveOrdersFeed(8)).toMatchObject({
+      capped: true,
+      liveCapped: false,
+    });
+  });
+
+  it("says when live orders were cut", async () => {
+    serveMany({ [LIVE]: 5000 });
+    expect(await fetchActiveOrdersFeed(8)).toMatchObject({
+      capped: true,
+      liveCapped: true,
+    });
+  });
+});
+
+describe("applyOrderUpdate", () => {
+  const at = (status: Order["status"], bill: unknown) =>
+    ({ ...order(1, status, 10), bill }) as Order;
+  const known = at("approved", { table_id: 47, table: { id: 47, name: "5" } });
+
+  it("keeps the table's name when the event has no table", () => {
+    const next = applyOrderUpdate({ 10: [known] }, at("ready", { table_id: 47 }));
+    expect(next[10]).toEqual([{ ...known, status: "ready" }]);
+  });
+
+  it("does not keep the old table when the bill moved", () => {
+    for (const bill of [
+      { table_id: 48 },
+      { table_id: 47, table: { id: 47, name: "Patio" } },
+    ]) {
+      const moved = at("ready", bill);
+      expect(applyOrderUpdate({ 10: [known] }, moved)[10]).toEqual([moved]);
+    }
+  });
+
+  it("adds an order it did not know", () => {
+    const other = order(2, "approved", 10);
+    expect(applyOrderUpdate({ 10: [known] }, other)[10]).toEqual([known, other]);
+    expect(applyOrderUpdate({}, other)).toEqual({ 10: [other] });
+  });
+});
+
+describe("dropSettledBillOrders", () => {
+  it("keeps food that is still being made when its bill is paid", () => {
+    const other = [order(9, "pending", 2)];
+    const board = {
+      1: [
+        order(1, "pending", 1),
+        order(2, "approved", 1),
+        order(3, "in_kitchen", 1),
+        order(4, "ready", 1),
+        order(5, "delivered", 1),
+        order(6, "cancelled", 1),
+      ],
+      2: other,
+    };
+    const next = dropSettledBillOrders(board, 1);
+    expect(next[1].map((o) => o.id)).toEqual([2, 3, 4]);
+    expect(next[2]).toBe(other);
+  });
+
+  it("removes a bill with nothing left to make and ignores unknown bills", () => {
+    const board = { 1: [order(1, "delivered", 1), order(2, "pending", 1)] };
+    expect(dropSettledBillOrders(board, 1)).toEqual({});
+    expect(dropSettledBillOrders(board, 7)).toBe(board);
   });
 });

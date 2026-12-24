@@ -13,6 +13,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
 // publishTimeclockEntry emits the content-free timeclock.entry SSE nudge (ids +
@@ -234,7 +235,8 @@ func (h *TimeclockHandler) GetMyTimesheet(c *gin.Context) {
 //
 // BE-first pagination: with NO ?offset/?limit param the response is the legacy
 // bare-array {data:[…]} (unchanged for old clients). With ?offset or ?limit (and
-// optional ?from/?to YYYY-MM-DD window) it returns a bounded page plus a total
+// optional ?from/?to YYYY-MM-DD window; without one, only status=approved falls
+// back to the last 8 weeks) it returns a bounded page plus a total
 // count {data:[…], total, offset, limit} so the UI can page with an honest total.
 func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
@@ -270,6 +272,16 @@ func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	if perr != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to resolve business timezone")
 		return
+	}
+	// Work still waiting on someone must never age out of the queue unseen, so the
+	// default 8-week window only applies to the approved list.
+	if status != database.TimeEntryStatusApproved {
+		if fromStr == "" {
+			from = time.Time{}
+		}
+		if toStr == "" {
+			to = time.Time{}
+		}
 	}
 	entries, total, err := h.db.ListForReviewPaged(businessID, status, from, to, offset, limit)
 	if err != nil {
@@ -345,6 +357,9 @@ func (h *TimeclockHandler) RejectTimesheet(c *gin.Context) {
 		return
 	}
 	publishTimeclockEntry(businessID, entry.ID, entry.Status)
+	notifyStaff(h.db, businessID, []uint{entry.StaffID}, "timeclock.rejected", services.PushKeyHoursRejected,
+		services.PushArgs{ShiftDate: entry.ClockInAt.In(venueLocation(h.db, businessID)).Format("2006-01-02")},
+		"/staff/home?tab=hours")
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": toTimeEntryDTO(*entry)})
 }
 
@@ -386,8 +401,12 @@ func (h *TimeclockHandler) EditTimesheet(c *gin.Context) {
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotEditable):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Time entry is already approved and cannot be edited")
+		case errors.Is(err, database.ErrTimeEntryOverlap):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOverlap, "This time window overlaps an existing entry for this staff member")
 		case errors.Is(err, database.ErrTimeEntryInvalidRange):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_out_at must be after clock_in_at")
+		case errors.Is(err, database.ErrTimeEntryInFuture):
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Hours that have not been worked yet cannot be filed")
 		case errors.Is(err, database.ErrInvalidBreak):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break minutes must be 0 or more")
 		case errors.Is(err, database.ErrBreakExceedsElapsed):
@@ -437,6 +456,8 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrTimeEntryInvalidRange):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_out_at must be after clock_in_at")
+		case errors.Is(err, database.ErrTimeEntryInFuture):
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Hours that have not been worked yet cannot be filed")
 		case errors.Is(err, database.ErrInvalidBreak):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break minutes must be 0 or more")
 		case errors.Is(err, database.ErrBreakExceedsElapsed):
@@ -444,9 +465,9 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 		case errors.Is(err, database.ErrStaffNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
 		case errors.Is(err, database.ErrTimeEntryOpenPunchBlocksManual):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Staff is still clocked in; clock out before filing a manual entry")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOpenPunch, "Staff is still clocked in; clock out before filing a manual entry")
 		case errors.Is(err, database.ErrTimeEntryOverlap):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This time window overlaps an existing entry for this staff member")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOverlap, "This time window overlaps an existing entry for this staff member")
 		default:
 			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to create time entry")
 		}

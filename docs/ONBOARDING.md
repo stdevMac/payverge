@@ -35,7 +35,7 @@ Backend is a layered monolith (handlers → services → database). Frontend tal
 - **Backend bootstrap**: `backend/cmd/app/main.go` wires DB, migrations, all route registration, and plugin `init()` side-effect imports (Stripe, PayPal, MercadoPago, Telegram, Trustpilot).
 - **Frontend App Router root**: `frontend/src/app/layout.tsx` + `frontend/src/app/providers.tsx`.
 - **Migrations / schema**:
-  - **Source of truth**: genesis baseline (`backend/schema/genesis/current_schema.sql`) + versioned SQL in `backend/migrations/NNNNNN_name.up.sql` / `.down.sql` (numbering restarted at the open-source squash; HEAD currently 1).
+  - **Source of truth**: genesis baseline (`backend/schema/genesis/current_schema.sql`) + versioned SQL in `backend/migrations/NNNNNN_name.up.sql` / `.down.sql` (numbering restarted at the open-source squash; HEAD currently 2).
   - **New schema changes**: numbered migration in `backend/migrations/` only. Production startup is genesis (empty DB only) → pending migrations → read-only verification.
   - GORM AutoMigrate remains available only as a SQLite/benchmark fixture builder; it is not part of production startup.
 - **Plugin contracts**: `backend/internal/plugins/interface.go` + `registry.go` + `init.go`. Plugin folders register via `init()` → `plugins.RegisterPluginInitializer("<name>", func(svc *services.PluginService) { ... })` (deferred; `main.go` runs initializers in name order once `PluginService` exists).

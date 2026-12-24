@@ -108,6 +108,7 @@ func TestDirectorDeliveryProseNamesPartnersAndForbidsThePluginsAnswer(t *testing
 	assert.Contains(t, prose, "PedidosYa")
 	assert.Contains(t, prose, "Rappi")
 	assert.Contains(t, prose, "ARS 2900.00", "the fee must be priced in the venue currency, never a bare $")
+	assert.Contains(t, prose, "pay that zone's own fee", "the base fee is not what a guest in a zone pays")
 	assert.NotContains(t, prose, "$")
 	assert.Contains(t, prose, "ALREADY configured")
 	assert.Contains(t, prose, "Plugins", "the prose must name the wrong answer in order to forbid it")

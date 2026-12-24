@@ -90,13 +90,24 @@ jest.mock("../../../../components/common/CurrencyConverter", () => ({
 }));
 
 const mockSetBusinessId = jest.fn();
+let mockUseRealMessages = false;
 
 jest.mock("../../../../i18n/GuestTranslationProvider", () => ({
   GuestTranslationProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
   useGuestTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: Record<string, string | number>) => {
+      if (!mockUseRealMessages) return key;
+      const { translateKey } = jest.requireActual(
+        "../../../../i18n/GuestTranslationProvider",
+      );
+      return translateKey(
+        jest.requireActual("../../../../i18n/guest-messages/en.json"),
+        key,
+        params,
+      );
+    },
     currentLanguage: "en",
     setBusinessId: mockSetBusinessId,
   }),
@@ -147,6 +158,7 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGuestBillProps = null;
+    mockUseRealMessages = false;
     sessionStorage.clear();
     // No payment_id params: the cashier path, not the checker path.
     window.history.replaceState({}, "", "/t/T1/bill");
@@ -191,6 +203,30 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     const totalRow = screen.getByText("bill.totalPaid").closest("div")!;
     expect(totalRow.textContent).toContain("price-45.8");
     expect(totalRow.textContent).not.toContain("price-0");
+  });
+
+  it("names the tax and fee rates, and does not claim a cashier was involved", async () => {
+    mockUseRealMessages = true;
+    (getTableByCode as jest.Mock).mockResolvedValue({
+      table: { id: 3, business_id: 42, name: "Table 1" },
+      business: { id: 42, name: "Cafe", tax_rate: 8.875, service_fee_rate: 4.5 },
+      categories: [],
+    });
+    const { container } = render(<GuestBillPage />);
+    await waitFor(() => expect(mockGuestBillProps).not.toBeNull(), {
+      timeout: 3000,
+    });
+    // Another phone at the table paid online; this one only sees "paid".
+    await act(async () => {
+      (
+        mockGuestBillProps!.onBillPaidAtCashier as (b: unknown) => void
+      )(paidBillFixture);
+    });
+
+    expect(await screen.findByText("Tax (8.875%)")).toBeInTheDocument();
+    expect(screen.getByText("Service Fee (4.5%)")).toBeInTheDocument();
+    expect(screen.getByText("Bill Paid")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/cashier|[{}]/i);
   });
 
   it("lands on the receipt when live sync reports the bill gone after a cashier payment", async () => {

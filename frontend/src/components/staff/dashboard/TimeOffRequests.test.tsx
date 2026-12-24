@@ -10,6 +10,10 @@ import type { StaffData } from "@/utils/staffAuth";
 jest.mock("@/api/availability", () => ({
   availabilityApi: { listTimeOff: jest.fn(), createTimeOff: jest.fn() },
 }));
+const mockSettings = jest.fn().mockResolvedValue({ week_start_day: 1 });
+jest.mock("@/api/scheduleSettings", () => ({
+  scheduleSettingsApi: { get: () => mockSettings() },
+}));
 jest.mock("@/contexts/ToastContext", () => ({
   useToast: () => ({
     showSuccess: jest.fn(),
@@ -143,6 +147,35 @@ describe("TimeOffRequests", () => {
         starts_at: new Date(startVal).toISOString(),
         ends_at: new Date(endVal).toISOString(),
         reason: "Vacation",
+      }),
+    );
+  });
+
+  it("reads and shows the times on the venue's clock", async () => {
+    mockSettings.mockResolvedValueOnce({ week_start_day: 1, timezone: "Asia/Tokyo" });
+    mocked.listTimeOff.mockResolvedValue([
+      {
+        id: 9,
+        staff_id: 7,
+        starts_at: "2026-07-01T00:00:00Z",
+        ends_at: "2026-07-01T04:00:00Z",
+        status: "pending",
+        reason: "",
+      },
+    ]);
+    mocked.createTimeOff.mockResolvedValue({ id: 11, status: "pending" });
+    renderView();
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(/Jul 1, 9:00\s?AM/),
+    );
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-07-02T09:00" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-07-02T18:00" } });
+    await userEvent.click(screen.getByRole("button", { name: "Submit request" }));
+    await waitFor(() =>
+      expect(mocked.createTimeOff).toHaveBeenCalledWith("42", {
+        starts_at: "2026-07-02T00:00:00.000Z",
+        ends_at: "2026-07-02T09:00:00.000Z",
+        reason: "",
       }),
     );
   });

@@ -70,7 +70,8 @@
       "kitchenTicketsLive": "The kitchen is still working this check — bump or cancel the open tickets before voiding.",
       "refundFailed": "Failed to refund payment",
       "refundInProgress": "A refund of this payment is already running. Try again in a few minutes.",
-      "refundStateUnknown": "An earlier refund of this payment was interrupted and the provider could not confirm it. Nothing was refunded now. Check the payment in the provider's dashboard."
+      "refundStateUnknown": "An earlier refund of this payment was interrupted and the provider could not confirm it. Nothing was refunded now. Check the payment in the provider's dashboard.",
+      "outcomeUnknown": "No answer from the server, so this may already be done. Press the same button again without changing anything: it will not be done twice."
     },
     "audit": {
       "title": "Voids & refunds",
@@ -85,7 +86,11 @@
         "title": "Voids and refunds could not be loaded",
         "message": "Earlier actions on this bill may be missing here. Try again.",
         "retry": "Try again"
-      }
+      },
+      "request": "Refund requested",
+      "approve": "Refund approved",
+      "reject": "Refund rejected",
+      "submit": "Refund hash submitted"
     },
     "voidModal": {
       "title": "Void bill #{billNumber}",
@@ -118,7 +123,8 @@
       "guest": "Guest at counter",
       "awaitingStaff": "Awaiting staff",
       "requestedAt": "Requested {time}",
-      "expired": "Expired — cannot confirm"
+      "expired": "Expired — cannot confirm",
+      "includesTip": "Includes a {tip} tip"
     },
     "ledger": {
       "title": "Recorded payments",
@@ -156,9 +162,9 @@
       "drawerOpened": "Cash drawer opened"
     },
     "errors": {
-      "amountInvalid": "Enter a valid amount greater than zero.",
+      "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "amountTooHigh": "Amount exceeds the remaining balance.",
-      "tipInvalid": "Enter a valid tip amount.",
+      "tipInvalid": "Enter a valid tip amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "failed": "Could not record payment. Try again or ask a manager.",
       "rejectFailed": "Could not reject the payment request. Try again or ask a manager.",
       "cashSessionRequired": "Open a cash register session before recording cash.",
@@ -344,7 +350,8 @@
     "partial": "Partial",
     "paid": "Paid",
     "closed": "Closed",
-    "voided": "Voided"
+    "voided": "Voided",
+    "abandoned": "Abandoned"
   },
   "bills": {
     "awaitingConfirmation": "Awaiting confirmation",
@@ -483,7 +490,15 @@
       "orderApprovedDescription": "{count} item(s) moved into the live bill.",
       "orderApprovedAlreadyBilledDescription": "Items were already on the bill; approval sent them to the kitchen.",
       "orderCancelled": "Cancelled order #{orderNumber}",
-      "orderCancelledDescription": "Order was marked as cancelled."
+      "orderCancelledDescription": "Order was marked as cancelled.",
+      "paymentRefunded": "Payment refunded",
+      "paymentRefundedDescription": "{amount} refunded ({method}).",
+      "billVoided": "Bill voided",
+      "billVoidedCleared": "The table was cleared in Live View.",
+      "billVoidedMerged": "Merged into another table in Live View.",
+      "billAbandoned": "Bill closed unpaid",
+      "billAbandonedDescription": "The bill was closed without a payment.",
+      "unknown": "Bill activity"
     }
   },
   "splitSummary": {
@@ -557,8 +572,6 @@
     "title": "On-chain crypto refund",
     "subtitle": "Noncustodial: you sign from the settlement wallet. Only confirmed on-chain transfers are marked refunded.",
     "manualSupportRequired": "No verified refund destination is on file for this payment. Refund requires manual support — do not invent an address.",
-    "mainnetOffNotice": "In-app signing on mainnet is off on this server. Send the USDC from your settlement wallet, then paste the transaction hash here. To turn in-app signing on, the server administrator sets CRYPTO_REFUND_MAINNET_ENABLED.",
-    "mainnetOffDisabled": "Instant mainnet signing disabled",
     "irreversibleNotice": "Submitting a transaction hash is irreversible once the chain confirms. Double-check the amount and destination.",
     "labels": {
       "destination": "Verified destination",
@@ -584,7 +597,10 @@
       "approve": "Approve",
       "reject": "Reject",
       "submitTx": "Submit transaction hash",
-      "retry": "Try again"
+      "retry": "Try again",
+      "cancel": "Cancel refund",
+      "confirmCancel": "Yes, cancel it",
+      "keep": "Keep refund"
     },
     "pin": {
       "requestTitle": "Confirm crypto refund request",
@@ -594,13 +610,16 @@
       "rejectTitle": "Reject crypto refund",
       "rejectDescription": "Reject this refund request (ledger stays unchanged)",
       "submitTitle": "Submit refund transaction",
-      "submitDescription": "Bind the on-chain transfer hash for verification"
+      "submitDescription": "Bind the on-chain transfer hash for verification",
+      "cancelTitle": "Cancel crypto refund",
+      "cancelDescription": "Cancel this approved refund (no USDC was sent)"
     },
     "toasts": {
       "requested": "Crypto refund requested — awaiting approval",
       "approved": "Crypto refund approved — submit a transaction hash",
       "rejected": "Crypto refund rejected — ledger unchanged",
-      "submitted": "Transaction submitted — awaiting on-chain confirmation (not refunded yet)"
+      "submitted": "Transaction submitted — awaiting on-chain confirmation (not refunded yet)",
+      "cancelled": "Crypto refund cancelled"
     },
     "errors": {
       "loadFailed": "Could not load crypto refund status",
@@ -624,7 +643,9 @@
       "failed": "Failed",
       "rejected": "Rejected",
       "cancelled": "Cancelled"
-    }
+    },
+    "cancelConfirm": "Cancel only if no USDC has been sent. If you already sent it, submit the transaction hash instead: a cancelled refund cannot be linked to a transfer.",
+    "cancelReason": "Cancelled before any USDC was sent"
   },
   "copyBillNumber": "Copy bill number for support",
   "copiedBillNumber": "Copied",

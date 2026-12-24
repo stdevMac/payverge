@@ -25,7 +25,9 @@ import (
 )
 
 type PaymentHistoryItem struct {
+	// ID is only unique within Source: each kind of payment counts its own ids.
 	ID           uint    `json:"id"`
+	Source       string  `json:"source"`
 	BillID       uint    `json:"bill_id"`
 	BillNumber   string  `json:"bill_number"`
 	TableName    string  `json:"table_name"`
@@ -70,8 +72,9 @@ func clampPaymentHistoryRange(start, end time.Time) time.Time {
 // a half-open [start,end) window. The window is interpreted in the business's
 // own timezone (location) — not the server clock — so that a date the operator
 // picked lines up with their local midnight boundaries. Explicit ranges are
-// clamped to paymentHistoryMaxRangeDays.
-func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now time.Time, location *time.Location) (time.Time, time.Time, error) {
+// clamped to paymentHistoryMaxRangeDays. Days start at the venue's service-day
+// cutoff, so the list and its export add up to the sales figures.
+func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now time.Time, location *time.Location, serviceDayStartMinute int) (time.Time, time.Time, error) {
 	if location == nil {
 		location = time.UTC
 	}
@@ -98,14 +101,17 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 			if err != nil {
 				return time.Time{}, time.Time{}, err
 			}
-			endDate = reporting.AddDays(endDate, 1)
 		}
 
 		switch {
 		case startDateStr == "" && endDateStr != "":
-			startDate = reporting.AddDays(endDate, -1)
+			startDate = endDate
 		case startDateStr != "" && endDateStr == "":
 			endDate = now
+		}
+		startDate = reporting.ServiceDayOn(startDate, serviceDayStartMinute, location)
+		if endDateStr != "" {
+			endDate = reporting.ServiceDayOn(reporting.AddDays(endDate, 1), serviceDayStartMinute, location)
 		}
 
 		if !endDate.After(startDate) {
@@ -117,22 +123,22 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 	}
 
 	switch period {
-	case "week", "month", "quarter", "year":
-		// Same calendar-to-date windows as analytics, so Payments and Revenue
-		// cover the same dates for one shared period tab.
-		window, err := reporting.ResolveWindowAt(period, nil, nil, location, now)
-		if err != nil {
-			return time.Time{}, time.Time{}, err
-		}
-		return window.Start.In(location), window.End.In(location), nil
-	case "yesterday":
-		// L6-2: full local calendar day before today (matches analytics period).
-		return reporting.AddDays(now, -1), reporting.DayStart(now, location), nil
-	case "", "today":
-		return reporting.DayStart(now, location), now, nil
+	case "":
+		period = "today"
+	case "today", "yesterday", "week", "month", "quarter", "year":
 	default:
 		return time.Time{}, time.Time{}, fmt.Errorf("unsupported period: %s", period)
 	}
+	// Same windows as analytics, so Payments and Revenue cover the same dates for
+	// one shared period tab.
+	window, err := reporting.ResolveWindowAt(period, nil, nil, location, now, serviceDayStartMinute)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if window.End.After(now) {
+		window.End = now
+	}
+	return window.Start.In(location), window.End.In(location), nil
 }
 
 // paymentHistoryMaxPageSize caps the server-side page so a single request never
@@ -319,7 +325,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.payer_ref AS payer_address,
 			payment_events.amount_cents AS amount,
 			payment_events.tip_cents AS tip_amount,
-			COALESCE(NULLIF(businesses.display_currency, ''), NULLIF(businesses.default_currency, ''), 'USD') AS currency,
+			COALESCE(NULLIF(businesses.default_currency, ''), NULLIF(businesses.display_currency, ''), 'USD') AS currency,
 			payment_events.external_ref AS tx_hash,
 			payment_events.status,
 			payment_events.method AS raw_method,
@@ -351,6 +357,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	for _, row := range rows {
 		paymentHistory = append(paymentHistory, PaymentHistoryItem{
 			ID:           row.ID,
+			Source:       row.SourceTable,
 			BillID:       row.BillID,
 			BillNumber:   row.BillNumber,
 			TableName:    row.TableName,
@@ -879,6 +886,7 @@ func GetPaymentHistory(c *gin.Context) {
 		c.Query("end_date"),
 		time.Now(),
 		database.ResolveBusinessLocation(business),
+		business.ServiceDayStartMinute,
 	)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, err.Error())
@@ -962,6 +970,7 @@ func ExportPaymentHistory(c *gin.Context) {
 		c.Query("end_date"),
 		time.Now(),
 		database.ResolveBusinessLocation(business),
+		business.ServiceDayStartMinute,
 	)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, err.Error())
@@ -1266,6 +1275,12 @@ func GetBusinessSpecialFeatures(c *gin.Context) {
 	c.JSON(http.StatusOK, features)
 }
 
+// specialFeatureInput tells an omitted is_active (active) from an explicit false.
+type specialFeatureInput struct {
+	database.BusinessSpecialFeature
+	IsActive *bool `json:"is_active"`
+}
+
 // UpdateBusinessSpecialFeatures updates special features for a business
 func UpdateBusinessSpecialFeatures(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -1273,10 +1288,15 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		return
 	}
 
-	var features []database.BusinessSpecialFeature
-	if err := c.ShouldBindJSON(&features); err != nil {
+	var payload []specialFeatureInput
+	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
+	}
+	features := make([]database.BusinessSpecialFeature, len(payload))
+	for i, input := range payload {
+		features[i] = input.BusinessSpecialFeature
+		features[i].IsActive = input.IsActive == nil || *input.IsActive
 	}
 	if config.DemoModeEnabled() && demoSpecialFeaturesTextRefusal(features) {
 		demomode.Refuse(c, demomode.KindStorefront, demoStorefrontTextAction)

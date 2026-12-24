@@ -144,6 +144,49 @@ describe("MarketingSettingsDrawer", () => {
     jest.clearAllMocks();
   });
 
+  it("keeps text being typed when the page re-renders", async () => {
+    mockGetSettings.mockResolvedValue(populatedSettings);
+    const client = makeQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <SettingsDrawerHarness />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page());
+    const audience = await screen.findByLabelText(
+      t("settings.fields.audience.label"),
+    );
+    fireEvent.change(audience, { target: { value: "Weekend families" } });
+
+    rerender(page());
+
+    expect(audience).toHaveValue("Weekend families");
+  });
+
+  it("keeps text being typed when another field's save comes back", () => {
+    const { rerender } = renderDrawer({ settings: populatedSettings });
+    const voice = screen.getByLabelText(t("settings.fields.voice.label"));
+    fireEvent.change(voice, { target: { value: "Playful" } });
+
+    rerender(
+      <MarketingSettingsDrawer
+        {...defaultProps}
+        settings={{
+          ...populatedSettings,
+          creative_profile: {
+            ...populatedSettings.creative_profile!,
+            audience: "Stored audience",
+          },
+        }}
+      />,
+    );
+
+    expect(voice).toHaveValue("Playful");
+    expect(
+      screen.getByLabelText(t("settings.fields.audience.label")),
+    ).toHaveValue("Stored audience");
+  });
+
   it("renders a layout-matched loading skeleton", () => {
     renderDrawer({ loading: true });
 

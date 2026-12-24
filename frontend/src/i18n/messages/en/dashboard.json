@@ -108,6 +108,7 @@
       "adminChip": "Admin view",
       "combinedNote": "Totals cover your venues only. {count} more are listed because you are a platform admin."
     },
+    "suspendedChip": "Suspended",
     "businessMetrics": "Business metrics",
     "portfolioSubtitle": "Combined performance across your businesses.",
     "todayRevenue": "Revenue today",
@@ -142,6 +143,8 @@
       "wow": "vs prior 7 days",
       "openFullAnalytics": "Open full analytics",
       "loadError": "Couldn't load the trend.",
+      "missingVenues": "Not in this chart, because loading failed: {venues}.",
+      "retry": "Try again",
       "noData": "No data yet"
     },
     "grainToday": "today",
@@ -211,6 +214,12 @@
       }
     },
     "documents": {
+      "linkError": "Enter a web address, like https://example.com/handbook.",
+      "viewAcks": "View who confirmed",
+      "hideAcks": "Hide",
+      "ackCount": "{acked} of {total} confirmed",
+      "ackPending": "Waiting on: {names}",
+      "ackConfirmedBy": "Confirmed by: {names}",
       "new": "New document",
       "docTitle": "Title",
       "titlePlaceholder": "e.g. Employee handbook",

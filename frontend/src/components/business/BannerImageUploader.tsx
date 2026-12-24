@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 import React, { useRef, useState } from "react";
 import { uploadFile } from "@/api/uploads";
@@ -91,7 +91,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
       );
     } catch (err) {
       const errorMessage =
-        getSafeApiErrorMessage(err, tString("errors.uploadFailed"));
+        uploadErrorMessage(err, currentLocale, tString("errors.uploadFailed"));
       setError(errorMessage);
       showError(tString("errors.uploadFailedTitle"), errorMessage, 5000);
     } finally {
@@ -149,7 +149,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
               <X className="w-3.5 h-3.5" />
             </Button>
 
-            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center z-10">
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center z-10 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-2 [@media(hover:none)]:opacity-100">
               <Button
                 size="sm"
                 variant="flat"

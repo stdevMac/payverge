@@ -149,7 +149,18 @@ storage, proxy, AI budget, AI privacy). A `/health/live` that passes while
 
    ```sh
    curl -s -H "Authorization: Bearer $HEALTH_DETAIL_TOKEN" \
-     http://127.0.0.1:8080/api/v1/health/ready
+     https://<your domain>/api/v1/health/ready
+   ```
+
+   `HEALTH_DETAIL_TOKEN` is unset by default. Set it in `.env`, run
+   `docker compose up -d backend`, and export the same value in your shell.
+   Without it you get only `{"status":"not ready"}`. The backend publishes no
+   port on the server, so when the public address does not answer, ask from
+   inside the stack:
+
+   ```sh
+   docker compose exec -T -e TOKEN="$HEALTH_DETAIL_TOKEN" frontend node -e \
+     'fetch("http://backend:8080/api/v1/health/ready",{headers:{Authorization:"Bearer "+process.env.TOKEN}}).then(r=>r.text()).then(console.log)'
    ```
 
    Each failed component carries a `code` (for example
@@ -182,8 +193,13 @@ sum by (channel) (increase(payverge_fiscal_delivery_dead_letters_total[1h])) > 0
 ```
 
 ```promql
-sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
+sum by (template, reason) (payverge_email_outbox_failed_total unless payverge_email_outbox_failed_total offset 1h) > 0
+or sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
 ```
+
+A template and reason appear in the metrics only from their first failed email
+on, and `increase()` misses that first one, so the first line counts series
+that did not exist an hour ago.
 
 ```promql
 sum by (plugin, reason) (increase(payverge_plugin_notification_failed_total[1h])) > 5

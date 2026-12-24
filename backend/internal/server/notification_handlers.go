@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/structs"
 )
 
@@ -28,10 +29,23 @@ func UpdateNotificationPreferences(c *gin.Context) {
 		return
 	}
 
+	// Everything off is a choice once it is saved, not an untouched account.
+	if request.Preferences.NeverChosen() {
+		request.Preferences.SecurityEnabled = true
+	}
+
 	// Update user's notification preferences
 	if err := database.UpdateNotificationPreferences(user, request.Preferences); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update notification preferences"})
 		return
+	}
+
+	// Turning email back on takes back an earlier unsubscribe. No screen offers
+	// this switch; people use the unsubscribe page (ResubscribeMarketingEmail).
+	if prefs := request.Preferences; user.Email != "" && prefs.EmailEnabled && prefs.UpdatesEnabled && !user.NotificationPreferences.EmailEnabled {
+		if err := emails.ClearMarketingOptOut(database.GetDB(), user.Email); err != nil {
+			log.Printf("Error clearing marketing opt-out: %v", err)
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -46,6 +60,11 @@ func GetNotificationPreferences(c *gin.Context) {
 	user, err := resolveNotificationUser(c)
 	if err != nil {
 		return
+	}
+
+	// An untouched account gets the daily briefing, so its switch reads on.
+	if user.NotificationPreferences.NeverChosen() {
+		user.NotificationPreferences.ReportsEnabled = true
 	}
 
 	c.JSON(http.StatusOK, gin.H{

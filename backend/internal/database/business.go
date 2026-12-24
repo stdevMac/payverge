@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/txhash"
@@ -190,10 +191,12 @@ func GetBusinessByID(id uint) (*Business, error) {
 	return &business, nil
 }
 
-// GetBusinessByBusinessId retrieves a business by its BusinessId string
+// GetBusinessByBusinessId retrieves a business by its BusinessId string. Like
+// GetBusinessByID it also returns inactive ones: the owner of a suspended venue
+// must reach its lock notice. Callers that need an open venue check the lock.
 func GetBusinessByBusinessId(businessId string) (*Business, error) {
 	var business Business
-	if err := db.Where("business_id = ? AND is_active = ?", businessId, true).First(&business).Error; err != nil {
+	if err := db.Where("business_id = ?", businessId).First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("business not found")
 		}
@@ -243,9 +246,8 @@ var businessAuthScopeColumns = []string{
 
 // GetBusinessAuthScopeByIdOrBusinessId is a column-narrowed sibling of
 // GetBusinessByIdOrBusinessId for the auth middleware hot path. It resolves the
-// business by the SAME rules — numeric identifier → by primary key (no is_active
-// filter, matching GetBusinessByID); non-numeric → by business_id slug with
-// is_active = true (matching GetBusinessByBusinessId) — but projects only
+// business by the SAME rules — numeric identifier → by primary key; non-numeric →
+// by business_id slug; neither filters on is_active — but projects only
 // businessAuthScopeColumns instead of hydrating the full ~94-column row
 // (jsonb onboarding_state, text blobs, all Stripe IDs) on every authenticated
 // business-scoped request.
@@ -261,9 +263,9 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 		}
 		return &business, nil
 	}
-	// Slug path mirrors GetBusinessByBusinessId: business_id + is_active = true.
+	// Slug path mirrors GetBusinessByBusinessId.
 	if err := db.Select(businessAuthScopeColumns).
-		Where("business_id = ? AND is_active = ?", identifier, true).
+		Where("business_id = ?", identifier).
 		First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("business not found")
@@ -271,6 +273,38 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 		return nil, fmt.Errorf("failed to get business: %w", err)
 	}
 	return &business, nil
+}
+
+// ListSuspendedBusinessesForOwner returns the venues of an owner (by account id,
+// or by wallet address when userID is 0) that a platform admin has suspended, so
+// the owner sees them as suspended and not as gone. Suspension and deletion by
+// the owner both leave is_active=false; the latest lifecycle action in the admin
+// log tells them apart, and a venue without one stays hidden.
+func ListSuspendedBusinessesForOwner(userID uint, ownerAddress string) ([]Business, error) {
+	q := db.Where("is_active = ?", false)
+	switch {
+	case userID != 0:
+		q = q.Where("user_id = ? OR demo_owner_user_id = ?", userID, userID)
+	case ownerAddress != "":
+		q = q.Where("owner_address = ?", ownerAddress)
+	default:
+		return nil, nil
+	}
+	var inactive []Business
+	if err := q.Order("id").Find(&inactive).Error; err != nil {
+		return nil, fmt.Errorf("failed to get inactive businesses: %w", err)
+	}
+	var suspended []Business
+	for _, business := range inactive {
+		latest, err := latestBusinessLifecycleAction(business.ID)
+		if err != nil {
+			return nil, err
+		}
+		if latest == AdminActionSuspendBusiness {
+			suspended = append(suspended, business)
+		}
+	}
+	return suspended, nil
 }
 
 // GetBusinessByOwnerAddress retrieves businesses owned by a specific address
@@ -396,11 +430,34 @@ func UpdateBusinessDesignOnly(business *Business) error {
 // DeleteBusiness soft deletes a business and releases its workspace-creation
 // replay ledger. Keeping that ledger after an owner explicitly abandons a
 // workspace would make the original idempotency key replay the now-inactive
-// tenant forever instead of allowing a deliberate fresh attempt.
+// tenant forever instead of allowing a deliberate fresh attempt. The public
+// address is released for the same reason. An admin suspension must not come
+// through here: it keeps both.
 func DeleteBusiness(id uint) error {
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Business{}).Where("id = ?", id).Update("is_active", false).Error; err != nil {
+		var business Business
+		if err := tx.Select("id", "name", "user_id", "is_active").Where("id = ?", id).Take(&business).Error; err != nil {
 			return err
+		}
+		if err := tx.Model(&Business{}).Where("id = ?", id).
+			Updates(map[string]interface{}{"is_active": false, "custom_url": ""}).Error; err != nil {
+			return err
+		}
+		// Suspension and deletion both read is_active=false. Record a deletion
+		// that follows a suspension, or the venue would stay in its owner's list
+		// as suspended (listSuspendedBusinesses).
+		if !business.IsActive {
+			ownerID := uint(0)
+			if business.UserID != nil {
+				ownerID = *business.UserID
+			}
+			details, err := json.Marshal(map[string]interface{}{"business_id": id, "business_name": business.Name})
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&AdminAction{AdminUserID: ownerID, TargetUserID: ownerID, ActionType: AdminActionOwnerDeletedBusiness, Details: details}).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Where("business_id = ?", id).Delete(&BusinessCreationRequest{}).Error
 	}); err != nil {
@@ -1330,6 +1387,8 @@ func NetBillTotalCents(grossTotal, loyaltyDiscountCents int64) int64 {
 	return 0
 }
 
+// applyBillTotals prices the lines only. ApplyBillTotals also keeps the delivery
+// fee and driver tip, which no line holds.
 func applyBillTotals(bill *Bill, items []BillItem, business *Business) {
 	subtotalCents := int64(0)
 	for _, item := range items {
@@ -1391,13 +1450,6 @@ func NormalizeBillItemLineMoney(item *BillItem) {
 		item.Subtotal,
 	)
 	item.Subtotal = money.MajorFromCents(lineCents)
-}
-
-// ApplyBillTotals is the exported single-source recompute used by HTTP
-// mutators (UpdateBill / AddBillItem) so list/detail/tables/analytics all
-// persist the same tax → service → total math.
-func ApplyBillTotals(bill *Bill, items []BillItem, business *Business) {
-	applyBillTotals(bill, items, business)
 }
 
 func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
@@ -1603,10 +1655,11 @@ func billItemsForBillSnapshotConn(conn *gorm.DB, billID uint, raw string) ([]Bil
 }
 
 // MergeBillItemSnapshotMetadata puts back what only the bills.items snapshot
-// keeps, the bundle link, on lines read from bill_items. Anything that writes
-// lines it read from the rows needs it, or the link is lost from the bill.
+// keeps, the bundle link and the discount group, on lines read from bill_items.
+// Anything that writes lines it read from the rows needs it, or they are lost
+// from the bill.
 func MergeBillItemSnapshotMetadata(items []BillItem, raw string) {
-	if !strings.Contains(raw, `"bundle_occurrence_id"`) {
+	if !strings.Contains(raw, `"bundle_occurrence_id"`) && !strings.Contains(raw, `"discount_group"`) {
 		return
 	}
 	var snapshot []BillItem
@@ -1614,20 +1667,28 @@ func MergeBillItemSnapshotMetadata(items []BillItem, raw string) {
 		return
 	}
 	adoptBillRowIDs(snapshot, items)
-	fillBundleOccurrences(items, snapshot)
+	FillSnapshotOnlyFields(items, snapshot)
 }
 
-// fillBundleOccurrences copies the snapshot-only bundle link onto rows.
-func fillBundleOccurrences(items, snapshot []BillItem) {
-	occurrenceByID := make(map[string]string, len(snapshot))
-	for _, item := range snapshot {
-		if item.BundleOccurrenceID != "" {
-			occurrenceByID[item.ID] = item.BundleOccurrenceID
+// FillSnapshotOnlyFields copies the bundle link and the discount group from
+// snapshot onto the items with the same id that lack them.
+func FillSnapshotOnlyFields(items, snapshot []BillItem) {
+	byID := make(map[string]*BillItem, len(snapshot))
+	for i := range snapshot {
+		if snapshot[i].BundleOccurrenceID != "" || snapshot[i].DiscountGroup != "" {
+			byID[snapshot[i].ID] = &snapshot[i]
 		}
 	}
 	for i := range items {
+		from, ok := byID[items[i].ID]
+		if !ok {
+			continue
+		}
 		if items[i].BundleOccurrenceID == "" {
-			items[i].BundleOccurrenceID = occurrenceByID[items[i].ID]
+			items[i].BundleOccurrenceID = from.BundleOccurrenceID
+		}
+		if items[i].DiscountGroup == "" {
+			items[i].DiscountGroup = from.DiscountGroup
 		}
 	}
 }
@@ -1713,7 +1774,7 @@ func CreateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 // Column justification (keep in sync with grep of bill.Business.<Field>):
 //
 //	id                   — GORM PK/FK association
-//	business_id          — guest_feedback_scheduler.go (BusinessId string)
+//	business_id          — newBillPublicBusiness() in the bill JSON serializer
 //	user_id              — RBAC / tenant checks
 //	owner_address        — RBAC / tenant checks
 //	name                 — print/build_inputs.go, guest_feedback_scheduler.go
@@ -1949,7 +2010,7 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			// The businesses row is already joined for the is_active gate, so
 			// the venue's currency rides along for free rather than costing a
 			// second read or a full Business preload (#852/#856).
-			BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+			BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 		).
 		Joins("JOIN businesses ON businesses.id = bills.business_id").
 		Where(PublicBillTokenWhere+" AND businesses.is_active = ?", token, true).
@@ -2549,7 +2610,7 @@ func GetPublicGuestOpenBillByTableID(tableID uint) (*Bill, []BillItem, error) {
 		"bills.closed_at",
 		// Venue currency via a PK join, not a Business preload: the guest bill
 		// payload must label ARS money as ARS (#852/#856).
-		BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+		BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 	).
 		Joins("LEFT JOIN businesses ON businesses.id = bills.business_id").
 		Where("bills.table_id = ? AND bills.status IN ?", tableID, activeBillStatusStrings()).
@@ -2599,7 +2660,7 @@ func GetOpenBillSummaryByTableID(tableID uint) (*Bill, error) {
 		"bills.created_at",
 		// Summary responses carry money, so they must carry its currency
 		// (#852/#856). One PK join, no Business hydration.
-		BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+		BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 	).
 		Joins("LEFT JOIN businesses ON businesses.id = bills.business_id").
 		Where("bills.table_id = ? AND bills.status IN ?", tableID, activeBillStatusStrings()).
@@ -2674,8 +2735,9 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 
 // BillItemsMutation edits a bill loaded under FOR UPDATE. It receives the
 // locked bill and its current items and returns the new items plus the history
-// events to append. It may set totals on bill (e.g. via ApplyBillTotals).
-type BillItemsMutation func(bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error)
+// events to append. It may set totals on bill (e.g. via ApplyBillTotals with
+// tx, the transaction that holds the lock).
+type BillItemsMutation func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error)
 
 // UpdateBillWithHistoryFn applies mutate to the bill's current items while the
 // row is locked, so concurrent item writers serialize instead of each writing
@@ -2700,7 +2762,7 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 		if err != nil {
 			return fmt.Errorf("failed to parse bill items: %w", err)
 		}
-		next, events, err := mutate(&updated, current)
+		next, events, err := mutate(tx, &updated, current)
 		if err != nil {
 			return err
 		}
@@ -2714,6 +2776,22 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 		return nil, nil, err
 	}
 	return &updated, items, nil
+}
+
+// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
+// built the new items from loaded, as returned by GetBillByID. When the lines
+// changed since, it returns ErrBillStale without calling mutate.
+func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
+	expected := loaded.Items
+	if loaded.loadedItemsRaw != nil {
+		expected = *loaded.loadedItemsRaw
+	}
+	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
+		if bill.Items != expected {
+			return nil, nil, ErrBillStale
+		}
+		return mutate(tx, bill, items)
+	})
 }
 
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
@@ -2980,6 +3058,7 @@ func AdjustBillItemWithOrderChange(
 		beforeSubtotal := bill.Subtotal
 		beforeTotal := bill.TotalAmount
 		targetItem := items[itemIndex]
+		itemsBefore := slices.Clone(items)
 		var historyEvent *BillHistoryEvent
 
 		if voidItem {
@@ -2990,12 +3069,14 @@ func AdjustBillItemWithOrderChange(
 
 			items = append(items[:itemIndex], items[itemIndex+1:]...)
 			items = withoutBundleComponents(items, targetItem)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
 			items = recomputed
-			applyBillTotals(&bill, items, &business)
+			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
+				return err
+			}
 
 			var removedOrderItems []OrderItem
 			orderCancelled := false
@@ -3058,12 +3139,14 @@ func AdjustBillItemWithOrderChange(
 			NormalizeBillItemLineMoney(&items[itemIndex])
 			editedItem := items[itemIndex]
 			scaleBundleComponents(items, editedItem, targetItem.Quantity)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
 			items = recomputed
-			applyBillTotals(&bill, items, &business)
+			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
+				return err
+			}
 			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
 				return err
 			}
@@ -3424,6 +3507,17 @@ func SetBillPaidInTxHook(hook func(tx *gorm.DB, bill *Bill, paymentID, alternati
 	billPaidInTxHook = hook
 }
 
+// billPaidWithoutPaymentHook, when set (main.go wires it to the paid receipt
+// service), runs at the end of a transition to paid that no payment made. It
+// has no error to return: the receipt must never undo a settlement.
+var billPaidWithoutPaymentHook func(tx *gorm.DB, bill *Bill)
+
+// SetBillPaidWithoutPaymentHook installs the hook. Call once at startup before
+// the server accepts traffic; pass nil to clear (tests).
+func SetBillPaidWithoutPaymentHook(hook func(tx *gorm.DB, bill *Bill)) {
+	billPaidWithoutPaymentHook = hook
+}
+
 func runBillPaidInTxHook(tx *gorm.DB, bill *Bill, paymentID, alternativePaymentID *uint) error {
 	if billPaidInTxHook == nil || bill == nil || bill.Status != BillStatusPaid {
 		return nil
@@ -3438,8 +3532,8 @@ func runBillPaidInTxHook(tx *gorm.DB, bill *Bill, paymentID, alternativePaymentI
 // before invoking this function.
 //
 // It stamps canonical closure/settlement time, releases counter occupancy, held
-// split shares and waiting payment requests, and invokes the in-transaction paid
-// hook with nil payment identities. Any error rolls back the caller's
+// split shares and waiting payment requests, invokes the in-transaction paid
+// hook with nil payment identities and queues the receipt. Any error rolls back the caller's
 // transaction, so a paid row cannot escape without its fiscal outbox/lifecycle
 // side effects.
 func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime time.Time) error {
@@ -3477,6 +3571,9 @@ func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime 
 	}
 	if err := runBillPaidInTxHook(tx, bill, nil, nil); err != nil {
 		return fmt.Errorf("run paid bill hook: %w", err)
+	}
+	if billPaidWithoutPaymentHook != nil {
+		billPaidWithoutPaymentHook(tx, bill)
 	}
 	return nil
 }
@@ -3521,6 +3618,10 @@ type ConfirmedPaymentInput struct {
 	// operator settlements. It is attribution only: it never takes part in
 	// idempotent replay matching (PaymentMatchesConfirmedInput).
 	PayerGuestSession *string
+	// SplitShare is set for an online payment of a split share. When somebody
+	// else already paid the share, the payment is recorded as reversed without
+	// touching the bill, and ApplyConfirmedPayment returns ErrSplitShareDoublePaid.
+	SplitShare *SplitSharePayment
 }
 
 func effectivePaymentStatus(status PaymentStatus) PaymentStatus {
@@ -3728,6 +3829,17 @@ func applyConfirmedPaymentTx(tx *gorm.DB, input ConfirmedPaymentInput, closingSt
 		}
 	}
 
+	if input.SplitShare != nil && input.Amount > 0 && billStatusIsActive(updatedBill.Status) {
+		taken, err := splitShareTakenTx(tx, input.BillID, input.Amount, *input.SplitShare)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if taken {
+			payment, err := recordDoublePaidSplitShareTx(tx, &updatedBill, input, txHash, now)
+			return &updatedBill, payment, false, err
+		}
+	}
+
 	if err := applyBillPaymentAmounts(tx, &updatedBill, input.Amount, input.TipAmount, closingStaffID, now); err != nil {
 		return nil, nil, false, err
 	}
@@ -3822,18 +3934,22 @@ func ApplyConfirmedPayment(input ConfirmedPaymentInput, closingStaffID *uint) (*
 	now := time.Now()
 
 	var updatedBill *Bill
-	applied := false
+	applied, doublePaid := false, false
 	err := db.Transaction(func(tx *gorm.DB) error {
-		bill, _, wasApplied, err := applyConfirmedPaymentTx(tx, input, closingStaffID, txHash, generatedTxHash, now)
+		bill, payment, wasApplied, err := applyConfirmedPaymentTx(tx, input, closingStaffID, txHash, generatedTxHash, now)
 		if err != nil {
 			return err
 		}
 		updatedBill = bill
 		applied = wasApplied
+		doublePaid = payment.Status == PaymentStatusReversed && input.SplitShare != nil
 		return nil
 	})
 	if err != nil {
 		return nil, false, err
+	}
+	if doublePaid {
+		return updatedBill, false, ErrSplitShareDoublePaid
 	}
 
 	return updatedBill, applied, nil
@@ -3916,6 +4032,9 @@ func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 			}
 		}
 
+		if err := requireChargeableAmountsTx(tx, &updatedBill, payment.Amount, payment.TipAmountCents); err != nil {
+			return err
+		}
 		if err := applyBillPaymentAmounts(tx, &updatedBill, payment.Amount, payment.TipAmountCents, closingStaffID, now); err != nil {
 			return err
 		}
@@ -4155,7 +4274,8 @@ func GetOrderByBusinessRequestIdentityTx(tx *gorm.DB, businessID uint, createdBy
 // GetOrderByID retrieves an order by its ID with items parsed
 func GetOrderByID(id uint) (*Order, []OrderItem, error) {
 	var order Order
-	if err := db.Preload("Bill").Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
+	if err := db.Preload("Bill").Preload("Bill.Table", preloadOrderListTableName).
+		Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, fmt.Errorf("order not found")
 		}
@@ -4727,7 +4847,12 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			// Approving an order onto a bill that already has a loyalty redemption
 			// must keep the total net of that discount — otherwise the discount is
 			// silently erased the moment a new order lands on the bill.
-			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents)
+			deliveryCharges, err := BillDeliveryChargesTx(tx, &bill)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
 
 			// Same paid-vs-total rule as settledBillStatusTx: the
 			// share already collected may now cover the larger total, fall
@@ -5006,6 +5131,21 @@ func GetBusinessCounters(businessID uint) ([]Counter, error) {
 	return counters, nil
 }
 
+// CounterName returns the name of a business's counter, or "" when there is none.
+func CounterName(db *gorm.DB, businessID uint, counterID *uint) (string, error) {
+	if counterID == nil {
+		return "", nil
+	}
+	var names []string
+	err := db.Model(&Counter{}).
+		Where("id = ? AND business_id = ?", *counterID, businessID).
+		Limit(1).Pluck("name", &names).Error
+	if err != nil || len(names) == 0 {
+		return "", err
+	}
+	return names[0], nil
+}
+
 // GetAvailableCounters retrieves counters that don't have active bills
 func GetAvailableCounters(businessID uint) ([]Counter, error) {
 	var counters []Counter
@@ -5037,7 +5177,7 @@ func isGeneratedCounterName(name string, counterNumber int) bool {
 		return false
 	}
 	prefix := strings.TrimSuffix(name, suffix)
-	if prefix == "" || len(prefix) > counterPrefixMaxLen {
+	if prefix == "" || utf8.RuneCountInString(prefix) > counterPrefixMaxLen {
 		return false
 	}
 	if strings.ContainsAny(prefix, " \t\n\r") {
@@ -5330,7 +5470,7 @@ func ListPublishedStorefrontSlugs(limit int) ([]StorefrontSlug, error) {
 	var out []StorefrontSlug
 	err := db.Model(&Business{}).
 		Select("custom_url", "updated_at").
-		Where("business_page_enabled = ? AND is_active = ? AND custom_url <> ''", true, true).
+		Where("business_page_enabled = ? AND is_active = ? AND closed_at IS NULL AND custom_url <> ''", true, true).
 		Where("(kind IS NULL OR kind = '' OR kind <> ?)", BusinessKindTest).
 		Order("updated_at DESC").
 		Limit(limit).

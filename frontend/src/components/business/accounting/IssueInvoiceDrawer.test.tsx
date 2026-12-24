@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { IssuableBill } from "@/api/fiscal";
+import { getTranslation } from "@/i18n/getTranslation";
 import { resolveReceiptType } from "@/api/fiscal";
 import {
   useIssuableBills,
@@ -277,13 +278,30 @@ describe("IssueInvoiceDrawer", () => {
     expect(detailDrawerProps[detailDrawerProps.length - 1].dirty).toBe(false);
   });
 
-  it("shows error alert when issue mutation fails", async () => {
+  it.each([
+    [undefined, undefined, "issueInvoice.error"],
+    [404, undefined, "issueInvoice.billNotFound"],
+    [400, "fiscal_receiver_invalid", "issueInvoice.receiverInvalid"],
+    [400, "fiscal_receiver_id_required", "issueInvoice.receiverIdRequired"],
+    // e-invoicing is off on a fresh install: say so and who can turn it on.
+    [503, "RUNTIME_CONTROL_DISABLED", /Electronic invoicing is switched off/],
+  ])("translates issue failure %s %s", async (status, code, expected) => {
     mockIssueMutate.mockImplementation(
       (
         _args: { billId: number },
         opts?: { onError?: (err: Error) => void },
       ) => {
-        opts?.onError?.(new Error("backend said no"));
+        opts?.onError?.(
+          Object.assign(
+            new Error("backend said no"),
+            status
+              ? {
+                  status,
+                  response: { status, data: { error: "backend said no", code } },
+                }
+              : {},
+          ),
+        );
       },
     );
 
@@ -296,10 +314,25 @@ describe("IssueInvoiceDrawer", () => {
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("backend said no");
+      expect(screen.getByRole("alert")).toHaveTextContent(expected);
     });
     // Receiver form stays open on failure so the operator can correct and retry.
     expect(screen.getByTestId("issue-receiver-form")).toBeInTheDocument();
+  });
+
+  // The server refuses a CUIT with swapped digits under the same code as a
+  // wrong length, so the text must not only talk about the digit count.
+  it.each([
+    ["en", /typing mistakes/],
+    ["es", /bien escrito/],
+    ["es-AR", /bien escrito/],
+  ] as const)("covers a mistyped number in %s", (locale, expected) => {
+    expect(
+      getTranslation(
+        "businessDashboard.accountingDashboard.issueInvoice.receiverInvalid",
+        locale,
+      ),
+    ).toMatch(expected);
   });
 
   // #907: the picker marks already-invoiced bills and swaps Issue for "View
@@ -357,6 +390,30 @@ describe("IssueInvoiceDrawer", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [409, "fiscal_not_configured", "issueInvoice.notConfiguredError"],
+    [400, "fiscal_bill_not_paid", "issueInvoice.notPaidError"],
+  ])("explains a %s %s refusal", async (status, code, message) => {
+    mockIssueMutate.mockImplementation(
+      (
+        _args: { billId: number },
+        opts?: { onError?: (err: unknown) => void },
+      ) => opts?.onError?.({ response: { status, data: { error: "x", code } } }),
+    );
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issueById/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.billIdLabel"), {
+      target: { value: "1704" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.continue/i }),
+    );
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("shows empty copy when no issuable bills", () => {
     mockIssuableData = [];
     renderDrawer();
@@ -405,6 +462,44 @@ describe("IssueInvoiceDrawer", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("issues a corrected invoice for a bill credited in full", () => {
+    mockIssuableData = [
+      bill({ bill_id: 201, existing_receipt_id: 909, reissuable: true }),
+    ];
+    renderDrawer({ onViewExisting: jest.fn() });
+
+    expect(screen.getByText("issueInvoice.creditedInFull")).toBeInTheDocument();
+    expect(screen.getByTestId("view-existing-invoice-201")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.reissue/ }),
+    );
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ billId: 201, reissueOf: 909 }),
+      expect.any(Object),
+    );
+  });
+
+  it("opens with the given search and shows why the last attempt failed", () => {
+    mockIssuableData = [
+      bill({ bill_id: 101, last_error_message: "ARCA 10016" }),
+    ];
+    renderDrawer({ initialSearch: "B-101" });
+    expect(lastIssuableQ).toBe("B-101");
+    expect(screen.getByText(/ARCA 10016/)).toBeInTheDocument();
+  });
+
+  it("sends an emptied customer name so that the backend removes it", () => {
+    mockIssuableData = [bill({ bill_id: 101, customer_name: "Ana" })];
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issue #?B-101/ }),
+    );
+    fireEvent.change(screen.getByDisplayValue("Ana"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate.mock.calls[0][0].receiver.customer_name).toBe("");
+  });
+
   it("previews Invoice/Receipt for US venues (never FACTURA A/B/C)", async () => {
     resolveReceiptTypeMock.mockResolvedValue({
       receipt_type: "receipt",
@@ -450,6 +545,27 @@ describe("IssueInvoiceDrawer", () => {
     });
   });
 
+  it("sends the customer of an issue-by-ID once a field was changed", () => {
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issueById/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.billIdLabel"), {
+      target: { value: "777" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.continue/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.receiver.nameLabel"), {
+      target: { value: "Ana" },
+    });
+    expect(screen.queryByTestId("bill-receiver-used")).toBeNull();
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate.mock.calls[0][0].receiver).toEqual(
+      expect.objectContaining({ customer_doc_type: "CF", customer_name: "Ana" }),
+    );
+  });
+
   it("reveals collapsed issue-by-ID fallback and issues by numeric id", async () => {
     mockIssueMutate.mockImplementation(
       (
@@ -478,10 +594,14 @@ describe("IssueInvoiceDrawer", () => {
 
     // Receiver step then confirm.
     expect(screen.getByTestId("issue-receiver-form")).toBeInTheDocument();
+    // The bill's own customer data is kept: nothing is sent, no letter is guessed.
+    expect(screen.getByTestId("bill-receiver-used")).toBeInTheDocument();
+    expect(screen.queryByTestId("letter-preview")).toBeNull();
+    expect(resolveReceiptTypeMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     expect(mockIssueMutate).toHaveBeenCalledWith(
-      expect.objectContaining({ billId: 777 }),
+      { billId: 777, receiver: undefined },
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
 

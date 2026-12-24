@@ -123,8 +123,6 @@ func TestQuoteDelivery_ZoneCutoffBufferBlocksLateOrders(t *testing.T) {
 			"is_closed":  false,
 		}).Error)
 
-	// DeliveryHoursSameAsBusiness defaults to true at the column level (GORM
-	// default:true). createDeliverySettings stores it correctly via explicit Save.
 	createDeliverySettings(t, db, business.ID, func(s *database.DeliverySettings) {
 		s.DeliveryHoursSameAsBusiness = true
 		s.MinimumOrderAmount = 0

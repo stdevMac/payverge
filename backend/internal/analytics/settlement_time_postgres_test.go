@@ -149,4 +149,19 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 	require.Len(t, staffTips, 1)
 	require.InDelta(t, 5.0, staffTips[0].TotalTips, 0.001)
 	require.EqualValues(t, 2, staffTips[0].BillCount)
+
+	// With a 04:00 cutoff the three sales after midnight belong to October 31.
+	bar := svc.WithServiceDay(240)
+	october31 := customStart.AddDate(0, 0, -1)
+	night, err := bar.GetDailySales(77, october31)
+	require.NoError(t, err)
+	require.InDelta(t, 100.0, night.TotalRevenue, 0.001)
+	series, err := bar.GetDailySeries(77, october31, customStart)
+	require.NoError(t, err)
+	require.Len(t, series.Buckets, 2)
+	require.InDelta(t, 100.0, series.Buckets[0].Revenue, 0.001)
+	require.InDelta(t, 0.0, series.Buckets[1].Revenue, 0.001)
+	barTips, err := bar.GetTipAnalytics(77, "month", ny)
+	require.NoError(t, err)
+	require.InDelta(t, -5.0, barTips.TotalTips, 0.001)
 }

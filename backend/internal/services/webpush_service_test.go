@@ -1,14 +1,21 @@
 package services
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/stretchr/testify/require"
@@ -101,4 +108,114 @@ func TestEndpointHostOmitsSubscriptionToken(t *testing.T) {
 	got := endpointHost("https://fcm.googleapis.com/fcm/send/very-secret-token")
 	require.Equal(t, "fcm.googleapis.com", got)
 	require.Equal(t, "invalid", endpointHost("not-a-url"))
+}
+
+// capturePushHeaders returns a service whose sends land on a test push service,
+// a subscription for account 7, and the headers of every push it received.
+func capturePushHeaders(t *testing.T, subject string) (*WebPushService, database.PushSubscription, *[]http.Header) {
+	t.Helper()
+	g := setupWebPushTestDB(t)
+	var got []http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Clone())
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(server.Close)
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, subject)
+	svc.validateEndpoint = func(string) error { return nil }
+	p256dh, auth := browserSubscriptionKeys(t)
+	sub := database.PushSubscription{UserID: 7, BusinessID: 1, Endpoint: server.URL + "/ok", P256dhKey: p256dh, AuthKey: auth}
+	require.NoError(t, g.Create(&sub).Error)
+	return svc, sub, &got
+}
+
+// The docs tell operators to write VAPID_SUBJECT=mailto:..., and webpush-go adds
+// its own "mailto:". The signed contact must carry it exactly once.
+func TestWebPushSubjectIsAValidContact(t *testing.T) {
+	for subject, want := range map[string]string{
+		"mailto:you@example.com":      "mailto:you@example.com",
+		" MailTo: you@example.com ":   "mailto:you@example.com",
+		"you@example.com":             "mailto:you@example.com",
+		"https://example.com/contact": "https://example.com/contact",
+	} {
+		t.Run(subject, func(t *testing.T) {
+			svc, _, got := capturePushHeaders(t, subject)
+			require.NoError(t, svc.SendStaffPushes(1, []StaffPush{{UserID: 7, Title: "t", Body: "b"}}, "/u"))
+			require.Len(t, *got, 1)
+
+			token, _, _ := strings.Cut(strings.TrimPrefix((*got)[0].Get("Authorization"), "vapid t="), ",")
+			parts := strings.Split(token, ".")
+			require.Len(t, parts, 3, "Authorization carries a JWT")
+			raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+			require.NoError(t, err)
+			var claims struct {
+				Sub string `json:"sub"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &claims))
+			require.Equal(t, want, claims.Sub)
+		})
+	}
+}
+
+// A push service drops a push for an unreachable phone once its TTL passes.
+func TestWebPushTTLAndUrgencyFollowTheKind(t *testing.T) {
+	svc, sub, got := capturePushHeaders(t, "mailto:you@example.com")
+	inThreeHours := time.Now().Add(3 * time.Hour)
+	for _, tc := range []struct {
+		name     string
+		key      PushKey
+		startsAt time.Time
+		ttl      time.Duration
+		urgency  string
+	}{
+		{"schedule", PushKeySchedulePublished, time.Time{}, 24 * time.Hour, "normal"},
+		{"announcement", PushKeyAnnouncement, time.Time{}, 24 * time.Hour, "normal"},
+		{"reminder expires with the shift start", PushKeyShiftReminder, inThreeHours, 3 * time.Hour, "high"},
+		{"reminder a week ahead is capped", PushKeyShiftReminder, time.Now().Add(168 * time.Hour), 24 * time.Hour, "high"},
+		{"late reminder", PushKeyShiftReminder, time.Now().Add(-time.Hour), time.Minute, "high"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			*got = nil
+			require.NoError(t, svc.SendStaffPushes(1, []StaffPush{
+				{UserID: 7, Title: "t", Body: "b", Key: tc.key, ShiftStartsAt: tc.startsAt},
+			}, "/u"))
+			require.Len(t, *got, 1)
+			ttl, err := strconv.Atoi((*got)[0].Get("TTL"))
+			require.NoError(t, err)
+			require.InDelta(t, tc.ttl.Seconds(), ttl, 30)
+			require.Equal(t, tc.urgency, (*got)[0].Get("Urgency"))
+		})
+	}
+
+	t.Run("a new order is live only", func(t *testing.T) {
+		*got = nil
+		require.NoError(t, svc.deliverToSubscriptions([]database.PushSubscription{sub}, "t", "b", "/u", PushKeyNewDeliveryOrder, time.Time{}))
+		require.Len(t, *got, 1)
+		require.Equal(t, "60", (*got)[0].Get("TTL"))
+		require.Equal(t, "high", (*got)[0].Get("Urgency"))
+	})
+}
+
+// The push endpoint path is a per-device secret; a failed send must log the
+// host only.
+func TestDeliverToSubscriptions_NetworkErrorLogOmitsEndpointToken(t *testing.T) {
+	g := setupWebPushTestDB(t)
+	server := httptest.NewServer(http.NotFoundHandler())
+	endpoint := server.URL + "/fcm/send/very-secret-token"
+	server.Close()
+
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, "mailto:test@example.com")
+	svc.validateEndpoint = func(string) error { return nil }
+	p256dh, auth := browserSubscriptionKeys(t)
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	require.NoError(t, svc.deliverToSubscriptions([]database.PushSubscription{{Endpoint: endpoint, P256dhKey: p256dh, AuthKey: auth}}, "t", "b", "/", PushKeyAnnouncement, time.Time{}))
+	require.Contains(t, logs.String(), "send error")
+	require.NotContains(t, logs.String(), "very-secret-token")
 }

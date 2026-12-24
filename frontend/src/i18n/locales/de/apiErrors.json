@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Der Checkout konnte nicht gestartet werden. Bitte versuchen Sie es erneut.",
   "STRIPE_NOT_CONFIGURED": "Zahlungen sind vorübergehend nicht verfügbar. Bitte versuchen Sie es in wenigen Minuten erneut.",
   "CONFLICT": "Diese Änderung steht im Konflikt mit dem aktuellen Stand. Bitte aktualisieren und erneut versuchen.",
+  "NETWORK_ERROR": "Der Server ist nicht erreichbar. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "SERVER_ERROR": "Bei uns ist etwas schiefgelaufen. Bitte versuchen Sie es erneut.",
   "GENERIC_ERROR": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
   "INVITE_EXPIRED": "Diese Einladung ist abgelaufen. Bitte fordern Sie eine neue an.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Dieser Besuch wurde noch nicht erfasst. Schauen Sie gleich noch einmal nach.",
   "request_id_required": "Dieser Anfrage fehlt eine erforderliche Kennung. Bitte versuchen Sie es erneut.",
   "loyalty_discount_already_applied": "Auf dieser Rechnung ist bereits ein Treuerabatt. Machen Sie ihn rückgängig, bevor Sie erneut einlösen.",
+  "loyalty_bill_being_paid": "Diese Rechnung wird gerade bezahlt, daher können noch keine Punkte eingelöst werden. Versuchen Sie es in ein paar Minuten erneut.",
   "loyalty_undo_not_owner": "Nur der Gast, der diesen Treuerabatt angewendet hat, kann ihn rückgängig machen.",
   "loyalty_not_enabled": "Treueprämien sind in diesem Geschäft nicht verfügbar.",
   "loyalty_rate_not_configured": "Die Treueeinlösung ist in diesem Geschäft noch nicht eingerichtet.",
   "loyalty_points_too_small": "Das sind nicht genügend Punkte für einen Rabatt.",
-  "no_loyalty_discount": "Auf dieser Rechnung gibt es keinen Treuerabatt, den Sie rückgängig machen können."
+  "no_loyalty_discount": "Auf dieser Rechnung gibt es keinen Treuerabatt, den Sie rückgängig machen können.",
+  "cash_session_required": "Öffnen Sie die Kasse, bevor Sie Bargeld annehmen, und versuchen Sie es erneut.",
+  "payment_request_expired": "Diese Zahlungsanfrage ist abgelaufen und kann nicht bestätigt werden.",
+  "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun."
 }

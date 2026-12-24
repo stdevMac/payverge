@@ -21,6 +21,7 @@ export const useBusinessDashboard = (businessId: string) => {
     oauthData,
     isLoading: providerLoading,
     isInitialized: providerInitialized,
+    sessionInfoError,
   } = useAuth();
   const user = useUserStore((state) => state.user);
 
@@ -105,8 +106,12 @@ export const useBusinessDashboard = (businessId: string) => {
       return;
     }
 
+    // Nothing is known about the session yet and the provider is still retrying:
+    // keep loading instead of asking a signed-in person to sign in.
+    if (sessionInfoError && !providerWeb3User) return;
+
+    // Not marked as checked, so signing in later on this page still loads it.
     setAuthError("auth:signin-required");
-    authCheckedRef.current = true;
     setAuthLoading(false);
   }, [
     providerInitialized,
@@ -114,6 +119,7 @@ export const useBusinessDashboard = (businessId: string) => {
     providerOAuthUser,
     providerStaffUser,
     providerWeb3User,
+    sessionInfoError,
     isConnected,
     address,
     oauthData,

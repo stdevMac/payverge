@@ -37,7 +37,7 @@ func TestOpsAsk_FailedRequestCanBeRetriedWithSameID(t *testing.T) {
 	require.NoError(t, err)
 	svc := NewOpsAssistantService(ai, NewRegistry(), database.GetDBWrapper(), nil)
 	req := OpsAskRequest{
-		BusinessID:      business.ID,
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
 		Message:         "Explain an ambiguous back-office concern.",
 		Locale:          "en",
 		ClientRequestID: "11111111-1111-4111-8111-111111111111",
@@ -67,7 +67,7 @@ func TestOpsAsk_ScopeRecoveryCompletesTheRequest(t *testing.T) {
 		WithClassifier(blockingOffTopicClassifier{})
 
 	_, err := svc.Ask(context.Background(), OpsAskRequest{
-		BusinessID:      business.ID,
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
 		Message:         "Who won the 1998 world cup?",
 		Locale:          "en",
 		ClientRequestID: "22222222-2222-4222-8222-222222222222",
@@ -152,7 +152,7 @@ func TestOpsAsk_SupportRequestIsNotSentAgainOnRetry(t *testing.T) {
 				svc.WithEscalator(escalations)
 			}
 			req := OpsAskRequest{
-				BusinessID:      business.ID,
+				BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
 				Message:         "Explain an ambiguous back-office concern.",
 				Locale:          tc.locale,
 				ClientRequestID: "44444444-4444-4444-8444-444444444444",
@@ -185,7 +185,7 @@ func TestOpsAsk_UndeliveredSupportRequestStaysRetryable(t *testing.T) {
 	svc := NewOpsAssistantService(ai, registry, database.GetDBWrapper(), nil)
 
 	_, err = svc.Ask(context.Background(), OpsAskRequest{
-		BusinessID:      business.ID,
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
 		Message:         "Explain an ambiguous back-office concern.",
 		Locale:          "en",
 		ClientRequestID: "55555555-5555-4555-8555-555555555555",

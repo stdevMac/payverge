@@ -90,7 +90,14 @@ export default function ChecklistRunner({
 
         {detail ? (
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-title text-base text-gray-900">{formatDate(detail.run.for_date)}</h2>
+            <div className="min-w-0">
+              <h2 className="font-title text-base text-gray-900">
+                {detail.run.template_name || formatDate(detail.run.for_date)}
+              </h2>
+              {detail.run.template_name ? (
+                <p className="text-xs text-ink-500">{formatDate(detail.run.for_date)}</p>
+              ) : null}
+            </div>
             <Chip size="sm" variant="flat" color={STATUS_COLOR[detail.run.status]}>
               {statusLabel(detail.run.status)}
             </Chip>
@@ -147,15 +154,24 @@ export default function ChecklistRunner({
           <li key={run.id}>
             <button
               type="button"
-              aria-label={labels.openRun}
+              aria-label={[labels.openRun, run.template_name, formatDate(run.for_date)]
+                .filter(Boolean)
+                .join(", ")}
               onClick={() => onSelectRun(run.id)}
               className="flex w-full items-center justify-between gap-3 rounded-xl border border-gray-200 p-4 text-left transition hover:border-brand-300"
             >
-              <span className="flex items-center gap-2 text-sm text-gray-800">
-                <ClipboardList className="h-4 w-4 text-brand" aria-hidden="true" />
-                {formatDate(run.for_date)}
+              <span className="flex min-w-0 items-center gap-2 text-sm text-gray-800">
+                <ClipboardList className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                <span className="min-w-0">
+                  {run.template_name ? (
+                    <span className="block truncate font-medium">{run.template_name}</span>
+                  ) : null}
+                  <span className={run.template_name ? "block text-xs text-ink-500" : undefined}>
+                    {formatDate(run.for_date)}
+                  </span>
+                </span>
               </span>
-              <span className="flex items-center gap-2">
+              <span className="flex shrink-0 items-center gap-2">
                 <Chip size="sm" variant="flat" color={STATUS_COLOR[run.status]}>
                   {statusLabel(run.status)}
                 </Chip>

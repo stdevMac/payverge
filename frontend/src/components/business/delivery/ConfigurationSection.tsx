@@ -50,6 +50,8 @@ interface ConfigurationSectionProps {
    * stored mode predate the column and are treated as unknown — no signal.
    */
   inFlightOrders?: Array<Pick<DeliveryOrder, "payment_mode_stored">>;
+  /** An amount here cannot be read, so saving would keep the old one. */
+  onMoneyInvalidChange?: (invalid: boolean) => void;
 }
 
 function parseIntInput(raw: string): number {
@@ -63,6 +65,7 @@ export function ConfigurationSection({
   tString,
   currency = "USD",
   inFlightOrders,
+  onMoneyInvalidChange,
 }: ConfigurationSectionProps) {
   const currencyPrefix = deriveCurrencyPrefix(currency, "symbol");
   const onlinePaymentAvailable = settings.online_payment_available;
@@ -88,8 +91,15 @@ export function ConfigurationSection({
   }, [settings.minimum_order_amount]);
 
   const moneyInvalid = (text: string) =>
-    text.trim() !== "" && tryParseLocaleDecimal(text) === null;
+    text.trim() !== "" && tryParseLocaleDecimal(text, { currency }) === null;
   const moneyError = tString("focused.configuration.invalidMoney");
+  const anyMoneyInvalid = [baseFeeText, freeAboveText, minimumOrderText].some(
+    moneyInvalid,
+  );
+  useEffect(() => {
+    onMoneyInvalidChange?.(anyMoneyInvalid);
+    return () => onMoneyInvalidChange?.(false);
+  }, [anyMoneyInvalid, onMoneyInvalidChange]);
 
   // Mismatch: saved mode is online but payment isn't available
   const showMismatchBanner =
@@ -174,6 +184,7 @@ export function ConfigurationSection({
             min={0}
             step={0.01}
             maxFractionDigits={2}
+            currency={currency}
             value={baseFeeText}
             onValueChange={setBaseFeeText}
             onParsedChange={(n) => {
@@ -197,6 +208,7 @@ export function ConfigurationSection({
             min={0}
             step={0.01}
             maxFractionDigits={2}
+            currency={currency}
             value={freeAboveText}
             onValueChange={setFreeAboveText}
             onParsedChange={(n) => {
@@ -219,6 +231,7 @@ export function ConfigurationSection({
             min={0}
             step={0.01}
             maxFractionDigits={2}
+            currency={currency}
             value={minimumOrderText}
             onValueChange={setMinimumOrderText}
             onParsedChange={(n) => {

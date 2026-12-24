@@ -80,6 +80,7 @@ export function buildMercadoPagoInitialConfig(config: Record<string, any>) {
     country: config.country || "AR",
     auto_return: config.auto_return || "approved",
     installments: config.installments || 12,
+    mp_external_pos_id: config.mp_external_pos_id || "",
     // OAuth connection fields. connection_mode + refresh_token are schema
     // properties; the rest are server-written metadata preserved on save so a
     // full config replace does not wipe the OAuth link.
@@ -106,7 +107,8 @@ export function buildPayPalInitialConfig(config: Record<string, any>) {
   return {
     client_id: config.client_id || "",
     client_secret: config.client_secret || "",
-    environment: config.environment || "sandbox",
+    // A new connection starts on live: production servers refuse the sandbox.
+    environment: config.environment || "live",
     webhook_id: config.webhook_id || "",
     brand_name: config.brand_name || "",
   };

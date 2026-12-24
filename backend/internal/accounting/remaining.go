@@ -28,7 +28,20 @@ func RemainingDueOnTable(q *gorm.DB, businessID uint, prefix string) *gorm.DB {
 	).Where(
 		p+"status <> ? AND ("+p+"status <> ? OR "+p+"settled_at IS NULL)",
 		database.BillStatusPaid, database.BillStatusClosed,
-	)
+	).Where(notCalledOffDelivery(p), calledOffDeliveryArgs(businessID)...)
+}
+
+// notCalledOffDelivery leaves out the unpaid bill of a delivery that was
+// cancelled or failed: the guest got nothing and owes nothing. The other
+// abandoned bills are walk-outs, which stay a debt.
+func notCalledOffDelivery(p string) string {
+	return "(" + p + "status <> ? OR " + p + "id NOT IN (" +
+		"SELECT bill_id FROM delivery_orders WHERE business_id = ? AND bill_id IS NOT NULL AND status IN ?))"
+}
+
+func calledOffDeliveryArgs(businessID uint) []any {
+	return []any{database.BillStatusAbandoned, businessID,
+		[]database.DeliveryStatus{database.DeliveryStatusCancelled, database.DeliveryStatusFailed}}
 }
 
 // RemainingDueInRange is collection_gap: leftover remainings created in [start, end).

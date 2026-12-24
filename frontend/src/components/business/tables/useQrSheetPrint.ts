@@ -1,33 +1,31 @@
 "use client";
 
 // P2-16 "Print all QR codes": one print-ready sheet for every ACTIVE table.
-// Reuses the qrcode generation path from ./qrDownload.ts (per-table color
-// override, else business default) and the existing useIframePrint pattern —
+// Uses the saved QR style like the preview (the table's, else the business
+// default). The names are printed as text beside the code, not in it. Reuses the existing useIframePrint pattern —
 // the only window.print() call lives inside that client-only hook, so this
 // module is "use client" and must never be imported by a server component.
 
 import { useCallback, useMemo, useState } from "react";
-import QRCode from "qrcode";
 import { useIframePrint } from "../printers/useIframePrint";
+import {
+  loadQrLogo,
+  qrDataUrlWithLogo,
+  resolveQrStyle,
+  type SavedQrStyle,
+} from "../qrRender";
 import { buildQrSheetHtml, type QrSheetCard } from "./qrSheetHtml";
 
-interface QrSheetTable {
+interface QrSheetTable extends SavedQrStyle {
   name: string;
   table_code: string;
   is_active: boolean;
-  qr_foreground_color?: string;
-  qr_background_color?: string;
-}
-
-interface QrSheetDefaults {
-  qr_foreground_color?: string;
-  qr_background_color?: string;
 }
 
 interface UseQrSheetPrintArgs {
   businessName: string;
   tables: QrSheetTable[];
-  defaults?: QrSheetDefaults;
+  defaults?: SavedQrStyle;
   strings: { scanCaption: string; documentTitle: string; poweredBy: string };
   onError?: (err: unknown) => void;
 }
@@ -52,22 +50,25 @@ export function useQrSheetPrint({
     if (printing || activeTables.length === 0) return;
     setPrinting(true);
     try {
+      // Most tables share the venue's logo: load each one once.
+      const logos = new Map<string, ReturnType<typeof loadQrLogo>>();
       const cards: QrSheetCard[] = await Promise.all(
         activeTables.map(async (t) => {
-          const qrUrl = `${window.location.origin}/t/${t.table_code}`;
-          /* eslint-disable no-restricted-syntax -- the qrcode library expects
-             hex colors, not Tailwind tokens (mirrors qrDownload.ts). */
-          const dark =
-            t.qr_foreground_color || defaults?.qr_foreground_color || "#000000";
-          const light =
-            t.qr_background_color || defaults?.qr_background_color || "#FFFFFF";
-          /* eslint-enable no-restricted-syntax */
-          const qrDataUrl = await QRCode.toDataURL(qrUrl, {
-            width: 512,
-            margin: 2,
-            color: { dark, light },
-          });
-          return { tableName: t.name, tableCode: t.table_code, qrDataUrl };
+          const style = resolveQrStyle(t, defaults);
+          if (!logos.has(style.logoUrl)) {
+            logos.set(style.logoUrl, loadQrLogo(style.logoUrl));
+          }
+          return {
+            tableName: t.name,
+            tableCode: t.table_code,
+            font: style.textFont,
+            qrDataUrl: await qrDataUrlWithLogo(
+              t.table_code,
+              style,
+              (await logos.get(style.logoUrl)) ?? null,
+              512,
+            ),
+          };
         }),
       );
       await print(buildQrSheetHtml(businessName, cards, strings));

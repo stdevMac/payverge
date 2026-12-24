@@ -66,6 +66,29 @@ describe("alternativePaymentsAPI", () => {
     ]);
   });
 
+  it("keeps the guest's tip apart from the amount, converted once from cents", async () => {
+    (axiosInstance.get as jest.Mock).mockResolvedValue({
+      data: {
+        pending_payments: [
+          {
+            id: 5,
+            bill_id: 9,
+            participant_address: "guest",
+            amount: 50,
+            tip_amount_cents: 1050,
+            payment_method: "cash",
+            status: "pending",
+          },
+        ],
+      },
+    });
+
+    const [pending] = await getPendingAlternativePayments("9");
+
+    expect(pending.amount).toBe("50000000");
+    expect(pending.tipAmount).toBe("10500000");
+  });
+
   it("includes request_id on confirmation and normalizes breakdown units", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({
       data: {
@@ -300,6 +323,44 @@ describe("alternativePaymentsAPI", () => {
       firstConfig.headers["Idempotency-Key"],
     );
   });
+
+  const submitTwiceAfter = async (billId: string, error: unknown) => {
+    (axiosInstance.post as jest.Mock)
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ data: { payment_breakdown: {} } });
+    const request = {
+      billId,
+      amount: asMoneyString("20.00"),
+      paymentMethod: PaymentMethod.CASH,
+      businessConfirmation: true,
+      requestId: "17",
+    };
+    await markAlternativePayment(request);
+    await markAlternativePayment(request);
+    return (axiosInstance.post as jest.Mock).mock.calls.map(
+      (call) => call[2].headers["Idempotency-Key"],
+    );
+  };
+
+  it("starts a new attempt after a refusal, so a register opened since is seen", async () => {
+    const [first, retry] = await submitTwiceAfter("9104", {
+      response: { status: 409, data: { code: "cash_session_required" } },
+    });
+    expect(first).toBeTruthy();
+    expect(retry).toBeTruthy();
+    expect(retry).not.toBe(first);
+  });
+
+  it.each([408, 425, 429, 500, 503])(
+    "keeps the key after a %d, because the payment may still be recorded",
+    async (status) => {
+      const [first, retry] = await submitTwiceAfter(`92${status}`, {
+        response: { status, data: {} },
+      });
+      expect(first).toBeTruthy();
+      expect(retry).toBe(first);
+    },
+  );
 
   it("retires the operator idempotency key once a submit succeeds", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({

@@ -19,6 +19,7 @@
     "removeNamedItem": "Fjern {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nLegg til {names} fra menyen.",
     "addedChat": "\n\n✅ Jeg har lagt {qty}x {name} i handlekurven din!",
     "addedToast": "La til {qty}x {name} i handlekurven!",
     "addItemAria": "Legg til {name} i bestillingen din",
@@ -180,7 +181,6 @@
     "orderSummary": "Bestillingsoppsummering",
     "orderTime": "Bestilt kl. {time}",
     "paid": "Betalt",
-    "paidAtCashier": "Betalt ved kassen",
     "payExactAmount": "Betal nøyaktig beløp",
     "payNow": "Betal nå",
     "payWithCashier": "Betal i kassen (Kontant/Kort)",
@@ -245,7 +245,7 @@
     "unknownItem": "Ukjent vare",
     "waitingApproval": "Venter på godkjenning",
     "activeOrders": "Aktive bestillinger",
-    "activeOrdersNote": "Disse bestillingene er under tilberedning. Du ser dem på regningen når de er klare.",
+    "activeOrdersNote": "Disse bestillingene er i gang. En bestilling kommer på regningen så snart restauranten godtar den.",
     "splitLiveTitle": "Del og betal din andel",
     "splitLiveDescription": "Reserver beløpet du vil dekke, og betal deretter med foretrukket metode.",
     "splitChooseMethod": "Velg hvordan du vil dele",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Din del (med skatt)",
     "splitSelectedItemsTotal": "Valgte varer",
     "splitAmountOverRemaining": "Det er mer enn den gjenstående saldoen — din del begrenses til det som er igjen.",
+    "amountUnclear": "Skriv beløpet uten tusenskilletegn, for eksempel 1500 eller 1500,50.",
     "splitAmountNonPositive": "Skriv inn et positivt beløp for å reservere.",
     "splitPeopleOutOfRange": "Skriv inn mellom {min} og {max} personer.",
     "splitSharesOutOfRange": "Du kan dekke mellom {min} og {max} andeler.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Legg til {amount} mer for å oppfylle leveringsminimum.",
       "belowMinimum": "Bestillingssubtotal ({subtotal}) er under leveringsminimum ({minimum}).",
       "feeChanged": "Bestillingen din har endret seg; gjennomgå det oppdaterte leveringsgebyret ({fee}) og klikk på Legg bestilling igjen for å bekrefte.",
+      "totalChanged": "Totalen er nå {total}. Sjekk den og klikk på Legg bestilling igjen.",
       "feeLabel": "Gebyr",
       "updated": "oppdatert",
       "nameRequired": "Vennligst skriv inn navnet ditt.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Reservasjon bekreftet.",
         "pleaseNote": "Merk:",
         "confirmationRequired": "Reservasjonen din vil bli bekreftet av restauranten",
-        "arriveTime": "Vennligst ankom innen 15 minutter etter reservasjonstiden",
+        "arriveTime": "Vennligst ankom innen {minutes} minutter etter reservasjonstiden",
         "cancellationPolicy": "Avbestillinger må gjøres minst {hours} timer i forveien",
         "modal": {
           "title": "Reservasjon forespurt!",
@@ -647,7 +649,7 @@
           "time": "Tid",
           "party": "Antall personer",
           "important": "Viktig:",
-          "importantDesc": "Vennligst ankom innen 15 minutter etter reservasjonstiden. Bordet ditt holdes i 15 minutter etter reservasjonstiden.",
+          "importantDesc": "Vennligst ankom innen {minutes} minutter etter reservasjonstiden. Bordet ditt holdes i {minutes} minutter etter reservasjonstiden.",
           "importantWaitlistDesc": "Ikke kom til restauranten før denne ventelisteforespørselen er bekreftet. Restauranten tar kontakt hvis et bord blir ledig.",
           "viewInfo": "Se restaurantinfo",
           "checkMenu": "Sjekk menyen"
@@ -787,6 +789,9 @@
       "readMore": "Les mer",
       "viewOriginal": "Se original",
       "viewOnGoogle": "Se på Google",
+      "previousReview": "Forrige anmeldelse",
+      "nextReview": "Neste anmeldelse",
+      "goToReview": "Gå til anmeldelse {n}",
       "viewAllReviews": "Se alle anmeldelser"
     },
     "reviewsBadge": "Anbefalinger",
@@ -800,6 +805,7 @@
     "whenOpen": "Når vi har åpent",
     "whyChooseUs": "Hvorfor velge oss",
     "announcement": {
+      "closed": "Stengt",
       "specialHours": "Spesielle åpningstider",
       "dismiss": "Lukk kunngjøring"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Vi fant ikke denne leveringen. Sjekk lenken din.",
     "cancelledReasonPaymentExpired": "Betalingsfristen utløp før bestillingen ble betalt.",
     "cancelledReasonFromRestaurant": "Årsak fra restauranten: {reason}",
+    "cancelledPaid": "Du har betalt {amount}. Restauranten kontakter deg om beløpet.",
     "courierPickedUpAnnouncement": "Budet har hentet bestillingen din",
     "couriersNamed": "Partnere: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Melkefri",
       "nut-free": "Nøttefri",
       "mild": "Mild",
+      "spicy": "Sterk",
       "low-sodium": "Lavt saltinnhold"
     },
     "each": "per stk",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "En vare i handlekurven din er ikke lenger tilgjengelig. Gå gjennom handlekurven og prøv igjen.",
     "orderErrorOptionNotFound": "Ett av de valgte tilleggene er ikke lenger tilgjengelig. Fjern det og prøv igjen.",
     "orderErrorQuantityExceeded": "Maksimum per vare er {max}. Reduser antallet og prøv igjen.",
+    "orderErrorInsufficientStock": "Det er ikke nok igjen til antallet du valgte. Reduser antallet og prøv igjen.",
+    "orderErrorInsufficientStockNamed": "{name}: Det er ikke nok igjen til antallet du valgte. Reduser antallet og prøv igjen.",
     "orderErrorTooManyItems": "Bestillingen din har for mange linjer (maks {max}). Del den opp i mindre bestillinger.",
     "orderErrorTextTooLong": "En merknad på bestillingen din er for lang (maks {max} tegn). Forkort den og prøv igjen.",
     "orderErrorGeneric": "Bestillingen din ble ikke sendt. Prøv igjen eller be personalet om hjelp.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Vi kunne ikke legge overføringen til på regningen automatisk. Vis personalet transaksjonshashen nedenfor. Ikke betal på nytt.",
     "noBrowserWallet": "Fant ingen wallet i denne nettleseren. Åpne siden i nettleseren til wallet-appen din, eller velg en annen betalingsmåte.",
     "walletConnectRejected": "Tilkoblingen til walleten ble avvist. Prøv igjen når du er klar.",
-    "walletConnectFailed": "Kunne ikke koble til walleten din. Prøv igjen."
+    "walletConnectFailed": "Kunne ikke koble til walleten din. Prøv igjen.",
+    "walletWrongNetwork": "Lommeboken din er på et annet nettverk. Bytt til {network} og prøv igjen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betaling ble avbrutt.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Statussjekker",
     "takingLongerBody": "Noen betalingsmetoder kan ta flere minutter. Du kan lukke dette vinduet og komme tilbake senere.",
     "takingLongerTitle": "Tar det lenger tid enn forventet?",
-    "timedOutBody": "Vi kunne ikke bekrefte din {method}-betaling innen 5 minutter. Sjekk betalingshistorikken eller kontakt support.",
+    "timedOutBody": "Det tar lengre tid enn vanlig å bekrefte {method}-betalingen din. Vi sjekker fortsatt i bakgrunnen, og regningen oppdateres automatisk når betalingen er bekreftet. Du kan trygt lukke dette vinduet. Hvis den ikke blir bekreftet snart, spør personalet.",
     "timedOutTitle": "Verifisering tidsavbrutt",
     "title": "Betalingsstatus",
     "tryAgain": "Prøv igjen",

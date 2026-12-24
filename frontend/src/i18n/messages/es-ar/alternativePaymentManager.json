@@ -9,6 +9,7 @@
     "rejectError": "No se pudo rechazar la solicitud de pago. Intentá de nuevo.",
     "validation": {
       "amountRequired": "Por favor completá todos los campos",
+      "amountInvalid": "El monto debe ser mayor que 0. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "amountTooHigh": "El monto no puede exceder el total de la cuenta"
     }
   },

@@ -108,7 +108,7 @@ describe("PWA service worker", () => {
     await worker.dispatch("install");
 
     expect(worker.skipWaiting).toHaveBeenCalledTimes(1);
-    const offlineCache = worker.records.get("payverge-offline-v2");
+    const offlineCache = worker.records.get("payverge-offline-v3");
     expect(offlineCache).toBeDefined();
     if (!offlineCache) return;
     expect([...offlineCache.keys()]).toEqual([
@@ -133,14 +133,14 @@ describe("PWA service worker", () => {
     const worker = createWorkerHarness();
     await worker.caches.open("payverge-api-v1");
     await worker.caches.open("payverge-static-v1");
-    await worker.caches.open("payverge-offline-v2");
+    await worker.caches.open("payverge-offline-v3");
     await worker.caches.open("payverge-pwa-meta-v1");
     await worker.caches.open("third-party-cache");
 
     await worker.dispatch("activate");
 
     expect(await worker.caches.keys()).toEqual([
-      "payverge-offline-v2",
+      "payverge-offline-v3",
       "payverge-pwa-meta-v1",
       "third-party-cache",
     ]);
@@ -160,6 +160,33 @@ describe("PWA service worker", () => {
     expect(response).toBeDefined();
     if (!response) return;
     await expect((await response).text()).resolves.toBe("cached:/offline/es-ar.html");
+  });
+
+  it("caches and serves the offline page of a guest language", async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatch("install");
+    await worker.dispatch("message", { data: { type: "SET_OFFLINE_LOCALE", locale: "de" } });
+    worker.fetch.mockRejectedValueOnce(new Error("offline"));
+
+    const { response } = await worker.dispatchFetch(
+      { url: "https://payverge.io/t/ABC/bill", method: "GET", mode: "navigate" },
+    );
+
+    await expect((await response!).text()).resolves.toBe("cached:/offline/de.html");
+  });
+
+  it("falls back to English when a guest language page could not be cached", async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatch("install");
+    worker.addAll.mockRejectedValueOnce(new Error("offline"));
+    await worker.dispatch("message", { data: { type: "SET_OFFLINE_LOCALE", locale: "de" } });
+    worker.fetch.mockRejectedValueOnce(new Error("offline"));
+
+    const { response } = await worker.dispatchFetch(
+      { url: "https://payverge.io/t/ABC", method: "GET", mode: "navigate" },
+    );
+
+    await expect((await response!).text()).resolves.toBe("cached:/offline/en.html");
   });
 
   it("does not cache successful dashboard navigation before serving a later static fallback", async () => {

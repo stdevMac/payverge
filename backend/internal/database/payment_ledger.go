@@ -77,6 +77,11 @@ func BillManagedAlternativePaymentMethodStrings() []string {
 // rollups (milestone_events.go, business_revenue_aggregate.go). Keep them here so
 // adding a new terminal status can never be forgotten in one copy.
 var (
+	// PlaceholderPayerAddrs are the payments.payer_addr values stored when the
+	// payer is not identified: card and wallet providers, guest crypto checkouts
+	// and rounding entries. They are not customers.
+	PlaceholderPayerAddrs = []string{"plugin", "system", "crypto_guest", "cross_chain_guest"}
+
 	// RecognizedPaymentStatuses keep their original positive recognition in the
 	// period the payment was earned. Reversed (chain reorg) and refunded
 	// (operator refund) payments stay recognized and are netted by a dated
@@ -754,7 +759,7 @@ func appendAlternativePaymentMonthlySummary(summaries map[string]RecognizedPayme
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("alternative_payments.confirmed_at")
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(alternative_payments.amount, 0)", "0", true)).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(alternative_payments.amount, 0)", "COALESCE(alternative_payments.tip_amount_cents, 0)", true)).
 		Where("alternative_payments.status IN ?", RecognizedAltPaymentStatuses).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.confirmed_at IS NOT NULL").
@@ -768,7 +773,7 @@ func appendLegacyAlternativePaymentMonthlySummary(summaries map[string]Recognize
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("alternative_payments.created_at")
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(alternative_payments.amount, 0)", "0", true)).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(alternative_payments.amount, 0)", "COALESCE(alternative_payments.tip_amount_cents, 0)", true)).
 		Where("alternative_payments.status IN ?", RecognizedAltPaymentStatuses).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.confirmed_at IS NULL").
@@ -782,7 +787,7 @@ func appendAlternativeRefundReversalMonthlySummary(summaries map[string]Recogniz
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("alternative_payments.updated_at")
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "(-COALESCE(alternative_payments.amount, 0))", "0", false)).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "(-COALESCE(alternative_payments.amount, 0))", "(-COALESCE(alternative_payments.tip_amount_cents, 0))", false)).
 		Where("alternative_payments.status = ?", AltPaymentStatusRefunded).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.updated_at >= ? AND alternative_payments.updated_at < ?", startDate, endDate).
@@ -882,7 +887,7 @@ func appendLegacyReversalPaymentSummary(summary *RecognizedPaymentSummary, busin
 func appendAlternativePaymentSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "COALESCE(alternative_payments.amount, 0)", "0", true)).
+		Select(paymentSummarySelect(methodExpr, "COALESCE(alternative_payments.amount, 0)", "COALESCE(alternative_payments.tip_amount_cents, 0)", true)).
 		Where("alternative_payments.status IN ?", RecognizedAltPaymentStatuses).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.confirmed_at IS NOT NULL").
@@ -895,7 +900,7 @@ func appendAlternativePaymentSummary(summary *RecognizedPaymentSummary, business
 func appendLegacyAlternativePaymentSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "COALESCE(alternative_payments.amount, 0)", "0", true)).
+		Select(paymentSummarySelect(methodExpr, "COALESCE(alternative_payments.amount, 0)", "COALESCE(alternative_payments.tip_amount_cents, 0)", true)).
 		Where("alternative_payments.status IN ?", RecognizedAltPaymentStatuses).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.confirmed_at IS NULL").
@@ -908,7 +913,7 @@ func appendLegacyAlternativePaymentSummary(summary *RecognizedPaymentSummary, bu
 func appendAlternativeRefundReversalSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := alternativePaymentSummaryMethodExpression()
 	query := alternativePaymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "(-COALESCE(alternative_payments.amount, 0))", "0", false)).
+		Select(paymentSummarySelect(methodExpr, "(-COALESCE(alternative_payments.amount, 0))", "(-COALESCE(alternative_payments.tip_amount_cents, 0))", false)).
 		Where("alternative_payments.status = ?", AltPaymentStatusRefunded).
 		Where("alternative_payments.payment_method IN ?", billManagedAlternativePaymentMethodStrings).
 		Where("alternative_payments.updated_at >= ? AND alternative_payments.updated_at < ?", startDate, endDate).

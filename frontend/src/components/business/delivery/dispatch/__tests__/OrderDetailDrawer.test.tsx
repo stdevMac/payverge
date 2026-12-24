@@ -42,7 +42,13 @@ jest.mock("@nextui-org/react", () => ({
 }));
 
 jest.mock("../DriverAssignment", () => ({
-  DriverAssignment: () => <div data-testid="driver-assignment" />,
+  DriverAssignment: ({ onAssign }: any) => (
+    <button
+      type="button"
+      data-testid="driver-assignment"
+      onClick={() => onAssign(8)}
+    />
+  ),
 }));
 
 const mockApi = deliveryApiModule.deliveryApi as jest.Mocked<
@@ -179,6 +185,68 @@ describe("OrderDetailDrawer", () => {
     expect(
       screen.queryAllByText("dispatch.card.awaitingAcceptance"),
     ).toHaveLength(status === "pending" ? 1 : 0);
+  });
+
+  it.each(["assigned", "picked_up", "in_transit", "nearby"])(
+    "changes the driver of an order that is %s",
+    async (status) => {
+      mockApi.getDeliveryOrder.mockResolvedValue({
+        ...detailOrder,
+        status,
+        driver: { id: 7, name: "Old Driver" },
+      } as any);
+      const onAssignDriver = jest.fn().mockResolvedValue(undefined);
+      render(
+        <OrderDetailDrawer
+          businessId={1}
+          orderId={42}
+          isOpen
+          onClose={jest.fn()}
+          drivers={[]}
+          onAdvance={jest.fn()}
+          onAssignDriver={onAssignDriver}
+          onCancel={jest.fn()}
+          tString={tString}
+        />,
+      );
+      const change = await screen.findByTestId(
+        "delivery-order-detail-change-driver",
+      );
+      expect(screen.queryByTestId("driver-assignment")).not.toBeInTheDocument();
+      fireEvent.click(change);
+      fireEvent.click(screen.getByTestId("driver-assignment"));
+      await waitFor(() =>
+        expect(onAssignDriver).toHaveBeenCalledWith(42, 8, 7),
+      );
+      expect(
+        await screen.findByTestId("delivery-order-detail-change-driver"),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("does not offer to change the driver of a finished order", async () => {
+    mockApi.getDeliveryOrder.mockResolvedValue({
+      ...detailOrder,
+      status: "delivered",
+      driver: { id: 7, name: "Old Driver" },
+    } as any);
+    render(
+      <OrderDetailDrawer
+        businessId={1}
+        orderId={42}
+        isOpen
+        onClose={jest.fn()}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={tString}
+      />,
+    );
+    await screen.findByText("Dana Guest");
+    expect(
+      screen.queryByTestId("delivery-order-detail-change-driver"),
+    ).not.toBeInTheDocument();
   });
 
   it("does not fetch when closed", () => {

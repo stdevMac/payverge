@@ -67,6 +67,7 @@
     "businessTypes": "Business Types:",
     "confirmButton": "Yes, This Is My Business",
     "cancelButton": "Cancel",
-    "linking": "Linking Business..."
+    "linking": "Linking Business...",
+    "description": "Check that the name and address match your restaurant before you link it."
   }
 }

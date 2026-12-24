@@ -41,7 +41,6 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import {
   editorToLayout,
   layoutToEditor,
-  type EditorDocument,
   type EditorTool,
   type PreviewMode,
 } from "./types";
@@ -62,6 +61,18 @@ export interface SpaceEditorPageProps {
   initialPath?: "scan" | "draw" | null;
   /** tables:create — the palette's table shapes create real tables. */
   canCreateTables?: boolean;
+}
+
+function rectBoundary(width: number, height: number) {
+  return {
+    points_mm: [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height },
+    ],
+    closed: true,
+  };
 }
 
 export default function SpaceEditorPage({
@@ -97,6 +108,8 @@ export default function SpaceEditorPage({
   const [roomH, setRoomH] = useState("8");
   const discardModal = useDisclosure();
   const publishModal = useDisclosure();
+  const leaveModal = useDisclosure();
+  const leavingRef = useRef(false);
 
   const emptyDoc = useMemo(
     () =>
@@ -124,7 +137,7 @@ export default function SpaceEditorPage({
     onRevisionChange: setDraftRevision,
     getLayout,
     dirtyToken: editor.historyRevision,
-    enabled: !loading && Boolean(space),
+    enabled: !loading && !publishing && Boolean(space),
   });
 
   useEffect(() => {
@@ -171,15 +184,7 @@ export default function SpaceEditorPage({
         if (initialPath === "draw" || detail.tables.length > 0) {
           doc.width_mm = DEFAULT_ROOM_WIDTH_MM;
           doc.height_mm = DEFAULT_ROOM_HEIGHT_MM;
-          doc.boundary = {
-            points_mm: [
-              { x: 0, y: 0 },
-              { x: doc.width_mm, y: 0 },
-              { x: doc.width_mm, y: doc.height_mm },
-              { x: 0, y: doc.height_mm },
-            ],
-            closed: true,
-          };
+          doc.boundary = rectBoundary(doc.width_mm, doc.height_mm);
         }
       }
       // Seed assigned-but-unplaced tables in this session so venues with
@@ -187,7 +192,11 @@ export default function SpaceEditorPage({
       // Do not PUT on open — persist only on explicit Save (or a later
       // user edit that trips autosave). Card counts already include
       // assigned tables via spaceCardStats without a draft write.
-      const seeded = autoPlaceMissingTables(doc, detail.tables);
+      const seeded = autoPlaceMissingTables(
+        doc,
+        detail.tables,
+        parseLayoutDocument(detail.space.published_layout_json),
+      );
       replaceDocument(seeded.doc);
       fittedRef.current = false;
     } catch (err) {
@@ -213,16 +222,6 @@ export default function SpaceEditorPage({
     }
   }, [loading, editor.doc.width_mm, editor.doc.height_mm, viewport]);
 
-  /**
-   * Candidates (table_id 0 / missing) are left for the backend atomic publish
-   * materialize path — creating tables here then failing draft put orphans QR
-   * rows. Palette "add table" still creates real tables immediately.
-   */
-  const ensurePendingTableIds = useCallback(
-    async (doc: EditorDocument): Promise<EditorDocument> => doc,
-    [],
-  );
-
   const handleAddTableShape = useCallback(
     async (shape: TableShape) => {
       try {
@@ -240,8 +239,8 @@ export default function SpaceEditorPage({
           table_id: created.id,
           name: created.name || name,
           shape,
-          x_mm: Math.max(200, cx),
-          y_mm: Math.max(200, cy),
+          x_mm: Math.round(Math.max(200, cx)),
+          y_mm: Math.round(Math.max(200, cy)),
           max_capacity: shape === "bar" ? 6 : 4,
           visible_seat_count: shape === "bar" ? 6 : 4,
         });
@@ -268,8 +267,8 @@ export default function SpaceEditorPage({
   const handleAddElement = useCallback(
     (type: LayoutElementType) => {
       const at = {
-        x: (editor.doc.width_mm || DEFAULT_ROOM_WIDTH_MM) * 0.15,
-        y: (editor.doc.height_mm || DEFAULT_ROOM_HEIGHT_MM) * 0.15,
+        x: Math.round((editor.doc.width_mm || DEFAULT_ROOM_WIDTH_MM) * 0.15),
+        y: Math.round((editor.doc.height_mm || DEFAULT_ROOM_HEIGHT_MM) * 0.15),
       };
       editor.addElement(type, at);
       setTool("select");
@@ -289,8 +288,8 @@ export default function SpaceEditorPage({
         const maxX = Math.max(...xs);
         const maxY = Math.max(...ys);
         // Normalize to origin for room boundary
-        const width = Math.max(1000, maxX - minX);
-        const height = Math.max(1000, maxY - minY);
+        const width = Math.round(Math.max(1000, maxX - minX));
+        const height = Math.round(Math.max(1000, maxY - minY));
         const normalized =
           tool === "draw-rect-room"
             ? [
@@ -313,9 +312,9 @@ export default function SpaceEditorPage({
 
   const handleRoomFromModal = () => {
     const unit = (space?.measurement_unit || "m") as "m" | "ft";
-    const w = toMm(Number(roomW) || 12, unit);
-    const h = toMm(Number(roomH) || 8, unit);
-    editor.setRoomSize(Math.round(w), Math.round(h));
+    const w = Math.round(toMm(Number(roomW) || 12, unit));
+    const h = Math.round(toMm(Number(roomH) || 8, unit));
+    editor.setRoomSize(w, h, rectBoundary(w, h));
     roomModal.onClose();
     fittedRef.current = false;
   };
@@ -323,15 +322,12 @@ export default function SpaceEditorPage({
   const handlePublish = async () => {
     setPublishing(true);
     try {
-      // Resolve temp table ids, save, then publish
-      let doc = editor.docRef.current;
-      doc = await ensurePendingTableIds(doc);
-      editor.replaceDocument(doc);
-      // replaceDocument clears history — re-mark for save
-      const layout = editorToLayout(doc);
+      await autosave.settle();
+      const token = editor.historyRevision;
+      const doc = editor.docRef.current;
       const saved = await spacesApi.putLayoutDraft(businessId, spaceId, {
-        expected_revision: draftRevision,
-        layout,
+        expected_revision: autosave.revisionRef.current,
+        layout: editorToLayout(doc),
       });
       setDraftRevision(saved.draft_revision);
       const published = await spacesApi.publishLayout(businessId, spaceId, {
@@ -339,17 +335,37 @@ export default function SpaceEditorPage({
       });
       setSpace(published.space);
       setDraftRevision(published.space.draft_revision);
+      // Publishing turned copied tables (table_id 0) into real ones, in the
+      // same order. Keep their ids, or the next publish creates them again.
+      const live =
+        parseLayoutDocument(published.space.draft_layout_json)?.tables ?? [];
+      const created = new Map<string, number>();
+      doc.tables.forEach((table, i) => {
+        const id = live[i]?.table_id;
+        if (!table.table_id && id) created.set(table.clientKey, id);
+      });
+      if (created.size > 0) {
+        editor.linkTables(created);
+        // Only for their QR links; the layout is published either way.
+        void spacesApi
+          .get(businessId, spaceId)
+          .then((detail) => setTables(detail.tables))
+          .catch(() => undefined);
+      }
       toast.success(t("publish.success"));
       publishModal.onClose();
-      autosave.markClean();
+      autosave.markClean(token);
     } catch (err: unknown) {
       const ax = err as {
-        response?: { data?: { code?: string; validation?: { issues?: { message: string }[] } } };
+        response?: { data?: { code?: string; issues?: { message: string }[] } };
       };
       if (ax?.response?.data?.code === "revision_conflict") {
         setConflictOpen(true);
       } else if (ax?.response?.data?.code === "layout_invalid") {
-        toast.error(t("publish.blocked"));
+        const issues = (ax.response.data.issues ?? [])
+          .slice(0, 3)
+          .map((issue) => issue.message);
+        toast.error([t("publish.blocked"), ...issues].join("\n"));
       } else {
         toast.error(getSafeApiErrorMessage(err, t("publish.error")));
       }
@@ -360,22 +376,15 @@ export default function SpaceEditorPage({
 
   const handleDiscard = async () => {
     try {
+      await autosave.settle();
       const res = await spacesApi.discardLayout(businessId, spaceId, {
-        expected_revision: draftRevision,
+        expected_revision: autosave.revisionRef.current,
       });
-      setSpace(res.space);
       setDraftRevision(res.space.draft_revision);
-      const layout = parseLayoutDocument(res.space.draft_layout_json);
-      editor.replaceDocument(
-        layoutToEditor(layout, {
-          width_mm: res.space.width_mm,
-          height_mm: res.space.height_mm,
-          measurement_unit: res.space.measurement_unit,
-        }),
-      );
-      toast.success(t("editor.discarded"));
       discardModal.onClose();
       autosave.markClean();
+      await load();
+      toast.success(t("editor.discarded"));
     } catch (err) {
       toast.error(getSafeApiErrorMessage(err, t("editor.discardError")));
     }
@@ -383,8 +392,18 @@ export default function SpaceEditorPage({
 
   const handleReloadConflict = async () => {
     setConflictOpen(false);
+    autosave.markClean();
     await load();
     toast.success(t("editor.reloaded"));
+  };
+
+  const handleBack = async () => {
+    if (leavingRef.current || publishing) return;
+    leavingRef.current = true;
+    const saved = await autosave.flush();
+    leavingRef.current = false;
+    if (saved) onClose();
+    else leaveModal.onOpen();
   };
 
   useKeyboardShortcuts({
@@ -513,7 +532,7 @@ export default function SpaceEditorPage({
         onPublish={() => publishModal.onOpen()}
         onDiscard={() => discardModal.onOpen()}
         publishing={publishing}
-        onBack={onClose}
+        onBack={() => void handleBack()}
         previewMode={previewMode}
         onPreviewModeChange={setPreviewMode}
         hasSelection={editor.selection.length > 0}
@@ -568,8 +587,16 @@ export default function SpaceEditorPage({
           </div>
         )}
 
-        <div style={EDITOR_CANVAS_COLUMN_STYLE} data-testid="editor-canvas-column">
-          {needsRoom && (
+        <div
+          style={EDITOR_CANVAS_COLUMN_STYLE}
+          data-testid="editor-canvas-column"
+          onPointerDownCapture={() => {
+            // Finish a typed property before the canvas changes the selection.
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement) active.blur();
+          }}
+        >
+          {needsRoom && tool !== "draw-polygon" && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-warm-50/90 p-6">
               <div className="max-w-md rounded-2xl border border-warm-200 bg-white p-6 shadow-lg">
                 <h2 className="text-lg font-semibold text-ink-900">
@@ -597,6 +624,7 @@ export default function SpaceEditorPage({
                       setDrawingPoints([]);
                       setTool("draw-polygon");
                     }}
+                    data-testid="setup-room-polygon"
                   >
                     {t("editor.palette.roomPoly")}
                   </Button>
@@ -725,6 +753,17 @@ export default function SpaceEditorPage({
         onConfirm={() => {
           void handlePublish();
         }}
+      />
+
+      <ConfirmationModal
+        isOpen={leaveModal.isOpen}
+        onOpenChange={leaveModal.onOpenChange}
+        title={t("editor.leaveTitle")}
+        description={t("editor.leaveBody")}
+        cancelLabel={t("confirm.cancel")}
+        confirmLabel={t("editor.leaveConfirm")}
+        isDanger
+        onConfirm={onClose}
       />
 
       <Modal isOpen={conflictOpen} onOpenChange={setConflictOpen} size="md">

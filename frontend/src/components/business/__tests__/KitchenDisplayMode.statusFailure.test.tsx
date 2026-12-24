@@ -99,3 +99,57 @@ it("shows the generic update-failed toast on a 500", async () => {
     ),
   );
 });
+
+// In element full screen only that element is painted, and the toasts above
+// are rendered outside the display.
+it("puts the whole page in full screen, and leaves it when the display closes", () => {
+  const requested: Element[] = [];
+  const request = jest.fn(function (this: Element) {
+    requested.push(this);
+    return Promise.resolve();
+  });
+  const exit = jest.fn(() => Promise.resolve());
+  Object.assign(HTMLElement.prototype, { requestFullscreen: request });
+  Object.assign(document, { exitFullscreen: exit });
+  const { unmount } = renderKds(jest.fn());
+
+  fireEvent.click(screen.getByLabelText("kitchenDisplay.enterFullscreenAria"));
+  expect(requested).toEqual([document.documentElement]);
+
+  Object.defineProperty(document, "fullscreenElement", {
+    configurable: true,
+    value: document.documentElement,
+  });
+  unmount();
+  expect(exit).toHaveBeenCalledTimes(1);
+  Reflect.deleteProperty(document, "fullscreenElement");
+});
+
+// The first card leaves its column at once and the next one moves up under the
+// finger, so the second tap of a double tap would start another order.
+it("starts one order on a double tap", () => {
+  const onOrderStatusChange = jest.fn(() => Promise.resolve());
+  const other = { ...approvedOrder, id: 2, order_number: "A-2" };
+  const board = (orders: Order[]) => (
+    <KitchenDisplayMode
+      orders={orders}
+      onExit={jest.fn()}
+      onRefresh={jest.fn()}
+      businessId={1}
+      locale={"en" as never}
+      onOrderStatusChange={onOrderStatusChange}
+    />
+  );
+  const now = jest.spyOn(performance, "now").mockReturnValue(1000);
+  const { rerender } = render(board([approvedOrder, other]));
+  fireEvent.click(screen.getAllByText("kitchenDisplay.actions.start")[0]);
+  rerender(board([other]));
+  now.mockReturnValue(1180);
+  fireEvent.click(screen.getByText("kitchenDisplay.actions.start"));
+  expect(onOrderStatusChange).toHaveBeenCalledTimes(1);
+
+  now.mockReturnValue(1600);
+  fireEvent.click(screen.getByText("kitchenDisplay.actions.start"));
+  expect(onOrderStatusChange).toHaveBeenLastCalledWith(2, "in_kitchen", "kitchen");
+  now.mockRestore();
+});

@@ -1,7 +1,7 @@
 import type { Bundle, MenuCategory } from "@/api/business";
 import { parseAiWaiterChatResponse } from "@/api/aiWaiter";
 import {
-  resolveCartAction,
+  resolveCartActions,
   resolveLegacyCartAction,
 } from "@/components/guest/aiWaiterActions";
 import type { AssistantResponse } from "@/types/assistant";
@@ -146,7 +146,14 @@ describe("AI Waiter V2 response parsing", () => {
   });
 });
 
-describe("resolveCartAction", () => {
+// Single-action view: most cases below describe a turn with one cart action.
+const resolveCartAction = (...args: Parameters<typeof resolveCartActions>) => {
+  const results = resolveCartActions(...args);
+  expect(results).toHaveLength(1);
+  return results[0].result;
+};
+
+describe("resolveCartActions", () => {
   it("resolves a menu item only by its exact UUID and returns live canonical metadata", () => {
     const result = resolveCartAction(v2Response(), menu(), bundles());
 
@@ -259,7 +266,33 @@ describe("resolveCartAction", () => {
     });
   });
 
-  it("rejects multiple eligible cart actions", () => {
+  it("resolves every ready cart action of the turn on its own", () => {
+    const response = v2Response();
+    response.actions.push(
+      {
+        ...response.actions[0],
+        id: "add-cart-2",
+        target: { kind: "bundle", id: "42", href: "", quantity: 2 },
+      },
+      {
+        ...response.actions[0],
+        id: "add-cart-3",
+        target: { kind: "menu_item", id: "gone", href: "", quantity: 1 },
+      },
+    );
+
+    const results = resolveCartActions(response, menu(), bundles());
+    expect(results.map(({ result }) => result)).toEqual([
+      expect.objectContaining({ ok: true }),
+      expect.objectContaining({
+        ok: true,
+        request: expect.objectContaining({ bundleId: 42, quantity: 2 }),
+      }),
+      { ok: false, error: "menu_item_not_found" },
+    ]);
+  });
+
+  it("rejects two cart actions for the same dish", () => {
     const response = v2Response();
     response.actions.push({ ...response.actions[0], id: "add-cart-2" });
 

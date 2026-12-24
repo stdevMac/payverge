@@ -1,9 +1,9 @@
 /**
  * Own-media URLs: public uploads this deployment serves itself at
  * `/media/<key>` (backend local driver, or the s3 driver without
- * S3_PUBLIC_BASE_URL). The backend persists them relative (`/media/<key>`)
- * unless PUBLIC_URL makes them absolute (`${PUBLIC_URL}/media/<key>`, the
- * site's own origin). Allowlists that only accept absolute https URLs on a
+ * S3_PUBLIC_BASE_URL). The backend persists them relative (`/media/<key>`);
+ * rows from releases up to 1.1.0 may still hold `${PUBLIC_URL}/media/<key>`,
+ * the site's own origin. Allowlists that only accept absolute https URLs on a
  * bucket/CDN host must also accept these, or every upload on a default
  * install is treated as foreign.
  *

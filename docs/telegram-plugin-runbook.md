@@ -96,7 +96,9 @@ Current event types:
 - `reservation.created`
 - `reservation.status_changed`
 - `inventory.low_stock`
-- `summary.daily`
+- `summary.daily`: yesterday's service day, queued once per venue from 08:00 venue
+  time when its daily summary is switched on. It does not need the email report. The title shows
+  the day it covers; cancelled, no-show and waitlisted reservations are not counted.
 
 The Telegram worker claims due rows for `plugin_name=telegram`, renders safe HTML, sends through Telegram, and updates delivery status.
 
@@ -259,7 +261,10 @@ Cause:
 
 - user blocked the bot
 - group removed the bot
-- chat migrated or ID changed
+- the group was deleted
+
+A basic group that Telegram upgrades to a supergroup gets a new chat ID. The
+backend follows that change by itself, so nobody has to reconnect.
 
 Recovery:
 

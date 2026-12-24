@@ -76,6 +76,22 @@ func RedemptionRateForBusiness(db *gorm.DB, businessID uint) float64 {
 // The update is atomic: both the point deduction and the bill update happen
 // inside a single database transaction.
 func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, points int) (discountCents int64, pointsDeducted int, remainingPoints int, err error) {
+	return RedeemPointsForGuest(db, customerID, billID, businessID, points, GuestPayments{})
+}
+
+// GuestPayments names payments the redeeming guest started and left, which do
+// not hold up their own redemption.
+type GuestPayments struct {
+	// Session is the guestsession.Fingerprint their provider checkouts carry.
+	Session *string
+	// RefusedQuoteIDs are USDC quotes they turned down in their wallet.
+	RefusedQuoteIDs []uint
+}
+
+// RedeemPointsForGuest is RedeemPoints for a guest on a shared bill. It returns
+// ErrBillBeingPaid when a payment already on its way would no longer fit the
+// lower total: a USDC transfer cannot be taken back.
+func RedeemPointsForGuest(db *gorm.DB, customerID uint, billID uint, businessID uint, points int, guest GuestPayments) (discountCents int64, pointsDeducted int, remainingPoints int, err error) {
 	if points <= 0 {
 		return 0, 0, 0, ErrPointsMustBePositive
 	}
@@ -122,7 +138,7 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		// payment or void. Lock order is bill, then customer_businesses, as in
 		// VoidBill.
 		var bill database.Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "business_id", "counter_id", "subtotal", "tax_amount", "service_fee_amount", "status", "loyalty_discount_cents", "paid_amount", "closed_at", "settled_at").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "business_id", "counter_id", "subtotal", "tax_amount", "service_fee_amount", "total_amount", "status", "loyalty_discount_cents", "paid_amount", "closed_at", "settled_at").
 			Where("id = ? AND status IN ('open', 'partial')", billID).
 			First(&bill).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -151,7 +167,12 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		// Only the unpaid remainder can be discounted. Clamping against the gross
 		// total would let total_amount drop below paid_amount (negative balance
 		// owed / stuck bill). A fully-covered bill has nothing left to discount.
-		remainingCents := grossTotal - bill.PaidAmount
+		// Points pay for food, not for a delivery fee or driver tip.
+		deliveryCharges, err := database.BillDeliveryChargesTx(tx, &bill)
+		if err != nil {
+			return err
+		}
+		remainingCents := min(grossTotal, grossTotal+deliveryCharges-bill.PaidAmount)
 		if remainingCents <= 0 {
 			return fmt.Errorf("%w: bill %d", ErrBillFullyCovered, billID)
 		}
@@ -215,7 +236,19 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 			return fmt.Errorf("%w: have %d, need %d", ErrInsufficientPoints, cb.LoyaltyPoints, pointsToDeduct)
 		}
 
-		netTotal := database.NetBillTotalCents(grossTotal, discountCents)
+		netTotal := database.NetBillTotalCents(grossTotal, discountCents) + deliveryCharges
+		now := time.Now()
+		claimed, err := database.RecentPaymentClaimsTx(tx, bill.ID, guest.Session, now)
+		if err != nil {
+			return fmt.Errorf("failed to check payments in progress: %w", err)
+		}
+		cryptoOnItsWay, err := database.CryptoQuotePaymentInProgressTx(tx, bill.ID, guest.RefusedQuoteIDs, now)
+		if err != nil {
+			return err
+		}
+		if cryptoOnItsWay || claimed > max(netTotal-bill.PaidAmount, 0) {
+			return ErrBillBeingPaid
+		}
 		// The bill row is locked above. The conditions here are a second guard: a
 		// discount or payment that still slipped in makes RowsAffected == 0 and
 		// rolls back this tx, including the point deduction.
@@ -279,7 +312,7 @@ func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) 
 		// recorded at redeem time on the bill. The row lock keeps a concurrent
 		// payment, void or order from being overwritten (see RedeemPoints).
 		var bill database.Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "total_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
 			Where("id = ? AND business_id = ? AND status IN ('open', 'partial')", billID, businessID).
 			First(&bill).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -312,7 +345,11 @@ func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) 
 		// present, so points are credited at most once even without the row lock.
 		// Performing the clear before the point credit means a rollback here leaves
 		// no stray credit behind.
-		grossTotal := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+		deliveryCharges, err := database.BillDeliveryChargesTx(tx, &bill)
+		if err != nil {
+			return err
+		}
+		grossTotal := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount + deliveryCharges
 		clear := tx.Model(&database.Bill{}).
 			Where("id = ? AND loyalty_discount_cents > ?", billID, 0).
 			Updates(map[string]interface{}{

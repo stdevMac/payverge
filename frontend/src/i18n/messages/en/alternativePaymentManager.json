@@ -27,7 +27,7 @@
     "rejectError": "Failed to reject the payment request. Please try again.",
     "validation": {
       "amountRequired": "Please fill in all fields",
-      "amountInvalid": "Amount must be greater than 0",
+      "amountInvalid": "Enter an amount greater than 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "amountTooHigh": "Amount cannot exceed bill total"
     }
   },
@@ -44,6 +44,7 @@
     "title": "Pending Alternative Payments",
     "via": "via",
     "requestedAt": "Requested {time}",
+    "includesTip": "Includes a {tip} tip",
     "expired": "Expired — cannot confirm",
     "requestRef": "Request #{id}"
   },

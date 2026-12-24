@@ -188,3 +188,19 @@ describe("BundlesManager save errors name the reason", () => {
     expect(screen.getByTestId("bundle-price-input")).toBeInTheDocument();
   });
 });
+
+it("renames a yen bundle that an older version saved with decimals", async () => {
+  mockGetBusiness.mockResolvedValue({ default_currency: "JPY" });
+  mockGetBundles.mockResolvedValue([{ ...antiDealBundle, price: 10.5 }]);
+  mockUpdateBundle.mockResolvedValue({});
+  render(<BundlesManager businessId={1} />);
+  fireEvent.click(
+    await screen.findByLabelText(`${NS}.aria.edit:name=Anti Deal`),
+  );
+  await screen.findByTestId("bundle-price-input");
+  fireEvent.click(screen.getByText(`${NS}.buttons.update`));
+  await waitFor(() => expect(mockUpdateBundle).toHaveBeenCalledTimes(1));
+  expect(mockUpdateBundle.mock.calls[0]).toEqual(
+    expect.arrayContaining([expect.objectContaining({ price: 10.5 })]),
+  );
+});

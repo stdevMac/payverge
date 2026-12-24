@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
@@ -350,17 +352,43 @@ func validateBundleItemsWithTotal(businessID uint, refs []database.BundleItemRef
 			}
 			return nil, 0, &invalidBundleItemError{name: name}
 		}
-		if ref.MenuItemID == "" {
+		// Also when it was matched by name: a dish that was deleted and added
+		// again has a new id, and orders look the dish up by this one.
+		if matched.ID != "" {
 			ref.MenuItemID = matched.ID
 		}
 		if ref.Name == "" {
 			ref.Name = matched.Name
 		}
 		regularTotal += matched.Price * float64(ref.Quantity)
+		// An old and a new id of the same dish are now one line.
+		if at := slices.IndexFunc(normalized, func(r database.BundleItemRef) bool {
+			return ref.MenuItemID != "" && r.MenuItemID == ref.MenuItemID
+		}); at >= 0 {
+			normalized[at].Quantity += ref.Quantity
+			continue
+		}
 		normalized = append(normalized, ref)
 	}
 
 	return normalized, regularTotal, nil
+}
+
+// sameBundleItems reports whether the stored lines are the same dishes and
+// quantities as refs. The stored lines are normalized first: replacing the
+// outdated id of a recreated dish is not a change the operator made.
+func sameBundleItems(businessID uint, stored string, refs []database.BundleItemRef) bool {
+	storedRefs, err := parseBundleItems(json.RawMessage(stored))
+	if err != nil {
+		return false
+	}
+	storedRefs, _, err = validateBundleItemsWithTotal(businessID, storedRefs)
+	if err != nil {
+		return false
+	}
+	return slices.EqualFunc(storedRefs, refs, func(a, b database.BundleItemRef) bool {
+		return a.MenuItemID == b.MenuItemID && a.Quantity == b.Quantity
+	})
 }
 
 // invalidBundleItemError names a bundle component that is no longer on the menu.
@@ -760,6 +788,10 @@ func CreateBundle(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_currency_mismatch"})
 		return
 	}
+	if !money.IsChargeablePrice(req.Price, currency) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": unchargeablePriceMessage(currency), "code": ErrCodeInvalidInput})
+		return
+	}
 
 	refs, err := parseBundleItems(req.Items)
 	if err != nil {
@@ -887,6 +919,10 @@ func UpdateBundle(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_currency_mismatch"})
 		return
 	}
+	if req.Price != existing.Price && !money.IsChargeablePrice(req.Price, currency) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": unchargeablePriceMessage(currency), "code": ErrCodeInvalidInput})
+		return
+	}
 
 	refs, err := parseBundleItems(req.Items)
 	if err != nil {
@@ -906,7 +942,7 @@ func UpdateBundle(c *gin.Context) {
 	// L3-18 / M5: reject anti-deals only when price or items change — description-only
 	// edits of legacy at/above-sum bundles must still save.
 	priceChanged := req.Price != existing.Price
-	itemsChanged := string(refsJSON) != existing.Items
+	itemsChanged := string(refsJSON) != existing.Items && !sameBundleItems(businessID, existing.Items, normalizedRefs)
 	if priceChanged || itemsChanged {
 		if err := rejectAntiDealBundlePrice(req.Price, regularTotal); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bundle_anti_deal"})

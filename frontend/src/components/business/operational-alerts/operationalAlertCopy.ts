@@ -43,7 +43,7 @@ const p = (params: Record<string, unknown> | null | undefined): Params => {
 };
 
 /**
- * Rewrite bill_number / recorded_bill_number to the number the bills UI shows
+ * Rewrite bill_number and the numbers of other bills to the number the bills UI shows
  * (operatorBillDisplayNumber): an opaque stored handle such as
  * "B5-5be6dfbf-bc1" becomes the sequential id ("358"), so a toast and the
  * bill it names read the same.
@@ -53,6 +53,7 @@ function withOperatorBillNumbers(params: Params): Params {
   for (const [numberKey, idKey] of [
     ["bill_number", "bill_id"],
     ["recorded_bill_number", "recorded_bill_id"],
+    ["open_bill_number", "open_bill_id"],
   ] as const) {
     if (out[numberKey] == null && out[idKey] == null) continue;
     const id = out[idKey] != null ? Number(out[idKey]) : null;
@@ -106,8 +107,10 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded and an interrupted refund
- * set metadata.reason; any other reason keeps the partial-refund copy.
+ * bill, a provider refund that is already recorded, an interrupted refund and
+ * a removed payment whose bill could not be reopened set metadata.reason. A
+ * delivery that was called off sets metadata.delivery_id and how it ended. Any
+ * other reason keeps the partial-refund copy.
  */
 type ReviewReason =
   | "crypto_settlement_failed"
@@ -115,7 +118,9 @@ type ReviewReason =
   | "amount_mismatch"
   | "cancelled_order_refund"
   | "provider_change_recorded"
-  | "refund_interrupted";
+  | "refund_interrupted"
+  | "undo_table_taken"
+  | "delivery_called_off";
 
 function reviewReason(v: Params): ReviewReason | null {
   switch (v.reason) {
@@ -125,7 +130,13 @@ function reviewReason(v: Params): ReviewReason | null {
     case "cancelled_order_refund":
     case "provider_change_recorded":
     case "refund_interrupted":
+    case "undo_table_taken":
       return v.reason;
+    case "cancelled":
+    case "rejected":
+    case "expired":
+    case "failed":
+      return v.delivery_id != null ? "delivery_called_off" : null;
     default:
       return null;
   }
@@ -157,6 +168,10 @@ function recordedHolder(
 
 function refundAmount(v: Params): string {
   return (Number(v.overpaid_cents ?? 0) / 100).toFixed(2);
+}
+
+function missingAmount(v: Params): string {
+  return (Number(v.missing_cents ?? 0) / 100).toFixed(2);
 }
 
 const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
@@ -200,6 +215,16 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     title: () => "Refund was not finished",
     body: (v) =>
       `A refund on bill${billRef(v)} was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.`,
+  },
+  undo_table_taken: {
+    title: () => "Payment removed from a closed bill",
+    body: (v) =>
+      `A payment on bill${billRef(v)} was removed because it should not have counted, so ${missingAmount(v)} is missing. The bill stays closed because bill #${v.open_bill_number ?? ""} is already open at the same place. If the guest still owes the money, add it to a bill that is open.`,
+  },
+  delivery_called_off: {
+    title: () => "Paid delivery called off: review the refund",
+    body: (v) =>
+      `Delivery #${v.delivery_number ?? ""} ${v.reason === "failed" ? "failed" : "was cancelled"}, but the guest has paid on bill${billRef(v)}. Nothing is refunded automatically. Check whether the guest should get money back.`,
   },
 };
 
@@ -245,6 +270,16 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente aún no tenga su dinero. Reembolsa el pago otra vez desde la cuenta: Payverge pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisa el pago en el panel del proveedor y reembólsalo allí.`,
   },
+  undo_table_taken: {
+    title: () => "Se quitó un pago de una cuenta cerrada",
+    body: (v) =>
+      `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar, así que faltan ${missingAmount(v)}. La cuenta sigue cerrada porque la cuenta #${v.open_bill_number ?? ""} ya está abierta en el mismo lugar. Si el cliente todavía debe ese dinero, hay que sumarlo a una cuenta abierta.`,
+  },
+  delivery_called_off: {
+    title: () => "Envío pagado sin entregar: hay que revisar el reembolso",
+    body: (v) =>
+      `El envío #${v.delivery_number ?? ""} ${v.reason === "failed" ? "falló" : "se canceló"}, pero el cliente ya pagó en la cuenta${billRef(v)}. Nada se reembolsa automáticamente. Hay que revisar si corresponde devolverle dinero.`,
+  },
 };
 
 const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
@@ -278,6 +313,8 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
   },
+  undo_table_taken: REVIEW_ES.undo_table_taken,
+  delivery_called_off: REVIEW_ES.delivery_called_off,
 };
 
 const PARTIAL_REFUND_ES: AlertCopy = {
@@ -304,6 +341,36 @@ function refundReviewCopy(
   };
 }
 
+/**
+ * On-chain transfers a payment alert is about, newest event last. Staff need
+ * them to find the money in the venue's wallet. Several transfers can share one
+ * alert row: the later ones are only in metadata.followup_events. Kept out of
+ * the alert copy because toasts use it too.
+ */
+export function alertTxHashes(alert: {
+  alert_type: string;
+  metadata?: Record<string, unknown> | null;
+}): string[] {
+  if (
+    alert.alert_type !== "payment_refund_review" &&
+    alert.alert_type !== "payment_reorg_suspected"
+  ) {
+    return [];
+  }
+  const followUps = alert.metadata?.followup_events;
+  const events = [
+    alert.metadata,
+    ...(Array.isArray(followUps) ? followUps : []),
+  ] as (Record<string, unknown> | null | undefined)[];
+  const hashes = events
+    .map((event) => event?.transaction_hash ?? event?.tx_hash)
+    .filter(
+      (hash): hash is string =>
+        typeof hash === "string" && /^0x[0-9a-f]{64}$/i.test(hash),
+    );
+  return Array.from(new Set(hashes));
+}
+
 export function serviceCallReasonLabel(
   reason: string | number | undefined | null,
   locale: "en" | "es",
@@ -315,6 +382,113 @@ export function serviceCallReasonLabel(
     locale === "es" ? SERVICE_CALL_REASON_ES : SERVICE_CALL_REASON_EN;
   return dict[key] || String(reason);
 }
+
+/**
+ * print_queue_stale: a kitchen or bar ticket (metadata.order_number), a bill or
+ * receipt (bill_number), or the receipt of a bill that was just paid
+ * (settlement_source). Older alerts carry no number, so their body stays
+ * the backend's.
+ */
+function printAlertSubject(v: Params): "paid" | "bill" | "kitchen" {
+  if (v.settlement_source != null) return "paid";
+  return v.kind === "bill" || v.kind === "receipt" ? "bill" : "kitchen";
+}
+
+const PRINT_EN: AlertCopy = {
+  title: (v) =>
+    ({
+      paid: "Paid receipt needs manual printing",
+      bill: "Bill or receipt was not printed",
+      kitchen: "Kitchen ticket was not printed",
+    })[printAlertSubject(v)],
+  body: (v) => {
+    const subject = printAlertSubject(v);
+    if (subject === "kitchen") {
+      if (!v.order_number) return "";
+      const ticket =
+        v.kind === "void"
+          ? "cancellation ticket"
+          : v.kind === "modify"
+            ? "change ticket"
+            : "kitchen ticket";
+      return `The ${ticket} for order #${v.order_number} did not print. Tell the kitchen what is on it.`;
+    }
+    if (!v.bill_number) return "";
+    return subject === "paid"
+      ? `Bill${billRef(v)} is paid, but its receipt was not sent to a printer. Print it from the bill.`
+      : `The ${v.kind} for bill${billRef(v)} did not print. Print it again from the bill.`;
+  },
+};
+
+const PRINT_ES: AlertCopy = {
+  title: (v) =>
+    ({
+      paid: "Hay que imprimir a mano un recibo pagado",
+      bill: "Una cuenta o recibo no se imprimió",
+      kitchen: "Un ticket de cocina no se imprimió",
+    })[printAlertSubject(v)],
+  body: (v) => {
+    const subject = printAlertSubject(v);
+    if (subject === "kitchen") {
+      if (!v.order_number) return "";
+      const ticket =
+        v.kind === "void"
+          ? "ticket de cancelación"
+          : v.kind === "modify"
+            ? "ticket de cambios"
+            : "ticket de cocina";
+      return `El ${ticket} del pedido #${v.order_number} no se imprimió. Hay que avisar a la cocina qué contiene.`;
+    }
+    if (!v.bill_number) return "";
+    if (subject === "paid") {
+      return `La cuenta${billRef(v)} está pagada, pero su recibo no se envió a ninguna impresora. Hay que imprimirlo desde la cuenta.`;
+    }
+    return v.kind === "receipt"
+      ? `El recibo de la cuenta${billRef(v)} no se imprimió. Se puede imprimir otra vez desde la cuenta.`
+      : `La cuenta${billRef(v)} no se imprimió. Se puede imprimir otra vez desde ella.`;
+  },
+};
+
+/** Mirrors failedJobAdvice in backend/internal/fiscal/worker.go. */
+function fiscalAdviceEs(v: Params): string {
+  const fix =
+    "Hay que corregir la causa y volver a emitir el comprobante desde la cuenta.";
+  if (v.voucher) {
+    const authorized =
+      v.action === "credit_note"
+        ? "Si está autorizado ahí, el reembolso ya está acreditado y no hay que acreditarlo de nuevo."
+        : "Si está autorizado ahí, no hay que emitirlo de nuevo: lo reembolsado desde entonces se acredita ahí a mano.";
+    return `Primero hay que buscar el comprobante ${v.voucher} en la autoridad fiscal. ${authorized} Si no está: ${fix}`;
+  }
+  if (v.error_code === "awaiting_issue_receipt") {
+    return "Hay que revisar en la autoridad fiscal si existe la factura de la cuenta. Si existe, lo reembolsado se acredita ahí a mano.";
+  }
+  return fix;
+}
+
+// The English text of these two is the backend's own.
+const FISCAL_ES: AlertCopy = {
+  title: (v) =>
+    v.fiscal_job_id != null
+      ? "Un comprobante fiscal no se pudo emitir"
+      : "Un comprobante fiscal no se puso en cola",
+  body: (v) => {
+    if (!v.bill_number) return "";
+    if (v.fiscal_job_id == null) {
+      return `La cuenta${billRef(v)} está pagada, pero su comprobante fiscal no se pudo poner en cola. Hay que emitirlo a mano desde la cuenta.`;
+    }
+    const cause = [v.error_code, v.error_message].filter(Boolean).join(" ");
+    const document =
+      v.action === "credit_note" ? "La nota de crédito" : "El comprobante fiscal";
+    return `${document} de la cuenta${billRef(v)} no se pudo emitir${cause ? `: ${cause}` : ""}. ${fiscalAdviceEs(v)}`;
+  },
+};
+
+const REORG_ES: AlertCopy = {
+  title: () => "Hay que verificar un movimiento cripto",
+  body: (v) =>
+    `${v.kind === "refund" ? "Un reembolso cripto confirmado" : "Un pago cripto confirmado"} ya no aparece en la cadena de bloques. Hay que verificarlo en un explorador de bloques antes de dar los fondos por definitivos. Si no existe, se corrige con una anulación o un reembolso desde la cuenta.`,
+};
 
 // en / es / es-AR templates keyed by alert_type. es-AR falls back to es unless
 // an override is present.
@@ -401,6 +575,7 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: () =>
       "A guest wrote in a paused AI conversation — open the AI Waiter workspace to reply",
   },
+  print_queue_stale: PRINT_EN,
 };
 
 const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
@@ -478,6 +653,9 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: () =>
       "Un cliente escribió en una conversación de IA en pausa — abre el espacio de IA para responder",
   },
+  print_queue_stale: PRINT_ES,
+  fiscal_issue_failed: FISCAL_ES,
+  payment_reorg_suspected: REORG_ES,
 };
 
 // es-AR: only the deltas from es (voseo, local vocab).

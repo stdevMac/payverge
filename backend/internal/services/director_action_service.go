@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/services/director_actions"
 )
 
@@ -371,9 +372,21 @@ func (s *DirectorActionService) ProposePriceChange(ctx context.Context, in Propo
 		return nil, ErrDirectorActionNotFound
 	}
 
-	// Round the absolute target to cents, then derive the exact flat increment so
+	// Resolve the business currency exactly like the AI tool so the proposal copy
+	// reads in the business's own currency. Best-effort → USD. (audit C6)
+	currency := "USD"
+	if biz, berr := database.GetBusinessByID(in.BusinessID); berr == nil && biz != nil {
+		currency = database.BusinessBillingCurrency(biz)
+	}
+
+	// Round the absolute target to cents (whole units where the
+	// currency has no smaller ones), then derive the exact flat increment so
 	// ComputePriceChange yields current+delta == target after its own 2dp rounding.
 	target := math.Round(in.NewPrice*100) / 100
+	wholeUnits := money.ChargesWholeUnits(currency)
+	if wholeUnits {
+		target = math.Round(target)
+	}
 	if target <= 0 {
 		return nil, ErrInvalidProposedPrice
 	}
@@ -384,21 +397,11 @@ func (s *DirectorActionService) ProposePriceChange(ctx context.Context, in Propo
 	}
 
 	params := director_actions.PriceChangeParams{
-		Scope:     "item:" + in.MenuItemID,
-		Mode:      "flat",
-		Value:     delta,
-		Direction: "up",
-	}
-
-	// Resolve the business currency exactly like the AI tool so the proposal copy
-	// reads in the business's own currency. Best-effort → USD. (audit C6)
-	currency := "USD"
-	if biz, berr := database.GetBusinessByID(in.BusinessID); berr == nil && biz != nil {
-		if biz.DisplayCurrency != "" {
-			currency = biz.DisplayCurrency
-		} else if biz.DefaultCurrency != "" {
-			currency = biz.DefaultCurrency
-		}
+		Scope:      "item:" + in.MenuItemID,
+		Mode:       "flat",
+		Value:      delta,
+		Direction:  "up",
+		WholeUnits: wholeUnits,
 	}
 
 	_, preview, warnings, reconfirm, err := director_actions.ComputePriceChange(categories, params, currency)

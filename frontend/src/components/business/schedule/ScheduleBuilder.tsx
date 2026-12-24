@@ -654,9 +654,11 @@ export default function ScheduleBuilder({
   const updateShiftMutation = useMutation({
     mutationFn: async ({
       shiftId,
+      originalStaffId,
       values,
     }: {
       shiftId: number;
+      originalStaffId: number | null;
       values: ShiftFormValues;
     }) => {
       const { start, end } = shiftRange(
@@ -667,8 +669,10 @@ export default function ScheduleBuilder({
       );
       return scheduleApi.updateShift(businessId, shiftId, {
         position_id: values.positionId,
-        // staff_id:0 unassigns (server contract); a real id assigns/reassigns.
-        staff_id: values.staffId ?? 0,
+        // Sent only when the operator changed it: an approved swap may have moved
+        // the shift since this editor opened. 0 unassigns (server contract).
+        staff_id:
+          values.staffId === originalStaffId ? undefined : (values.staffId ?? 0),
         starts_at: start.toISOString(),
         ends_at: end.toISOString(),
         break_minutes: values.breakMinutes,
@@ -692,20 +696,17 @@ export default function ScheduleBuilder({
     onError: () => toast.showError(t("deleteErrorTitle")),
   });
 
-  // Copy-last-week: composes existing endpoints (get previous week, then create
-  // each shift +7 days into this week's draft). Offered only on an empty week so
-  // it can never double-book a week that's already in progress.
   // Copy last week into this one via the TRANSACTIONAL server endpoint — one call,
   // all-or-nothing, no more N serial per-shift POSTs that lost the button on a
-  // partial failure. `onlyEmptyDays` fills only still-empty weekdays (idempotent)
-  // so the button stays useful once the week is partially built.
+  // partial failure. Always `onlyEmptyDays`: it fills only still-empty weekdays, so
+  // a repeated copy, or one from a grid that is out of date, never doubles a shift.
   const copyLastWeekMutation = useMutation({
-    mutationFn: (onlyEmptyDays: boolean): Promise<CopyWeekResult> =>
+    mutationFn: (): Promise<CopyWeekResult> =>
       scheduleApi.copyWeek(
         businessId,
         shiftWeekKey(weekKey, -1),
         weekKey,
-        onlyEmptyDays,
+        true,
       ),
     onSuccess: (res) => {
       void invalidateWeek();
@@ -714,7 +715,9 @@ export default function ScheduleBuilder({
       } else {
         toast.showSuccess(
           t("copyWeek.successTitle"),
-          t("copyWeek.successBody").replace("{count}", String(res.created)),
+          t(
+            published ? "copyWeek.successBodyPublished" : "copyWeek.successBody",
+          ).replace("{count}", String(res.created)),
         );
       }
     },
@@ -744,7 +747,11 @@ export default function ScheduleBuilder({
         return;
       }
       if (editor?.kind === "edit") {
-        updateShiftMutation.mutate({ shiftId: editor.shift.id, values });
+        updateShiftMutation.mutate({
+          shiftId: editor.shift.id,
+          originalStaffId: editor.shift.staff_id ?? null,
+          values,
+        });
       } else {
         createShiftMutation.mutate(values);
       }
@@ -1190,7 +1197,8 @@ export default function ScheduleBuilder({
               size="sm"
               variant="bordered"
               radius="full"
-              onPress={() => copyLastWeekMutation.mutate(shifts.length > 0)}
+              onPress={() => copyLastWeekMutation.mutate()}
+              isDisabled={!scheduleQuery.isSuccess}
               isLoading={copyLastWeekMutation.isPending}
               className={`${btnSecondaryNextUI} text-xs`}
               title={t("copyWeek.sourceHint")}
@@ -1283,6 +1291,7 @@ export default function ScheduleBuilder({
           <ScheduleWeekMobile
             days={days}
             todayKey={businessDateKey(new Date(), venueTimeZone)}
+            timeZone={venueTimeZone}
             rows={rows}
             mode={mode}
             locale={locale}
@@ -1378,27 +1387,29 @@ export default function ScheduleBuilder({
                         aria-hidden="true"
                       />
                     ) : null}
-                    <span className="truncate text-sm font-semibold text-ink-800">
-                      {row.label}
-                    </span>
-                    {weekMinutes > 0 ? (
-                      <span
-                        className="ml-auto shrink-0 text-[11px] font-medium tabular-nums text-ink-500"
-                        title={
-                          weekBreak > 0
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-ink-800">
+                        {row.label}
+                      </p>
+                      {weekMinutes > 0 ? (
+                        <p
+                          className="text-[11px] font-medium tabular-nums text-ink-500"
+                          title={
+                            weekBreak > 0
+                              ? t("rowHoursWithBreak")
+                                  .replace("{hours}", fmtMinutes(weekMinutes))
+                                  .replace("{break}", fmtMinutes(weekBreak))
+                              : undefined
+                          }
+                        >
+                          {weekBreak > 0
                             ? t("rowHoursWithBreak")
                                 .replace("{hours}", fmtMinutes(weekMinutes))
                                 .replace("{break}", fmtMinutes(weekBreak))
-                            : undefined
-                        }
-                      >
-                        {weekBreak > 0
-                          ? t("rowHoursWithBreak")
-                              .replace("{hours}", fmtMinutes(weekMinutes))
-                              .replace("{break}", fmtMinutes(weekBreak))
-                          : fmtMinutes(weekMinutes)}
-                      </span>
-                    ) : null}
+                            : fmtMinutes(weekMinutes)}
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   {days.map((dayKey) => {
                     const cellShifts = shiftsForCell(row, dayKey);
@@ -1413,6 +1424,7 @@ export default function ScheduleBuilder({
                             dayKey,
                             teamAvailability,
                             approvedTimeOff,
+                            venueTimeZone,
                           )
                         : { kind: "none" as const };
                     const tint =
@@ -1669,6 +1681,7 @@ export default function ScheduleBuilder({
         <ShiftEditorModal
           isEdit={editor?.kind === "edit"}
           dayKey={editorInitial.dayKey}
+          timeZone={venueTimeZone}
           weekDays={days}
           initial={editorInitial.initial}
           positions={positions}

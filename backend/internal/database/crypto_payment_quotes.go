@@ -277,6 +277,24 @@ func pickFreeCryptoQuoteOffset(taken map[int64]struct{}) (int64, bool) {
 	return 0, false
 }
 
+// BillAwaitsCryptoTransfer reports whether a guest may still have a USDC
+// transfer under way for the bill: an unused quote that would accept a transfer
+// mined now (see AcceptsTransferMinedAt). It includes quotes already swept to
+// expired, which settle late transfers too.
+func BillAwaitsCryptoTransfer(tx *gorm.DB, billID uint, now time.Time) (bool, error) {
+	// Test databases without the table hold no quotes.
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
+		return false, nil
+	}
+	var ids []uint
+	err := tx.Model(&CryptoPaymentQuote{}).
+		Where("bill_id = ? AND status IN ? AND expires_at > ?", billID,
+			[]CryptoPaymentQuoteStatus{CryptoPaymentQuoteStatusActive, CryptoPaymentQuoteStatusExpired},
+			now.UTC().Add(-CryptoQuoteLateTransferGrace)).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
+}
+
 // GetCryptoPaymentQuote loads one quote row by id.
 func GetCryptoPaymentQuote(id uint) (*CryptoPaymentQuote, error) {
 	if db == nil {
@@ -401,4 +419,29 @@ func cryptoQuoteConsumeRefusal(tx *gorm.DB, quoteID uint, billID uint, exactMicr
 		}
 	}
 	return fmt.Errorf("%w: quote %d", ErrCryptoQuoteUnavailable, quoteID)
+}
+
+// CryptoQuotePaymentInProgressTx reports whether a guest probably has a USDC
+// transfer for a bill on its way: a live quote issued in the last
+// AlternativePaymentRequestTTL. A quote lives longer than that and nothing
+// ends it when the guest walks away, so an older one does not count.
+//
+// refusedQuoteIDs are quotes whose transfer the guest turned down in their
+// wallet; they do not count either.
+func CryptoQuotePaymentInProgressTx(tx *gorm.DB, billID uint, refusedQuoteIDs []uint, now time.Time) (bool, error) {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
+		return false, nil
+	}
+	now = now.UTC()
+	query := tx.Model(&CryptoPaymentQuote{}).
+		Where("bill_id = ? AND status = ? AND issued_at > ? AND expires_at > ?",
+			billID, CryptoPaymentQuoteStatusActive, now.Add(-AlternativePaymentRequestTTL), now)
+	if len(refusedQuoteIDs) > 0 {
+		query = query.Where("id NOT IN ?", refusedQuoteIDs)
+	}
+	var live int64
+	if err := query.Limit(1).Count(&live).Error; err != nil {
+		return false, fmt.Errorf("check open crypto quotes: %w", err)
+	}
+	return live > 0, nil
 }

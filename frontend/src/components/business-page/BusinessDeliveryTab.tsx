@@ -9,6 +9,7 @@ import {
 import type { DeliverySettingsDto } from "@/api/delivery";
 import SectionHeader from "./SectionHeader";
 import PartnerLinkRow from "./PartnerLinkRow";
+import StorefrontLoadError from "./StorefrontLoadError";
 import { getSectionPadding } from "./designClasses";
 import { withResolvedIcon, type ExternalPartnerLink } from "./partnerIconResolver";
 import { isGuestFacingDeliveryNote } from "@/lib/deliveryGuestNote";
@@ -20,6 +21,9 @@ interface BusinessDeliveryTabProps {
   deliveryEnabled: boolean;
   deliverySettings?: DeliverySettingsDto | null;
   deliveryLoading?: boolean;
+  /** The delivery settings could not be loaded. */
+  deliveryFailed?: boolean;
+  onRetry?: () => void;
   deliveryPartnerLinks: ExternalPartnerLink[];
   designSettings: any;
   onQuoteReady: (context: GuestDeliveryQuoteContext) => void;
@@ -27,6 +31,8 @@ interface BusinessDeliveryTabProps {
   currency?: string;
   /** Business address country, pre-filled into the delivery address form. */
   defaultCountry?: string;
+  /** Venue IANA timezone: delivery hours are in venue time. */
+  timezone?: string;
   /** Closed Mode: when false, card must not claim delivery is available. */
   isBusinessOpen?: boolean;
   /** Saved guest delivery context — prefills the editor and labels a live quote. */
@@ -43,11 +49,14 @@ export default function BusinessDeliveryTab({
   deliveryEnabled,
   deliverySettings,
   deliveryLoading,
+  deliveryFailed = false,
+  onRetry,
   deliveryPartnerLinks,
   designSettings,
   onQuoteReady,
   currency = "USD",
   defaultCountry = "",
+  timezone,
   isBusinessOpen,
   fulfillmentContext = null,
   openAddressEditorToken = 0,
@@ -62,6 +71,16 @@ export default function BusinessDeliveryTab({
           <div className="max-w-6xl mx-auto px-6">
             <p className="text-sm text-gray-600">{t("businessPage.loadingAria")}</p>
           </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (deliveryFailed) {
+    return (
+      <div role="tabpanel" id="tabpanel-delivery" aria-labelledby="tab-delivery" tabIndex={-1}>
+        <section className={`${sectionPadding} relative z-10`}>
+          <StorefrontLoadError t={t} onRetry={onRetry} />
         </section>
       </div>
     );
@@ -88,6 +107,7 @@ export default function BusinessDeliveryTab({
               onQuoteReady={onQuoteReady}
               currency={currency}
               defaultCountry={defaultCountry}
+              timezone={timezone}
               isBusinessOpen={isBusinessOpen}
               fulfillmentContext={fulfillmentContext}
               openAddressEditorToken={openAddressEditorToken}

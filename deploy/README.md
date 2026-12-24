@@ -168,8 +168,11 @@ bash install.sh --domain localhost --admin-email you@example.com --demo
 From a clone, run `./deploy/install.sh` with the same flags (plus `--build`
 to build the images from the checkout, see [Build from source](#build-from-source)).
 
+`DOMAIN` can be a bare IPv4 address, but not an IPv6 one: browsers could not
+connect over HTTPS. Use a host name for an IPv6-only server.
+
 Caddy issues the certificate for `localhost` (and for `*.localhost`, `*.local`,
-`*.internal`, `*.home.arpa` and bare IP addresses) from its own local CA, so
+`*.internal`, `*.home.arpa` and bare IPv4 addresses) from its own local CA, so
 browsers warn until you trust that CA:
 
 ```sh
@@ -184,6 +187,18 @@ use, pass `--http-port 8080 --https-port 8443`. The installer then also sets
 `PUBLIC_URL=https://localhost:8443`, which is the address to open. Open it
 directly: Caddy's HTTP-to-HTTPS redirect on the HTTP port does not know about
 the moved HTTPS port and sends the browser to `https://localhost/`.
+
+## Changing the domain
+
+To move from a `localhost` trial to a real domain, or to another domain, point
+DNS at the server, set `DOMAIN` in `.env` (and `PUBLIC_URL` if it is set there),
+and run `docker compose up -d`. A `localhost` trial also has `HTTP_PORT`,
+`HTTPS_PORT`, `HSTS_POLICY` and maybe `PUBLIC_URL` at the end of `.env`: delete
+those lines, or the site stays reachable from this machine only. Uploaded
+photos follow the new domain. Printed
+QR codes still contain the old address: reprint them, or redirect the old
+domain to the new one. If you use Google sign-in or payment providers, update
+the callback addresses registered with them.
 
 ## Configuration
 
@@ -409,7 +424,9 @@ disk space until the daily set is pruned. Change the retention with
 `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_KEEP_MONTHLY`, and the
 location with `BACKUP_DIR`.
 
-The job also takes a set as soon as it starts with an empty `backups/daily`.
+The job also takes a set as soon as it starts with an empty `backups/daily`, or
+when `BACKUP_TIME` passed while the server was off. A server that is switched
+off every night therefore gets its daily set when it is switched on again.
 On a fresh install it first waits up to 10 minutes for the backend to create
 the database schema. A set of a database with no schema stays in `daily/` and
 never becomes a weekly or monthly set.
@@ -476,10 +493,29 @@ The backend must be the version in the set's `MANIFEST`, or newer.
 
 ### Moving to a new server
 
-1. On the new server, install the same version with `--no-start`, then
+The site is offline from step 1 until DNS points at the new server, so pick a
+quiet hour and lower the DNS record's TTL the day before. Install on the new
+server (step 2) ahead of time if you can.
+
+1. On the **old** server, stop the apps, take a fresh set, then stop the rest:
+
+   ```sh
+   docker compose stop backend frontend           # also minio, if you use it
+   docker compose run --rm backup once            # must print "set complete"
+   docker compose --profile '*' stop              # keeps all data
+   ```
+
+   Do not copy last night's set instead: every order, payment and booking made
+   after a set stays behind, and two servers cannot be merged later. If the
+   backup fails, fix that first, or run `docker compose up -d` to go back. Once
+   the new server is in use, do not run `docker compose up -d` on the old one:
+   it would take orders and email guests from old data.
+2. On the new server, install the same version with `--no-start`, then
    replace the new `.env` with your saved one.
-2. Copy the backup set into `backups/daily/` there.
-3. Start only the database, restore, then start everything:
+3. Copy the old server's whole `backups/` directory there, with the set you just
+   took. With `RCLONE_MODE=sync`, sets missing on the new server are deleted
+   from the off-site copy too.
+4. Start only the database, restore, then start everything:
 
    ```sh
    docker compose up -d postgres
@@ -487,7 +523,10 @@ The backend must be the version in the set's `MANIFEST`, or newer.
    docker compose up -d
    ```
 
-4. Point DNS at the new server.
+5. Point DNS at the new server. Keep the old server, stopped, until you have
+   checked the latest orders and payments on the new one.
+
+If the new server also gets a new domain, see [Changing the domain](#changing-the-domain).
 
 Try this once on a spare machine before you need it. Until you have restored a
 set, you have no evidence that your backups work.
@@ -511,6 +550,10 @@ RCLONE_REMOTE=offsite:payverge-backups
 # copy (default) keeps sets that were pruned here; sync mirrors the pruning.
 RCLONE_MODE=copy
 ```
+
+A set that is still being written is not uploaded. Releases up to 1.1.0 did
+upload it: you can delete any `.partial-*` directory at the remote (neither mode
+removes them).
 
 `rclone/rclone.conf` holds the remote's credentials; keep it mode 600. Use a
 remote that encrypts (rclone `crypt`) if the destination is not yours.
@@ -688,7 +731,10 @@ refuse to click through the local-CA certificate warning.
 
 ### Rate limiting
 
-The backend limits API requests per client address. Caddy here is the stock
+The backend limits API requests per client address, 1200 a minute by default.
+Guests and staff on the restaurant's Wi-Fi share one address; if they are
+refused during a busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` in
+`.env`. Caddy here is the stock
 image and adds no limits of its own, so page requests to the frontend are not
 rate limited. Put a CDN or WAF with rate limiting (Cloudflare, for example) in
 front of an instance that is exposed to heavy or abusive traffic.
@@ -782,9 +828,12 @@ terminate TLS and forward to Caddy over plain HTTP (see
 `--http-port 8080 --https-port 8443` moves Caddy to other ports; a public
 certificate still needs 80 and 443.
 
-**The installer says a database volume already exists.** An earlier install
-left its data behind, but its `.env` is gone. Put the old `.env` back, or
-delete the old data (see [Uninstall](#uninstall)).
+**The installer says Payverge is already installed, or that this host already
+has a Payverge database.** It ran for a directory with no `.env`, while the
+real install is in another one. The default is `/opt/payverge` for root (and
+with `sudo`) and `~/payverge` for any other user. Run the `install.sh` in the
+real directory, or pass that directory with `--dir`. If the `.env` is lost, put
+a copy back: the data cannot be read without it.
 
 ## Uninstall
 

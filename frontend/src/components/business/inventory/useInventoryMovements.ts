@@ -126,60 +126,68 @@ export function useItemMovementHistory(
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [limit, setLimit] = useState(ITEM_HISTORY_PAGE);
+  // Rows read from the server so far. Not movements.length: a movement recorded
+  // meanwhile shifts the pages, and the repeated row is dropped.
+  const [nextOffset, setNextOffset] = useState(0);
   const requestId = useRef(0);
-  const [reloadKey, setReloadKey] = useState(0);
 
-  // Reset the window whenever the selected item changes (drawer reopened).
-  useEffect(() => {
-    setLimit(ITEM_HISTORY_PAGE);
-    setMovements([]);
-    setTotal(0);
-    setError(null);
-  }, [itemId]);
-
-  useEffect(() => {
-    if (itemId == null) return;
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    // Fetch the first `limit` rows for this item in one call (offset 0, growing
-    // limit). Simpler than accumulating pages and always consistent with the
-    // server's newest-first ordering.
-    inventoryApi
-      .listMovementsPage(businessId, {
-        itemId,
-        limit,
-        offset: 0,
-      })
-      .then((res) => {
+  const load = useCallback(
+    async (offset: number, limit: number) => {
+      const id = ++requestId.current;
+      if (itemId == null) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await inventoryApi.listMovementsPage(businessId, {
+          itemId,
+          limit,
+          offset,
+        });
         if (id !== requestId.current) return;
-        setMovements(res.movements);
+        setMovements((prev) => {
+          if (offset === 0) return res.movements;
+          const seen = new Set(prev.map((movement) => movement.id));
+          return [...prev, ...res.movements.filter((m) => !seen.has(m.id))];
+        });
         setTotal(res.total);
-      })
-      .catch((err: unknown) => {
+        setNextOffset(offset + res.movements.length);
+      } catch (err: unknown) {
         if (id !== requestId.current) return;
         setError(getSafeApiErrorMessage(err, "load_failed"));
-      })
-      .finally(() => {
-        if (id !== requestId.current) return;
-        setLoading(false);
-      });
-  }, [businessId, itemId, limit, reloadKey]);
-
-  const loadMore = useCallback(
-    () => setLimit((l) => Math.min(l + ITEM_HISTORY_PAGE, 200)),
-    [],
+      } finally {
+        if (id === requestId.current) setLoading(false);
+      }
+    },
+    [businessId, itemId],
   );
 
-  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  // Start over whenever the selected item changes (drawer reopened).
+  useEffect(() => {
+    setMovements([]);
+    setTotal(0);
+    setNextOffset(0);
+    setError(null);
+    void load(0, ITEM_HISTORY_PAGE);
+  }, [load]);
+
+  const loadMore = useCallback(
+    () => void load(nextOffset, ITEM_HISTORY_PAGE),
+    [load, nextOffset],
+  );
+
+  // Keeps what is unfolded, up to the server's page limit.
+  const reload = useCallback(
+    () =>
+      void load(0, Math.min(Math.max(nextOffset, ITEM_HISTORY_PAGE), 200)),
+    [load, nextOffset],
+  );
 
   return {
     movements,
     total,
     loading,
     error,
-    hasMore: movements.length < total,
+    hasMore: nextOffset < total,
     loadMore,
     reload,
   };

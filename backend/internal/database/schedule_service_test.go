@@ -164,6 +164,25 @@ func TestCreateShiftValidation(t *testing.T) {
 	require.NoError(t, d.CreateShift(ok))
 	require.NotZero(t, ok.ID)
 	require.Equal(t, ShiftStatusPrivateDraft, ok.Status)
+
+	// Impossible shifts: too long, a break longer than the shift, another week.
+	for name, tc := range map[string]struct {
+		start, end time.Duration
+		breakMin   int
+		want       error
+	}{
+		"49 hours":   {9 * time.Hour, 58 * time.Hour, 0, ErrShiftTooLong},
+		"long break": {9 * time.Hour, 10 * time.Hour, 600, ErrBreakExceedsElapsed},
+		"week later": {(7*24 + 9) * time.Hour, (7*24 + 10) * time.Hour, 0, ErrShiftOutsideWeek},
+		"day before": {-2 * time.Hour, 2 * time.Hour, 0, ErrShiftOutsideWeek},
+	} {
+		sh := &Shift{BusinessID: 1, ScheduleID: sched.ID, PositionID: posID, CreatedByStaffID: staffID,
+			StartsAt: weekStart.Add(tc.start), EndsAt: weekStart.Add(tc.end), BreakMinutes: tc.breakMin}
+		require.ErrorIs(t, d.CreateShift(sh), tc.want, name)
+		require.ErrorIs(t, d.UpdateShiftFields(1, ok.ID, map[string]interface{}{
+			"starts_at": sh.StartsAt, "ends_at": sh.EndsAt, "break_minutes": sh.BreakMinutes,
+		}), tc.want, name)
+	}
 }
 
 func TestUpdateShiftFieldsAllowListAndTenant(t *testing.T) {
@@ -528,4 +547,42 @@ func TestCopyScheduleWeekOnlyEmptyDaysUsesVenueWeekday(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, shifts, 2)
 	require.Equal(t, time.Tuesday, shifts[1].StartsAt.In(loc).Weekday())
+}
+
+// A copy into a week that is already published goes live like any other shift
+// added to it: nothing else could publish those shifts later.
+func TestCopyScheduleWeekIntoPublishedWeekIsVisible(t *testing.T) {
+	d := newScheduleTestDB(t)
+	posID, staffID := seedScheduleBusiness(t, 1)
+	gone := Staff{BusinessID: 1, Email: "gone@biz1.test", Name: "Gone", Role: "server", IsActive: true}
+	require.NoError(t, db.Create(&gone).Error)
+
+	fromWeek := time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC)
+	toWeek := fromWeek.AddDate(0, 0, 7)
+	src, err := d.GetOrCreateDraftSchedule(1, fromWeek, staffID)
+	require.NoError(t, err)
+	for i, id := range []*uint{&staffID, &gone.ID, nil} {
+		day := fromWeek.AddDate(0, 0, i)
+		require.NoError(t, d.CreateShift(&Shift{BusinessID: 1, ScheduleID: src.ID, PositionID: posID, StaffID: id,
+			StartsAt: day.Add(9 * time.Hour), EndsAt: day.Add(17 * time.Hour), CreatedByStaffID: staffID}))
+	}
+	require.NoError(t, db.Model(&gone).Update("is_active", false).Error)
+
+	dest, err := d.GetOrCreateDraftSchedule(1, toWeek, staffID)
+	require.NoError(t, err)
+	_, _, err = d.PublishSchedule(1, dest.ID, staffID)
+	require.NoError(t, err)
+
+	res, err := d.CopyScheduleWeek(1, fromWeek, toWeek, staffID, true)
+	require.NoError(t, err)
+	require.Equal(t, 3, res.Created)
+
+	_, shifts, err := d.GetPublishedScheduleForStaff(1, toWeek, staffID)
+	require.NoError(t, err)
+	require.Len(t, shifts, 3)
+	require.Equal(t, ShiftStatusFilled, shifts[0].Status)
+	require.Equal(t, staffID, *shifts[0].StaffID)
+	require.Equal(t, ShiftStatusOpen, shifts[1].Status, "a former staff member's shift is offered, not assigned")
+	require.Nil(t, shifts[1].StaffID)
+	require.Equal(t, ShiftStatusOpen, shifts[2].Status)
 }

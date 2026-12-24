@@ -9,6 +9,10 @@
  * A backend service that loads a mandatory env_file forwards every key of that
  * file, so it passes without listing each variable under environment.
  *
+ * The compose templates under deploy/platforms/ must also forward every
+ * integration variable (PLATFORM_SHARED_NAMES) that deploy/docker-compose.yml
+ * forwards.
+ *
  * Run from repo root:
  *   npx --yes tsx scripts/check-compose-env-contract.ts
  *
@@ -79,6 +83,14 @@ export function composeFiles(root: string = REPO_ROOT): string[] {
   walk("deploy", 1);
   return files;
 }
+
+/**
+ * Settings an operator types into the platform's environment tab. A template
+ * that does not name one drops it without a word. Everything else a template
+ * leaves out on purpose: it sets its own database, domain and storage.
+ */
+const PLATFORM_SHARED_NAMES =
+  /^(PAYMENT_PROVIDER|STRIPE|MERCADOPAGO|GOOGLE|TELEGRAM|METRICS|FROM_EMAIL|SMTP|RESEND|EMAIL(?!_TENANT))(_|$)/;
 
 type YamlLoadFn = (input: string) => unknown;
 
@@ -471,6 +483,30 @@ export function checkComposeContract(
   return { results, deployError: deployCoverageError(root, results) };
 }
 
+/** Integration variables deploy/docker-compose.yml forwards and a platform template does not. */
+export function platformTemplateGaps(
+  root: string,
+  yamlLoad: YamlLoadFn | null,
+): { file: string; missing: string[] }[] {
+  const stack = path.join(root, "deploy/docker-compose.yml");
+  const platforms = path.join(root, "deploy/platforms");
+  if (!fs.existsSync(stack) || !fs.existsSync(platforms)) return [];
+  const names = (file: string): Set<string> | null => {
+    const backend = loadBackendService(file, yamlLoad);
+    return backend ? collectEnvKeysFromEnvironment(backend.environment) : null;
+  };
+  const wanted = [...(names(stack) ?? [])].filter((name) => PLATFORM_SHARED_NAMES.test(name)).sort();
+  const gaps: { file: string; missing: string[] }[] = [];
+  for (const platform of fs.readdirSync(platforms).sort()) {
+    const file = path.posix.join("deploy/platforms", platform, "docker-compose.yml");
+    if (!fs.existsSync(path.join(root, file))) continue;
+    const forwarded = names(path.join(root, file)) ?? new Set<string>();
+    const missing = wanted.filter((name) => !forwarded.has(name));
+    if (missing.length > 0) gaps.push({ file, missing });
+  }
+  return gaps;
+}
+
 function main(): void {
   const yamlLoad = tryLoadYamlParser();
   if (!yamlLoad) {
@@ -482,6 +518,12 @@ function main(): void {
   const { results, deployError } = checkComposeContract(REPO_ROOT, yamlLoad);
   if (deployError) {
     console.error(`FAIL: ${deployError}`);
+    process.exit(1);
+  }
+  const gaps = platformTemplateGaps(REPO_ROOT, yamlLoad);
+  if (gaps.length > 0) {
+    console.error("FAIL: a platform template drops variables that deploy/docker-compose.yml forwards.");
+    for (const gap of gaps) console.error(`${gap.file}:\n${gap.missing.map((v) => `  - ${v}`).join("\n")}`);
     process.exit(1);
   }
   const anyFailed = results.some((r) => r.missing.length > 0);

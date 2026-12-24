@@ -31,6 +31,8 @@ interface ConfirmationModalProps {
     isDanger?: boolean;
     /** External loading override (OR'd with internal in-flight pending). */
     isLoading?: boolean;
+    /** Stacking class, for a prompt opened from a layer above the default. */
+    zIndexClass?: string;
 }
 
 export default function ConfirmationModal({
@@ -43,6 +45,7 @@ export default function ConfirmationModal({
     onConfirm,
     isDanger = false,
     isLoading = false,
+    zIndexClass = "z-[80]",
 }: ConfirmationModalProps) {
     // Localize the default Confirm/Cancel labels so callers that omit
     // them don't accidentally flash English on Spanish-locale dashboards.
@@ -92,9 +95,9 @@ export default function ConfirmationModal({
             onOpenChange={onOpenChange}
             size="md"
             classNames={{
-                wrapper: "z-[80]",
-                backdrop: "z-[80]",
-                base: "z-[80]",
+                wrapper: zIndexClass,
+                backdrop: zIndexClass,
+                base: zIndexClass,
             }}
         >
             <ModalContent>

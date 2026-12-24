@@ -60,11 +60,11 @@ func setupReminderProjectionDB(t testing.TB, recorder logger.Interface) *gorm.DB
 	return gormDB
 }
 
-// getBusinessesWithReservationsEnabled must project only the scalar columns the
+// getBusinessesWithRemindersDue must project only the scalar columns the
 // reminder sweep actually reads off the Business row. A SELECT * here hydrates
 // the full ~90-column row (onboarding_state JSON, welcome_message, about_story,
-// stripe_*, ai_* blobs) for every reservation-enabled business, every hour.
-func TestGetBusinessesWithReservationsEnabledProjectsLeanColumns(t *testing.T) {
+// stripe_*, ai_* blobs) for every business with a reminder due, every hour.
+func TestGetBusinessesWithRemindersDueProjectsLeanColumns(t *testing.T) {
 	recorder := &reminderSweepSQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
 	gormDB := setupReminderProjectionDB(t, recorder)
 
@@ -101,9 +101,10 @@ func TestGetBusinessesWithReservationsEnabledProjectsLeanColumns(t *testing.T) {
 		ExternalPartnerLinks: database.JSONRawMessage("[]"),
 	}
 	require.NoError(t, gormDB.Create(settings).Error)
+	seedReminderReservation(t, business.ID, nil, "PROJECTION01", time.Now().Add(2*time.Hour))
 
 	service := NewReservationReminderService()
-	businesses, err := service.getBusinessesWithReservationsEnabled()
+	businesses, err := service.getBusinessesWithRemindersDue()
 	require.NoError(t, err)
 	require.Len(t, businesses, 1)
 
@@ -138,7 +139,7 @@ func TestGetBusinessesWithReservationsEnabledProjectsLeanColumns(t *testing.T) {
 }
 
 // BenchmarkReminderSweepBusinessLoadSQLite measures the per-sweep cost of loading
-// reservation-enabled businesses + their settings (the 1 + N read shape, before
+// businesses with a reminder due + their settings (the 1 + N read shape, before
 // the per-business reservation scan). It exercises the projection (B/op) and the
 // settings load (write-on-read elimination).
 func BenchmarkReminderSweepBusinessLoadSQLite(b *testing.B) {
@@ -175,6 +176,15 @@ func BenchmarkReminderSweepBusinessLoadSQLite(b *testing.B) {
 			ReminderHoursBefore:  24,
 			ExternalPartnerLinks: database.JSONRawMessage("[]"),
 		}).Error)
+		// Four of five venues have the setting on (its default) but nothing to
+		// remind about.
+		if i%5 == 0 {
+			require.NoError(b, gormDB.Create(&database.TableReservation{
+				BusinessID: business.ID, CustomerName: "Guest", CustomerEmail: "guest@example.com", PartySize: 2,
+				ReservationTime: time.Now().Add(2 * time.Hour), Duration: 90, Status: "confirmed",
+				ConfirmationCode: fmt.Sprintf("BENCH%03d", i),
+			}).Error)
+		}
 	}
 
 	service := NewReservationReminderService()
@@ -183,7 +193,7 @@ func BenchmarkReminderSweepBusinessLoadSQLite(b *testing.B) {
 	b.ResetTimer()
 
 	for n := 0; n < b.N; n++ {
-		businesses, err := service.getBusinessesWithReservationsEnabled()
+		businesses, err := service.getBusinessesWithRemindersDue()
 		if err != nil {
 			b.Fatal(err)
 		}

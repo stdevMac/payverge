@@ -92,6 +92,7 @@ interface DashboardLayoutProps {
   isConnected: boolean;
   allowedTabs?: string[];
   isStaffUser?: boolean;
+  viewerKey?: string | null;
   staffData?: StaffData | null;
   globalOrders?: Record<number, any[]>;
   globalOrdersLoaded?: boolean;
@@ -113,6 +114,7 @@ export default function DashboardLayout({
   isConnected,
   allowedTabs = [],
   isStaffUser = false,
+  viewerKey = null,
   staffData = null,
   globalOrders = {},
   globalOrdersLoaded,
@@ -560,6 +562,7 @@ export default function DashboardLayout({
                           businessId={business.id}
                           showSoundControl
                           onNavigate={setActiveTab}
+                          allowedTabs={allowedTabs}
                         />
                       )}
                       {/* ⌘K launcher — compact icon-only pill on mobile. */}
@@ -618,6 +621,7 @@ export default function DashboardLayout({
                 {business && !aiOff ? (
                   <OpsAssistantWidget
                     businessId={business.id}
+                    viewerKey={viewerKey}
                     activeTab={activeTab}
                     isStaffUser={isStaffUser}
                     openSignal={opsOpenSignal}

@@ -131,7 +131,7 @@ docker compose logs --tail 100 backend
 | `PRODUCTION PREFLIGHT — ai_budget.daily.invalid` | `AI_DAILY_BUDGET_USD` is set but not a positive decimal | Fix the value, or unset it to use the default daily cap of $5 per business. |
 | `PRODUCTION PREFLIGHT — ai_budget.global.invalid`, `ai_budget.guest_pool.invalid` or `ai_budget.guest_pool.above_global` | `AI_BUDGET_GLOBAL_USD_DAY` or `AI_BUDGET_GUEST_POOL_USD_DAY` is set but not a positive decimal, or the guest pool is larger than the global cap | Fix the value, or unset both: the global cap then defaults to the larger of $20 and twice the per-business cap, and the guest pool to half of it. |
 | `PRODUCTION PREFLIGHT WARNING — <code> [<component>]: <message>` | A risky but allowed setting, for example `ai_budget.owner_reserve.empty` (the guest pool uses up the whole global AI cap) | The backend still starts. Fix the setting when you can. |
-| `database is in dirty state at migration version N` | A migration stopped halfway | Follow `docs/runbooks/migration-dirty-recovery.md` |
+| `database is in dirty state at migration version N` | A migration was interrupted | Version 2: "If the upgrade was interrupted" in `docs/self-hosting/upgrades.md`. Others: `docs/runbooks/migration-dirty-recovery.md` |
 | `Database migration failed: ...` or `Schema verification failed: ...` | A failed migration, or a binary older than the database | See step 4 of `.claude/skills/upgrade/SKILL.md` |
 | `postgres major version X does not match the genesis baseline's Y` | Backend and database are on different PostgreSQL majors. 15 against 18: an install from before the first public release still has PostgreSQL 15 data. 18 against 15: a pre-1.0.0 backend on upgraded data. | 15 against 18: run `./upgrade-postgres.sh`, or upgrade a managed database to 18. 18 against 15: deploy 1.0.0 or roll back completely. See "Crossing PostgreSQL 15 to 18" in `.claude/skills/upgrade/SKILL.md`. |
 | `Failed to connect to database: ...` | Postgres is not up, or the backend's `DB_*` values do not match the database | `docker compose ps postgres`, then `docker compose logs postgres` |
@@ -146,7 +146,7 @@ returns `{error, code}`. Match either one here.
 | Symptom or code | Cause | Fix |
 |---|---|---|
 | `owner_invalid_credentials`, `owner_login_locked` | Wrong password, or too many failed attempts | The operator resets it on the host: `/app/server admin reset-password --email ... --password-stdin`, run with `docker compose exec -T backend`. The reset also clears the lockout. See `docs/self-hosting/admin.md`. |
-| `owner_email_unverified` | The account never clicked its verification link | With the `log` email provider, the link is in the backend log. See `docs/self-hosting/email.md`. |
+| `owner_email_unverified` | The account never clicked its verification link | Set up SMTP and request a new link, or set `EMAIL_VERIFICATION=off` on a private instance. The `log` email provider writes only metadata, not the link (see "Emails do not arrive" below). |
 | `owner_auth_not_configured`, `owner_token_expired`, `owner_token_rejected` | The MCP server has no usable owner credentials | Set `PAYVERGE_OWNER_EMAIL` and `PAYVERGE_OWNER_PASSWORD` (or a fresh `PAYVERGE_OWNER_TOKEN`) in the MCP client config, then restart the MCP server |
 | `forbidden` | The account is not the owner or a manager of that business | Use the business owner's account |
 | `admin_auth_not_configured` | `PAYVERGE_ADMIN_MCP_TOKEN` is not set for the MCP server | See "Platform admin token" in `tools/payverge-admin-mcp/README.md` |
@@ -168,7 +168,7 @@ returns `{error, code}`. Match either one here.
 | Symptom | Cause | Fix |
 |---|---|---|
 | QR codes, email links or redirects point at the wrong host | The canonical origin is wrong | Set `PUBLIC_URL`. For the MCP, also `PAYVERGE_PUBLIC_URL`. Printed QR codes keep the old host. |
-| Emails do not arrive | The provider is `log`, or delivery fails | `docker compose logs backend \| grep 'Email provider:'` shows the provider. With `log`, emails are only written to the backend log. Then read "Testing delivery" and "Bounces and suppression" in `docs/self-hosting/email.md`. |
+| Emails do not arrive | The provider is `log`, or delivery fails | `docker compose logs backend \| grep 'Email provider:'` shows the provider. With `log`, nothing is sent and the log holds only metadata: set up SMTP. To read a link from the log instead, set `EMAIL_LOG_CONTENT=true` (in production also `EMAIL_PROVIDER_LOG_ALLOW_PRODUCTION=true`), restart, and request a new email; earlier ones are not shown. That also logs password-reset links, so turn it off again. Then read "Testing delivery" and "Bounces and suppression" in `docs/self-hosting/email.md`. |
 | The dashboard cannot reach the API, or images answer 404 | The web app has no private route to the backend | Check `BACKEND_INTERNAL_URL`. The frontend logs `BACKEND_INTERNAL_URL: missing (...)` at boot. See `docs/self-hosting/frontend-config.md`. |
 | Guests see a browser warning on a LAN install | Plain `http` on a local address | See "LAN installs" in `docs/self-hosting/frontend-config.md` |
 

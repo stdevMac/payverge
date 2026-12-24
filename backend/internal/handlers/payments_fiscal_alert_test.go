@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -43,4 +44,8 @@ func TestEnqueueFiscalJobFailureRaisesOperatorAlert(t *testing.T) {
 		Where("business_id = ? AND alert_type = ?", business.ID, database.OperationalAlertTypeFiscalIssueFailed).
 		Count(&count).Error)
 	require.EqualValues(t, 1, count, "fiscal enqueue failure must raise an operator alert")
+
+	var alert database.OperationalAlert
+	require.NoError(t, database.GetDB().First(&alert).Error)
+	require.Contains(t, string(alert.Metadata), fmt.Sprintf(`"bill_id":%d`, bill.ID))
 }

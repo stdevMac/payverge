@@ -42,6 +42,7 @@ jest.mock("@/api/directorConsole", () => {
     ...actual,
     listDirectorThreads: jest.fn().mockResolvedValue({ threads: [] }),
     getDirectorThreadMessages: jest.fn().mockResolvedValue({ messages: [] }),
+    submitDirectorFeedback: jest.fn().mockResolvedValue({}),
     applyDirectorAction: jest.fn(),
     undoDirectorAction: jest.fn(),
     listDirectorAppliedActions: jest.fn().mockResolvedValue({ actions: [] }),
@@ -82,7 +83,10 @@ import DirectorConsoleDashboard from "../DirectorConsoleDashboard";
 import type { Business } from "@/api/business";
 import {
   applyDirectorAction,
+  getDirectorThreadMessages,
   listDirectorAppliedActions,
+  listDirectorThreads,
+  submitDirectorFeedback,
   undoDirectorAction,
 } from "@/api/directorConsole";
 
@@ -214,5 +218,140 @@ describe("DirectorConsoleDashboard proposals wiring", () => {
       fireEvent.click(screen.getByTestId("dc-proposal-undo"));
     });
     expect(listDirectorAppliedActions).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("switching conversations", () => {
+  const listThreads = listDirectorThreads as jest.Mock;
+  const getMessages = getDirectorThreadMessages as jest.Mock;
+  const thread = (id: number, title: string) => ({
+    id,
+    title,
+    pinned: false,
+    created_at: "2026-06-11T10:00:00Z",
+    updated_at: "2026-06-11T10:00:00Z",
+  });
+  const answer = (threadId: number, content: string, extra = {}) => ({
+    id: threadId * 10,
+    thread_id: threadId,
+    business_id: 42,
+    role: "assistant",
+    locale: "en",
+    content,
+    created_at: "2026-06-11T10:00:00Z",
+    ...extra,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStreamState.api = { ...mockStreamState.api, complete: null };
+    listThreads.mockResolvedValue({
+      threads: [thread(1, "Conversation A"), thread(2, "Conversation B")],
+    });
+  });
+  afterEach(() => {
+    listThreads.mockResolvedValue({ threads: [] });
+    getMessages.mockReset().mockResolvedValue({ messages: [] });
+  });
+
+  const open = async (title: string) => {
+    await act(async () => {
+      const option = screen.getByRole("option", { name: title });
+      fireEvent.change(option.closest("select")!, {
+        target: { value: (option as HTMLOptionElement).value },
+      });
+    });
+  };
+
+  it("ignores a late reply for the conversation that was left", async () => {
+    let finishA: (value: unknown) => void = () => {};
+    getMessages.mockImplementation((_business: number, id: number) =>
+      id === 1
+        ? new Promise((resolve) => {
+            finishA = resolve;
+          })
+        : Promise.resolve({ messages: [answer(2, "Answer of B")] }),
+    );
+    render(<DirectorConsoleDashboard business={business} />);
+    await screen.findByRole("option", { name: "Conversation B" });
+    await open("Conversation B");
+    expect(await screen.findByText("Answer of B")).toBeInTheDocument();
+
+    await act(async () => finishA({ messages: [answer(1, "Answer of A")] }));
+    expect(screen.queryByText("Answer of A")).not.toBeInTheDocument();
+    expect(screen.getByText("Answer of B")).toBeInTheDocument();
+  });
+
+  it("does not keep the old messages when the next conversation fails to load", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    getMessages.mockImplementation((_business: number, id: number) =>
+      id === 1
+        ? Promise.resolve({ messages: [answer(1, "Answer of A")] })
+        : Promise.reject(new Error("offline")),
+    );
+    render(<DirectorConsoleDashboard business={business} />);
+    expect(await screen.findByText("Answer of A")).toBeInTheDocument();
+    await open("Conversation B");
+    expect(screen.queryByText("Answer of A")).not.toBeInTheDocument();
+    (console.error as jest.Mock).mockRestore();
+  });
+
+  it("shows the last of two quick votes", async () => {
+    const votes: Array<() => void> = [];
+    let saved: "up" | "down" | undefined;
+    (submitDirectorFeedback as jest.Mock).mockImplementation(
+      (_business: number, _message: number, vote: "up" | "down") =>
+        new Promise((resolve) => {
+          votes.push(() => {
+            saved = vote;
+            resolve({});
+          });
+        }),
+    );
+    getMessages.mockImplementation(() =>
+      Promise.resolve({ messages: [answer(1, "Answer of A", { feedback_vote: saved })] }),
+    );
+    render(<DirectorConsoleDashboard business={business} />);
+    await screen.findByText("Answer of A");
+    const button = (vote: string) =>
+      screen.getAllByRole("button", { name: new RegExp(`feedback.${vote}$`) })[0];
+    fireEvent.click(button("helpful"));
+    fireEvent.click(button("notHelpful"));
+    await act(async () => votes[0]());
+    await act(async () => votes[1]());
+    await waitFor(() => expect(button("notHelpful")).toHaveClass("text-rose-600"));
+
+    // A vote saved after the owner left does not load the old conversation.
+    fireEvent.click(button("helpful"));
+    await open("Conversation B");
+    getMessages.mockClear();
+    await act(async () => votes[2]());
+    expect(getMessages).not.toHaveBeenCalled();
+  });
+
+  it("brings an open proposal back with its conversation, unless it was dismissed", async () => {
+    getMessages.mockImplementation((_business: number, id: number) =>
+      Promise.resolve({
+        messages: [
+          answer(id, `Answer ${id}`, id === 1 ? { proposed_actions: [proposal] } : {}),
+        ],
+      }),
+    );
+    render(<DirectorConsoleDashboard business={business} />);
+    expect(await screen.findByTestId("dc-proposal-card")).toBeInTheDocument();
+
+    await open("Conversation B");
+    await screen.findByText("Answer 2");
+    expect(screen.queryByTestId("dc-proposal-card")).not.toBeInTheDocument();
+
+    await open("Conversation A");
+    expect(await screen.findAllByTestId("dc-proposal-card")).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("dc-proposal-dismiss"));
+    await open("Conversation B");
+    await screen.findByText("Answer 2");
+    await open("Conversation A");
+    await screen.findByText("Answer 1");
+    expect(screen.queryByTestId("dc-proposal-card")).not.toBeInTheDocument();
   });
 });

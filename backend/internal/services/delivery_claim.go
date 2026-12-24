@@ -47,17 +47,27 @@ var ErrDeliveryClaimForbidden = errors.New("cannot take a claim held by another 
 
 // SweepStaleDeliveryClaims clears claims whose claimed_at is past the idle TTL
 // for one business. Called lazily from the dispatch list path (mirrors AI
-// waiter GetAiConversations).
+// waiter GetAiConversations). No claim write in this file moves updated_at: the
+// delivery lists filter and show finished orders by it.
 func (s *DeliveryService) SweepStaleDeliveryClaims(businessID uint) error {
 	idleCutoff := time.Now().Add(-deliveryClaimIdleTTL)
 	return s.db.Model(&database.DeliveryOrder{}).
 		Where("business_id = ? AND claimed_at IS NOT NULL AND claimed_at < ?", businessID, idleCutoff).
-		Updates(map[string]interface{}{
+		UpdateColumns(map[string]interface{}{
 			"claimed_by_staff_id": nil,
 			"claimed_by_name":     "",
 			"claimed_by_role":     "",
 			"claimed_at":          nil,
 		}).Error
+}
+
+// clearDeliveryClaim ends the claim on an order that is being finished: nobody
+// works on it any more.
+func clearDeliveryClaim(order *database.DeliveryOrder) {
+	order.ClaimedByStaffID = nil
+	order.ClaimedByName = ""
+	order.ClaimedByRole = ""
+	order.ClaimedAt = nil
 }
 
 // ClaimDeliveryOrder atomically assigns the delivery to the acting operator.
@@ -120,7 +130,7 @@ func (s *DeliveryService) ClaimDeliveryOrder(businessID, deliveryID uint, actor 
 		if selfHeld || !steal || !actor.CanSteal {
 			q = applyClaimableWhere(q, idleCutoff, actor)
 		}
-		res := q.Updates(map[string]interface{}{
+		res := q.UpdateColumns(map[string]interface{}{
 			"claimed_by_staff_id": actor.StaffID,
 			"claimed_by_name":     actor.Name,
 			"claimed_by_role":     actor.Role,
@@ -212,7 +222,7 @@ func (s *DeliveryService) ReleaseDeliveryOrder(businessID, deliveryID uint, acto
 
 		if err := tx.Model(&database.DeliveryOrder{}).
 			Where("id = ? AND business_id = ?", deliveryID, businessID).
-			Updates(map[string]interface{}{
+			UpdateColumns(map[string]interface{}{
 				"claimed_by_staff_id": nil,
 				"claimed_by_name":     "",
 				"claimed_by_role":     "",
@@ -246,10 +256,12 @@ func (s *DeliveryService) ReleaseDeliveryOrder(businessID, deliveryID uint, acto
 
 // AssertDeliveryClaimHeld returns a DeliveryClaimHeldError when the actor does
 // not hold a fresh claim on the delivery. Used to gate patch/status/assign/cancel.
+// Finishing an order ends its claim, so a finished one passes: the action itself
+// answers a repeated or late request.
 func (s *DeliveryService) AssertDeliveryClaimHeld(businessID, deliveryID uint, actor ClaimActor) error {
 	var current database.DeliveryOrder
 	if err := s.db.Where("id = ? AND business_id = ?", deliveryID, businessID).
-		Select("id", "claimed_by_staff_id", "claimed_by_name", "claimed_by_role", "claimed_at").
+		Select("id", "status", "claimed_by_staff_id", "claimed_by_name", "claimed_by_role", "claimed_at").
 		First(&current).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("delivery order not found")
@@ -257,6 +269,9 @@ func (s *DeliveryService) AssertDeliveryClaimHeld(businessID, deliveryID uint, a
 		return err
 	}
 	if !claimIsFresh(current.ClaimedAt, time.Now()) {
+		if current.Status.IsTerminal() {
+			return nil
+		}
 		return &DeliveryClaimHeldError{
 			ClaimedByName: "",
 			ClaimedByRole: "",
@@ -277,7 +292,7 @@ func (s *DeliveryService) AssertDeliveryClaimHeld(businessID, deliveryID uint, a
 func (s *DeliveryService) TouchDeliveryClaim(businessID, deliveryID uint) error {
 	return s.db.Model(&database.DeliveryOrder{}).
 		Where("id = ? AND business_id = ? AND claimed_at IS NOT NULL", deliveryID, businessID).
-		Update("claimed_at", time.Now()).Error
+		UpdateColumn("claimed_at", time.Now()).Error
 }
 
 func claimIsFresh(claimedAt *time.Time, now time.Time) bool {

@@ -166,7 +166,7 @@ func TestValidateDeliverySettings(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Matches the real default (column is `gorm:"default:true"`); these
+			// Matches the real default (defaultDeliverySettings); these
 			// cases cover zone/partner/payment rules, not custom delivery hours.
 			settings := &database.DeliverySettings{
 				DeliveryHoursSameAsBusiness: true,

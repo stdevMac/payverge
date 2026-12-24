@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, SelectItem, Textarea } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
@@ -20,15 +22,21 @@ import {
   toIsoDate,
 } from "./accountingShared";
 import { expenseCategories, incomeCategories } from "./categories";
+import { customCategoryNames } from "./useCategoryLabels";
 import { isPeriodLockedError, periodLockedMessage } from "./periodLockErrors";
+import type { Locale } from "@/i18n/localeRegistry";
+import { translatedErrorOr } from "@/utils/localizedError";
 
 export type EntryFormDrawerProps = {
   open: boolean;
   onClose: () => void;
   businessId: string;
+  locale: Locale;
   currency: string;
   /** Venue IANA timezone, in which the entry's date is meant. */
   businessTimezone?: string | null;
+  /** Venue's current service date, so a new entry lands in the range on screen. */
+  today?: () => string;
   /** Prefill for duplicate flow; occurred_at is always set to today. */
   initial?: ManualLedgerEntry | null;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -43,23 +51,6 @@ type FieldErrors = {
   description?: string;
   category?: string;
 };
-
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
 
 // nextRecurringRunOn returns the first cadence occurrence strictly AFTER the
 // given day (the entry itself already books that day).
@@ -79,6 +70,8 @@ function nextRecurringRunOn(
   );
 }
 
+const browserToday = () => formatDateInput(new Date());
+
 function emptyForm(currencyDate: string) {
   return {
     entryType: "expense" as EntryType,
@@ -95,15 +88,15 @@ export default function EntryFormDrawer({
   open,
   onClose,
   businessId,
+  locale,
   currency,
   businessTimezone = null,
+  today = browserToday,
   initial = null,
   t,
   onSuccess,
 }: EntryFormDrawerProps) {
   const createMutation = useCreateEntry(businessId);
-
-  const today = useMemo(() => formatDateInput(new Date()), []);
 
   const [entryType, setEntryType] = useState<EntryType>("expense");
   const [category, setCategory] = useState("");
@@ -123,6 +116,7 @@ export default function EntryFormDrawer({
     useState<RecurringTemplateInput | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
+  const [customNames, setCustomNames] = useState<Record<string, string>>({});
 
   // Load defaults + business custom categories for the picker.
   useEffect(() => {
@@ -137,6 +131,7 @@ export default function EntryFormDrawer({
           ...res.custom.map((c) => c.key),
         ];
         setCategoryOptions(Array.from(new Set(keys)));
+        setCustomNames(customCategoryNames(res, entryType));
       })
       .catch(() => {
         if (cancelled) return;
@@ -154,7 +149,7 @@ export default function EntryFormDrawer({
   // Reset / prefill whenever the drawer opens (or initial changes while open).
   useEffect(() => {
     if (!open) return;
-    const day = formatDateInput(new Date());
+    const day = today();
     setUnsavedTemplate(null);
     setMakeRecurring(false);
     setRecurringCadence("monthly");
@@ -168,7 +163,13 @@ export default function EntryFormDrawer({
       );
       setDescription(initial.description || "");
       setNotes(initial.notes ?? "");
-      setReference(initial.reference ?? "");
+      // A scheduled entry's reference marks that one posting and must not be
+      // used twice.
+      setReference(
+        initial.reference?.startsWith("recurring:")
+          ? ""
+          : (initial.reference ?? ""),
+      );
       setOccurredAt(day);
     } else {
       const blank = emptyForm(day);
@@ -182,7 +183,7 @@ export default function EntryFormDrawer({
     }
     setFieldErrors({});
     setServerError(null);
-  }, [open, initial]);
+  }, [open, initial, today]);
 
   const categories = useMemo(() => {
     if (categoryOptions.length > 0) return categoryOptions;
@@ -204,8 +205,11 @@ export default function EntryFormDrawer({
     if (!trimmedAmount) {
       errors.amount = t("entryForm.errors.amountRequired");
     } else {
-      const n = Number(trimmedAmount);
-      if (!Number.isFinite(n) || n <= 0) {
+      const n = tryParseLocaleDecimal(trimmedAmount, {
+        currency,
+        allowDecimals: true,
+      });
+      if (n === null || n <= 0) {
         errors.amount = t("entryForm.errors.amountPositive");
       }
     }
@@ -216,7 +220,7 @@ export default function EntryFormDrawer({
       errors.category = t("entryForm.errors.categoryRequired");
     }
     return errors;
-  }, [amount, description, category, t]);
+  }, [amount, currency, description, category, t]);
 
   const saveTemplate = useCallback(
     async (template: RecurringTemplateInput) => {
@@ -228,12 +232,12 @@ export default function EntryFormDrawer({
         // The entry is already in the ledger. Keep the drawer open on the
         // template alone, so a retry can never book the entry twice.
         setUnsavedTemplate(template);
-        setServerError(mutationErrorMessage(err, t("recurring.createError")));
+        setServerError(translatedErrorOr(err, locale, t("recurring.createError")));
       } finally {
         setSavingTemplate(false);
       }
     },
-    [businessId, onClose, t],
+    [businessId, locale, onClose, t],
   );
 
   const handleSubmit = useCallback(() => {
@@ -247,15 +251,15 @@ export default function EntryFormDrawer({
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    const n = Number(amount.trim());
+    const n = tryParseLocaleDecimal(amount, { currency, allowDecimals: true });
+    if (n === null) return;
     createMutation.mutate(
       {
         entry_type: entryType,
         category: category.trim(),
         amount: asDollars(n),
-        currency,
         occurred_at: toIsoDate(
-          occurredAt || formatDateInput(new Date()),
+          occurredAt || today(),
           businessTimezone,
         ),
         description: description.trim(),
@@ -269,7 +273,7 @@ export default function EntryFormDrawer({
             onClose();
             return;
           }
-          const day = occurredAt || formatDateInput(new Date());
+          const day = occurredAt || today();
           // Weekly templates are anchored on a weekday (0 = Sunday), monthly
           // ones on a day of the month.
           const anchor =
@@ -280,7 +284,6 @@ export default function EntryFormDrawer({
             entry_type: entryType,
             category: category.trim(),
             amount: n,
-            currency,
             description: description.trim(),
             notes: notes.trim() || undefined,
             reference: reference.trim() || undefined,
@@ -297,7 +300,7 @@ export default function EntryFormDrawer({
           setServerError(
             isPeriodLockedError(err)
               ? periodLockedMessage(err, t)
-              : mutationErrorMessage(err, t("errors.saveEntry")),
+              : translatedErrorOr(err, locale, t("errors.saveEntry")),
           );
         },
       },
@@ -308,9 +311,10 @@ export default function EntryFormDrawer({
     createMutation,
     entryType,
     category,
-    currency,
     occurredAt,
     businessTimezone,
+    currency,
+    today,
     description,
     notes,
     reference,
@@ -320,6 +324,7 @@ export default function EntryFormDrawer({
     unsavedTemplate,
     saveTemplate,
     onSuccess,
+    locale,
     t,
     onClose,
   ]);
@@ -487,7 +492,7 @@ export default function EntryFormDrawer({
               classNames={selectClassNames}
               items={categories.map((cat) => ({
                 key: cat,
-                label: formatCategoryLabel(cat, t),
+                label: customNames[cat] || formatCategoryLabel(cat, t),
               }))}
             >
               {(item) => (
@@ -497,10 +502,10 @@ export default function EntryFormDrawer({
               )}
             </LabelledSelect>
 
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <DecimalInput
+              min={0}
+              currency={currency}
+              allowDecimals
               label={t("entryForm.amount")}
               aria-label={t("entryForm.amount")}
               labelPlacement="outside"
@@ -509,11 +514,6 @@ export default function EntryFormDrawer({
               value={amount}
               onValueChange={(val) => {
                 setAmount(val);
-                setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-              }}
-              // fireEvent.change path used by tests
-              onChange={(e) => {
-                setAmount(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, amount: undefined }));
               }}
               startContent={

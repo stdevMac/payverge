@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import {
@@ -14,6 +14,9 @@ import {
 } from "@nextui-org/react";
 import type { Locale } from "@/i18n/localeRegistry";
 import {
+  FISCAL_CREDIT_NOTE_ALREADY_QUEUED,
+  FISCAL_INVOICE_OTHER_ISSUER,
+  FISCAL_TEST_INVOICE,
   listReceiptDelivery,
   type FiscalDeliveryTask,
   type FiscalStatus,
@@ -26,10 +29,13 @@ import {
   useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
 import { formatMoney } from "@/components/business/accounting/format";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import {
   DATE_TIME_SHORT,
   formatBusinessDateTime,
 } from "@/utils/businessTime";
+import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode } from "@/utils/apiError";
 import { AnimatedNumberText } from "../premium";
 import { useReceiptPdf } from "../fiscal/useReceiptPdf";
 import DetailDrawer from "../shared/DetailDrawer";
@@ -60,6 +66,12 @@ export type ReceiptDetailDrawerProps = {
     key: string,
     replacements: Record<string, string | number>,
   ) => string;
+};
+
+const creditErrorKeys: Record<string, string> = {
+  [FISCAL_CREDIT_NOTE_ALREADY_QUEUED]: "receiptDetail.creditAlreadyQueued",
+  [FISCAL_TEST_INVOICE]: "receiptDetail.creditTestInvoice",
+  [FISCAL_INVOICE_OTHER_ISSUER]: "receiptDetail.creditOtherIssuer",
 };
 
 function DefinitionRow({
@@ -168,6 +180,7 @@ export default function ReceiptDetailDrawer({
     null,
   );
   const [creditError, setCreditError] = useState<string | null>(null);
+  const creditRequestId = useRef("");
   const [retryingTaskId, setRetryingTaskId] = useState<number | null>(null);
 
   const interpolate = useCallback(
@@ -271,9 +284,11 @@ export default function ReceiptDetailDrawer({
     const maxDollars = (receipt.total_amount_cents || 0) / 100;
     let amountCents: number | undefined;
     if (creditAmountDollars.trim()) {
-      const parsed = Number(creditAmountDollars.trim().replace(",", "."));
+      const parsed = tryParseLocaleDecimal(creditAmountDollars, {
+        currency: receipt.currency || currency,
+      });
       if (
-        !Number.isFinite(parsed) ||
+        parsed === null ||
         parsed <= 0 ||
         parsed > maxDollars + 1e-9
       ) {
@@ -290,22 +305,31 @@ export default function ReceiptDetailDrawer({
     // The dialog stays open until the server accepts the credit note, so a
     // refusal is shown next to the reason and amount that caused it.
     creditMutation.mutate(
-      { receiptId: receipt.id, reason, amountCents },
+      {
+        receiptId: receipt.id,
+        reason,
+        amountCents,
+        requestId: creditRequestId.current,
+      },
       {
         onSuccess: () => {
           toast.success(t("receiptDetail.feedback.creditQueued"));
           closeCredit();
           onClose();
         },
-        onError: (err) =>
+        onError: (err) => {
+          const key = creditErrorKeys[getApiErrorCode(err) ?? ""];
           setCreditError(
-            accountingActionError(
-              err,
-              locale,
-              t,
-              t("receiptDetail.feedback.creditFailed"),
-            ),
-          ),
+            key
+              ? t(key)
+              : accountingActionError(
+                  err,
+                  locale,
+                  t,
+                  t("receiptDetail.feedback.creditFailed"),
+                ),
+          );
+        },
       },
     );
   }, [
@@ -392,7 +416,10 @@ export default function ReceiptDetailDrawer({
           <button
             type="button"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 text-sm font-medium text-rose-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => setConfirmCredit(true)}
+            onClick={() => {
+              creditRequestId.current = randomUUID();
+              setConfirmCredit(true);
+            }}
             disabled={isActionPending}
             data-testid="receipt-detail-credit"
           >
@@ -606,6 +633,7 @@ export default function ReceiptDetailDrawer({
       </DetailDrawer>
 
       <Modal
+        scrollBehavior="inside"
         isOpen={confirmCredit && !!receipt}
         onOpenChange={(open) => {
           if (!open && !creditMutation.isPending) closeCredit();

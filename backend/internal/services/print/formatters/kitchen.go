@@ -8,9 +8,7 @@ import (
 
 var kitchenTemplateCompiled = template.Must(template.New("kitchen").Funcs(template.FuncMap{
 	"hasItems": func(s []string) bool { return len(s) > 0 },
-	// #825: seed names already carry the type word ("Table 1").
-	"entityName": EntityName,
-}).Parse(kitchenTemplate))
+}).Funcs(locationFuncs).Parse(kitchenTemplate))
 
 // KitchenLineItem is one line on a kitchen ticket. Modifiers + allergens are
 // surfaced per the IMP-13 spec — line cooks need to see add-ons, special
@@ -29,12 +27,17 @@ type KitchenLineItem struct {
 type KitchenTicketInput struct {
 	BusinessName string
 	TableName    string
-	BillNumber   string
-	OrderNumber  string
-	CreatedAt    string
-	OrderNotes   string // order-level notes (applies to all items)
-	Items        []KitchenLineItem
-	Language     string
+	CounterName  string
+	// DeliveryNumber and CustomerName are set for a delivery. The address and
+	// phone stay off the kitchen ticket.
+	DeliveryNumber string
+	CustomerName   string
+	BillNumber     string
+	OrderNumber    string
+	CreatedAt      string
+	OrderNotes     string // order-level notes (applies to all items)
+	Items          []KitchenLineItem
+	Language       string
 }
 
 // KitchenTicket renders the kitchen ticket as HTML sized for the given paper
@@ -80,8 +83,9 @@ const kitchenTemplate = `<!doctype html>
 <div class="meta">{{.BusinessName}}</div>
 <div class="sep"></div>
 <div class="meta">{{.L.OrderNum}}{{.OrderNumber}} &middot; {{.L.Bill}} {{.BillNumber}}</div>
-<div class="meta">{{entityName .L.Table .TableName}} &middot; {{.CreatedAt}}</div>
-<div class="sep"></div>
+<div class="meta">{{with location .L .TableName .CounterName .DeliveryNumber}}{{.}} &middot; {{end}}{{.CreatedAt}}</div>
+{{if .CustomerName}}<div class="meta">{{.CustomerName}}</div>
+{{end}}<div class="sep"></div>
 {{if .OrderNotes}}<div class="order-notes">** {{.OrderNotes}} **</div><div class="sep"></div>{{end}}
 {{range .Items}}<div class="item">
   <div class="item-name">{{.Quantity}}x {{.Name}}</div>

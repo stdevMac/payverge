@@ -128,7 +128,7 @@ type checklistRunDTO struct {
 	TemplateID      uint   `json:"template_id"`
 	AssignedStaffID *uint  `json:"assigned_staff_id"`
 	ShiftID         *uint  `json:"shift_id"`
-	ForDate         string `json:"for_date"` // RFC3339 date; defaults to now
+	ForDate         string `json:"for_date"` // RFC3339; its calendar day counts. Defaults to the venue's today
 }
 
 func (h *ChecklistHandler) CreateRun(c *gin.Context) {
@@ -145,7 +145,12 @@ func (h *ChecklistHandler) CreateRun(c *gin.Context) {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "template_id is required")
 		return
 	}
-	forDate := time.Now().UTC()
+	loc, err := database.LoadBusinessLocation(h.db.GetGorm(), businessID)
+	if err != nil {
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to create run")
+		return
+	}
+	forDate := time.Now().In(loc)
 	if in.ForDate != "" {
 		if parsed, err := time.Parse(time.RFC3339, in.ForDate); err == nil {
 			forDate = parsed

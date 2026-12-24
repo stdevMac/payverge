@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Deze wijziging botst met de huidige status. Vernieuw en probeer het opnieuw.",
+  "NETWORK_ERROR": "We kunnen de server niet bereiken. Controleer je verbinding en probeer het opnieuw.",
   "SERVER_ERROR": "Er is iets misgegaan aan onze kant. Probeer het opnieuw.",
   "GENERIC_ERROR": "Er is iets misgegaan. Probeer het opnieuw.",
   "INVITE_EXPIRED": "Deze uitnodiging is verlopen. Vraag om een nieuwe uitnodiging.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Dit bezoek is nog niet vastgelegd. Kijk zo meteen nog eens.",
   "request_id_required": "In dit verzoek ontbreekt een vereiste identificatie. Probeer het opnieuw.",
   "loyalty_discount_already_applied": "Er staat al een loyaliteitskorting op deze rekening. Maak die ongedaan voordat je opnieuw inwisselt.",
+  "loyalty_bill_being_paid": "Deze rekening wordt op dit moment betaald, dus u kunt nog geen punten gebruiken. Probeer het over een paar minuten opnieuw.",
   "loyalty_undo_not_owner": "Alleen de gast die deze loyaliteitskorting heeft toegepast, kan die ongedaan maken.",
   "loyalty_not_enabled": "Loyaliteitsbeloningen zijn niet beschikbaar bij dit bedrijf.",
   "loyalty_rate_not_configured": "Het inwisselen van loyaliteitspunten is bij dit bedrijf nog niet ingesteld.",
   "loyalty_points_too_small": "Dat zijn niet genoeg punten om korting toe te passen.",
-  "no_loyalty_discount": "Er staat geen loyaliteitskorting op deze rekening om ongedaan te maken."
+  "no_loyalty_discount": "Er staat geen loyaliteitskorting op deze rekening om ongedaan te maken.",
+  "cash_session_required": "Open de kassa voordat je contant geld aanneemt en probeer het opnieuw.",
+  "payment_request_expired": "Dit betaalverzoek is verlopen en kan niet worden bevestigd.",
+  "image_dimensions_too_large": "Deze afbeelding heeft te veel pixels. Gebruik er een van maximaal {max_side} pixels per zijde en {max_megapixels} megapixels.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Deze rol bevat rechten die je niet hebt. Vraag de eigenaar om dit te doen."
 }

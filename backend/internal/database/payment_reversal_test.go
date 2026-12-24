@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -787,4 +788,78 @@ func TestReversePluginPayment_PartialReversal_BillRemainsPartial(t *testing.T) {
 	assert.Equal(t, int64(4000), refreshedBill.PaidAmount)
 	// 40 < 100 so the bill is still partially paid.
 	assert.Equal(t, BillStatusPartial, refreshedBill.Status)
+}
+
+// The table already has the bill of the next guests, so an undone payment cannot
+// open the old one again. The books must follow and staff must hear about it.
+func TestUndoPluginPayment_TableTakenByANewBillTellsStaff(t *testing.T) {
+	setupReversalTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Table{}, &OperationalAlert{}))
+	biz := helperBusiness(t, 0, 0)
+	table := &Table{BusinessID: biz.ID, TableCode: "T-undo", Name: "Patio 1", IsActive: true}
+	require.NoError(t, db.Create(table).Error)
+	bill := helperBill(t, biz, nil, 100)
+	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{
+		"table_id": table.ID, "paid_amount": 10000, "status": BillStatusPaid, "closed_at": time.Now(),
+	}).Error)
+	next := &Bill{BusinessID: biz.ID, TableID: table.ID, BillNumber: "B-next", Status: BillStatusOpen, Items: "[]"}
+	require.NoError(t, db.Create(next).Error)
+	kept := helperPayment(t, bill, 40, 0, "plugin_kept", PaymentStatusConfirmed)
+	undone := helperPayment(t, bill, 60, 0, "plugin_undone", PaymentStatusConfirmed)
+
+	require.NoError(t, UndoPluginPayment(undone.TxHash))
+	require.NoError(t, UndoPluginPayment(undone.TxHash), "a retry changes nothing")
+
+	var got Bill
+	require.NoError(t, db.First(&got, bill.ID).Error)
+	require.Equal(t, int64(4000), got.PaidAmount)
+	require.Equal(t, BillStatusPaid, got.Status, "two open bills on one table would mix the guests")
+	require.NotNil(t, got.ClosedAt)
+	require.NoError(t, db.First(undone, undone.ID).Error)
+	require.Equal(t, PaymentStatusReversed, undone.Status)
+	require.NoError(t, db.First(kept, kept.ID).Error)
+	require.Equal(t, PaymentStatusConfirmed, kept.Status)
+	require.NoError(t, db.First(next, next.ID).Error)
+	require.Equal(t, BillStatusOpen, next.Status)
+	require.Zero(t, next.PaidAmount)
+
+	var alerts []OperationalAlert
+	require.NoError(t, db.Find(&alerts).Error)
+	require.Len(t, alerts, 1)
+	require.Equal(t, OperationalAlertResourceTypeBill, alerts[0].ResourceType)
+	require.EqualValues(t, bill.ID, alerts[0].ResourceID)
+	for _, text := range []string{bill.BillNumber, "B-next", "6000¢"} {
+		require.Contains(t, alerts[0].Body, text)
+	}
+	var metadata map[string]interface{}
+	require.NoError(t, json.Unmarshal(alerts[0].Metadata, &metadata))
+	require.Equal(t, "undo_table_taken", metadata["reason"])
+	require.EqualValues(t, 6000, metadata["missing_cents"])
+	require.Equal(t, "B-next", metadata["open_bill_number"])
+}
+
+// The bill already had an alert. It has room for one, so both texts stay in it.
+func TestUndoPluginPayment_TableTakenKeepsTheEarlierAlert(t *testing.T) {
+	setupReversalTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Table{}, &OperationalAlert{}))
+	biz := helperBusiness(t, 0, 0)
+	bill := helperBill(t, biz, nil, 100)
+	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{"table_id": 7, "paid_amount": 10000, "status": BillStatusPaid}).Error)
+	require.NoError(t, db.Create(&Bill{BusinessID: biz.ID, TableID: 7, BillNumber: "B-next", Status: BillStatusOpen, Items: "[]"}).Error)
+	first := helperPayment(t, bill, 40, 0, "plugin_first", PaymentStatusConfirmed)
+	second := helperPayment(t, bill, 60, 0, "plugin_second", PaymentStatusConfirmed)
+	require.NoError(t, db.Create(&OperationalAlert{BusinessID: biz.ID, AlertType: OperationalAlertTypePaymentRefundReview,
+		ResourceType: OperationalAlertResourceTypeBill, ResourceID: int64(bill.ID), Priority: OperationalAlertPriorityHigh,
+		Status: OperationalAlertStatusOpen, Title: "Something else", Body: "Check the transfer.", Metadata: JSONRawMessage("{}"), LastEventAt: time.Now()}).Error)
+
+	for _, payment := range []*Payment{first, second} {
+		require.NoError(t, UndoPluginPayment(payment.TxHash))
+	}
+	var alerts []OperationalAlert
+	require.NoError(t, db.Find(&alerts).Error)
+	require.Len(t, alerts, 1)
+	require.Equal(t, undoneBillAlertTitle, alerts[0].Title)
+	require.Contains(t, alerts[0].Body, "10000¢ is missing")
+	require.NotContains(t, alerts[0].Body, "4000¢")
+	require.Equal(t, 1, strings.Count(alerts[0].Body, "Check the transfer."))
 }

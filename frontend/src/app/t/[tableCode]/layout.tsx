@@ -8,7 +8,7 @@ import {
   isGuestLocale,
   type StorefrontLocale,
 } from "@/i18n/localeRegistry";
-import { lookupGuestTable } from "@/lib/guest/lookupGuestTable";
+import { requestGuestTable } from "@/lib/guest/requestGuestTable";
 import { guestTablePageMetadata } from "@/lib/guest/guestTableMetadata";
 import { headers } from "next/headers";
 
@@ -28,7 +28,7 @@ export async function generateMetadata({
   params,
 }: TableLayoutProps): Promise<Metadata> {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode, "business");
+  const lookup = await requestGuestTable(tableCode);
   const businessName = lookup.kind === "found" ? lookup.businessName : null;
   const headerStore = await headers();
   const raw = headerStore.get("x-payverge-locale") ?? defaultLocale;
@@ -55,7 +55,7 @@ export default async function TableLayout({
   params: Promise<{ tableCode: string }>;
 }>) {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode, "business");
+  const lookup = await requestGuestTable(tableCode);
   if (lookup.kind === "not_found") {
     notFound();
   }

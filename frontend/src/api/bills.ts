@@ -212,6 +212,9 @@ export interface BillHistoryEvent {
     | "bill.created"
     | "bill.updated"
     | "bill.closed"
+    | "bill.voided"
+    | "bill.abandoned"
+    | "payment.refunded"
     | "bill_item.added"
     | "bill_item.removed"
     | "bill_item.voided"
@@ -377,10 +380,17 @@ export interface MenuByTableCodeResponse {
 export const createBill = async (
   businessId: number,
   data: CreateBillRequest,
+  // Repeating a request with the same key and body returns the first bill.
+  options?: { idempotencyKey?: string },
 ): Promise<BillResponse> => {
   const response = await axiosInstance.post(
     `/inside/businesses/${businessId}/bills`,
     data,
+    {
+      headers: options?.idempotencyKey
+        ? { "Idempotency-Key": options.idempotencyKey }
+        : undefined,
+    },
   );
   return response.data;
 };
@@ -657,7 +667,6 @@ export interface CryptoRefund {
   submitted_tx_hash?: string | null;
   confirmations: number;
   last_error?: string | null;
-  mainnet_submission_off: boolean;
   manual_tx_hash_required: boolean;
   /** True when the submitted hash has no transaction on chain and may be replaced. */
   can_correct_tx_hash?: boolean;
@@ -690,7 +699,6 @@ export interface UnsignedRefundTransferRequest {
   to: string;
   amount_base_units: number;
   refund_id: number;
-  mainnet_disabled: boolean;
   message: string;
 }
 

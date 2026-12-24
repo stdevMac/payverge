@@ -1,8 +1,8 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import CashRegisterDashboard from "../CashRegisterDashboard";
 import { cashRegisterApi } from "@/api/cashRegister";
 import { queryKeys } from "@/api/queryKeys";
@@ -26,6 +26,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "common.retry": "Retry",
       "businessDashboard.cashRegisterDashboard.errors.changedElsewhere":
         "Changed on another device",
+      "businessDashboard.cashRegisterDashboard.errors.movementUnknown":
+        "Press the same button again",
       "businessDashboard.cashRegisterDashboard.title": "Caja",
       "businessDashboard.cashRegisterDashboard.subtitle":
         "Cash register control",
@@ -365,6 +367,7 @@ describe("CashRegisterDashboard", () => {
         amount: asDollars(30),
         reason: "Bank top-up",
         note: "Manager approved",
+        idempotency_key: expect.any(String),
       }),
     );
 
@@ -382,8 +385,131 @@ describe("CashRegisterDashboard", () => {
         amount: asDollars(12.25),
         reason: "Petty cash",
         note: "",
+        idempotency_key: expect.any(String),
       }),
     );
+  });
+
+  it("repeats the key only while the same movement is unconfirmed", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+    const send = async (button: string) => {
+      const calls = mockedApi.createMovement.mock.calls.length;
+      const control = screen.getByRole("button", { name: button });
+      await waitFor(() => expect(control).toBeEnabled());
+      await userEvent.click(control);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(calls + 1),
+      );
+      return mockedApi.createMovement.mock.calls[calls][2].idempotency_key;
+    };
+    const fill = async (amount: string) => {
+      const field = screen.getByLabelText("Amount");
+      await userEvent.clear(field);
+      await userEvent.type(field, amount);
+    };
+
+    await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
+    await fill("30");
+    const first = await send("Add cash in");
+    expect(first).toBeTruthy();
+    expect(await send("Add cash in")).toBe(first);
+    expect(await send("Add cash out")).not.toBe(first);
+
+    await fill("31");
+    const edited = await send("Add cash in");
+    expect(edited).not.toBe(first);
+
+    mockedApi.createMovement.mockResolvedValue({
+      movement: {} as any,
+      session: openSession(),
+    });
+    expect(await send("Add cash in")).toBe(edited);
+    await waitFor(() => expect(screen.getByLabelText("Amount")).toHaveValue(""));
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    await fill("31");
+    expect(await send("Add cash in")).not.toBe(edited);
+  });
+
+  it("records an identical movement that was typed again as a new one", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+    const button = await screen.findByRole("button", { name: "Add cash in" });
+    for (const times of [1, 2]) {
+      await userEvent.clear(screen.getByLabelText("Amount"));
+      await userEvent.type(screen.getByLabelText("Amount"), "30");
+      await userEvent.clear(screen.getByLabelText("Reason"));
+      await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(times),
+      );
+    }
+
+    const [first, second] = mockedApi.createMovement.mock.calls;
+    expect(second[2]).toMatchObject({ amount: first[2].amount, reason: first[2].reason });
+    expect(second[2].idempotency_key).not.toBe(first[2].idempotency_key);
+  });
+
+  it("repeats a movement in the session it was sent to, not in a newer one", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValueOnce(new Error("Network Error"));
+    renderDashboard();
+    await userEvent.type(await screen.findByLabelText("Amount"), "30");
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    const button = screen.getByRole("button", { name: "Add cash in" });
+    const press = async (times: number) => {
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(times),
+      );
+      return mockedApi.createMovement.mock.calls[times - 1];
+    };
+    // A colleague closed the register and opened the next one meanwhile.
+    mockedApi.getCurrent.mockResolvedValue(
+      currentResponse(openSession({ id: 11, opening_float: asDollars(777) })),
+    );
+    const first = await press(1);
+    await screen.findAllByText("$777.00");
+
+    mockedApi.createMovement.mockRejectedValueOnce(conflict());
+    const second = await press(2);
+    expect(second[1]).toBe(10);
+    expect(second[2].idempotency_key).toBe(first[2].idempotency_key);
+
+    // Refused: it was never recorded, so it belongs to the open session now.
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Changed on another device"),
+    );
+    const third = await press(3);
+    expect(third[1]).toBe(11);
+    expect(third[2].idempotency_key).not.toBe(first[2].idempotency_key);
+  });
+
+  it("says a retry is safe when a movement gets no answer", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+
+    await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
+    await userEvent.type(screen.getByLabelText("Amount"), "30");
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "Press the same button again",
+        expect.anything(),
+      ),
+    );
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(mockToastError).toHaveBeenCalledTimes(1);
   });
 
   it("renders Amount/Reason/Note as distinct block labels, never one inline run (issue 828)", async () => {
@@ -401,6 +527,20 @@ describe("CashRegisterDashboard", () => {
       expect(label).not.toBeNull();
       expect(label!.className).toMatch(/\bblock\b/);
     }
+  });
+
+  it("does not take 1.500 for 1.5 in the cash drawer", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "Manual movement" });
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    const amount = screen.getByLabelText("Amount");
+    await userEvent.type(amount, "1.500");
+    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+
+    expect(amount).toHaveValue("1.500");
+    expect(mockedApi.createMovement).not.toHaveBeenCalled();
   });
 
   it("does not allow zero manual movement amounts", async () => {
@@ -484,6 +624,36 @@ describe("CashRegisterDashboard", () => {
     expect(within(preview).getByText("$355.00")).toBeInTheDocument();
     expect(within(preview).getByText("Counted cash")).toBeInTheDocument();
     expect(within(preview).getByText("Over / Short")).toBeInTheDocument();
+  });
+
+  it("sends a close again for the same session after its answer was lost", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.closeSession.mockRejectedValueOnce(new Error("Network Error"));
+    mockedApi.closeSession.mockResolvedValueOnce(closedSession);
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Current session" });
+    await userEvent.click(screen.getByRole("button", { name: "Close session" }));
+    await userEvent.type(screen.getByLabelText("Drawer count"), "360");
+    const submit = screen.getByRole("button", { name: "Submit close" });
+    await userEvent.click(submit);
+    await waitFor(() => expect(submit).toBeEnabled());
+    // It was closed, so reading the register again finds no session.
+    const open = await mockedApi.getCurrent("1");
+    mockedApi.getCurrent.mockResolvedValue({ ...open, session: null });
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    act(() => focusManager.setFocused(true));
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    act(() => focusManager.setFocused(undefined));
+    await userEvent.click(submit);
+    await waitFor(() => expect(mockedApi.closeSession).toHaveBeenCalledTimes(2));
+    expect(mockedApi.closeSession.mock.calls[1]).toEqual(
+      mockedApi.closeSession.mock.calls[0],
+    );
+    expect(
+      await screen.findByTestId("cash-register-close-result"),
+    ).toBeInTheDocument();
   });
 
   it("shows expected cash and variance after close succeeds", async () => {
@@ -705,6 +875,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "B-10",
           table_name: "",
           participant_name: "Cash",
+          kind: "sale",
           amount: asDollars(25),
           status: "confirmed",
           created_at: "2026-06-27T12:00:00Z",
@@ -726,6 +897,39 @@ describe("CashRegisterDashboard", () => {
     expect(within(dialog).getByText("$25.00")).toBeInTheDocument();
   });
 
+  it("lists a payment taken and refunded without a session as two rows", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    setupApi({ unassigned: { total: asDollars(0), count: 2 } });
+    const row = {
+      id: 5,
+      bill_id: 9,
+      bill_number: "B-9",
+      table_name: "",
+      participant_name: "",
+      status: "refunded",
+      created_at: "2026-06-19T10:00:00Z",
+    };
+    mockedApi.listUnassigned.mockResolvedValue({
+      items: [
+        { ...row, kind: "refund", amount: asDollars(-20) },
+        { ...row, kind: "sale", amount: asDollars(20) },
+      ],
+      total: 2,
+    });
+
+    renderDashboard();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Unassigned cash.*Inspect/ }),
+    );
+
+    expect(await screen.findAllByText("#B-9")).toHaveLength(2);
+    expect(screen.getAllByText(/cash_refund|Cash refund/)).toHaveLength(1);
+    expect(
+      consoleError.mock.calls.filter((call) => /same key/.test(String(call[0]))),
+    ).toEqual([]);
+    consoleError.mockRestore();
+  });
+
   // R2-10: a tender with a bill_id but no bill_number must still read as the
   // person who paid — not as a bare internal number.
   it("labels an unassigned tender without a bill number by participant", async () => {
@@ -738,6 +942,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "",
           table_name: "",
           participant_name: "Ana",
+          kind: "sale",
           amount: asDollars(25),
           status: "confirmed",
           created_at: "2026-06-27T12:00:00Z",
@@ -748,6 +953,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "",
           table_name: "",
           participant_name: "",
+          kind: "sale",
           amount: asDollars(20),
           status: "confirmed",
           created_at: "2026-06-27T12:05:00Z",

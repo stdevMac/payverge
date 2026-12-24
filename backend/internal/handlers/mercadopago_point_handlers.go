@@ -161,7 +161,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 	// settlement (zero-decimal CLP/COP floor to whole major units, never overshoot).
 	amountCents = mercadopago.CanonicalAmountCents(amountCents, currency)
 	if amountCents <= 0 {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "charge amount is below one major unit for this currency")
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoAmountTooSmall, "charge amount is below one major unit for this currency")
 		return
 	}
 
@@ -177,6 +177,10 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 		createdOrderID  string
 		createErr       error
 		trackFailed     bool
+		freshBalance    *int64
+
+		accountCurrency  string
+		currencyMismatch bool
 	)
 	lockErr := withMercadoPagoBillChargeLock(bill.ID, func() error {
 		// 409 if a pending Orders-API Point/QR charge already exists (F8: ignore mp_tracker_*).
@@ -184,6 +188,17 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 			return err
 		} else if found {
 			conflictOrderID = existing.ParticipantAddr
+			return nil
+		}
+		if balance, refused, err := mercadoPagoChargeExceedsBalance(bill.ID, amountCents); err != nil {
+			return err
+		} else if refused {
+			freshBalance = &balance
+			return nil
+		}
+		// These orders carry only a number: 50 USD would be charged as 50 pesos.
+		if accountCurrency = mp.AccountCurrency(businessID); accountCurrency != "" && accountCurrency != currency {
+			currencyMismatch = true
 			return nil
 		}
 
@@ -231,7 +246,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 	if lockErr != nil {
 		log.Printf("mercadopago point charge lock/check bill=%d: %v", bill.ID, lockErr)
 		if errors.Is(lockErr, errMercadoPagoBillChargeLockTimeout) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Another charge is in progress for this bill; retry shortly")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoChargeInProgress, "Another charge is in progress for this bill; retry shortly")
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeServerError, "Failed to check existing charges")
@@ -243,6 +258,14 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 			"code":     server.ErrCodeConflict,
 			"order_id": conflictOrderID,
 		})
+		return
+	}
+	if freshBalance != nil {
+		respondMercadoPagoBalanceChanged(c, *freshBalance)
+		return
+	}
+	if currencyMismatch {
+		respondMercadoPagoCurrencyMismatch(c, businessID, accountCurrency, currency)
 		return
 	}
 	if createErr != nil {
@@ -273,7 +296,8 @@ func (ph *PluginHandlers) GetMercadoPagoOrder(c *gin.Context) {
 		return
 	}
 
-	if ok := ensureMercadoPagoOrderBelongsToBusiness(c, businessID, orderID); !ok {
+	tracker, ok := loadMercadoPagoTrackerForBusiness(c, businessID, orderID)
+	if !ok {
 		return
 	}
 
@@ -290,9 +314,13 @@ func (ph *PluginHandlers) GetMercadoPagoOrder(c *gin.Context) {
 		return
 	}
 
+	status := mercadopago.OrderStatus(order.Status)
+	if status == "completed" {
+		status = ph.recordProcessedMercadoPagoOrder(mp, *tracker)
+	}
 	resp := gin.H{
 		"order_id": order.ID,
-		"status":   mercadopago.OrderStatus(order.Status),
+		"status":   status,
 	}
 	// P6d: surface QR payload on status poll so a 409 recovery client can render
 	// the scannable code when MP still provides it (encode PNG server-side).
@@ -586,9 +614,82 @@ func loadMercadoPagoTrackerForBusiness(c *gin.Context, businessID uint, orderID 
 	return &tracker, true
 }
 
-func ensureMercadoPagoOrderBelongsToBusiness(c *gin.Context, businessID uint, orderID string) bool {
-	_, ok := loadMercadoPagoTrackerForBusiness(c, businessID, orderID)
-	return ok
+// mercadoPagoOrderRecordRetryAfter spaces the attempts of the 3-second status
+// poll to record an order, so a failing one does not hammer Mercado Pago.
+const mercadoPagoOrderRecordRetryAfter = 10 * time.Second
+
+// recordProcessedMercadoPagoOrder makes sure a paid order is on its bill before
+// staff are told so: the webhook may be late, or never come when the venue did
+// not register it. It returns "completed" once the payment is recorded,
+// "refunded" when the bill could not take the money and it was sent back, and
+// "recording" until one of the two is true.
+func (ph *PluginHandlers) recordProcessedMercadoPagoOrder(mp *mercadopago.MercadoPagoPlugin, tracker database.AlternativePayment) string {
+	if status := recordedMercadoPagoOrderStatus(tracker.ParticipantAddr); status != "recording" {
+		return status
+	}
+	// One attempt at a time, across devices. Recording is idempotent on its own.
+	now := time.Now()
+	claim := database.GetDB().Model(&database.AlternativePayment{}).
+		Where("id = ? AND updated_at < ?", tracker.ID, now.Add(-mercadoPagoOrderRecordRetryAfter)).
+		UpdateColumn("updated_at", now)
+	if claim.Error != nil {
+		log.Printf("mercadopago record order=%s: %v", tracker.ParticipantAddr, claim.Error)
+		return "recording"
+	}
+	if claim.RowsAffected == 0 {
+		return "recording"
+	}
+	outcome := ph.reconcilePluginTracker(mp, mpPointPluginName, tracker)
+	log.Printf("mercadopago order=%s recorded from the status poll: %s", tracker.ParticipantAddr, outcome)
+	return recordedMercadoPagoOrderStatus(tracker.ParticipantAddr)
+}
+
+func recordedMercadoPagoOrderStatus(orderID string) string {
+	_, err := database.GetPaymentByTxHash("plugin_" + orderID)
+	if err == nil {
+		return "completed"
+	}
+	if !errors.Is(err, database.ErrPaymentNotFound) {
+		log.Printf("mercadopago look up payment of order=%s: %v", orderID, err)
+		return "recording"
+	}
+	returned, err := pluginCaptureWasAutoRefunded(mpPointPluginName, orderID)
+	if err != nil {
+		log.Printf("mercadopago look up refund of order=%s: %v", orderID, err)
+		return "recording"
+	}
+	if returned {
+		return "refunded"
+	}
+	return "recording"
+}
+
+// mercadoPagoChargeExceedsBalance re-reads the bill, which another device may
+// have settled since the dialog was opened. It returns what is still owed.
+func mercadoPagoChargeExceedsBalance(billID uint, amountCents int64) (int64, bool, error) {
+	var bill database.Bill
+	if err := database.GetDB().Select("id", "total_amount", "paid_amount", "status").First(&bill, billID).Error; err != nil {
+		return 0, false, err
+	}
+	if bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
+		return 0, true, nil
+	}
+	balance := max(bill.TotalAmount-bill.PaidAmount, 0)
+	return balance, amountCents > balance, nil
+}
+
+func respondMercadoPagoBalanceChanged(c *gin.Context, balanceCents int64) {
+	c.JSON(http.StatusConflict, gin.H{
+		"error":         "The bill no longer owes this amount",
+		"code":          server.ErrCodeMercadoPagoBalanceChanged,
+		"balance_cents": balanceCents,
+	})
+}
+
+func respondMercadoPagoCurrencyMismatch(c *gin.Context, businessID uint, accountCurrency, currency string) {
+	log.Printf("mercadopago charge refused business=%d: account currency %s, business currency %s", businessID, accountCurrency, currency)
+	server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoCurrencyMismatch,
+		fmt.Sprintf("This Mercado Pago account charges in %s, but the business uses %s", accountCurrency, currency))
 }
 
 func respondMercadoPagoPointAPIError(c *gin.Context, err error) {
@@ -600,17 +701,22 @@ func respondMercadoPagoPointAPIError(c *gin.Context, err error) {
 		return
 	}
 	if errors.Is(err, mercadopago.ErrForbidden) {
-		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Mercado Pago rejected the request")
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeMercadoPagoRejected, "Mercado Pago rejected the request")
 		return
 	}
 	if errors.Is(err, mercadopago.ErrUsersMeFailed) {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput,
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoReconnect,
 			"Could not resolve Mercado Pago user id from the access token; reconnect or re-enter credentials")
 		return
 	}
 	if errors.Is(err, mercadopago.ErrInsufficientTokenScope) {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput,
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoPermissionsMissing,
 			"Mercado Pago token lacks store/POS permissions; reconnect OAuth with offline_access or enable in-store scopes")
+		return
+	}
+	if errors.Is(err, mercadopago.ErrStoreAddress) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoStoreAddress,
+			"Mercado Pago needs the venue's street, city and state to register its store; complete the address or enter the external id of an existing Mercado Pago POS")
 		return
 	}
 	server.RespondWithError(c, http.StatusBadGateway, server.ErrCodeServerError, "Mercado Pago request failed")

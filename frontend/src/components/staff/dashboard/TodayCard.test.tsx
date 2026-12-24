@@ -75,11 +75,11 @@ const openEntry: TimeEntry = {
   worked_hours: 0,
 };
 
-function renderCard() {
+function renderCard(timeZone?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <TodayCard staff={staff} labels={labels} locale="en" />
+      <TodayCard staff={staff} labels={labels} locale="en" timeZone={timeZone} />
     </QueryClientProvider>,
   );
 }
@@ -135,4 +135,16 @@ describe("TodayCard time clock", () => {
     // Staff-facing guard: hours/minutes only, never a dollar amount.
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
+});
+
+it("shows the clock-in on the venue's clock and counts its day", async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date("2026-06-30T13:00:00.000Z"));
+  // 12:00 UTC is 02:00 on 1 July on Kiritimati, whatever the phone says.
+  mocked.myTimesheet.mockResolvedValue([openEntry]);
+  renderCard("Pacific/Kiritimati");
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(0);
+  });
+  expect(document.body.textContent).toMatch(/Since 2:00\s?AM/);
 });

@@ -73,7 +73,9 @@ sequenceDiagram
   [menu_extraction_worker.go](../../backend/internal/services/menu_extraction_worker.go)
   claims jobs atomically and runs each under a timeout. The handler only
   wakes it. If no worker is running, `process` answers `503 worker_unavailable`.
-  The job row stores public error codes, never raw provider errors.
+  The job row stores public error codes, never raw provider errors. A menu
+  whose JSON is cut at the output limit fails with `menu_too_large` and is not
+  retried; the owner is asked to import it in parts.
 - **The prompt** (`buildExtractionPrompt`) asks the model to keep the menu's
   original language, check every page, and return a bounding box for each
   dish photo. `CropAndUploadImages` then cuts those photos out.
@@ -97,6 +99,11 @@ asks for JSON that matches a response schema. A reply that does not parse
 gets one repair request. `GenerateMenuFromWizard` turns the session into a
 draft menu, and `…/import` imports it through the same sanitizer and
 confirmation step as extraction.
+
+Prices are asked for in the business's default currency, and the draft always
+carries that currency. A menu that does not fit in 16,384 output tokens is not
+parsed: the handler answers `422 ai_menu_too_large`, and the wizard asks the
+owner for fewer dishes.
 
 The wizard prompts live in
 [services/prompts/menu_wizard/](../../backend/internal/services/prompts/menu_wizard/)

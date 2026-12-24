@@ -351,6 +351,8 @@ export interface MenuPrintOptions {
    */
   qrCaption?: string;
   selectedCategoryIds: string[] | "all";
+  /** Allergen and dietary names in `language`, by canonical id. */
+  markerLabels?: Readonly<Record<string, string>>;
   /** Include items with is_available === false. Default false. */
   includeUnavailable?: boolean;
 }
@@ -402,5 +404,7 @@ export interface PrintMenuModel {
   /** ISO 4217 currency code. */
   currency: string;
   language: string;
+  /** Allergen and dietary names in the menu's language, by canonical id. */
+  markerLabels?: Readonly<Record<string, string>>;
   warnings: PrintWarning[];
 }

@@ -13,14 +13,18 @@
         <td style="padding:6px 0; color:#6b6b6b;">Date</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_date }}</td>
     </tr>
+    {{ if .payment_method }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">Payment method</td>
         <td style="padding:6px 0; text-align:right;">{{ .payment_method }}</td>
     </tr>
+    {{ end }}
+    {{ if .transaction_id }}
     <tr>
         <td style="padding:6px 0; color:#6b6b6b;">Transaction ID</td>
         <td style="padding:6px 0; text-align:right;">{{ .transaction_id }}</td>
     </tr>
+    {{ end }}
 </table>
 
 <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0; font-size:15px;">
@@ -35,6 +39,13 @@
     {{ else }}
     <tr>
         <td style="padding:8px 0; color:#6b6b6b;" colspan="3">No items</td>
+    </tr>
+    {{ end }}
+    {{ range .charges }}
+    <tr>
+        <td style="padding:8px 0; color:#6b6b6b;">{{ if eq .charge "subtotal" }}Subtotal{{ else if eq .charge "tax" }}Tax{{ else if eq .charge "service_fee" }}Service fee{{ else if eq .charge "delivery_fee" }}Delivery fee{{ else if eq .charge "driver_tip" }}Driver tip{{ else if eq .charge "loyalty_discount" }}Loyalty discount{{ else if eq .charge "other" }}Other charges{{ else if eq .charge "tip" }}Tip{{ end }}</td>
+        <td style="padding:8px 0;"></td>
+        <td style="padding:8px 0; text-align:right;">{{ .amount }}</td>
     </tr>
     {{ end }}
     <tr>

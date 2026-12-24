@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -618,14 +619,17 @@ func TestPromotionLinesToBillItemsPreservesBundleOccurrence(t *testing.T) {
 	require.Equal(t, 15.0, subtotal)
 }
 
-func TestPreserveBundleOccurrencesRestoresMetadataOmittedByClient(t *testing.T) {
+func TestFillSnapshotOnlyFieldsRestoresMetadataOmittedByClient(t *testing.T) {
 	existing := []database.BillItem{
 		{ID: "parent", BundleOccurrenceID: "occurrence-a"},
 		{ID: "child", BundleOccurrenceID: "occurrence-a"},
+		{ID: "merged", DiscountGroup: "bill:7"},
 	}
-	incoming := []database.BillItem{{ID: "parent"}, {ID: "child"}, {ID: "new-item"}}
+	got := []database.BillItem{{ID: "parent"}, {ID: "child"}, {ID: "new-item"}, {ID: "merged"}}
 
-	got := preserveBundleOccurrences(incoming, existing)
+	database.FillSnapshotOnlyFields(got, existing)
+	require.Equal(t, "bill:7", got[3].DiscountGroup)
+	require.Empty(t, got[2].DiscountGroup)
 	require.Equal(t, "occurrence-a", got[0].BundleOccurrenceID)
 	require.Equal(t, "occurrence-a", got[1].BundleOccurrenceID)
 	require.Empty(t, got[2].BundleOccurrenceID)
@@ -1241,6 +1245,45 @@ func TestUpdateBusiness_NameOnlySaveDoesNotUnpublishBusinessPage(t *testing.T) {
 	assert.Equal(t, "Renamed Without Page Fields", row.Name)
 }
 
+// The bodies are the ones the Business Page editor sends (api/business.ts):
+// saved rows with their id, new rows without one.
+func TestUpdateBusinessGalleryImages_NewAndExistingRows(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessGalleryImage{}))
+	business := createBusinessHandlerTestBusiness(t, "0xOwnerGallery", "biz-gallery")
+
+	put := func(body string) []database.BusinessGalleryImage {
+		t.Helper()
+		c, w := makeTestContext("PUT", "/businesses/"+business.BusinessId+"/gallery-images",
+			gin.Params{{Key: "id", Value: business.BusinessId}})
+		c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("address", "0xOwnerGallery")
+		UpdateBusinessGalleryImages(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var rows []database.BusinessGalleryImage
+		require.NoError(t, database.GetDB().Order("display_order").Find(&rows).Error)
+		return rows
+	}
+
+	const first = `"image_url":"https://cdn.example.com/a.jpg","display_order":0,"is_active":true`
+	rows := put(`[{` + first + `,"caption":""}]`)
+	require.Len(t, rows, 1)
+	id := rows[0].ID
+
+	// Editing the caption before a reload: still no id, same row.
+	rows = put(`[{` + first + `,"caption":"Terrace"}]`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, id, rows[0].ID)
+
+	rows = put(fmt.Sprintf(`[{"id":%d,%s,"caption":"Terrace"},`+
+		`{"image_url":"https://cdn.example.com/b.jpg","caption":"","display_order":1,"is_active":true}]`, id, first))
+	require.Len(t, rows, 2)
+	assert.Equal(t, id, rows[0].ID)
+	assert.Equal(t, "Terrace", rows[0].Caption)
+}
+
 func putBusinessUpdate(t *testing.T, business *database.Business, owner string, payload any) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(payload)
@@ -1293,6 +1336,32 @@ func TestUpdateBusiness_RejectsMetadataServiceBannerImages(t *testing.T) {
 	var row database.Business
 	require.NoError(t, database.GetDB().First(&row, business.ID).Error)
 	assert.Equal(t, original, row.BannerImages)
+}
+
+// The page editor sends the stored banners and logo with every save. One that
+// still points at a former domain must not block an unrelated edit, and must
+// not open the field to other outside URLs.
+func TestUpdateBusiness_KeepsStoredImagesFromAFormerDomain(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	const owner = "0xOwnerFormerDomain"
+	business := createBusinessHandlerTestBusiness(t, owner, "biz-former-domain")
+	const logo = "https://old.example.test/media/businesses/1/logo.png"
+	const banner = "https://old.example.test/media/businesses/1/banner.png"
+	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
+		Updates(map[string]any{"logo": logo, "banner_images": `["` + banner + `"]`}).Error)
+
+	w := putBusinessUpdate(t, business, owner, map[string]string{
+		"phone":         "+1 555 0100",
+		"logo":          logo,
+		"banner_images": `["` + banner + `","/media/businesses/1/new.png"]`,
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = putBusinessUpdate(t, business, owner, map[string]string{
+		"banner_images": `["` + banner + `","https://old.example.test/media/businesses/1/other.png"]`,
+	})
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 }
 
 func TestUpdateBusiness_PersistsOwnMediaLogoAndBanners(t *testing.T) {

@@ -233,7 +233,7 @@ describe("LoyaltyTab invalid loaded ladder", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/This tier ladder needs repair/i),
+        screen.getByText(/Every tier needs its own name/i),
       ).toBeInTheDocument(),
     );
 
@@ -248,8 +248,20 @@ describe("LoyaltyTab invalid loaded ladder", () => {
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(mockPreviewLoyalty).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /This tier ladder needs repair/i,
+      /Every tier needs its own name/i,
     );
+  });
+
+  it("does not save a ladder whose thresholds are out of order", async () => {
+    render(<LoyaltyTab businessId={1} />);
+    const silver = await screen.findByTestId("tier-threshold-1");
+    fireEvent.change(silver, { target: { value: "0" } });
+    fireEvent.blur(silver);
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => expect(mockShowError).toHaveBeenCalled());
+    expect(mockPutLoyalty).not.toHaveBeenCalled();
+    expect(silver).toHaveValue("0");
   });
 });
 
@@ -329,7 +341,7 @@ describe("LoyaltyTab stale business responses", () => {
     expect(screen.getByDisplayValue("Current Silver")).toBeInTheDocument();
     expect(screen.queryByDisplayValue("Old Silver")).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/This tier ladder needs repair/i),
+      screen.queryByText(/Every tier needs its own name/i),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /save/i }));

@@ -12,6 +12,7 @@ const labels = {
   overrideRequired: "Required",
   reservationConflict: "Conflict",
   capacityConflict: "Capacity",
+  notReservable: "Not reservable",
   unassignedSpace: "Unassigned",
 };
 
@@ -92,6 +93,19 @@ describe("ReservationTablePicker", () => {
     expect(
       screen.getByRole("button", { name: /Table 2/i }),
     ).not.toBeDisabled();
+  });
+
+  it("marks a table the venue keeps out of reservations but lets staff pick it", () => {
+    render(
+      <ReservationTablePicker
+        options={[option({ id: 5, name: "Bar", conflict_reason: "not_reservable" })]}
+        overrideAcknowledged={false}
+        labels={labels}
+        onSelect={jest.fn()}
+        onOverrideChange={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Bar.*Not reservable/ })).toBeEnabled();
   });
 
   // tests/release/operator-accessibility.spec.ts finds the tables by this name.

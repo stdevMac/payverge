@@ -458,6 +458,8 @@ func TestCreateTimeOff(t *testing.T) {
 	require.Nil(t, req.DecidedByStaffID)
 
 	// end must be after start.
+	_, err = d.CreateTimeOff(1, staffID, starts, ends, "family")
+	require.ErrorIs(t, err, ErrTimeOffDuplicate, "the same request twice is one request")
 	_, err = d.CreateTimeOff(1, staffID, ends, starts, "bad")
 	require.ErrorIs(t, err, ErrTimeOffInvalidRange)
 	_, err = d.CreateTimeOff(1, staffID, starts, starts, "equal")

@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -10,7 +11,8 @@ import (
 )
 
 // CachingFactory memoizes the underlying ProviderFactory.Build result per
-// (settingsID, credentials fingerprint) so a single WSAAClient/token (held inside
+// settings id, for as long as the credentials, environment and issuer it was
+// built from stay the same, so a single WSAAClient/token (held inside
 // the constructed Provider) is reused across many fiscal jobs for the same
 // business.
 //
@@ -34,8 +36,25 @@ type CachingFactory struct {
 }
 
 type cachedEntry struct {
-	fingerprint string
-	provider    fiscal.Provider
+	builtFrom providerSource
+	provider  fiscal.Provider
+}
+
+// providerSource is every setting a built Provider keeps. Point of sale is not
+// one of them: it is read for each invoice, and rebuilding for it would ask for a
+// new login ticket while the old one is still valid.
+type providerSource struct {
+	fingerprint, environment, taxID, country, provider string
+}
+
+func sourceOf(settings *database.BusinessFiscalSettings) providerSource {
+	return providerSource{
+		fingerprint: settings.CredentialsFingerprint,
+		environment: fiscal.NormalizeEnvironment(settings.Environment),
+		taxID:       fiscal.NormalizeTaxID(settings.TaxID),
+		country:     strings.ToUpper(strings.TrimSpace(settings.Country)),
+		provider:    strings.ToLower(strings.TrimSpace(settings.Provider)),
+	}
 }
 
 // compile-time assertion: *CachingFactory must satisfy fiscal.ProviderFactory.
@@ -49,8 +68,8 @@ func NewCachingFactory(inner fiscal.ProviderFactory) *CachingFactory {
 	return &CachingFactory{inner: inner, cache: make(map[uint]cachedEntry)}
 }
 
-// Build returns a cached Provider when settings.ID and
-// settings.CredentialsFingerprint match a prior call; otherwise it delegates to
+// Build returns a cached Provider when settings.ID and everything the Provider
+// was built from match a prior call; otherwise it delegates to
 // the wrapped inner factory and memoizes the result for future calls.
 func (f *CachingFactory) Build(ctx context.Context, settings *database.BusinessFiscalSettings) (fiscal.Provider, error) {
 	if settings == nil {
@@ -58,14 +77,15 @@ func (f *CachingFactory) Build(ctx context.Context, settings *database.BusinessF
 	}
 
 	key := settings.ID
-	fp := settings.CredentialsFingerprint
+	source := sourceOf(settings)
+	fp := source.fingerprint
 
 	// Fast path: return the cached Provider without a write-lock when the
-	// (settingsID, fingerprint) pair is already memoized. Empty fingerprint
+	// (settingsID, source) pair is already memoized. Empty fingerprint
 	// skips the cache entirely — see NewCachingFactory doc.
 	if fp != "" {
 		f.mu.RLock()
-		if ent, ok := f.cache[key]; ok && ent.fingerprint == fp {
+		if ent, ok := f.cache[key]; ok && ent.builtFrom == source {
 			p := ent.provider
 			f.mu.RUnlock()
 			return p, nil
@@ -87,7 +107,7 @@ func (f *CachingFactory) Build(ctx context.Context, settings *database.BusinessF
 	// never go stale on those rows.
 	if fp != "" {
 		f.mu.Lock()
-		f.cache[key] = cachedEntry{fingerprint: fp, provider: provider}
+		f.cache[key] = cachedEntry{builtFrom: source, provider: provider}
 		f.mu.Unlock()
 	}
 	return provider, nil

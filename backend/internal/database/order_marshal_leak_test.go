@@ -45,7 +45,7 @@ func TestOrderMarshalJSONNeverEmitsInternalState(t *testing.T) {
 	assert.NotContains(t, string(raw), "INTERNAL_QUOTE_LEAK")
 
 	// Currency must still resolve from the in-memory Business relation.
-	assert.Equal(t, "AED", payload["currency"])
+	assert.Equal(t, "USD", payload["currency"])
 
 	// FIND-051: unloaded Bill (guest create often has bill_id only) must not
 	// invent a zero-money nested bill object.

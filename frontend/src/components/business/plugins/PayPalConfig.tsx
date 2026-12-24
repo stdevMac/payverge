@@ -5,7 +5,6 @@ import {
   Chip,
   Input,
   Link,
-  Select,
   SelectItem,
   Accordion,
   AccordionItem,
@@ -21,6 +20,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
 import {
   buildPayPalInitialConfig,
@@ -88,7 +88,6 @@ export default function PayPalConfig({
   onCancel,
 }: PayPalConfigProps) {
   const { locale } = useSimpleLocale();
-  const initialEnvironment = normalizePayPalEnvironment(config.environment);
 
   // Translation helper
   const t = useCallback(
@@ -111,11 +110,16 @@ export default function PayPalConfig({
 
   const [isConnected, setIsConnected] = useState(false);
   const [isSetupGuideOpen, setIsSetupGuideOpen] = useState(false);
-  const [environment, setEnvironment] = useState<"sandbox" | "live">("sandbox");
-  const [formData, setFormData] = useState(() => ({
-    ...buildPayPalInitialConfig(config),
-    environment: initialEnvironment,
-  }));
+  const [formData, setFormData] = useState(() => {
+    const initial = buildPayPalInitialConfig(config);
+    return {
+      ...initial,
+      environment: normalizePayPalEnvironment(initial.environment),
+    };
+  });
+  const [environment, setEnvironment] = useState<"sandbox" | "live">(
+    formData.environment,
+  );
 
   const isClientIdValid = (clientId: string) =>
     Boolean(clientId) && clientId.length > 20 && clientId.length < 200;
@@ -333,10 +337,10 @@ export default function PayPalConfig({
           {t("apiConfiguration")}
         </h4>
         <div className="space-y-4">
-          <Select
+          <LabelledSelect
             label={t("environment")}
-            aria-label={t("environment")}
-            selectedKeys={[formData.environment || "sandbox"]}
+            description={t("environmentDescription")}
+            selectedKeys={[formData.environment]}
             onSelectionChange={(keys) => {
               const next = Array.from(keys)[0] as string | undefined;
               if (!next) return;
@@ -354,7 +358,7 @@ export default function PayPalConfig({
                 {opt.label}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
 
           <div className="border-t border-warm-200/80" />
 

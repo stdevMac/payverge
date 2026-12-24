@@ -1,6 +1,6 @@
 "use client";
 
-import React, { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Drawer,
@@ -37,8 +37,9 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { asDollars, formatDollars } from "@/types/money";
-import { normalizeMoneyInput } from "@/types/alternativePayments";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { operatorTenderLabel } from "@/lib/operatorBillNumber";
@@ -54,6 +55,7 @@ import {
   tableRoot,
 } from "./shared/tableStyles";
 import { shouldOfferVarianceAdjustment } from "./cashRegisterCloseActions";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   suggestedOpeningFloatFromClosedSession,
   suggestedOpeningFloatFromDeclaredBank,
@@ -88,24 +90,15 @@ type MovementType = "cash_in" | "cash_out";
 // honors offset). 20 per page.
 const SESSION_PAGE_SIZE = 20;
 
-// Money inputs accept a comma OR dot decimal separator (es-AR operators type
-// "10,50") and reject >2 decimals. normalizeMoneyInput enforces >0, so the
-// zero-allowing variant handles "0"/"0,00" explicitly (opening float and
-// drawer count may legitimately be zero).
-function parseMoneyInput(value: string) {
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  const normalized = normalizeMoneyInput(trimmed);
-  if (normalized === null) {
-    // normalizeMoneyInput rejects 0; a literal zero drawer count is valid.
-    return /^0([.,]0{1,2})?$/.test(trimmed) ? asDollars(0) : null;
-  }
-  return asDollars(Number(normalized));
+// Opening float and drawer count may be zero; a cash movement may not.
+function parseMoneyInput(value: string, currency: string) {
+  const amount = tryParseLocaleDecimal(value, { currency });
+  return amount !== null && amount >= 0 ? asDollars(amount) : null;
 }
 
-function parsePositiveMoneyInput(value: string) {
-  const normalized = normalizeMoneyInput(value);
-  return normalized === null ? null : asDollars(Number(normalized));
+function parsePositiveMoneyInput(value: string, currency: string) {
+  const amount = parseMoneyInput(value, currency);
+  return amount !== null && amount > 0 ? amount : null;
 }
 
 function formatDateTime(
@@ -142,7 +135,7 @@ const cashRegisterMetricLabelClass =
 const cashRegisterDangerOutlineButtonClass =
   "inline-flex h-10 items-center justify-center gap-2 rounded-full border border-rose-200 bg-white px-4 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50";
 const cashRegisterSuccessButtonClass =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-emerald-600 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:cursor-not-allowed disabled:opacity-50";
 const cashRegisterCashOutButtonClass =
   "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-rose-600 px-4 text-sm font-medium text-white transition-colors hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -340,7 +333,7 @@ export default function CashRegisterDashboard({
     getBusiness(Number(businessId))
       .then((biz) => {
         if (!cancelled) {
-          if (biz?.default_currency) setFetchedCurrency(biz.default_currency);
+          setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
           setFetchedTimezone(biz?.timezone ?? null);
         }
       })
@@ -570,7 +563,11 @@ export default function CashRegisterDashboard({
 
   // The totals behind the variance preview may be old: read them again before
   // an irreversible close.
+  // The session being closed. After a lost answer the current one may be gone, but
+  // sending the same close again still returns its result.
+  const closingSessionRef = useRef<number | null>(null);
   const startClose = async () => {
+    closingSessionRef.current = currentQuery.data?.session?.id ?? null;
     setCloseModalOpen(true);
     const { data, isSuccess } = await currentQuery.refetch();
     if (isSuccess && data.session?.status !== "open") {
@@ -581,7 +578,7 @@ export default function CashRegisterDashboard({
 
   const openMutation = useMutation({
     mutationFn: () => {
-      const amount = parseMoneyInput(openingFloat);
+      const amount = parseMoneyInput(openingFloat, businessCurrency);
       if (amount === null) throw new Error("invalid_opening_float");
       return cashRegisterApi.openSession(businessId, {
         opening_float: amount,
@@ -597,33 +594,71 @@ export default function CashRegisterDashboard({
     onError: (error) => toastMutationError(error, "errors.openFailed"),
   });
 
+  // Movements sent and not confirmed. Pressing the same button again repeats the
+  // request with its key and session, so a lost answer never records the money
+  // twice, even if the register was closed and opened again in between.
+  const movementAttemptsRef = useRef(
+    new Map<string, { key: string; sessionId: number }>(),
+  );
+  // Whoever types in the form means a new movement, even an identical one.
+  useEffect(() => {
+    movementAttemptsRef.current.clear();
+  }, [businessId, movementAmount, movementReason, movementNote]);
   const movementMutation = useMutation({
     mutationFn: (movement_type: MovementType) => {
-      const amount = parsePositiveMoneyInput(movementAmount);
+      const amount = parsePositiveMoneyInput(movementAmount, businessCurrency);
       const session = currentQuery.data?.session;
       if (amount === null || !session) throw new Error("invalid_movement");
-      return cashRegisterApi.createMovement(businessId, session.id, {
+      const movement = {
         movement_type,
         amount,
         reason: movementReason.trim(),
         note: movementNote.trim(),
+      };
+      const attempt = movementAttemptsRef.current.get(movement_type) ?? {
+        key: randomUUID(),
+        sessionId: session.id,
+      };
+      movementAttemptsRef.current.set(movement_type, attempt);
+      return cashRegisterApi.createMovement(businessId, attempt.sessionId, {
+        ...movement,
+        idempotency_key: attempt.key,
       });
     },
     onSuccess: async () => {
+      movementAttemptsRef.current.clear();
       setMovementAmount("");
       setMovementReason("");
       setMovementNote("");
       await invalidateCaja(currentQuery.data?.session?.id);
     },
-    onError: (error) => toastMutationError(error, "errors.movementFailed"),
+    onError: (error, movementType) => {
+      // No answer, or only a gateway's: the movement may have been saved.
+      // Sending the same one again is safe; an edited one is a new movement.
+      const status = getApiErrorStatus(error);
+      const sent = !(error instanceof Error && invalidSentinels.has(error.message));
+      if (sent && (status === undefined || status === 502 || status === 504)) {
+        toast.error(t("errors.movementUnknown"), { duration: 10_000 });
+        void invalidateCaja(currentQuery.data?.session?.id);
+        return;
+      }
+      // 409: the register closed without this movement, or the key is taken.
+      if (status === 409) movementAttemptsRef.current.delete(movementType);
+      if (getApiErrorCode(error) === "IDEMPOTENCY_KEY_REUSED") {
+        toast.error(t("errors.movementFailed"));
+        void invalidateCaja(currentQuery.data?.session?.id);
+        return;
+      }
+      toastMutationError(error, "errors.movementFailed");
+    },
   });
 
   const closeMutation = useMutation({
     mutationFn: () => {
-      const amount = parseMoneyInput(countedCash);
-      const session = currentQuery.data?.session;
-      if (amount === null || !session) throw new Error("invalid_close");
-      return cashRegisterApi.closeSession(businessId, session.id, {
+      const amount = parseMoneyInput(countedCash, businessCurrency);
+      const closingId = closingSessionRef.current;
+      if (amount === null || closingId === null) throw new Error("invalid_close");
+      return cashRegisterApi.closeSession(businessId, closingId, {
         counted_cash: amount,
         closing_note: closingNote.trim(),
       });
@@ -671,14 +706,14 @@ export default function CashRegisterDashboard({
     unassignedQuery.data?.count ??
     currentQuery.data?.unassigned_cash_count ??
     0;
-  const validMovementAmount = parsePositiveMoneyInput(movementAmount) !== null;
+  const validMovementAmount = parsePositiveMoneyInput(movementAmount, businessCurrency) !== null;
   // Inline validity for the money fields — accepts comma decimals, rejects >2
   // decimals. Empty is "not yet invalid" (no error shown until they type).
   const movementAmountInvalid =
     movementAmount.trim() !== "" && !validMovementAmount;
-  const validOpeningFloat = parseMoneyInput(openingFloat) !== null;
+  const validOpeningFloat = parseMoneyInput(openingFloat, businessCurrency) !== null;
   const openingFloatInvalid = openingFloat.trim() !== "" && !validOpeningFloat;
-  const validCountedCash = parseMoneyInput(countedCash) !== null;
+  const validCountedCash = parseMoneyInput(countedCash, businessCurrency) !== null;
   const countedCashInvalid = countedCash.trim() !== "" && !validCountedCash;
   // L2-30: preview expected vs counted vs variance before confirm. Open
   // sessions intentionally omit expected_cash on the wire (blind-close); derive
@@ -694,7 +729,7 @@ export default function CashRegisterDashboard({
   }, [session]);
   // Hidden until the refetch of startClose has delivered current totals.
   const closeTotalsReady = currentSucceeded && !currentQuery.isFetching;
-  const countedCashPreview = parseMoneyInput(countedCash);
+  const countedCashPreview = parseMoneyInput(countedCash, businessCurrency);
   const variancePreview =
     expectedCashPreview !== null && countedCashPreview !== null
       ? countedCashPreview - expectedCashPreview
@@ -1655,7 +1690,7 @@ export default function CashRegisterDashboard({
                     </thead>
                     <tbody className={tableBody}>
                       {(unassignedListQuery.data?.items ?? []).map((item) => (
-                        <tr key={item.id}>
+                        <tr key={`${item.kind}-${item.id}`}>
                           <td className={`${tableBodyCell} text-ink-950`}>
                             {/* R2-10: bill_number (with #) -> participant name
                                 -> #bill_id. operatorBillDisplayNumber alone
@@ -1667,6 +1702,11 @@ export default function CashRegisterDashboard({
                               bill_number: item.bill_number,
                               participant_name: item.participant_name,
                             })}
+                            {item.kind === "refund" ? (
+                              <span className="block text-xs text-ink-500">
+                                {t("movementTypes.cash_refund")}
+                              </span>
+                            ) : null}
                           </td>
                           <td
                             className={`${tableBodyCell} font-medium text-ink-950`}
@@ -1741,12 +1781,16 @@ export default function CashRegisterDashboard({
       {/* Fix 15: the close-session dialog is now a NextUI Modal (focus trap,
           Esc/backdrop close, aria-modal) instead of the hand-rolled fixed div. */}
       <Modal
+        scrollBehavior="inside"
         isOpen={closeModalOpen}
         onClose={() => setCloseModalOpen(false)}
         size="md"
       >
         <ModalContent>
-          <form onSubmit={submitClose}>
+          <form
+            onSubmit={submitClose}
+            className="flex min-h-0 flex-1 flex-col"
+          >
             <ModalHeader className={sectionHeadingClass}>
               {t("closeSession")}
             </ModalHeader>

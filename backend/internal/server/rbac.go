@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -975,6 +976,44 @@ func IsValidStaffRole(role database.StaffRole) bool {
 // grant requests against the actor's own perm set.
 func RolePermissions(role database.StaffRole) []Permission {
 	return StaffRolePermissions[role]
+}
+
+// permissionsWithoutRole are the permissions that no role has by default, so
+// staff only hold them when they are granted.
+var permissionsWithoutRole = []Permission{
+	PermBusinessDelete, PermBillsRefund, PermFinancialWithdraw, PermFinancialBlockchain, PermPayrollWrite,
+	PermDirectorRead, PermDirectorWrite, PermFiscalCredentials, PermFiscalCredit,
+	PermRefundsCryptoRequest, PermRefundsCryptoApprove,
+}
+
+// IsKnownPermission reports whether permission, or a wildcard such as "menu:*",
+// covers at least one that exists. A mistyped one is refused instead of being
+// saved without effect.
+func IsKnownPermission(permission string) bool {
+	known := func(p Permission) bool { return denyMatches([]string{permission}, string(p)) }
+	if slices.ContainsFunc(permissionsWithoutRole, known) {
+		return true
+	}
+	for _, permissions := range StaffRolePermissions {
+		if slices.ContainsFunc(permissions, known) {
+			return true
+		}
+	}
+	return false
+}
+
+// ActorHoldsPermission reports whether the caller effectively holds permission:
+// role defaults plus grants, minus explicit denies. Callers with no staff_role
+// (owners) always do. Handlers that hand a permission to someone else must check
+// it, because the owner may have denied the actor one of their role defaults.
+func ActorHoldsPermission(c *gin.Context, permission string) bool {
+	if _, isStaff := c.Get("staff_role"); !isStaff {
+		return true
+	}
+	if rbacMiddleware == nil {
+		return false
+	}
+	return rbacMiddleware.checkStaffPermissions(c, []string{permission})
 }
 
 // Global RBAC middleware instance

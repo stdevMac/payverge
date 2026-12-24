@@ -27,6 +27,8 @@ export interface GoogleReviewsResponse {
   google_business_url: string;
   google_review_link: string;
   message?: string;
+  /** Set when Google could not be asked; the empty list then means nothing. */
+  error_code?: "places_not_configured" | "upstream_unavailable";
 }
 
 export interface GoogleDetailsResponse {

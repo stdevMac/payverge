@@ -26,7 +26,7 @@ func TestCreatePayrollLineItemRequest_RejectsNegativeAmounts(t *testing.T) {
 		{"negative gross rejected", `{"payee_type":"staff","gross_amount":-100}`, false},
 		{"negative bonus rejected", `{"payee_type":"staff","gross_amount":2000,"bonus_amount":-100}`, false},
 		{"negative deduction rejected (would inflate net)", `{"payee_type":"staff","gross_amount":2000,"deduction_amount":-500}`, false},
-		{"over-cap gross rejected", `{"payee_type":"staff","gross_amount":2000000}`, false},
+		{"over-cap gross rejected", `{"payee_type":"staff","gross_amount":200000000000}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -19,6 +19,9 @@ import { Coins, PackagePlus, Save } from "lucide-react";
 import { InventoryItem, inventoryApi } from "@/api/inventory";
 import {
   INVENTORY_FRACTION_DIGITS,
+  ambiguousCostChoices,
+  inventoryCostText,
+  parseInventoryCost,
   parseInventoryDecimal,
 } from "./inventoryDecimal";
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
@@ -64,7 +67,7 @@ function formStateFrom(
     unit: initial.unit || unitDefault,
     currentQuantity: String(initial.current_quantity ?? 0),
     reorderThreshold: String(initial.reorder_threshold ?? 0),
-    costPerUnit: String(initial.cost_per_unit ?? 0),
+    costPerUnit: inventoryCostText(initial.cost_per_unit ?? 0),
   };
 }
 
@@ -82,7 +85,7 @@ function parseOptionalNumber(value: string): number | undefined {
 }
 
 interface InventoryItemModalTranslator {
-  (key: string): string;
+  (key: string, params?: Record<string, string>): string;
 }
 
 export interface InventoryItemModalProps {
@@ -101,6 +104,8 @@ export interface InventoryItemModalProps {
   onSaved: (result: { item: InventoryItem; mode: "create" | "edit" }) => void | Promise<void>;
   /** Changing the quantity of an existing item needs inventory:adjust. */
   canAdjust?: boolean;
+  /** Currency of the unit cost. */
+  currency?: string;
   /** Surfaces non-validation errors up to the parent's error banner. */
   onError?: (message: string) => void;
   /** Local i18n scoped to `businessDashboard.inventoryManager.*`. */
@@ -128,6 +133,7 @@ export default function InventoryItemModal({
   onSaved,
   onError,
   canAdjust = true,
+  currency = "",
   t,
 }: InventoryItemModalProps) {
   // L5-37: localized unit default/placeholder (not English "unit" literal).
@@ -164,6 +170,16 @@ export default function InventoryItemModal({
     onClose();
   }, [onClose]);
 
+  const costError = useCallback(() => {
+    if (!form.costPerUnit.trim()) return undefined;
+    const cost = parseInventoryCost(form.costPerUnit, currency);
+    if (cost !== null && cost >= 0) return undefined;
+    const choices = ambiguousCostChoices(form.costPerUnit, currency);
+    return choices
+      ? t("errors.ambiguousCostPerUnit", choices)
+      : t("errors.invalidCostPerUnit");
+  }, [form.costPerUnit, currency, t]);
+
   const handleSubmit = useCallback(async () => {
     if (saving) return; // double-submit guard; the audit flagged this pattern.
 
@@ -171,12 +187,13 @@ export default function InventoryItemModal({
 
     const currentQuantity = parseOptionalNumber(form.currentQuantity);
     const reorderThreshold = parseOptionalNumber(form.reorderThreshold);
-    const costPerUnit = parseOptionalNumber(form.costPerUnit);
+    const costPerUnit = form.costPerUnit.trim()
+      ? parseInventoryCost(form.costPerUnit, currency) ?? Number.NaN
+      : undefined;
 
     if (
       (currentQuantity !== undefined && !Number.isFinite(currentQuantity)) ||
-      (reorderThreshold !== undefined && !Number.isFinite(reorderThreshold)) ||
-      (costPerUnit !== undefined && !Number.isFinite(costPerUnit))
+      (reorderThreshold !== undefined && !Number.isFinite(reorderThreshold))
     ) {
       setFieldError(t("errors.invalidNumber"));
       return;
@@ -193,8 +210,9 @@ export default function InventoryItemModal({
       setFieldError(t("errors.invalidReorderThreshold"));
       return;
     }
-    if (costPerUnit !== undefined && costPerUnit < 0) {
-      setFieldError(t("errors.invalidCostPerUnit"));
+    const costProblem = costError();
+    if (costProblem) {
+      setFieldError(costProblem);
       return;
     }
 
@@ -256,6 +274,8 @@ export default function InventoryItemModal({
     onError,
     t,
     includeQuantity,
+    currency,
+    costError,
   ]);
 
   return (
@@ -411,22 +431,9 @@ export default function InventoryItemModal({
                   }
                   min={0}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
-                  isInvalid={
-                    form.costPerUnit.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.costPerUnit);
-                      return n === null || n < 0;
-                    })()
-                  }
-                  errorMessage={
-                    form.costPerUnit.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.costPerUnit);
-                      return n === null || n < 0;
-                    })()
-                      ? t("errors.invalidCostPerUnit")
-                      : undefined
-                  }
+                  currency={currency}
+                  isInvalid={costError() !== undefined}
+                  errorMessage={costError()}
                   startContent={
                     <Coins className="h-4 w-4 text-ink-400" aria-hidden="true" />
                   }

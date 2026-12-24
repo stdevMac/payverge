@@ -2,7 +2,8 @@
 # Payverge backup job. Runs inside the postgres:18-alpine image as the
 # `backup` service of deploy/docker-compose.yml (profile: backup).
 #
-#   backup.sh daemon   take a set now if none exists, then one every day at
+#   backup.sh daemon   take a set now if none exists or if BACKUP_TIME passed
+#                      while this was not running, then one every day at
 #                      BACKUP_TIME (HH:MM, container time zone; TZ, default UTC)
 #   backup.sh once     take one set now, then prune
 #   backup.sh health   exit 0 when the last run succeeded less than
@@ -274,13 +275,24 @@ wait_for_schema() {
 	while :; do
 		! has_schema || return 0
 		if [ "$waited" -ge "$limit" ]; then
-			log "the database still has no schema after ${limit}s; taking the first set anyway"
+			log "the database still has no schema after ${limit}s; taking a set anyway"
 			return 0
 		fi
-		[ "$waited" -gt 0 ] || log "waiting for the backend to create the database schema before the first set"
+		[ "$waited" -gt 0 ] || log "waiting for the backend to create the database schema before taking a set"
 		sleep 10
 		waited=$((waited + 10))
 	done
+}
+
+# missed_run: BACKUP_TIME has passed since the last recorded run, so the server
+# was off when that one was due. A failed run counts too: a container that
+# keeps restarting must not take a set every time.
+missed_run() {
+	at=""
+	[ ! -f "$STATUS_FILE" ] || read -r _ at <"$STATUS_FILE" || true
+	is_uint "${at:-}" || return 0
+	last_due=$(($(date -u +%s) + $(seconds_until "$BACKUP_TIME") - 86400))
+	[ "$at" -lt "$last_due" ]
 }
 
 # write_status STATE: replace the status file in one rename.
@@ -369,6 +381,11 @@ daemon)
 	if ! dir_has_entries "$BACKUP_ROOT/daily"; then
 		wait_for_schema
 		log "no backup yet; taking the first one now"
+		run_once_isolated
+	elif missed_run; then
+		# After a reboot Postgres may still be starting.
+		wait_for_schema
+		log "no backup since the last $BACKUP_TIME; taking one now"
 		run_once_isolated
 	fi
 	while :; do

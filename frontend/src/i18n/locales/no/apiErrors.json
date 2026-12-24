@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Denne endringen er i konflikt med gjeldende tilstand. Oppdater og prøv igjen.",
+  "NETWORK_ERROR": "Vi fikk ikke kontakt med serveren. Sjekk tilkoblingen og prøv igjen.",
   "SERVER_ERROR": "Noe gikk galt hos oss. Prøv igjen.",
   "GENERIC_ERROR": "Noe gikk galt. Prøv igjen.",
   "INVITE_EXPIRED": "Denne invitasjonen er utløpt. Be om en ny invitasjon.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Dette besøket er ikke registrert ennå. Sjekk igjen om et øyeblikk.",
   "request_id_required": "Denne forespørselen mangler en påkrevd identifikator. Prøv igjen.",
   "loyalty_discount_already_applied": "Det er allerede en lojalitetsrabatt på denne regningen. Angre den før du løser inn igjen.",
+  "loyalty_bill_being_paid": "Denne regningen betales akkurat nå, så poeng kan ikke brukes ennå. Prøv igjen om noen minutter.",
   "loyalty_undo_not_owner": "Bare gjesten som la til denne lojalitetsrabatten kan angre den.",
   "loyalty_not_enabled": "Lojalitetsbelønninger er ikke tilgjengelige hos denne virksomheten.",
   "loyalty_rate_not_configured": "Innløsning av lojalitetspoeng er ikke satt opp hos denne virksomheten ennå.",
   "loyalty_points_too_small": "Det er ikke nok poeng til å gi rabatt.",
-  "no_loyalty_discount": "Det er ingen lojalitetsrabatt å angre på denne regningen."
+  "no_loyalty_discount": "Det er ingen lojalitetsrabatt å angre på denne regningen.",
+  "cash_session_required": "Åpne kassen før du tar imot kontanter, og prøv igjen.",
+  "payment_request_expired": "Denne betalingsforespørselen er utløpt og kan ikke bekreftes.",
+  "image_dimensions_too_large": "Bildet har for mange piksler. Bruk et på høyst {max_side} piksler per side og {max_megapixels} megapiksler.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rollen har tillatelser du ikke har. Be eieren om å gjøre dette."
 }

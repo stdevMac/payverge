@@ -88,6 +88,29 @@ func seedPromoFixture(
 	return business, table, offer
 }
 
+// A database failure says nothing about the code: it must not answer 404, which
+// the guest reads as "invalid or expired code".
+func TestValidatePromo_DatabaseErrorIsNotAnInvalidCode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, model := range map[string]any{
+		"tables":     &database.Table{},
+		"businesses": &database.Business{},
+		"offers":     &database.Offer{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gormDB := setupPromoHandlerTestDB(t)
+			tableCode := "tbl-db-error-" + name
+			seedPromoFixture(t, tableCode, ptr("SAVE15"), true, nil, nil)
+			require.NoError(t, gormDB.Migrator().DropTable(model))
+
+			w := postPromo(t, newPromoRouter(), tableCode, "SAVE15")
+
+			assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+			assert.NotContains(t, w.Body.String(), "no such table")
+		})
+	}
+}
+
 // TestValidatePromo_ValidCodeReturns200 verifies that a matching, active promo
 // code returns 200 with the offer details.
 func TestValidatePromo_ValidCodeReturns200(t *testing.T) {

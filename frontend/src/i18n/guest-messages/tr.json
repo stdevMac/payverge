@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} öğesini kaldır"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nLütfen {names} öğesini menüden ekleyin.",
     "addedChat": "\n\n✅ {qty} x {name} sepetinize eklendi.",
     "addedToast": "{qty} x {name} sepete eklendi!",
     "addItemAria": "{name} siparişinize ekleyin",
@@ -180,7 +181,6 @@
     "orderSummary": "Sipariş Özeti",
     "orderTime": "{time} tarihinde sipariş verildi",
     "paid": "Ödendi",
-    "paidAtCashier": "Kasada ödendi",
     "payExactAmount": "Tam tutarı öde",
     "payNow": "Şimdi Öde",
     "payWithCashier": "Kasada Öde (Nakit/Kart)",
@@ -245,7 +245,7 @@
     "unknownItem": "Bilinmeyen ürün",
     "waitingApproval": "Onay Bekliyor",
     "activeOrders": "Aktif Siparişler",
-    "activeOrdersNote": "Bu siparişler hazırlanıyor. Hazır olduklarında hesabınızda göreceksiniz.",
+    "activeOrdersNote": "Bu siparişler işleniyor. Sipariş, restoran kabul eder etmez hesabınıza eklenir.",
     "splitLiveTitle": "Payını böl ve öde",
     "splitLiveDescription": "Karşılamak istediğin tutarı ayır, ardından tercih ettiğin yöntemle öde.",
     "splitChooseMethod": "Nasıl bölüneceğini seç",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Payınız (vergiler dahil)",
     "splitSelectedItemsTotal": "Seçilen ürünler",
     "splitAmountOverRemaining": "Kalan bakiyeden fazla — payınız kalan tutarla sınırlanır.",
+    "amountUnclear": "Tutarı binlik ayırıcı kullanmadan yazın, örneğin 1500 veya 1500,50.",
     "splitAmountNonPositive": "Rezerve etmek için pozitif bir tutar girin.",
     "splitPeopleOutOfRange": "{min} ile {max} arasında kişi girin.",
     "splitSharesOutOfRange": "{min} ile {max} arasında pay karşılayabilirsiniz.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Minimum teslimat tutarını karşılamak için {amount} daha ekleyin.",
       "belowMinimum": "Sipariş ara toplamı ({subtotal}) minimum teslimat tutarının ({minimum}) altında.",
       "feeChanged": "Siparişiniz değişti; lütfen güncellenmiş teslimat ücretini ({fee}) inceleyin ve onaylamak için Siparişi Ver düğmesine yeniden tıklayın.",
+      "totalChanged": "Toplam artık {total}. Kontrol edin ve Siparişi ver düğmesine yeniden tıklayın.",
       "feeLabel": "Ücret",
       "updated": "güncellendi",
       "nameRequired": "Lütfen adınızı girin.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Rezervasyon onaylandı.",
         "pleaseNote": "Lütfen Dikkat:",
         "confirmationRequired": "Rezervasyonunuz restoran tarafından onaylanacaktır",
-        "arriveTime": "Lütfen rezervasyon saatinizden itibaren 15 dakika içinde gelin",
+        "arriveTime": "Lütfen rezervasyon saatinizden itibaren {minutes} dakika içinde gelin",
         "cancellationPolicy": "İptaller en az {hours} saat önceden yapılmalıdır",
         "modal": {
           "title": "Rezervasyon Talep Edildi!",
@@ -647,7 +649,7 @@
           "time": "Saat",
           "party": "Kişi Sayısı",
           "important": "Önemli:",
-          "importantDesc": "Lütfen rezervasyon saatinizden itibaren 15 dakika içinde gelin. Masanız rezervasyon saatinizden sonra 15 dakika boyunca tutulacaktır.",
+          "importantDesc": "Lütfen rezervasyon saatinizden itibaren {minutes} dakika içinde gelin. Masanız rezervasyon saatinizden sonra {minutes} dakika boyunca tutulacaktır.",
           "importantWaitlistDesc": "Bu bekleme listesi talebi onaylanmadan restorana gelmeyin. Masa açılırsa restoran sizinle iletişime geçer.",
           "viewInfo": "Restoran Bilgilerini Görüntüle",
           "checkMenu": "Menüyü İncele"
@@ -787,6 +789,9 @@
       "readMore": "Devamını Oku",
       "viewOriginal": "Orijinali Görüntüle",
       "viewOnGoogle": "Google'da Görüntüle",
+      "previousReview": "Önceki yorum",
+      "nextReview": "Sonraki yorum",
+      "goToReview": "{n}. yoruma git",
       "viewAllReviews": "Tüm Yorumları Görüntüle"
     },
     "reviewsBadge": "Görüşler",
@@ -800,6 +805,7 @@
     "whenOpen": "Açık olduğumuz saatler",
     "whyChooseUs": "Neden Bizi Seçmelisiniz",
     "announcement": {
+      "closed": "Kapalı",
       "specialHours": "Özel çalışma saatleri",
       "dismiss": "Duyuruyu kapat"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Bu teslimatı bulamadık. Lütfen bağlantınızı kontrol edin.",
     "cancelledReasonPaymentExpired": "Sipariş ödenmeden önce ödeme süresi doldu.",
     "cancelledReasonFromRestaurant": "Restoranın belirttiği neden: {reason}",
+    "cancelledPaid": "{amount} ödediniz. Restoran bu tutarla ilgili sizinle iletişime geçecek.",
     "courierPickedUpAnnouncement": "Kurye siparişinizi aldı",
     "couriersNamed": "İş ortakları: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Süt Ürünü İçermez",
       "nut-free": "Kuruyemişsiz",
       "mild": "Hafif",
+      "spicy": "Acılı",
       "low-sodium": "Düşük Sodyumlu"
     },
     "each": "her biri",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "Sepetinizdeki bir ürün artık mevcut değil. Sepetinizi kontrol edin ve tekrar deneyin.",
     "orderErrorOptionNotFound": "Seçilen eklentilerden biri artık mevcut değil. Kaldırın ve tekrar deneyin.",
     "orderErrorQuantityExceeded": "Ürün başına maksimum {max} adettir. Miktarı azaltın ve tekrar deneyin.",
+    "orderErrorInsufficientStock": "Seçtiğiniz miktar için yeterli ürün kalmadı. Miktarı azaltın ve tekrar deneyin.",
+    "orderErrorInsufficientStockNamed": "{name}: Seçtiğiniz miktar için yeterli ürün kalmadı. Miktarı azaltın ve tekrar deneyin.",
     "orderErrorTooManyItems": "Siparişinizde çok fazla kalem var (maksimum {max}). Daha küçük siparişlere bölün.",
     "orderErrorTextTooLong": "Siparişinizdeki bir not çok uzun (maksimum {max} karakter). Kısaltın ve tekrar deneyin.",
     "orderErrorGeneric": "Siparişiniz gönderilmedi. Tekrar deneyin veya personelden yardım isteyin.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Bu transferi hesaba otomatik olarak ekleyemedik. Aşağıdaki işlem karmasını personele gösterin. Tekrar ödeme yapmayın.",
     "noBrowserWallet": "Bu tarayıcıda cüzdan bulunamadı. Bu sayfayı cüzdan uygulamanızın tarayıcısında açın veya başka bir ödeme yöntemi seçin.",
     "walletConnectRejected": "Cüzdan bağlantısı reddedildi. Hazır olduğunuzda tekrar deneyin.",
-    "walletConnectFailed": "Cüzdanınıza bağlanılamadı. Lütfen tekrar deneyin."
+    "walletConnectFailed": "Cüzdanınıza bağlanılamadı. Lütfen tekrar deneyin.",
+    "walletWrongNetwork": "Cüzdanınız başka bir ağda. {network} ağına geçip tekrar deneyin."
   },
   "paymentStatus": {
     "cancelledBody": "{method} ödemeniz iptal edildi.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Durum Kontrolleri",
     "takingLongerBody": "Bazı ödeme yöntemlerinin işlenmesi birkaç dakika sürebilir. Bu pencereyi kapatıp daha sonra dönebilirsiniz.",
     "takingLongerTitle": "Beklenenden uzun mu sürüyor?",
-    "timedOutBody": "{method} ödemenizi 5 dakika içinde doğrulayamadık. Lütfen ödeme geçmişinizi kontrol edin veya destek ekibiyle iletişime geçin.",
+    "timedOutBody": "{method} ödemenizin onaylanması her zamankinden uzun sürüyor. Arka planda kontrol etmeye devam ediyoruz; ödeme onaylandığında hesabınız otomatik olarak güncellenecek. Bu pencereyi güvenle kapatabilirsiniz. Kısa süre içinde onaylanmazsa lütfen personele danışın.",
     "timedOutTitle": "Doğrulama Zaman Aşımına Uğradı",
     "title": "Ödeme Durumu",
     "tryAgain": "Tekrar Dene",

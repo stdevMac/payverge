@@ -686,7 +686,7 @@ func TestGetCustomerSessionInfo(t *testing.T) {
 	})
 }
 
-func TestLogoutCustomerClearsAllAuthCookies(t *testing.T) {
+func TestLogoutCustomerClearsOnlyCustomerCookies(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupCRMHandlerTestDB(t)
 	handler := NewHandler(NewService(db))
@@ -705,12 +705,17 @@ func TestLogoutCustomerClearsAllAuthCookies(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
+	assertOnlyCustomerCookiesCleared(t, w)
+}
+
+func assertOnlyCustomerCookiesCleared(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
 	setCookies := w.Header().Values("Set-Cookie")
-	assert.True(t, hasCookiePrefix(setCookies, "session_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "staff_token=;"))
 	assert.True(t, hasCookiePrefix(setCookies, "customer_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "refresh_token=;"))
 	assert.True(t, hasCookiePrefix(setCookies, "customer_refresh_token=;"))
+	for _, operator := range []string{"session_token", "staff_token", "refresh_token", "oauth_state"} {
+		assert.False(t, hasCookiePrefix(setCookies, operator+"="), "%s belongs to the dashboard session", operator)
+	}
 }
 
 func TestLogoutCustomerRevokesCustomerCookieNotAuthorizationBearer(t *testing.T) {
@@ -1119,12 +1124,7 @@ func TestDeleteCustomerAccount_RevokesOnlyCustomerSessionsAndClearsCookies(t *te
 	require.NoError(t, db.First(&persistedEmailSession, emailSession.ID).Error)
 	assert.False(t, persistedEmailSession.Revoked)
 
-	setCookies := w.Header().Values("Set-Cookie")
-	assert.True(t, hasCookiePrefix(setCookies, "session_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "staff_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "customer_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "refresh_token=;"))
-	assert.True(t, hasCookiePrefix(setCookies, "customer_refresh_token=;"))
+	assertOnlyCustomerCookiesCleared(t, w)
 }
 
 func hasCookiePrefix(headers []string, prefix string) bool {
@@ -1165,6 +1165,10 @@ func TestGuestBusinessEndpointsOmitStaffNotesAndTags(t *testing.T) {
 	var links []map[string]any
 	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &links))
 	require.Len(t, links, 1)
+	venue, _ := links[0]["business"].(map[string]any)
+	require.Equal(t, "Notes Biz", venue["name"], "the guest's profile names the venue")
+	require.Equal(t, business.DefaultCurrency, venue["default_currency"])
+	require.NotContains(t, venue, "settlement_address")
 
 	connect := httptest.NewRecorder()
 	body := strings.NewReader(fmt.Sprintf(`{"business_id":%d}`, business.ID))

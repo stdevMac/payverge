@@ -52,12 +52,13 @@ func (e *EmailServer) SendAccessRemovedEmail(to []string, businessName, staffNam
 	return e.SendTransactionalEmail(to, "access_removed", templateBody, language)
 }
 
-// SendRoleUpdateEmail sends an email when a staff member's role is updated
+// SendRoleUpdateEmail sends an email when a staff member's role is updated. role
+// is the role code; the email shows its name in the reader's language.
 func (e *EmailServer) SendRoleUpdateEmail(to []string, businessName, staffName, role, language string) error {
 	templateBody := map[string]interface{}{
 		"business_name": businessName,
 		"staff_name":    staffName,
-		"role":          role,
+		"role":          StaffRoleDisplayName(role, language),
 	}
 	return e.SendTransactionalEmail(to, "role_update", templateBody, language)
 }
@@ -141,13 +142,15 @@ func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardU
 // SendSetupNudgeEmail nudges a business (~day 3) that has not finished its
 // required setup, segmented by the first missing step (menu | tables | profile).
 // verifyEmail adds a "verify your email" reminder for owners whose email-auth
-// record is still unverified (they'd otherwise hit the login lockout later).
+// record is still unverified (they'd otherwise hit the login lockout later). The
+// photo-to-menu tip appears only when this server can serve AI.
 func (e *EmailServer) SendSetupNudgeEmail(to []string, ownerName, missingStep, dashboardURL string, verifyEmail bool, language string) error {
 	templateBody := map[string]interface{}{
 		"owner_name":    ownerName,
 		"missing_step":  missingStep,
 		"dashboard_url": dashboardURL,
 		"verify_email":  verifyEmail,
+		"ai_available":  aiProviderConfiguredForEmail(),
 	}
 	return e.SendTransactionalEmail(to, "setup_nudge", templateBody, language)
 }
@@ -229,10 +232,10 @@ func (e *EmailServer) SendDirectorDigestEmail(to []string, ownerName, businessNa
 
 // SendDailySummaryEmailIdempotent is the scheduled-worker variant. Replays of
 // the same report window retain one provider idempotency key.
-func (e *EmailServer) SendDailySummaryEmailIdempotent(to []string, ownerName, totalOrders, totalRevenue, averageBill, dashboardURL, language, idempotencyKey string) error {
+func (e *EmailServer) SendDailySummaryEmailIdempotent(to []string, ownerName, totalOrders, totalRevenue, averageBill, reportDate, dashboardURL, language, idempotencyKey string) error {
 	templateBody := map[string]interface{}{
 		"owner_name": ownerName, "total_orders": totalOrders, "total_revenue": totalRevenue,
-		"average_bill": averageBill, "dashboard_url": dashboardURL,
+		"average_bill": averageBill, "report_date": reportDate, "dashboard_url": dashboardURL,
 	}
 	return e.SendTransactionalEmailIdempotent(to, "daily_summary", templateBody, language, idempotencyKey)
 }
@@ -297,14 +300,26 @@ func (e *EmailServer) SendPayvergeUpdateEmail(to []string, recipientName, update
 
 // SendPaymentReceiptEmail sends a payment receipt to a guest. items is a slice of
 // maps with keys: name (string), quantity (int), line_total (pre-formatted dollar
-// string, e.g. "$24.00"). The template escapes each field natively.
+// string, e.g. "$24.00"). A row with charge ("tax", "service_fee", "delivery_fee",
+// "driver_tip", "loyalty_discount", "tip", "subtotal" or "other") and amount
+// instead is listed below the items, under a name in the reader's language. The
+// template escapes each field natively.
 func (e *EmailServer) SendPaymentReceiptEmail(to []string, businessName, paymentDate, paymentMethod, transactionID string, items []map[string]interface{}, totalAmount, language string) error {
+	var lines, charges []map[string]interface{}
+	for _, item := range items {
+		if item["charge"] != nil {
+			charges = append(charges, item)
+		} else {
+			lines = append(lines, item)
+		}
+	}
 	templateBody := map[string]interface{}{
 		"business_name":  businessName,
 		"payment_date":   paymentDate,
 		"payment_method": paymentMethod,
 		"transaction_id": transactionID,
-		"items":          items,
+		"items":          lines,
+		"charges":        charges,
 		"total_amount":   totalAmount,
 	}
 	return e.SendTransactionalEmail(to, "payment_receipt", templateBody, language)

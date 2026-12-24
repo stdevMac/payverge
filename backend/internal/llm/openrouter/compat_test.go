@@ -179,3 +179,60 @@ func TestCompatModeReportsRequestedModelForVendorSnapshot(t *testing.T) {
 		t.Fatalf("OpenRouter served model = %q, want verbatim", resp.Model)
 	}
 }
+
+// OpenAI's strict mode answers 400 to a schema that leaves a property optional,
+// as the guardrail, extraction, wizard and agent schemas do.
+func TestCompatModeSendsNonStrictSchema(t *testing.T) {
+	req := compatRequest()
+	req.ResponseSchema = &llm.JSONSchema{Type: llm.TypeObject, Properties: map[string]*llm.JSONSchema{"a": {Type: llm.TypeString}}}
+	if buildRequestFor(req, true).ResponseFormat.JSONSchema.Strict {
+		t.Fatal("compatible mode must not ask for strict schemas")
+	}
+	if !buildRequestFor(req, false).ResponseFormat.JSONSchema.Strict {
+		t.Fatal("OpenRouter keeps strict schemas")
+	}
+}
+
+func TestCompatModeLowersRefusedOutputLimit(t *testing.T) {
+	var limits []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body wireRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		limits = append(limits, body.MaxTokens)
+		if body.MaxTokens > 16384 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"max_tokens is too large: 32768. This model supports at most 16384 completion tokens, whereas you provided 32768."}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"gpt-4o-mini","choices":[{"message":{"content":"{}"}}]}`))
+	}))
+	defer srv.Close()
+	p, err := New(Config{BaseURL: srv.URL, OpenAICompatible: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := llm.GenerateRequest{Model: "gpt-4o-mini", Feature: "test", MaxTokens: 32768, Messages: []llm.Message{{Role: llm.RoleUser, Text: "x"}}}
+	if _, err := p.Generate(context.Background(), req); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if len(limits) != 2 || limits[1] != 16384 {
+		t.Fatalf("max_tokens sent = %v, want [32768 16384]", limits)
+	}
+}
+
+func TestCompatModeKeepsOtherBadRequestsTerminal(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model."}}`))
+	}))
+	defer srv.Close()
+	p, err := New(Config{BaseURL: srv.URL, OpenAICompatible: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Generate(context.Background(), llm.GenerateRequest{Model: "m", Feature: "test", MaxTokens: 32768}); err == nil || calls != 1 {
+		t.Fatalf("err=%v calls=%d, want one failed call", err, calls)
+	}
+}

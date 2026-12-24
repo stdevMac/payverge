@@ -705,7 +705,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
       )}
 
       {/* Create Plugin Modal */}
-      <Modal isOpen={isCreateOpen} onClose={onCreateClose} size="2xl">
+      <Modal scrollBehavior="inside" isOpen={isCreateOpen} onClose={onCreateClose} size="2xl">
         <ModalContent>
           <ModalHeader>{t("createModal.title")}</ModalHeader>
           <ModalBody>
@@ -820,7 +820,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
       </Modal>
 
       {/* Edit Plugin Modal */}
-      <Modal isOpen={isEditOpen} onClose={closeEditModal} size="2xl">
+      <Modal scrollBehavior="inside" isOpen={isEditOpen} onClose={closeEditModal} size="2xl">
         <ModalContent>
           <ModalHeader>{t("editModal.title")}</ModalHeader>
           <ModalBody>

@@ -84,51 +84,6 @@ func staffLoginEmailUndeliverable(email string) bool {
 
 const loginCodeMaybeSentMessage = "If this address has an account, a login code was sent"
 
-// staffRoleDisplayName localizes role tokens for invite/login emails by family.
-func staffRoleDisplayName(role, language string) string {
-	family := strings.ToLower(strings.TrimSpace(language))
-	family = strings.ReplaceAll(family, "_", "-")
-	if family == "es-ar" || strings.HasPrefix(family, "es-ar") {
-		family = "es_ar"
-	} else if family == "es" || strings.HasPrefix(family, "es") {
-		family = "es"
-	} else {
-		family = "en"
-	}
-	names := map[string]map[string]string{
-		"en": {
-			"kitchen": "Kitchen",
-			"server":  "Server",
-			"host":    "Host",
-			"manager": "Manager",
-		},
-		"es": {
-			"kitchen": "Cocina",
-			"server":  "Camarero",
-			"host":    "Recepción",
-			"manager": "Encargado",
-		},
-		"es_ar": {
-			"kitchen": "Cocina",
-			"server":  "Mozo",
-			"host":    "Recepción",
-			"manager": "Encargado",
-		},
-	}
-	roleKey := strings.ToLower(strings.TrimSpace(role))
-	if m, ok := names[family]; ok {
-		if label, ok := m[roleKey]; ok {
-			return label
-		}
-	}
-	if m, ok := names["en"]; ok {
-		if label, ok := m[roleKey]; ok {
-			return label
-		}
-	}
-	return role
-}
-
 // sendStaffInvitationEmailIfConfigured delivers the invite email when the
 // email server is configured. Returns whether the email was actually handed
 // to the provider; (false, nil) means "email not configured". Package-level
@@ -144,7 +99,7 @@ var sendStaffInvitationEmailIfConfigured = func(businessID uint, to []string, bu
 		to,
 		businessName,
 		staffName,
-		staffRoleDisplayName(role, language),
+		emails.StaffRoleDisplayName(role, language),
 		invitationURL,
 		language,
 		expiresDays,
@@ -165,7 +120,7 @@ func sendStaffAddedEmailIfConfigured(businessID uint, to []string, ownerName, st
 		return nil
 	}
 
-	return emails.EmailServerInstance.ForBusiness(businessID).SendStaffAddedEmail(to, ownerName, staffRoleDisplayName(staffRole, language), dashboardURL, language)
+	return emails.EmailServerInstance.ForBusiness(businessID).SendStaffAddedEmail(to, ownerName, emails.StaffRoleDisplayName(staffRole, language), dashboardURL, language)
 }
 
 func getPendingInvitationByToken(token string) (*database.StaffInvitation, error) {
@@ -339,6 +294,30 @@ func isUniqueConstraintError(err error) bool {
 	return strings.Contains(message, "unique") || strings.Contains(message, "duplicate")
 }
 
+// requireInvitableRole refuses a staff actor who does not hold everything the
+// invited account would. An earlier member of the same venue keeps their denies
+// when they accept, so those count. On refusal it writes the response.
+func requireInvitableRole(c *gin.Context, businessID uint, email string, role database.StaffRole) bool {
+	if _, isStaff := c.Get("staff_role"); !isStaff {
+		return true
+	}
+	var denies []string
+	if err := database.GetDB().Model(&database.StaffPermissionDeny{}).
+		Where("business_id = ? AND staff_id IN (?)", businessID,
+			database.GetDB().Model(&database.Staff{}).Select("id").
+				Where("business_id = ? AND LOWER(TRIM(email)) = ?", businessID, normalizeStaffEmailAddress(email))).
+		Pluck("permission", &denies).Error; err != nil {
+		logger.Logger.Errorf("[StaffInvite] failed to load earlier denies in business %d: %v", businessID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate invitation", "code": "INVITE_VALIDATION_FAILED"})
+		return false
+	}
+	if !ActorMayAssignRole(c, role, denies) {
+		RespondWithError(c, http.StatusForbidden, ErrCodeStaffRoleExceedsAccess, "This role includes permissions you do not have")
+		return false
+	}
+	return true
+}
+
 // InviteStaff handles staff invitation by business owners
 func InviteStaff(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -373,6 +352,9 @@ func InviteStaff(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot invite a staff member at or above your role"})
 			return
 		}
+	}
+	if !requireInvitableRole(c, business.ID, req.Email, req.Role) {
+		return
 	}
 
 	// Get database wrapper
@@ -554,6 +536,9 @@ func ResendInvitation(c *gin.Context) {
 			return
 		}
 	}
+	if !requireInvitableRole(c, business.ID, invitation.Email, invitation.Role) {
+		return
+	}
 
 	// Accepted or revoked invitations cannot be resent.
 	if invitation.Status == database.InvitationStatusAccepted || invitation.Status == database.InvitationStatusRevoked {
@@ -719,6 +704,9 @@ func GetInvitationLink(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot access an invitation at or above your role"})
 			return
 		}
+	}
+	if !requireInvitableRole(c, business.ID, invitation.Email, invitation.Role) {
+		return
 	}
 
 	if invitation.Status != database.InvitationStatusPending && invitation.Status != database.InvitationStatusExpired {

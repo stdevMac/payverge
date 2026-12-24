@@ -80,6 +80,9 @@ type RateFieldState = {
   errorMessage: string | undefined;
 };
 
+// Points per unit, not money, but "1.000" points must not be read as 1 either.
+const RATE_PARSE = { currency: "" };
+
 function parseRateField(
   text: string,
   fallback: number,
@@ -87,7 +90,7 @@ function parseRateField(
   max: number,
   t: (key: string) => string,
 ): RateFieldState {
-  const parsed = tryParseLocaleDecimal(text);
+  const parsed = tryParseLocaleDecimal(text, RATE_PARSE);
   const empty = text.trim() === "";
   const outOfRange = parsed !== null && (parsed < min || parsed > max);
   const invalid = empty || parsed === null || outOfRange;
@@ -229,7 +232,9 @@ export default function LoyaltyTab({
       return t(key);
     },
   );
-  const ratesInvalid = earnField.invalid || redeemField.invalid;
+  const [thresholdsInvalid, setThresholdsInvalid] = useState(false);
+  const ratesInvalid =
+    earnField.invalid || redeemField.invalid || thresholdsInvalid;
 
   useEffect(() => {
     const validationError = validateTiersOnCommit(tiers);
@@ -288,8 +293,8 @@ export default function LoyaltyTab({
       showError(t("toast.saveError"), t("invalidLoaded"));
       return;
     }
-    const parsedEarn = tryParseLocaleDecimal(earnRateText);
-    const parsedRedeem = tryParseLocaleDecimal(redeemRateText);
+    const parsedEarn = tryParseLocaleDecimal(earnRateText, RATE_PARSE);
+    const parsedRedeem = tryParseLocaleDecimal(redeemRateText, RATE_PARSE);
     if (
       parsedEarn === null ||
       parsedEarn < 0 ||
@@ -403,6 +408,7 @@ export default function LoyaltyTab({
             }}
             min={0}
             max={100}
+            {...RATE_PARSE}
             isInvalid={earnRateText.trim() !== "" && earnField.invalid}
             errorMessage={
               earnRateText.trim() !== "" && earnField.invalid
@@ -444,6 +450,7 @@ export default function LoyaltyTab({
             }}
             min={0}
             max={10000}
+            {...RATE_PARSE}
             isInvalid={redeemRateText.trim() !== "" && redeemField.invalid}
             errorMessage={
               redeemRateText.trim() !== "" && redeemField.invalid
@@ -498,7 +505,12 @@ export default function LoyaltyTab({
             {t("invalidLoaded")}
           </p>
         )}
-        <TierEditor tiers={tiers} onChange={setTiers} currency={currency} />
+        <TierEditor
+          tiers={tiers}
+          onChange={setTiers}
+          currency={currency}
+          onInvalidChange={setThresholdsInvalid}
+        />
       </div>
       {preview && (
         <div>

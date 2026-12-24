@@ -29,10 +29,11 @@ type openCashRegisterSessionRequest struct {
 }
 
 type createCashRegisterMovementRequest struct {
-	MovementType database.CashRegisterMovementType `json:"movement_type"`
-	Amount       json.RawMessage                   `json:"amount"`
-	Reason       string                            `json:"reason"`
-	Note         string                            `json:"note"`
+	MovementType   database.CashRegisterMovementType `json:"movement_type"`
+	Amount         json.RawMessage                   `json:"amount"`
+	Reason         string                            `json:"reason"`
+	Note           string                            `json:"note"`
+	IdempotencyKey string                            `json:"idempotency_key"`
 }
 
 type closeCashRegisterSessionRequest struct {
@@ -168,13 +169,14 @@ func (h *CashRegisterHandler) CreateMovement(c *gin.Context) {
 	}
 
 	movement, session, err := h.service.CreateManualMovement(c.Request.Context(), cashregister.ManualMovementInput{
-		BusinessID:   businessID,
-		SessionID:    sessionID,
-		MovementType: req.MovementType,
-		AmountCents:  amountCents,
-		Reason:       req.Reason,
-		Note:         req.Note,
-		Actor:        cashRegisterActorFromContext(c),
+		BusinessID:     businessID,
+		SessionID:      sessionID,
+		MovementType:   req.MovementType,
+		AmountCents:    amountCents,
+		Reason:         req.Reason,
+		Note:           req.Note,
+		IdempotencyKey: req.IdempotencyKey,
+		Actor:          cashRegisterActorFromContext(c),
 	})
 	if err != nil {
 		h.respondServiceError(c, "create cash register movement", err)
@@ -268,6 +270,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 	// summary endpoint's centsToDollars conversion.
 	type unassignedItemDTO struct {
 		ID              uint    `json:"id"`
+		Kind            string  `json:"kind"`
 		BillID          uint    `json:"bill_id"`
 		BillNumber      string  `json:"bill_number"`
 		TableName       string  `json:"table_name"`
@@ -280,6 +283,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 	for _, it := range items {
 		out = append(out, unassignedItemDTO{
 			ID:              it.ID,
+			Kind:            it.Kind,
 			BillID:          it.BillID,
 			BillNumber:      it.BillNumber,
 			TableName:       it.TableName,
@@ -323,12 +327,16 @@ func isCashRegisterBusinessNotFound(err error) bool {
 func (h *CashRegisterHandler) respondServiceError(c *gin.Context, operation string, err error) {
 	switch {
 	case errors.Is(err, cashregister.ErrInvalidAmount),
+		errors.Is(err, database.ErrAmountHasDecimals),
 		errors.Is(err, cashregister.ErrInvalidMovementType),
 		errors.Is(err, cashregister.ErrMissingReason),
-		errors.Is(err, cashregister.ErrReasonTooLong):
+		errors.Is(err, cashregister.ErrReasonTooLong),
+		errors.Is(err, cashregister.ErrIdempotencyKeyLong):
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
 	case errors.Is(err, cashregister.ErrSessionNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, err.Error())
+	case errors.Is(err, cashregister.ErrIdempotencyKeyReused):
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeIdempotencyKeyReused, err.Error())
 	case errors.Is(err, cashregister.ErrSessionAlreadyOpen),
 		errors.Is(err, cashregister.ErrSessionClosed):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, err.Error())

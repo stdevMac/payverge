@@ -123,7 +123,8 @@ to `review` with state `"approved"`, then record the accountable
 
 Because `requiredSurfaces` includes `guestStorefront`, you also need
 `frontend/src/i18n/guest-messages/<code>.json`. See **Scenario B Step 3**
-for the bundle format.
+for the bundle format, and add the four AI waiter greetings of **Scenario B
+Step 5**.
 
 ### Step 7 — Wire-up
 
@@ -221,13 +222,35 @@ storefront selector and the operator language switcher. The resolver
 (`getLocaleFlag`) falls back to the uppercase code if the entry is missing — not
 fatal, just less polished.
 
-### Step 5 — Regenerate + verify
+### Step 5 — AI waiter greetings
+
+The waiter's opening message is one small file per language. A missing file is
+greeted in English, so translate all four `en.md` files in
+`backend/internal/services/prompts/ai_waiter/greetings/` to `<code>.md` next to
+them (the canonical code, e.g. `es-AR.md`):
+
+- `<code>.md`: the venue is taking orders
+- `closed/<code>.md`: ordering is paused; do not offer to take an order
+- `concierge/<code>.md`: hours and reservations, no orders
+- `scripted/<code>.md`: no AI is configured; it must say it is **not** an AI
+
+Keep `{{AI_NAME}}` and `{{BUSINESS_NAME}}` as they are, and keep the sentence that
+says the guest is chatting with an AI in the first three. The files are built
+into the backend, so rebuild it.
+
+The waiter's other set replies, its allergen labels and the words it recognises
+are Go maps keyed by language, and they also fall back to English. To cover them
+too, run `grep -rln '"sv"' backend/internal --include='*.go' | grep -v _test`
+and add `<code>` where those files list the other languages.
+
+### Step 6 — Regenerate + verify
 
 ```bash
+cd frontend
 npm run i18n:generate
 npm run i18n:validate
-cd frontend && npm test -- src/i18n/
-cd backend && go test ./internal/locales/... ./internal/services/...
+npm test -- src/i18n/
+cd ../backend && go test ./internal/locales/... ./internal/services/...
 ```
 
 Backend `InitializeDefaultLanguages` will pick up the new locale on next boot
@@ -371,6 +394,7 @@ lands on es-AR automatically.
 | `backend/email/templates/<emailFamily>/*.html` | `emails` surface |
 | `backend/internal/services/prompts/menu_wizard/<promptFamily>.md` | `prompts` surface |
 | `backend/internal/services/prompts/director_console/<promptFamily>.md` | `prompts` surface |
+| `backend/internal/services/prompts/ai_waiter/greetings/{,closed/,concierge/,scripted/}<code>.md` | always (4 files) |
 
 **Guest-only locale (Scenario B):**
 
@@ -379,4 +403,5 @@ lands on es-AR automatically.
 | `locales/registry.json` (entry) | always |
 | `locales/<seg>/status.json` | always |
 | `frontend/src/i18n/guest-messages/<code>.json` | `guestStorefront` surface |
+| `backend/internal/services/prompts/ai_waiter/greetings/{,closed/,concierge/,scripted/}<code>.md` | always (4 files) |
 | Flag emoji in `GuestTranslationProvider.tsx` | recommended (cosmetic) |

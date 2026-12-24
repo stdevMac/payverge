@@ -19,6 +19,8 @@ export type StorefrontLookup =
  */
 export async function lookupStorefront(
   slug: string,
+  // From visitorAddressHeaders: the backend rate-limits per visitor.
+  visitor?: Record<string, string>,
 ): Promise<StorefrontLookup> {
   const apiUrl = getServerApiUrl();
   if (!apiUrl || !slug) return { kind: "not_found" };
@@ -28,6 +30,7 @@ export async function lookupStorefront(
       `${apiUrl}/business/${encodeURIComponent(slug)}`,
       {
         cache: "no-store",
+        headers: visitor,
         signal: AbortSignal.timeout(STOREFRONT_LOOKUP_TIMEOUT_MS),
       },
     );

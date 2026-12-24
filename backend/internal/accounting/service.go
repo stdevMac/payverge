@@ -212,6 +212,8 @@ type ListPayrollRunsParams struct {
 	End        *time.Time // exclusive, in the venue's timezone
 	Page       int        // 1-based
 	PageSize   int        // default 20, max 100
+	// ServiceDayStartMinute is the venue's cutoff; it applies to paid_at only.
+	ServiceDayStartMinute int
 }
 
 // PayrollRunRow is a payroll run list row with aggregate payee_count (no LineItems preload).
@@ -318,18 +320,32 @@ func normalizeCurrencyCode(code string) string {
 	return ""
 }
 
+// InvalidEntryError is a manual entry the operator has to correct. Its text is
+// safe to return to the client, unlike a database error.
+type InvalidEntryError string
+
+func (e InvalidEntryError) Error() string { return string(e) }
+
+// recurringReferencePrefix starts the reference of a scheduled entry. A unique
+// index covers it, so a manual entry using it could block a scheduled one.
+const recurringReferencePrefix = "recurring:"
+
 func (s *Service) validateManualEntry(input CreateManualLedgerEntryInput) error {
 	if input.BusinessID == 0 {
-		return fmt.Errorf("business_id is required")
+		return InvalidEntryError("business_id is required")
 	}
 	if input.Amount <= 0 {
-		return fmt.Errorf("amount must be greater than zero")
+		return InvalidEntryError("amount must be greater than zero")
 	}
 	if input.OccurredAt.IsZero() {
-		return fmt.Errorf("occurred_at is required")
+		return InvalidEntryError("occurred_at is required")
 	}
 	if strings.TrimSpace(input.Description) == "" {
-		return fmt.Errorf("description is required")
+		return InvalidEntryError("description is required")
+	}
+
+	if strings.HasPrefix(strings.TrimSpace(input.Reference), recurringReferencePrefix) {
+		return InvalidEntryError(`reference cannot start with "recurring:", which marks entries posted by a recurring template`)
 	}
 
 	entryType := normalizeEntryType(input.EntryType)
@@ -337,17 +353,27 @@ func (s *Service) validateManualEntry(input CreateManualLedgerEntryInput) error 
 
 	switch entryType {
 	case database.AccountingEntryTypeIncome:
-		if _, ok := manualIncomeCategories[category]; !ok {
-			return fmt.Errorf("invalid income category")
+		if _, ok := manualIncomeCategories[category]; ok {
+			return nil
 		}
 	case database.AccountingEntryTypeExpense:
-		if _, ok := expenseCategories[category]; !ok {
-			return fmt.Errorf("invalid expense category")
+		if _, ok := expenseCategories[category]; ok {
+			return nil
 		}
 	default:
-		return fmt.Errorf("invalid entry_type")
+		return InvalidEntryError("invalid entry_type")
 	}
 
+	// Not a default: one of the business's own categories, if it is still active.
+	var custom int64
+	if err := s.db.GetGorm().Model(&database.AccountingCategory{}).
+		Where("business_id = ? AND key = ? AND entry_type = ? AND active = ?", input.BusinessID, category, entryType, true).
+		Count(&custom).Error; err != nil {
+		return fmt.Errorf("failed to look up entry category: %w", err)
+	}
+	if custom == 0 {
+		return InvalidEntryError(fmt.Sprintf("invalid %s category", entryType))
+	}
 	return nil
 }
 
@@ -358,7 +384,7 @@ func (s *Service) resolveCurrency(businessID uint, requested string) string {
 
 	business, err := s.db.GetBusinessByID(businessID)
 	if err == nil {
-		if normalized := normalizeCurrencyCode(business.DefaultCurrency); normalized != "" {
+		if normalized := normalizeCurrencyCode(database.BusinessBillingCurrency(business)); normalized != "" {
 			return normalized
 		}
 	}
@@ -634,12 +660,12 @@ func (s *Service) CreateManualEntry(input CreateManualLedgerEntryInput) (*databa
 	entryCurrency := s.resolveCurrency(input.BusinessID, input.Currency)
 	reportingCurrency := s.resolveCurrency(input.BusinessID, "")
 	if _, err := s.convertAmountToCurrencyAt(input.Amount, entryCurrency, reportingCurrency, occurredAt); err != nil {
-		return nil, fmt.Errorf(
-			"manual entry currency %s cannot be converted to reporting currency %s at occurred_at: %w",
+		return nil, InvalidEntryError(fmt.Sprintf(
+			"manual entry currency %s cannot be converted to reporting currency %s at occurred_at: %v",
 			entryCurrency,
 			reportingCurrency,
 			err,
-		)
+		))
 	}
 
 	entry := &database.ManualLedgerEntry{
@@ -1086,21 +1112,31 @@ func (s *Service) CreatePayrollRun(input CreatePayrollRunInput) (*database.Payro
 	return run, nil
 }
 
+// paidAtBound turns a date bound of a payroll window into the instant paid_at is
+// compared with. paid_at is stamped by the clock when a run is marked paid, so it
+// follows the venue's service day like a sale does.
+func paidAtBound(day time.Time, serviceDayStartMinute int) time.Time {
+	if serviceDayStartMinute <= 0 {
+		return day.UTC()
+	}
+	return reporting.ServiceDayOn(day, serviceDayStartMinute, day.Location()).UTC()
+}
+
 // applyPayrollRunsFilters applies status + date windowing shared by legacy
 // ListPayrollRuns and ListPayrollRunsPage. Paid runs window on paid_at; draft
 // and void window on period_* so voided runs remain visible for audit. Periods are
 // calendar days, compared with the days the bounds name in their own location:
 // pass the bounds in the venue's timezone.
-func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, status *database.PayrollRunStatus) *gorm.DB {
+func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, serviceDayStartMinute int, status *database.PayrollRunStatus) *gorm.DB {
 	if status != nil {
 		query = query.Where("status = ?", *status)
 		switch *status {
 		case database.PayrollRunStatusPaid:
 			if startDate != nil {
-				query = query.Where("paid_at IS NOT NULL AND paid_at >= ?", startDate.UTC())
+				query = query.Where("paid_at IS NOT NULL AND paid_at >= ?", paidAtBound(*startDate, serviceDayStartMinute))
 			}
 			if endDate != nil {
-				query = query.Where("paid_at IS NOT NULL AND paid_at < ?", endDate.UTC())
+				query = query.Where("paid_at IS NOT NULL AND paid_at < ?", paidAtBound(*endDate, serviceDayStartMinute))
 			}
 		default:
 			if startDate != nil {
@@ -1124,8 +1160,8 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at >= ? AND paid_at < ?) OR (status IN ? AND period_end >= ? AND period_start < ?)",
 			database.PayrollRunStatusPaid,
-			startDate.UTC(),
-			endDate.UTC(),
+			paidAtBound(*startDate, serviceDayStartMinute),
+			paidAtBound(*endDate, serviceDayStartMinute),
 			periodStatuses,
 			database.PayrollWindowStartDay(*startDate),
 			database.PayrollWindowEndDay(*endDate),
@@ -1134,7 +1170,7 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at >= ?) OR (status IN ? AND period_end >= ?)",
 			database.PayrollRunStatusPaid,
-			startDate.UTC(),
+			paidAtBound(*startDate, serviceDayStartMinute),
 			periodStatuses,
 			database.PayrollWindowStartDay(*startDate),
 		)
@@ -1142,7 +1178,7 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at < ?) OR (status IN ? AND period_start < ?)",
 			database.PayrollRunStatusPaid,
-			endDate.UTC(),
+			paidAtBound(*endDate, serviceDayStartMinute),
 			periodStatuses,
 			database.PayrollWindowEndDay(*endDate),
 		)
@@ -1175,7 +1211,7 @@ func (s *Service) ListPayrollRunsPage(params ListPayrollRunsParams) (*PayrollRun
 		Model(&database.PayrollRun{}).
 		Where("business_id = ?", params.BusinessID)
 
-	query = applyPayrollRunsFilters(query, params.Start, params.End, status)
+	query = applyPayrollRunsFilters(query, params.Start, params.End, params.ServiceDayStartMinute, status)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -1465,7 +1501,19 @@ func (s *Service) VoidPayrollRun(businessID, runID uint, voidedAt time.Time, voi
 // This is intentional cash-basis treatment for payroll; do not "fix" it to the
 // period window without revisiting the income/expense bases too.
 func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Summary, error) {
+	return s.GetSummaryWithEntryDates(businessID, startDate, endDate, startDate, endDate)
+}
+
+// GetSummaryWithEntryDates is GetSummary for a venue with a service-day cutoff:
+// sales, bills and paid payroll, which are stamped by the clock, use
+// [startDate, endDate), while manual entries, which carry a chosen date, use
+// [entriesStartDate, entriesEndDate).
+func (s *Service) GetSummaryWithEntryDates(businessID uint, startDate, endDate, entriesStartDate, entriesEndDate time.Time) (*Summary, error) {
 	start, end, err := normalizeRange(startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+	entriesStart, entriesEnd, err := normalizeRange(entriesStartDate, entriesEndDate)
 	if err != nil {
 		return nil, err
 	}
@@ -1499,12 +1547,14 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 
 	// Voided bills carry no collection expectation (VoidBill preserves
 	// total_amount for audit but the money was never owed), so they must not
-	// inflate billed_total. Live open/partial checks still count toward billed
+	// inflate billed_total; nor does the bill of a delivery that never took
+	// place. Live open/partial checks still count toward billed
 	// activity. collection_gap is leftover remainings on the same non-void set.
 	if err := db.Table("bills").
 		Select("COALESCE(SUM(total_amount), 0) / 100.0").
 		Where("business_id = ? AND status != ? AND created_at >= ? AND created_at < ?",
 			businessID, database.BillStatusVoided, start, end).
+		Where(notCalledOffDelivery(""), calledOffDeliveryArgs(businessID)...).
 		Scan(&summary.BilledTotal).Error; err != nil {
 		return nil, fmt.Errorf("failed to summarize billed totals: %w", err)
 	}
@@ -1517,11 +1567,11 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 	dialect := db.Name()
 	loc := time.UTC
 
-	incomeBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeIncome, start, end, dialect, loc)
+	incomeBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeIncome, entriesStart, entriesEnd, dialect, loc)
 	if err != nil {
 		return nil, err
 	}
-	expenseBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeExpense, start, end, dialect, loc)
+	expenseBuckets, err := s.loadManualDayCurrencyCategoryTotals(businessID, database.AccountingEntryTypeExpense, entriesStart, entriesEnd, dialect, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -1540,14 +1590,21 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 	for _, b := range payrollBuckets {
 		rawCurrencies = append(rawCurrencies, b.Currency)
 	}
-	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, summary.Currency, start, end)
+	ratesStart, ratesEnd := entriesStart, entriesEnd
+	if start.Before(ratesStart) {
+		ratesStart = start
+	}
+	if end.After(ratesEnd) {
+		ratesEnd = end
+	}
+	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, summary.Currency, ratesStart, ratesEnd)
 	if err != nil {
 		return nil, err
 	}
 
 	manualIncomeSummary := s.summarizeManualBuckets(
 		incomeBuckets, resolver, summary.Currency, database.AccountingEntryTypeIncome,
-		businessID, start, end, loc,
+		businessID, entriesStart, entriesEnd, loc,
 	)
 	summary.ManualIncomeTotal = manualIncomeSummary.Total
 	summary.IncomeBreakdown = manualIncomeSummary.Breakdown
@@ -1556,7 +1613,7 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 
 	expenseSummary := s.summarizeManualBuckets(
 		expenseBuckets, resolver, summary.Currency, database.AccountingEntryTypeExpense,
-		businessID, start, end, loc,
+		businessID, entriesStart, entriesEnd, loc,
 	)
 	summary.ExpenseTotal = expenseSummary.Total
 	summary.ExpenseBreakdown = expenseSummary.Breakdown
@@ -1831,6 +1888,13 @@ func (s *Service) summarizePaidPayrollBuckets(
 // loc is the business timezone used for day labels and SQL day extraction; nil
 // falls back to UTC (matches resolveBusinessLocation fallback).
 func (s *Service) GetTimeseries(businessID uint, startDate, endDate time.Time, loc *time.Location) (*Timeseries, error) {
+	return s.GetTimeseriesWithServiceDay(businessID, startDate, endDate, startDate, endDate, loc, 0)
+}
+
+// GetTimeseriesWithServiceDay is GetTimeseries for a venue with a service-day
+// cutoff: payroll paid in [paidStart, paidEnd) lands on the service day it was
+// paid, while manual entries keep the calendar days of [startDate, endDate).
+func (s *Service) GetTimeseriesWithServiceDay(businessID uint, startDate, endDate, paidStart, paidEnd time.Time, loc *time.Location, serviceDayStartMinute int) (*Timeseries, error) {
 	start, end, err := normalizeRange(startDate, endDate)
 	if err != nil {
 		return nil, err
@@ -1858,7 +1922,9 @@ func (s *Service) GetTimeseries(businessID uint, startDate, endDate time.Time, l
 	if err != nil {
 		return nil, err
 	}
-	payrollBuckets, err := s.loadPayrollDayCurrencyTotals(businessID, start, end, dialect, loc)
+	paidStart, paidEnd = paidStart.UTC(), paidEnd.UTC()
+	payrollBuckets, err := s.loadPayrollDayCurrencyTotals(businessID, paidStart, paidEnd, dialect, loc,
+		database.ClampServiceDayStartMinute(serviceDayStartMinute))
 	if err != nil {
 		return nil, err
 	}
@@ -1873,7 +1939,11 @@ func (s *Service) GetTimeseries(businessID uint, startDate, endDate time.Time, l
 	for _, b := range payrollBuckets {
 		rawCurrencies = append(rawCurrencies, b.Currency)
 	}
-	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, reportingCurrency, start, end)
+	ratesEnd := end
+	if paidEnd.After(ratesEnd) {
+		ratesEnd = paidEnd
+	}
+	resolver, err := s.newHistoricalRateResolverForCurrencies(rawCurrencies, reportingCurrency, start, ratesEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -1949,14 +2019,15 @@ func (s *Service) loadManualDayCurrencyTotals(
 }
 
 // loadPayrollDayCurrencyTotals aggregates paid payroll runs into
-// (business-local day of paid_at, currency) → SUM(net_total cents) buckets.
+// (business-local service day of paid_at, currency) → SUM(net_total cents) buckets.
 func (s *Service) loadPayrollDayCurrencyTotals(
 	businessID uint,
 	start, end time.Time,
 	dialect string,
 	loc *time.Location,
+	cutoff int,
 ) ([]dayCurrencyTotal, error) {
-	dayExpr := dayBucketExpression(dialect, "paid_at", loc)
+	dayExpr := dayBucketExpression(dialect, "paid_at", loc, cutoff)
 	var rows []dayCurrencyTotal
 	query := fmt.Sprintf(`
 		SELECT %s AS day, currency AS currency, COALESCE(SUM(net_total), 0) AS total
@@ -1976,10 +2047,21 @@ func (s *Service) loadPayrollDayCurrencyTotals(
 // timestamp column in loc. Mirrors analytics dayExpressionForDialect so
 // SQLite tests (UTC or fixed-offset zones) and Postgres (IANA AT TIME ZONE)
 // agree on business-local calendar days.
-func dayBucketExpression(dialectName, column string, loc *time.Location) string {
+// A service-day cutoff moves the wall clock back first.
+func dayBucketExpression(dialectName, column string, loc *time.Location, serviceDayStartMinute ...int) string {
 	col := localizedDayColumn(dialectName, column, loc)
+	cutoff := 0
+	if len(serviceDayStartMinute) > 0 {
+		cutoff = serviceDayStartMinute[0]
+	}
 	if dialectName == "sqlite" {
+		if cutoff > 0 {
+			return fmt.Sprintf("strftime('%%Y-%%m-%%d', %s, '-%d minutes')", col, cutoff)
+		}
 		return fmt.Sprintf("strftime('%%Y-%%m-%%d', %s)", col)
+	}
+	if cutoff > 0 {
+		return fmt.Sprintf("to_char(%s - INTERVAL '%d minutes', 'YYYY-MM-DD')", col, cutoff)
 	}
 	return fmt.Sprintf("to_char(%s, 'YYYY-MM-DD')", col)
 }

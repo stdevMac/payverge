@@ -20,6 +20,7 @@ function isAuthenticatedChromeRoute(pathname: string | null): boolean {
   return (
     pathname === "/dashboard" ||
     pathname === "/account" ||
+    pathname === "/staff/home" ||
     pathname.startsWith("/account/") ||
     /^\/business\/[^/]+\/dashboard(\/|$)/.test(pathname)
   );

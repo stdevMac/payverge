@@ -67,6 +67,53 @@ describe("refreshAuthSession", () => {
     expect(localStorage.getItem("payverge_had_session")).toBe("1");
   });
 
+  it("marks sessionDead when only a guest session is left in the browser", async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "AUTH_TOKEN_MISSING" }), {
+          status: 401,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ authenticated: true, type: "customer" }), {
+          status: 200,
+        }),
+      );
+    const client = createRefreshAuthClient({
+      coordinator: createTestCoordinator(),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client("https://api.example.com")).resolves.toMatchObject({
+      ok: false,
+      sessionDead: true,
+    });
+  });
+
+  it.each(["user", "staff", "web3"])(
+    "keeps a live %s session alive when the refresh 401s",
+    async (type) => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ authenticated: true, type }), {
+            status: 200,
+          }),
+        );
+      const client = createRefreshAuthClient({
+        coordinator: createTestCoordinator(),
+        fetch: fetchMock as unknown as typeof fetch,
+      });
+
+      await expect(client("https://api.example.com")).resolves.toMatchObject({
+        ok: false,
+        sessionDead: false,
+      });
+    },
+  );
+
   it("does not mark sessionDead when refresh 401s but session-info is still authenticated", async () => {
     const fetchMock = jest
       .fn()

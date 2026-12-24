@@ -34,6 +34,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/guardrails"
 	"github.com/stdevmac/payverge/backend/internal/handlers"
 	"github.com/stdevmac/payverge/backend/internal/health"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/jobs"
 	"github.com/stdevmac/payverge/backend/internal/llm"
 	"github.com/stdevmac/payverge/backend/internal/llm/openrouter"
@@ -62,6 +63,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/services/marketing"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
+	"github.com/stdevmac/payverge/backend/internal/services/paidreceipt"
 	printsvc "github.com/stdevmac/payverge/backend/internal/services/print"
 	"github.com/stdevmac/payverge/backend/internal/services/reorgwatch"
 	"github.com/stdevmac/payverge/backend/internal/spaces/scan"
@@ -462,7 +464,7 @@ func main() {
 		var err error
 		bot, err = tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, telegram.BoundedTelegramClient())
 		if err != nil {
-			logger.Logger.Warnf("Failed to create Telegram bot (notifications will be unavailable): %v", err)
+			logger.Logger.Warnf("Failed to create Telegram bot (notifications will be unavailable): %v", httpclientx.RedactURLError(err))
 		}
 	}
 	// Webhook registration degrades like bot creation does: Telegram being
@@ -499,9 +501,11 @@ func main() {
 	db := database.GetDBWrapper()
 	blockchainService, err := blockchain.NewBlockchainService(rpcURLResolved)
 	if err != nil {
-		logger.Logger.Warnf("Failed to initialize blockchain service: %v (blockchain features will be unavailable)", err)
+		logger.Logger.Warnf("The RPC endpoint did not answer: %v (USDC payments and refund checks are off; retrying in the background)", err)
 	}
 	enforceProductionSettlementChain(productionMode, blockchainService)
+	cryptoPaymentsReady := func() bool { return blockchainService.ChainID() != 0 }
+	server.SetCryptoPaymentsReady(cryptoPaymentsReady)
 
 	// Initialize RBAC system
 	server.InitializeRBAC(db)
@@ -623,13 +627,16 @@ func main() {
 	// here would race initialization (the ensure would see "storage not
 	// initialized" and skip the photography self-heal).
 
-	// Start hourly cleanup of expired sessions
+	// Start hourly cleanup of expired sessions and idempotency keys
 	logger.SafeGo(func() {
 		ticker := time.NewTicker(1 * time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
 			if err := session.GlobalStore.CleanExpired(); err != nil {
 				logger.Logger.Warnf("Failed to clean expired sessions: %v", err)
+			}
+			if err := middleware.PurgeExpiredIdempotencyKeys(database.GetDB()); err != nil {
+				logger.Logger.Warnf("Failed to clean expired idempotency keys: %v", err)
 			}
 		}
 	})
@@ -747,6 +754,23 @@ func main() {
 	// DB-backed loops registered here are cancelled and drained during
 	// shutdown, before the connection pool is closed.
 	var dbWorkers dbWorkerGroup
+
+	// The RPC was unreachable at startup: keep trying, so USDC comes back
+	// without a restart.
+	if !cryptoPaymentsReady() {
+		dbWorkers.Go("rpc_chain_id", func(ctx context.Context) {
+			err := blockchainService.ResolveChainID(ctx, func(chainID int64) error {
+				return productionSettlementChainError(productionMode, chainID)
+			})
+			switch {
+			case err == nil:
+				server.SetCryptoPaymentsReady(cryptoPaymentsReady) // drops the cached payload
+				logger.Logger.Infof("The RPC endpoint answered (chain id %d); USDC payments are on", blockchainService.ChainID())
+			case ctx.Err() == nil:
+				logger.Logger.Errorf("USDC payments stay off until RPC_URL is fixed and the backend restarted: %v", err)
+			}
+		})
+	}
 
 	// Account erasure janitor: anonymizes accounts whose 30-day deletion
 	// window has passed (users + user_auths identifiers, live sessions
@@ -1119,7 +1143,7 @@ func main() {
 	// Marketing suggestion engine — reuses analytics + the same menu-engineering
 	// read the Director console uses (food-cost report → quadrant classification).
 	marketingMenuEng := func(businessID uint, period string, loc *time.Location) (menuengineering.Report, error) {
-		report, err := foodcost.NewCalculator(db, analyticsService).Analyze(businessID, period, loc)
+		report, err := foodcost.NewCalculator(db, analyticsService.WithServiceDay(database.ServiceDayStartMinute(db.GetGorm(), businessID))).Analyze(businessID, period, loc)
 		if err != nil {
 			return menuengineering.Report{}, err
 		}
@@ -1234,6 +1258,9 @@ func main() {
 	webPushService := services.NewWebPushService(database.GetDB(), *vapidPublicKey, *vapidPrivateKey, *vapidSubject)
 	if *vapidPublicKey != "" {
 		logger.Logger.Info("Web Push service initialized")
+		if *vapidPrivateKey != "" && *vapidSubject == "" {
+			logger.Logger.Warn("VAPID_SUBJECT is not set: some push services refuse notifications without a contact (mailto: address or https: URL)")
+		}
 	} else {
 		logger.Logger.Info("[startup] Web Push disabled: VAPID_PUBLIC_KEY not set")
 	}
@@ -1281,6 +1308,9 @@ func main() {
 	database.SetBillPaidInTxHook(func(tx *gorm.DB, bill *database.Bill, paymentID, altPaymentID *uint) error {
 		return fiscal.EnqueueIssueJobInTx(tx, bill, paymentID, altPaymentID, "system")
 	})
+	// Payment handlers queue the receipt of the bill they settle. An approval or
+	// a cancellation that settles one has no payment handler.
+	database.SetBillPaidWithoutPaymentHook(paidreceipt.QueueInSettlement)
 
 	// Bills that become paid without a new payment get their visit and loyalty
 	// points right away too. crm imports server, so the recorder is injected.
@@ -1345,7 +1375,6 @@ func main() {
 
 	// Wave 4 REFUND track: noncustodial crypto refund confirmation worker.
 	// Backend NEVER custodies a treasury key — only verifies submitted hashes.
-	// Mainnet confirmation is OFF by default (CRYPTO_REFUND_MAINNET_ENABLED).
 	{
 		cryptoRefundCfg := cryptorefund.DefaultConfig()
 		hostname, _ := os.Hostname()
@@ -1353,23 +1382,15 @@ func main() {
 			hostname = "crypto-refund"
 		}
 		cryptoRefundCfg.WorkerID = fmt.Sprintf("%s-%d", hostname, os.Getpid())
-		var outboundVerifier cryptorefund.OutboundVerifier
-		if blockchainService != nil {
-			outboundVerifier = blockchainService
-		}
 		cryptoRefundWorker := cryptorefund.NewWorker(
 			database.GetDB(),
-			outboundVerifier,
+			blockchainService,
 			handlers.EnqueueFiscalCreditNoteForRefund,
 			cryptoRefundCfg,
 		)
 		dbWorkers.Go("crypto_refunds", cryptoRefundWorker.Run)
-		mainnetLabel := "mainnet=off"
-		if cryptoRefundCfg.MainnetEnabled {
-			mainnetLabel = "mainnet=on"
-		}
-		logger.Logger.Infof("Crypto refund worker started (interval=%s %s)", cryptoRefundCfg.Interval, mainnetLabel)
-		adminruntime.SetWorker("crypto_refunds", "running", cryptoRefundCfg.Interval.String()+" "+mainnetLabel, true)
+		logger.Logger.Infof("Crypto refund worker started (interval=%s)", cryptoRefundCfg.Interval)
+		adminruntime.SetWorker("crypto_refunds", "running", cryptoRefundCfg.Interval.String()+" interval", true)
 	}
 
 	// Reorg reconciliation sweep (P5 Gap 4). The one-shot confirmation gate never
@@ -1379,8 +1400,9 @@ func main() {
 	// (within a finality window) against the canonical chain and raises a
 	// high-priority operator alert on a suspected reorg — it deliberately does NOT
 	// auto-reverse the ledger (a flaky RPC must never flip a paid bill to unpaid).
-	// Disabled with no RPC verifier dialed, or via REORG_WATCH_ENABLED=false.
-	if blockchainService != nil && strings.TrimSpace(os.Getenv("REORG_WATCH_ENABLED")) != "false" {
+	// Disabled via REORG_WATCH_ENABLED=false. While the RPC has not answered every
+	// check errors and leaves its row for the next sweep.
+	if strings.TrimSpace(os.Getenv("REORG_WATCH_ENABLED")) != "false" {
 		reorgCfg := reorgwatch.Config{
 			FinalityWindow: time.Duration(intEnv("REORG_FINALITY_WINDOW_MIN", 30)) * time.Minute,
 			Cooldown:       time.Duration(intEnv("REORG_WATCH_COOLDOWN_SEC", 120)) * time.Second,
@@ -1393,7 +1415,7 @@ func main() {
 		logger.Logger.Infof("Reorg reconciliation sweep started (interval=%s window=%s)", reorgInterval, reorgCfg.FinalityWindow)
 		adminruntime.SetWorker("reorg_watch", "running", reorgInterval.String()+" interval", true)
 	} else {
-		adminruntime.SetWorker("reorg_watch", "disabled", "no RPC verifier or REORG_WATCH_ENABLED=false", false)
+		adminruntime.SetWorker("reorg_watch", "disabled", "REORG_WATCH_ENABLED=false", false)
 	}
 
 	operationalAlertHandlers := handlers.NewOperationalAlertHandlers(database.GetDB())
@@ -1447,6 +1469,7 @@ func main() {
 	// Object storage (STORAGE_DRIVER=local|s3, default local; see oss_storage.go).
 	// Env-resolved values: compose does not pass secrets on argv (SEC-1).
 	initObjectStorage(productionMode, s3.S3Settings{Bucket: s3BucketResolved, AccessKey: awsAccessKeyResolved, SecretKey: awsSecretKeyResolved, Region: *awsRegion, Endpoint: s3EndpointResolved, PublicBaseURL: s3PublicBaseURLResolved, ProtectedBucket: s3ProtectedBucketResolved, ProtectedAccessKey: awsProtectedAccessKeyResolved, ProtectedSecretKey: awsProtectedSecretKeyResolved, ProtectedEndpoint: s3ProtectedEndpointResolved, ProtectedBaseURL: *s3ProtectedBaseURL})
+	startOwnMediaURLRepair(s3PublicBaseURLResolved)
 	startDemoStartupEnsure(adminDemoService, demoPlan, bootstrapAdminID)
 	// Initialize the metrics
 	metrics.Init()
@@ -1479,20 +1502,12 @@ func main() {
 		defer metrics.ClosePostHogClient()
 	}
 
-	// Create rate limiter with different limits for production vs development.
+	// Per-IP limiter over the whole API.
 	// Use context.Background() — limiter lives for the process lifetime.
-	var rateLimiter *middleware.SimpleRateLimiter
-	if productionMode {
-		rateLimiter = middleware.NewSimpleRateLimiter(
-			context.Background(),
-			intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 300),
-		) // production default: 300/min (5/s)
-	} else {
-		rateLimiter = middleware.NewSimpleRateLimiter(
-			context.Background(),
-			intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", 1200),
-		) // development default: 1200/min (20/s)
-	}
+	rateLimiter := middleware.NewSimpleRateLimiter(
+		context.Background(),
+		intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute),
+	)
 
 	// Parse allowed CORS origins from environment
 	allowedOrigins := resolveAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
@@ -1602,6 +1617,12 @@ func main() {
 		intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10),
 		intEnv("AUTH_RATE_LIMIT_BURST", 3),
 	)
+	// Session renewal has its own, looser bucket. An auth limit raised above it
+	// still counts, since it used to cover these routes.
+	sessionRefreshLimiter := middleware.AuthRateLimiter(
+		max(middleware.SessionRefreshRequestsPerMinute, intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10)),
+		max(middleware.SessionRefreshBurst, intEnv("AUTH_RATE_LIMIT_BURST", 3)),
+	)
 	// Stricter limiter for unauthenticated public form endpoints (email
 	// opt-out). Keeps abuse from burning through quota without friction for
 	// normal visitors.
@@ -1663,7 +1684,7 @@ func main() {
 		auth.POST("/email/resend-verification", authLimiter, authHandler.ResendVerification)
 
 		// Token refresh
-		auth.POST("/refresh", authLimiter, server.RefreshToken)
+		auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)
 	}
 
 	// Public routes (do not require authentication)
@@ -1719,6 +1740,7 @@ func main() {
 		// target, GET is the /unsubscribe page's status probe. Public, rate-limited.
 		publicRoutes.GET("/email/unsubscribe", publicFormLimiter, server.GetUnsubscribeStatus)
 		publicRoutes.POST("/email/unsubscribe", publicFormLimiter, server.UnsubscribeMarketingEmail)
+		publicRoutes.DELETE("/email/unsubscribe", publicFormLimiter, server.ResubscribeMarketingEmail)
 
 		// General Routes
 
@@ -1845,8 +1867,8 @@ func main() {
 
 		// Staff Authentication routes (public - no auth required)
 		staffAuthLimiter := middleware.AuthRateLimiter(
-			intEnv("STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 5),
-			intEnv("STAFF_AUTH_RATE_LIMIT_BURST", 2),
+			intEnv("STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.StaffAuthRequestsPerMinute),
+			intEnv("STAFF_AUTH_RATE_LIMIT_BURST", middleware.StaffAuthBurst),
 		)
 		publicRoutes.GET("/staff/invitation-preview", staffAuthLimiter, server.GetStaffInvitationPreview)
 		registerStaffSignInRoutes(publicRoutes, allowedOrigins, staffAuthLimiter)
@@ -1916,7 +1938,7 @@ func main() {
 	customerSessionRoutes.Use(middleware.RequireTrustedOriginForMutations(allowedOrigins))
 	{
 		customerSessionRoutes.GET("/session-info", crmHandler.GetCustomerSessionInfo)
-		customerSessionRoutes.POST("/refresh", authLimiter, crmHandler.RefreshCustomerToken)
+		customerSessionRoutes.POST("/refresh", sessionRefreshLimiter, crmHandler.RefreshCustomerToken)
 		customerSessionRoutes.POST("/logout", crmHandler.LogoutCustomer)
 	}
 
@@ -2060,7 +2082,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/inventory/recipes", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:recipes"), server.ListInventoryRecipes)
 		protectedRoutes.PUT("/businesses/:id/inventory/recipes/:menuItemId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:recipes"), server.ReplaceInventoryRecipe)
 		protectedRoutes.GET("/businesses/:id/inventory/movements", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:read"), server.ListInventoryMovements)
-		protectedRoutes.POST("/businesses/:id/inventory/adjustments", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:adjust"), server.CreateInventoryAdjustment)
+		protectedRoutes.POST("/businesses/:id/inventory/adjustments", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:adjust"), middleware.Idempotency(database.GetDB(), "POST /businesses/:id/inventory/adjustments"), server.CreateInventoryAdjustment)
 		protectedRoutes.GET("/businesses/:id/inventory/summary", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:read"), server.GetInventorySummary)
 
 		// AI Menu Features (PDF Digitization, AI Wizard, Image Generation) — operational business required
@@ -2156,7 +2178,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:read"), server.GetBusinessBills)          // All staff can read
 		protectedRoutes.GET("/businesses/:id/bills/open", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:read"), server.GetOpenBusinessBills) // All staff can read
 		protectedRoutes.GET("/bills/:bill_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:read"), server.GetBill)                          // All staff can read
-		protectedRoutes.POST("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:create"), server.CreateBill)
+		protectedRoutes.POST("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:create"), middleware.Idempotency(database.GetDB(), "POST /businesses/:id/bills"), server.CreateBill)
 		protectedRoutes.PUT("/bills/:bill_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:write"), server.UpdateBill)
 		// Fiscal customer identity (T22): set the recipient doc type/number, tax
 		// condition, and name on a bill so the fiscal worker emits the correct
@@ -2278,6 +2300,14 @@ func main() {
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("fiscal:retry"),
 			fiscalHandlers.RetryReceipt)
+		protectedRoutes.POST("/businesses/:id/fiscal/jobs/:jobId/retry",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("fiscal:retry"),
+			fiscalHandlers.RetryFailedJob)
+		protectedRoutes.POST("/businesses/:id/fiscal/jobs/:jobId/resolve",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("fiscal:retry"),
+			fiscalHandlers.ResolveFailedJob)
 		protectedRoutes.POST("/businesses/:id/fiscal/receipts/:receiptId/credit",
 			server.RequireOperationalBusiness(),
 			// Credit notes reverse tax/VAT — owner-only (fiscal:credit), not granted to
@@ -2394,16 +2424,17 @@ func main() {
 		publicRoutes.POST("/guest/bill/:bill_token/cross-chain-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCrossChainPayment)
 
 		// Public Delivery Routes (for guests)
-		// 30/min sustained, burst 5 — the checkout flow fires quote +
-		// re-quote-at-checkout + delivery/orders in close succession.
-		deliveryQuoteRateLimit := middleware.BusinessRateLimitWithBurst(30, 5)
+		// The storefront quotes again after each cart change, so quotes have
+		// their own budget and can never use up the one orders are placed with.
+		deliveryQuoteRateLimit := middleware.BusinessRateLimitWithBurst(60, 20)
+		deliveryOrderRateLimit := middleware.BusinessRateLimitWithBurst(30, 5)
 		// Every storefront page load reads the settings, more than once on the way
-		// to checkout, so the reads have their own budget (#292). Sharing the one
-		// above refused orders from guests behind one public IP.
+		// to checkout, so the reads have their own budget (#292). Sharing the order
+		// budget refused orders from guests behind one public IP.
 		deliverySettingsRateLimit := middleware.BusinessRateLimitWithBurst(60, 20)
 		publicRoutes.GET("/businesses/:business_id/delivery-settings", deliverySettingsRateLimit, deliveryHandler.GetDeliverySettings)
 		publicRoutes.POST("/businesses/:business_id/delivery/quote", deliveryQuoteRateLimit, deliveryHandler.QuoteDelivery)
-		publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryQuoteRateLimit, deliveryHandler.GuestDeliveryCheckout)
+		publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryOrderRateLimit, deliveryHandler.GuestDeliveryCheckout)
 		// M-track: per-client tracking limiter (IPv6 per /64); polled every 15 s
 		// by the guest track and pay pages, so sized above two polling tabs.
 		deliveryTrackRateLimit := middleware.AuthRateLimiter(120, 20)
@@ -2739,6 +2770,7 @@ func main() {
 		protectedRoutes.POST("/businesses/:id/documents", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Create)
 		protectedRoutes.PUT("/businesses/:id/documents/:docId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Update)
 		protectedRoutes.POST("/businesses/:id/documents/:docId/ack", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:read"), documentHandler.Ack)
+		protectedRoutes.GET("/businesses/:id/documents/:docId/acks", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Acks)
 
 		// Staff Engagement (Slice 9): recognition/shoutouts. Both list + send are
 		// recognition:send (all-staff). GET is intentionally gated on

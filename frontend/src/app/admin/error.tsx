@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function AdminError({
@@ -24,7 +25,7 @@ export default function AdminError({
       body="We've logged the issue. Try again or head back to the dashboard."
       primaryCta={{ href: "/admin", label: "Back to admin" }}
       secondaryCta={{ href: "/", label: "Home" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

@@ -78,3 +78,27 @@ it("keeps the same card DOM node across a 1s clock tick", () => {
   expect(document.body.contains(heading)).toBe(true);
   expect(screen.getByText("#A-1")).toBe(heading);
 });
+
+it("repaints a ticket when its bill moves to another table", () => {
+  const at = (id: number) =>
+    ({ ...order, bill: { id: 10, table_id: id, table: { name: `Table ${id}` } } }) as Order;
+  // Stable props, as Kitchen passes them: only the order changes.
+  const noop = jest.fn();
+  const allergens = {};
+  const display = (o: Order) => (
+    <KitchenDisplayMode
+      orders={[o]}
+      onExit={noop}
+      onRefresh={noop}
+      businessId={1}
+      locale={"en" as never}
+      onOrderStatusChange={noop}
+      allergensByItemId={allergens}
+    />
+  );
+  const { rerender } = render(display(at(3)));
+  expect(screen.getByText(/ 3$/)).toBeInTheDocument();
+  rerender(display(at(8)));
+  expect(screen.getByText(/ 8$/)).toBeInTheDocument();
+  expect(screen.queryByText(/ 3$/)).not.toBeInTheDocument();
+});

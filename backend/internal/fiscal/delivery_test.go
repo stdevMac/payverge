@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
+
+	"github.com/stretchr/testify/require"
 )
 
 func strptr(s string) *string { return &s }
@@ -220,5 +223,46 @@ func TestRenderReceiptPDFPrintsDeclaredCustomerCondition(t *testing.T) {
 		if !bytes.Contains(out, []byte("Condicion frente al IVA: "+tc.want)) {
 			t.Errorf("%s doc %q to %s: PDF does not declare %q", tc.receiptType, tc.docType, tc.condition, tc.want)
 		}
+	}
+}
+
+// An invoice issued after 21:00 in Argentina is already tomorrow in UTC. The PDF
+// must carry the Argentine date, like the QR and the authorization.
+func TestIssueDateDisplayUsesArgentineDate(t *testing.T) {
+	at := time.Date(2027, 1, 1, 0, 40, 0, 0, time.UTC)
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{IssuedAt: &at}))
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{CreatedAt: at}))
+
+	// A date adopted from the authority is Argentine midnight, stored in UTC.
+	adopted := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{IssuedAt: &adopted}))
+
+	// The CAE expiry is stored as midnight UTC of its date and must not shift.
+	expiry := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, "10/01/2027", caeExpiryDisplay(database.FiscalReceipt{AuthExpiresAt: &expiry}))
+}
+
+// The PDF prints the split that was declared, not 21% of the total.
+func TestReceiptAmountsPrintDeclaredSplit(t *testing.T) {
+	receipt := database.FiscalReceipt{ReceiptType: "factura_b", TotalAmountCents: 12550}
+	receipt.RawRequest = display.DeclaredSplit{VATRate: 10.5, NetCents: 10000, VATCents: 1050, ExemptCents: 1500}.RawRequest()
+	net, vat, exempt, total := receiptAmounts(receipt)
+	require.Equal(t, []int64{10000, 1050, 1500, 12550}, []int64{net, vat, exempt, total})
+
+	receipt.RawRequest = nil
+	net, vat, exempt, _ = receiptAmounts(receipt)
+	require.Equal(t, []int64{10372, 2178, 0}, []int64{net, vat, exempt})
+}
+
+// The PDF names the tax id that issued the invoice, also after the venue changed it.
+func TestRenderReceiptPDFKeepsTheIssuingTaxID(t *testing.T) {
+	receipt, business, settings := authorizedFacturaCFixture()
+	receipt.IssuerTaxID = strptr("20123456789")
+	out, err := renderReceiptPDFWithCompression(receipt, business, settings, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := string(out); !strings.Contains(body, "20123456789") || strings.Contains(body, "30712345678") {
+		t.Error("the PDF must name the issuing CUIT, not the current one")
 	}
 }

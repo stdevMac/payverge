@@ -554,3 +554,22 @@ func TestFindPaymentTxHashHolder(t *testing.T) {
 		require.Nilf(t, holder, "%q must not match any payment", unknown)
 	}
 }
+
+// Staff can cancel an unpaid delivery while its guest is sending the transfer.
+// The money is recorded on the abandoned bill, which is what lets
+// HandleDeliveryBillPaid ask staff for a refund.
+func TestApplyConfirmedPayment_LateCryptoTransferOnAbandonedBillIsRecorded(t *testing.T) {
+	db := setupCryptoQuoteTestDB(t)
+	require.NoError(t, db.GetGorm().AutoMigrate(&Order{}))
+	bill := createBillSplitBill(t, db, "quote-abandoned", 3000)
+	quote, err := IssueCryptoPaymentQuote(quoteInput(bill, quoteTestWallet, 30_000_000, time.Now().UTC()))
+	require.NoError(t, err)
+	require.NoError(t, AbandonUnpaidOpenBill(bill.ID, "staff:1", "delivery cancelled unpaid"))
+
+	_, applied, err := ApplyConfirmedPayment(quotedPayment(bill, quote, quoteTxA), nil)
+	require.NoError(t, err)
+	require.True(t, applied)
+	var stored Bill
+	require.NoError(t, db.GetGorm().First(&stored, bill.ID).Error)
+	require.Positive(t, stored.PaidAmount)
+}

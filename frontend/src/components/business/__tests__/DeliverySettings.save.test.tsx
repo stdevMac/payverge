@@ -17,6 +17,7 @@ import type { DeliverySettingsDto } from "@/api/delivery";
 import {
   buildDeliverySettingsPayload,
   deliverySaveErrorMessage,
+  mergeSavedDeliverySettings,
 } from "@/components/business/DeliverySettings";
 
 const baseSettings: DeliverySettingsDto = {
@@ -233,5 +234,37 @@ describe("deliverySaveErrorMessage", () => {
     expect(
       deliverySaveErrorMessage({ response: { data: { error: 42 } } }, fallback),
     ).toBe(fallback);
+  });
+});
+
+describe("edits made while a save runs", () => {
+  const zone = {
+    id: -1,
+    _client_key: "k1",
+    name: "Centre",
+    delivery_fee: asDollars(4),
+    minimum_order_amount: asDollars(15),
+    estimated_time: 30,
+    priority: 1,
+    cutoff_buffer_minutes: 0,
+    is_active: true,
+    boundaries: {},
+  };
+
+  it("keeps them, and gives a new zone its real id so it is not created twice", () => {
+    const sent = { ...baseSettings, zones: [zone] };
+    const saved = { ...sent, estimated_delivery_minutes: 40, zones: [{ ...zone, id: 9 }] };
+    const current = {
+      ...sent,
+      delivery_instructions: "Ring twice",
+      zones: [{ ...zone, name: "City centre" }],
+    };
+    const merged = mergeSavedDeliverySettings(sent, current, saved);
+    expect(merged).toMatchObject({
+      delivery_instructions: "Ring twice",
+      estimated_delivery_minutes: 40,
+      zones: [{ id: 9, name: "City centre" }],
+    });
+    expect(mergeSavedDeliverySettings(sent, sent, saved)).toEqual(saved);
   });
 });

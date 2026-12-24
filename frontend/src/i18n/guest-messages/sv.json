@@ -19,6 +19,7 @@
     "removeNamedItem": "Ta bort {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nLägg till {names} från menyn.",
     "addedChat": "\n\n✅ Jag har lagt {qty}x {name} i din varukorg!",
     "addedToast": "La till {qty}x {name} i varukorgen!",
     "addItemAria": "Lägg till {name} i din beställning",
@@ -180,7 +181,6 @@
     "orderSummary": "Beställningssammanfattning",
     "orderTime": "Beställd kl {time}",
     "paid": "Betalt",
-    "paidAtCashier": "Betalt vid kassan",
     "payExactAmount": "Betala exakt belopp",
     "payNow": "Betala nu",
     "payWithCashier": "Betala vid kassan (Kontant/Kort)",
@@ -245,7 +245,7 @@
     "unknownItem": "Okänd artikel",
     "waitingApproval": "Väntar på godkännande",
     "activeOrders": "Aktiva beställningar",
-    "activeOrdersNote": "Dessa beställningar förbereds. Du ser dem på notan när de är klara.",
+    "activeOrdersNote": "Dessa beställningar pågår. En beställning hamnar på notan så snart restaurangen har godkänt den.",
     "splitLiveTitle": "Dela och betala din andel",
     "splitLiveDescription": "Reservera beloppet du vill täcka och betala sedan med din föredragna metod.",
     "splitChooseMethod": "Välj hur ni vill dela",
@@ -307,6 +307,7 @@
     "splitYourShareWithTax": "Din del (med skatt)",
     "splitSelectedItemsTotal": "Valda artiklar",
     "splitAmountOverRemaining": "Det är mer än det återstående beloppet — din del begränsas till det som finns kvar.",
+    "amountUnclear": "Skriv beloppet utan tusentalsavgränsare, till exempel 1500 eller 1500,50.",
     "splitAmountNonPositive": "Ange ett positivt belopp för att reservera.",
     "splitPeopleOutOfRange": "Ange mellan {min} och {max} personer.",
     "splitSharesOutOfRange": "Du kan täcka mellan {min} och {max} andelar.",
@@ -363,6 +364,7 @@
       "addMoreForMinimum": "Lägg till {amount} mer för att nå leveransminimum.",
       "belowMinimum": "Beställningssumma ({subtotal}) är under leveransminimum ({minimum}).",
       "feeChanged": "Din beställning har ändrats; granska den uppdaterade leveransavgiften ({fee}) och klicka på Lägg beställning igen för att bekräfta.",
+      "totalChanged": "Totalen är nu {total}. Kontrollera den och klicka på Lägg beställning igen.",
       "feeLabel": "Avgift",
       "updated": "uppdaterad",
       "nameRequired": "Vänligen ange ditt namn.",
@@ -632,7 +634,7 @@
         "reservationConfirmedToast": "Bokning bekräftad.",
         "pleaseNote": "Observera:",
         "confirmationRequired": "Din bokning kommer att bekräftas av restaurangen",
-        "arriveTime": "Anländ inom 15 minuter från din bokningstid",
+        "arriveTime": "Anländ inom {minutes} minuter från din bokningstid",
         "cancellationPolicy": "Avbokningar måste göras minst {hours} timmar i förväg",
         "modal": {
           "title": "Bokningsförfrågan skickad!",
@@ -647,7 +649,7 @@
           "time": "Tid",
           "party": "Antal personer",
           "important": "Viktigt:",
-          "importantDesc": "Anländ inom 15 minuter från din bokningstid. Ditt bord hålls i 15 minuter efter bokningstiden.",
+          "importantDesc": "Anländ inom {minutes} minuter från din bokningstid. Ditt bord hålls i {minutes} minuter efter bokningstiden.",
           "importantWaitlistDesc": "Kom inte till restaurangen förrän denna väntelisteförfrågan bekräftas. Restaurangen kontaktar dig om ett bord blir ledigt.",
           "viewInfo": "Visa restauranginfo",
           "checkMenu": "Kolla menyn"
@@ -787,6 +789,9 @@
       "readMore": "Läs mer",
       "viewOriginal": "Visa original",
       "viewOnGoogle": "Visa på Google",
+      "previousReview": "Föregående omdöme",
+      "nextReview": "Nästa omdöme",
+      "goToReview": "Gå till omdöme {n}",
       "viewAllReviews": "Visa alla omdömen"
     },
     "reviewsBadge": "Omdömen",
@@ -800,6 +805,7 @@
     "whenOpen": "När vi har öppet",
     "whyChooseUs": "Varför välja oss",
     "announcement": {
+      "closed": "Stängt",
       "specialHours": "Särskilda öppettider",
       "dismiss": "Stäng meddelande"
     },
@@ -1056,6 +1062,7 @@
     "notFound": "Vi kunde inte hitta denna leverans. Kontrollera din länk.",
     "cancelledReasonPaymentExpired": "Betalningsfristen löpte ut innan beställningen betalades.",
     "cancelledReasonFromRestaurant": "Anledning från restaurangen: {reason}",
+    "cancelledPaid": "Du har betalat {amount}. Restaurangen kontaktar dig om beloppet.",
     "courierPickedUpAnnouncement": "Budet har hämtat din beställning",
     "couriersNamed": "Leveranspartner: {names}"
   },
@@ -1200,6 +1207,7 @@
       "dairy-free": "Mjölkfri",
       "nut-free": "Nötfri",
       "mild": "Mild",
+      "spicy": "Stark",
       "low-sodium": "Saltfattig"
     },
     "each": "styck",
@@ -1310,6 +1318,8 @@
     "orderErrorItemUnavailableGeneric": "En vara i din varukorg är inte längre tillgänglig. Granska din varukorg och försök igen.",
     "orderErrorOptionNotFound": "Ett av de valda tilläggen är inte längre tillgängligt. Ta bort det och försök igen.",
     "orderErrorQuantityExceeded": "Max per artikel är {max}. Minska antalet och försök igen.",
+    "orderErrorInsufficientStock": "Det finns inte tillräckligt kvar för det antal du valt. Minska antalet och försök igen.",
+    "orderErrorInsufficientStockNamed": "{name}: Det finns inte tillräckligt kvar för det antal du valt. Minska antalet och försök igen.",
     "orderErrorTooManyItems": "Din beställning har för många rader (max {max}). Dela upp den i mindre beställningar.",
     "orderErrorTextTooLong": "En anteckning på din beställning är för lång (max {max} tecken). Förkorta den och försök igen.",
     "orderErrorGeneric": "Din beställning skickades inte. Försök igen eller be personalen om hjälp.",
@@ -1512,7 +1522,8 @@
     "transferNeedsStaffBody": "Vi kunde inte lägga till överföringen på notan automatiskt. Visa personalen transaktionshashen nedan. Betala inte igen.",
     "noBrowserWallet": "Ingen plånbok hittades i den här webbläsaren. Öppna sidan i din plånboksapps webbläsare eller välj ett annat betalningssätt.",
     "walletConnectRejected": "Anslutningen till plånboken nekades. Försök igen när du är redo.",
-    "walletConnectFailed": "Det gick inte att ansluta till din plånbok. Försök igen."
+    "walletConnectFailed": "Det gick inte att ansluta till din plånbok. Försök igen.",
+    "walletWrongNetwork": "Din plånbok är på ett annat nätverk. Byt till {network} och försök igen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betalning avbröts.",
@@ -1533,7 +1544,7 @@
     "statusChecks": "Statuskontroller",
     "takingLongerBody": "Vissa betalningsmetoder kan ta flera minuter. Du kan stänga det här fönstret och komma tillbaka senare.",
     "takingLongerTitle": "Tar det längre tid än väntat?",
-    "timedOutBody": "Vi kunde inte bekräfta din {method}-betalning inom 5 minuter. Kontrollera din betalningshistorik eller kontakta support.",
+    "timedOutBody": "Det tar längre tid än vanligt att bekräfta din {method}-betalning. Vi fortsätter att kontrollera i bakgrunden och din nota uppdateras automatiskt när betalningen har bekräftats. Du kan lugnt stänga det här fönstret. Om den inte bekräftas inom kort, fråga personalen.",
     "timedOutTitle": "Verifiering tog för lång tid",
     "title": "Betalningsstatus",
     "tryAgain": "Försök igen",

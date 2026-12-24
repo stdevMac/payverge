@@ -14,13 +14,13 @@ func TestStripOwnerOnlyFieldsForStaff_DropsWalletFieldsForStaff(t *testing.T) {
 	c.Set("token_type", "staff")
 
 	req := &UpdateBusinessRequest{
-		Name:           "New Name",
+		Name:           ptr("New Name"),
 		SettlementAddr: ptr("0xnewsettlement"),
 		TippingAddr:    ptr("0xnewtipping"),
 	}
 	stripOwnerOnlyFieldsForStaff(req, c)
 
-	assert.Equal(t, "New Name", req.Name, "non-wallet fields preserved")
+	assert.Equal(t, "New Name", *req.Name, "non-wallet fields preserved")
 	assert.Nil(t, req.SettlementAddr, "settlement address stripped for staff")
 	assert.Nil(t, req.TippingAddr, "tipping address stripped for staff")
 }
@@ -49,7 +49,7 @@ func TestStripOwnerOnlyFieldsForStaff_ReportsSkippedFields(t *testing.T) {
 	enabled := true
 	name := "Sage"
 	req := &UpdateBusinessRequest{
-		Name:           "Legit rename",
+		Name:           ptr("Legit rename"),
 		SettlementAddr: ptr("0x3333333333333333333333333333333333333333"),
 		TippingAddr:    ptr("0x4444444444444444444444444444444444444444"),
 		AiEnabled:      &enabled,
@@ -65,7 +65,7 @@ func TestStripOwnerOnlyFieldsForStaff_ReportsSkippedFields(t *testing.T) {
 	assert.Nil(t, req.TippingAddr)
 	assert.Nil(t, req.AiEnabled)
 	assert.Nil(t, req.AiName)
-	assert.Equal(t, "Legit rename", req.Name)
+	assert.Equal(t, "Legit rename", *req.Name)
 }
 
 func TestStripOwnerOnlyFieldsForStaff_NoFalsePositives(t *testing.T) {
@@ -82,6 +82,6 @@ func TestStripOwnerOnlyFieldsForStaff_NoFalsePositives(t *testing.T) {
 	wStaff := httptest.NewRecorder()
 	cStaff, _ := gin.CreateTestContext(wStaff)
 	cStaff.Set("token_type", "staff")
-	staffReq := &UpdateBusinessRequest{Name: "rename only"}
+	staffReq := &UpdateBusinessRequest{Name: ptr("rename only")}
 	assert.Empty(t, stripOwnerOnlyFieldsForStaff(staffReq, cStaff))
 }

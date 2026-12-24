@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Bu değişiklik mevcut durumla çakışıyor. Lütfen yenileyip tekrar deneyin.",
+  "NETWORK_ERROR": "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
   "SERVER_ERROR": "Bizim tarafımızda bir sorun oluştu. Lütfen tekrar deneyin.",
   "GENERIC_ERROR": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
   "INVITE_EXPIRED": "Bu davetin süresi dolmuş. Yeni bir davet isteyin.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Bu ziyaret henüz kaydedilmedi. Birazdan yeniden bakın.",
   "request_id_required": "Bu istekte zorunlu bir tanımlayıcı eksik. Lütfen tekrar deneyin.",
   "loyalty_discount_already_applied": "Bu hesapta zaten bir sadakat indirimi var. Yeniden kullanmadan önce geri alın.",
+  "loyalty_bill_being_paid": "Bu hesap şu anda ödeniyor, bu yüzden puanlar henüz kullanılamıyor. Birkaç dakika sonra tekrar deneyin.",
   "loyalty_undo_not_owner": "Bu sadakat indirimini yalnızca uygulayan misafir geri alabilir.",
   "loyalty_not_enabled": "Sadakat ödülleri bu işletmede kullanılamıyor.",
   "loyalty_rate_not_configured": "Sadakat puanı kullanımı bu işletmede henüz ayarlanmadı.",
   "loyalty_points_too_small": "İndirim uygulamak için bu puan yetmiyor.",
-  "no_loyalty_discount": "Bu hesapta geri alınacak bir sadakat indirimi yok."
+  "no_loyalty_discount": "Bu hesapta geri alınacak bir sadakat indirimi yok.",
+  "cash_session_required": "Nakit almadan önce kasayı açın, ardından tekrar deneyin.",
+  "payment_request_expired": "Bu ödeme talebinin süresi doldu ve onaylanamaz.",
+  "image_dimensions_too_large": "Bu görselde çok fazla piksel var. Kenar başına en fazla {max_side} piksel ve {max_megapixels} megapiksel olan bir görsel kullanın.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Bu rol sizde olmayan izinler içeriyor. Bunu işletme sahibinden isteyin."
 }

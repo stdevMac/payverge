@@ -16,6 +16,7 @@ jest.mock("qrcode", () => ({
 }));
 
 import QRCode from "qrcode";
+import { loadQrLogo } from "../qrRender";
 import { useQrSheetPrint } from "./useQrSheetPrint";
 
 const strings = {
@@ -29,6 +30,21 @@ const tables = [
   { name: "Patio 2", table_code: "PATIO2", is_active: true },
   { name: "Retired", table_code: "OLD1", is_active: false },
 ];
+
+const mockLogo = { logo: true };
+jest.mock("../qrRender", () => {
+  const actual = jest.requireActual("../qrRender");
+  return {
+    ...actual,
+    loadQrLogo: jest.fn((url: string) => Promise.resolve(url ? mockLogo : null)),
+    qrDataUrlWithLogo: jest.fn(
+      (code: string, style: { logoUrl: string }, logo: unknown, size: number) =>
+        logo
+          ? Promise.resolve(`data:image/png;base64,${code}-${style.logoUrl}`)
+          : actual.qrDataUrlWithLogo(code, style, null, size),
+    ),
+  };
+});
 
 describe("useQrSheetPrint (P2-16)", () => {
   beforeEach(() => jest.clearAllMocks());
@@ -83,5 +99,40 @@ describe("useQrSheetPrint (P2-16)", () => {
       await r2.current.printAll();
     });
     expect(onError).toHaveBeenCalled();
+  });
+
+  it("prints the saved logo and font, loading each logo once", async () => {
+    const { result } = renderHook(() =>
+      useQrSheetPrint({
+        businessName: "Biz",
+        tables: [
+          { name: "1", table_code: "T1", is_active: true },
+          { name: "2", table_code: "T2", is_active: true },
+          {
+            name: "3",
+            table_code: "T3",
+            is_active: true,
+            qr_logo_url: "/own.png",
+            qr_text_font: `Georgia"><script>`,
+          },
+        ],
+        defaults: { qr_logo_url: "/venue.png", qr_text_font: "Arial" },
+        strings,
+      }),
+    );
+    await act(async () => {
+      await result.current.printAll();
+    });
+    expect((loadQrLogo as jest.Mock).mock.calls).toEqual([
+      ["/venue.png"],
+      ["/own.png"],
+    ]);
+    const html = mockPrint.mock.calls[0][0] as string;
+    for (const code of ["T1-/venue.png", "T2-/venue.png", "T3-/own.png"]) {
+      expect(html).toContain(code);
+    }
+    expect(html).toContain('style="font-family: Arial, system-ui, sans-serif"');
+    expect(html).toContain("font-family: Georgiascript, system-ui");
+    expect(html).not.toContain("<script>");
   });
 });

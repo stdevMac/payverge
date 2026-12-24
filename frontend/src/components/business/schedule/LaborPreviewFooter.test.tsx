@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { LaborPreviewFooter, type LaborPreviewLabels } from "./LaborPreviewFooter";
 import type { LaborPreview } from "@/api/schedule";
 
@@ -85,6 +85,38 @@ describe("LaborPreviewFooter", () => {
     expect(document.body.textContent).not.toMatch(/Labor cost/);
     expect(screen.queryByPlaceholderText("Enter a sales target")).toBeNull();
     expect(screen.getByText("Hours shown; pay is owner-only")).toBeInTheDocument();
+  });
+
+  it("takes a decimal sales target and refuses an ambiguous one", () => {
+    const onChange = jest.fn();
+    const Harness = () => {
+      const [target, setTarget] = React.useState<number | undefined>(1000);
+      return (
+        <LaborPreviewFooter
+          labels={labels}
+          canViewFinancials
+          currency="EUR"
+          locale="en"
+          salesTarget={target}
+          onSalesTargetChange={(next) => {
+            onChange(next);
+            setTarget(next);
+          }}
+          preview={financialPreview}
+        />
+      );
+    };
+    render(<Harness />);
+    const input = screen.getByPlaceholderText("Enter a sales target");
+    expect(input).toHaveValue("1000");
+    for (const text of ["12", "12,", "12,5"]) {
+      fireEvent.change(input, { target: { value: text } });
+      expect(input).toHaveValue(text);
+    }
+    expect(onChange).toHaveBeenLastCalledWith(12.5);
+    fireEvent.change(input, { target: { value: "1.500" } });
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(input).toHaveAttribute("aria-invalid", "true");
   });
 
   it("hides $ even when can_see_dollars is true if the UI gate is off (defense-in-depth)", () => {

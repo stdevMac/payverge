@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // ErrUnsupportedPeriod marks an invalid period (client error → 400).
@@ -27,8 +28,8 @@ type WindowProvider interface {
 }
 
 // WorkedHoursProvider backs the labor-cost ACTUALS basis (Slice 4): the SUM of
-// approved time-clock worked-minutes per staff over a window, each carrying that
-// staff's primary StaffPosition pay rate (owner-only). The DB implements it as a
+// approved time-clock worked-minutes per staff and pay rate over a window
+// (owner-only). The DB implements it as a
 // single SQL aggregate; the return type lives in the database package so this
 // package (which already imports database) can name it with no cycle — mirroring
 // PayrollProvider returning []database.PayrollRunCost.
@@ -45,8 +46,8 @@ type RunContribution struct {
 }
 
 // StaffActualContribution is one staff member's slice of the ACTUALS basis: the
-// approved worked minutes/hours and the labor-$ they imply at their primary pay
-// rate. The dollar figure is owner/financial:read-gated in the handler — never
+// approved worked minutes/hours and the labor-$ they imply at the rate of the
+// position worked. The dollar figure is owner/financial:read-gated in the handler — never
 // surfaced to staff.
 type StaffActualContribution struct {
 	StaffID       uint    `json:"staff_id"`
@@ -113,7 +114,8 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 // half-open [start, end) window (accounting Overview date range). periodLabel
 // is echoed in Report.Period (use "custom" when none). Payroll periods are
 // inclusive calendar days in loc, the venue's timezone (nil means UTC): a run for
-// the 1st to the 15th covers 15 local days, and a one-day run covers one.
+// the 1st to the 15th covers 15 local days, and a one-day run covers one. When the
+// window provider has a service-day cutoff, those days start at the cutoff too.
 func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, periodLabel string, loc *time.Location) (Report, error) {
 	if !end.After(start) {
 		return Report{}, fmt.Errorf("%w: end must be after start", ErrUnsupportedPeriod)
@@ -137,9 +139,13 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 
 	report := Report{Period: periodLabel, WindowStart: start, WindowEnd: end}
 	report.Contributions = []RunContribution{}
+	cutoff := 0
+	if p, ok := c.window.(interface{ ServiceDayStartMinute() int }); ok {
+		cutoff = p.ServiceDayStartMinute()
+	}
 	for _, r := range runs {
-		runStart := calendarDayStart(r.PeriodStart, 0, localStart.Location())
-		runEnd := calendarDayStart(r.PeriodEnd, 1, localStart.Location())
+		runStart := payrollDayStart(r.PeriodStart, 0, cutoff, localStart.Location())
+		runEnd := payrollDayStart(r.PeriodEnd, 1, cutoff, localStart.Location())
 		dur := runEnd.Sub(runStart)
 		if dur <= 0 {
 			continue // defensive: malformed run period
@@ -180,15 +186,15 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 	return report, nil
 }
 
-// calendarDayStart returns local midnight of the calendar date stored in day
-// (UTC midnight), moved by addDays.
-func calendarDayStart(day time.Time, addDays int, loc *time.Location) time.Time {
+// payrollDayStart returns the start of the venue day that carries the date stored
+// in day (UTC midnight), moved by addDays.
+func payrollDayStart(day time.Time, addDays, serviceDayStartMinute int, loc *time.Location) time.Time {
 	y, m, d := day.UTC().Date()
-	return time.Date(y, m, d+addDays, 0, 0, 0, 0, loc)
+	return reporting.ServiceDayOn(time.Date(y, m, d+addDays, 0, 0, 0, 0, time.UTC), serviceDayStartMinute, loc)
 }
 
 // AnalyzeActual computes the labor-cost ACTUALS basis: laborCost = Σ over staff
-// (approved workedMinutes/60 × that staff's primary StaffPosition pay rate);
+// (approved workedMinutes/60 × the pay rate of the position worked);
 // LaborCostPct = laborCost / NetSales. It reuses the same window + sales
 // providers as Analyze, so the numerator and denominator share the window. It is
 // purely a display lens — worked hours NEVER auto-write a PayrollLineItem. The
@@ -221,6 +227,7 @@ func (c *Calculator) AnalyzeActual(businessID uint, period string, loc *time.Loc
 	report := Report{Period: period, Basis: "actual", WindowStart: start, WindowEnd: end}
 	report.Contributions = []RunContribution{}
 	report.StaffContributions = []StaffActualContribution{}
+	byStaff := map[uint]int{} // staff id -> index; a person has one row per pay rate
 	for _, r := range rows {
 		mins := r.Minutes
 		if mins < 0 {
@@ -230,9 +237,16 @@ func (c *Calculator) AnalyzeActual(businessID uint, period string, loc *time.Loc
 		cost := hours * float64(r.RateCents) / 100
 		report.LaborCost += cost
 		report.WorkedHours += hours
-		report.StaffContributions = append(report.StaffContributions, StaffActualContribution{
-			StaffID: r.StaffID, WorkedMinutes: mins, WorkedHours: hours, LaborCost: cost,
-		})
+		i, seen := byStaff[r.StaffID]
+		if !seen {
+			i = len(report.StaffContributions)
+			byStaff[r.StaffID] = i
+			report.StaffContributions = append(report.StaffContributions, StaffActualContribution{StaffID: r.StaffID})
+		}
+		contrib := &report.StaffContributions[i]
+		contrib.WorkedMinutes += mins
+		contrib.WorkedHours += hours
+		contrib.LaborCost += cost
 	}
 	report.HasData = len(report.StaffContributions) > 0
 	if summary != nil {
@@ -277,6 +291,7 @@ const (
 type ScheduledLaborProvider interface {
 	GetScheduleShiftLines(businessID, scheduleID uint) ([]database.ScheduleShiftLine, error)
 	GetStaffPositionRates(businessID uint) (map[database.StaffPositionKey]int64, error)
+	GetStaffFallbackRates(businessID uint) (map[uint]int64, error)
 }
 type ScheduleSettingsProvider interface {
 	GetOrCreateBusinessScheduleSettings(businessID uint) (*database.BusinessScheduleSettings, error)
@@ -353,6 +368,7 @@ func (sc *ScheduledCalculator) Preview(in ScheduledPreviewInput) (ScheduledPrevi
 	out.Lines = []PositionLaborLine{}
 	out.Warnings = []Warning{}
 
+	var fallback map[uint]int64 // loaded once, when a position has no rate
 	byPos := map[uint]*PositionLaborLine{}
 	weeklyMinByStaff := map[uint]int{}
 
@@ -372,11 +388,18 @@ func (sc *ScheduledCalculator) Preview(in ScheduledPreviewInput) (ScheduledPrevi
 		// has no rate and stays unpriced (contributes hours, $0).
 		if s.StaffID != nil {
 			weeklyMinByStaff[*s.StaffID] += mins
-			if rate, ok := rates[database.StaffPositionKey{StaffID: *s.StaffID, PositionID: s.PositionID}]; ok {
-				cost := int64(mins) * rate / 60 // (cents·min) ÷ (min/hr) = cents
-				line.LaborCostCents += cost
-				out.LaborCostCents += cost
+			rate := rates[database.StaffPositionKey{StaffID: *s.StaffID, PositionID: s.PositionID}]
+			if rate <= 0 {
+				if fallback == nil {
+					if fallback, err = sc.shifts.GetStaffFallbackRates(in.BusinessID); err != nil {
+						return ScheduledPreview{}, fmt.Errorf("labor: fallback rates: %w", err)
+					}
+				}
+				rate = fallback[*s.StaffID]
 			}
+			cost := int64(mins) * rate / 60 // (cents·min) ÷ (min/hr) = cents
+			line.LaborCostCents += cost
+			out.LaborCostCents += cost
 		}
 	}
 

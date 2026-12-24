@@ -24,8 +24,10 @@ import { Trash2, Plus, X, Sparkles, ImageIcon, Save, AlertCircle } from "lucide-
 import { motion, AnimatePresence } from "framer-motion";
 import { ExtractedMenu, MenuCategory, MenuItem, MenuSanitizeReport, importExtractedMenu, regenerateMenuItemImage } from "@/api/business";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
-import { mapExtractedMenu } from "./MenuReviewEditor.transform";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { deriveCurrencyPrefix } from "../../delivery/currencyPrefix";
+import { mapExtractedMenu, unreadPriceTexts } from "./MenuReviewEditor.transform";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { errMessage } from "@/utils/apiError";
 import { allergenDisplayName } from "@/utils/allergenLabel";
@@ -34,6 +36,8 @@ import MenuSanitizationReview from "./MenuSanitizationReview";
 interface MenuReviewEditorProps {
     businessId: number;
     extractedMenu: ExtractedMenu;
+    /** Currency the venue charges in; prices are read and saved in it. */
+    currency: string;
     onImport: () => void;
     onCancel: () => void;
     /** L3-3: parent AI modal must not dismiss while this is true. */
@@ -43,6 +47,7 @@ interface MenuReviewEditorProps {
 export default function MenuReviewEditor({
     businessId,
     extractedMenu,
+    currency,
     onImport,
     onCancel,
     onSanitizationBlockingChange,
@@ -61,11 +66,21 @@ export default function MenuReviewEditor({
         fallbackKey: "unnamedItem" | "unnamedCategory",
     ): string => name.trim() || t(fallbackKey);
 
-    const [categories, setCategories] = useState<MenuCategory[]>(() => mapExtractedMenu(extractedMenu));
+    const [categories, setCategories] = useState<MenuCategory[]>(() => mapExtractedMenu(extractedMenu, currency));
+    // What is typed in each price field, by item id. Kept apart from the price
+    // so that "12." is not rewritten to "12" while typing.
+    const [priceTexts, setPriceTexts] = useState<Record<string, string>>(() =>
+        unreadPriceTexts(extractedMenu, categories, currency),
+    );
+    const readPrice = (text: string) => tryParseLocaleDecimal(text, { currency });
+    const priceUnread = (item: MenuItem) => {
+        const text = item.id ? priceTexts[item.id] : undefined;
+        return text !== undefined && readPrice(text) === null;
+    };
 
     const [_editingItem, _setEditingItem] = useState<{ catIndex: number; itemIndex: number } | null>(null);
     const [isImporting, setIsImporting] = useState(false);
-    const [regeneratingImage, setRegeneratingImage] = useState<{ catIndex: number; itemIndex: number } | null>(null);
+    const [regeneratingImage, setRegeneratingImage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [sanitizationReview, setSanitizationReview] = useState<MenuSanitizeReport | null>(null);
 
@@ -157,18 +172,31 @@ export default function MenuReviewEditor({
         ]);
     };
 
-    const handleRegenerateImage = async (catIndex: number, itemIndex: number) => {
-        const item = categories[catIndex].items[itemIndex];
-        setRegeneratingImage({ catIndex, itemIndex });
+    // Follows the dish by id: rows can be deleted while the photo is made.
+    const handleRegenerateImage = async (item: MenuItem) => {
+        if (!item.id) return;
+        setRegeneratingImage(item.id);
 
         try {
             const result = await regenerateMenuItemImage(
                 businessId,
                 item.name,
-                item.description
+                item.description,
+                undefined,
+                // A menu read from a photo has "Vegan" among its allergens. The
+                // server picks out the diets that limit what may be pictured.
+                [...(item.dietary_tags ?? []), ...(item.allergens ?? [])],
             );
-            handleItemChange(catIndex, itemIndex, 'image', result.url);
-            handleItemChange(catIndex, itemIndex, 'images', [result.url]);
+            setCategories((prev) =>
+                prev.map((category) => ({
+                    ...category,
+                    items: category.items.map((row) =>
+                        row.id === item.id
+                            ? { ...row, image: result.url, images: [result.url] }
+                            : row,
+                    ),
+                })),
+            );
         } catch (err: unknown) {
             setError(errMessage(err) || (t("errors.generateImage") as string));
         } finally {
@@ -177,6 +205,13 @@ export default function MenuReviewEditor({
     };
 
     const handleImport = async (confirmSanitization = false) => {
+        const unread = categories.flatMap((cat) => cat.items).find(priceUnread);
+        if (unread) {
+            setError(t("errors.invalidPrice", {
+                name: fieldIdentity(unread.name, "unnamedItem"),
+            }));
+            return;
+        }
         setIsImporting(true);
         setError(null);
 
@@ -331,7 +366,6 @@ export default function MenuReviewEditor({
                                     aria-label={t("deleteCategory")}
                                     onPointerDown={(e) => e.stopPropagation()}
                                     onPress={() => handleDeleteCategory(catIndex)}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity"
                                 >
                                     <Trash2 className="w-4 h-4" />
                                 </Button>
@@ -377,8 +411,9 @@ export default function MenuReviewEditor({
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
                                                                 className="absolute -bottom-2 -right-2 z-20 bg-white text-brand shadow-xl shadow-brand/20 transition-transform hover:scale-110"
-                                                                isLoading={regeneratingImage?.catIndex === catIndex && regeneratingImage?.itemIndex === itemIndex}
-                                                                onPress={() => handleRegenerateImage(catIndex, itemIndex)}
+                                                                isLoading={regeneratingImage === item.id}
+                                                                isDisabled={regeneratingImage !== null}
+                                                                onPress={() => handleRegenerateImage(item)}
                                                             >
                                                                 <Sparkles className="w-4 h-4" />
                                                             </Button>
@@ -400,10 +435,11 @@ export default function MenuReviewEditor({
                                                                     input: "font-bold text-lg"
                                                                 }}
                                                             />
-                                                            <Input
-                                                                type="text"
-                                                                inputMode="decimal"
-                                                                value={String(item.price ?? "")}
+                                                            <DecimalInput
+                                                                value={priceTexts[item.id ?? ""] ?? String(item.price ?? "")}
+                                                                min={0}
+                                                                currency={currency}
+                                                                isInvalid={priceUnread(item)}
                                                                 aria-label={t("itemPriceAria", {
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
@@ -412,18 +448,19 @@ export default function MenuReviewEditor({
                                                                 className="w-32"
                                                                 startContent={
                                                                     <span className="text-sm font-bold text-ink-500">
-                                                                        {extractedMenu.currency}
+                                                                        {deriveCurrencyPrefix(currency, "symbol")}
                                                                     </span>
                                                                 }
                                                                 classNames={{ input: "font-bold text-lg text-brand" }}
-                                                                onValueChange={(val) =>
+                                                                onValueChange={(val) => {
+                                                                    setPriceTexts((prev) => ({ ...prev, [item.id ?? ""]: val }));
                                                                     handleItemChange(
                                                                         catIndex,
                                                                         itemIndex,
                                                                         'price',
-                                                                        asDollars(parseLocaleDecimal(val)),
-                                                                    )
-                                                                }
+                                                                        asDollars(readPrice(val) ?? 0),
+                                                                    );
+                                                                }}
                                                             />
                                                         </div>
 

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/circuitbreaker"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/llm"
 )
 
@@ -32,7 +33,7 @@ type Config struct {
 	BaseURL    string       // defaults to defaultBaseURL
 	Referer    string       // HTTP-Referer ranking header (optional)
 	Title      string       // X-Title ranking header (optional)
-	HTTPClient *http.Client // defaults to a 60s client
+	HTTPClient *http.Client // defaults to a client without its own timeout; see doGenerate
 	// OpenAICompatible targets a non-OpenRouter endpoint: no `models`
 	// fallback list, no `provider` routing preferences (ZDR), no
 	// cache_control parts, no image_config, no HTTP-Referer/X-Title ranking
@@ -93,7 +94,7 @@ func New(cfg Config, opts ...Option) (*Provider, error) {
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: 60 * time.Second}
+		hc = &http.Client{}
 	}
 	p := &Provider{
 		apiKey:    strings.TrimSpace(cfg.APIKey),
@@ -271,8 +272,11 @@ func buildRequestFor(req llm.GenerateRequest, compat bool) wireRequest {
 		w.ResponseFormat = &wireRespFormat{
 			Type: "json_schema",
 			JSONSchema: &wireNamedSchema{
-				Name:   "response",
-				Strict: true,
+				Name: "response",
+				// OpenAI's strict mode refuses (400) any schema that leaves a
+				// property optional, as most of ours do. Callers validate the
+				// output anyway.
+				Strict: !compat,
 				Schema: req.ResponseSchema,
 			},
 		}
@@ -382,8 +386,16 @@ type wireError struct {
 	Code    json.RawMessage `json:"code"` // may be int or string; unused, kept tolerant
 }
 
-// Generate sends one chat-completions request and returns the parsed result.
-func (p *Provider) doGenerate(ctx context.Context, req llm.GenerateRequest) (*llm.Response, error) {
+// doGenerate sends one chat-completions request and returns the parsed result.
+// The caller's deadline bounds it, however long that is; a caller without one
+// gets llm.ProviderDeadline, so no request can hang forever.
+func (p *Provider) doGenerate(callerCtx context.Context, req llm.GenerateRequest) (*llm.Response, error) {
+	ctx := callerCtx
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, llm.ProviderDeadline(req.Feature))
+		defer cancel()
+	}
 	body, err := json.Marshal(buildRequestFor(req, p.compat))
 	if err != nil {
 		return nil, fmt.Errorf("openrouter: marshal request: %w", err)
@@ -410,12 +422,19 @@ func (p *Provider) doGenerate(ctx context.Context, req llm.GenerateRequest) (*ll
 	doErr := p.breaker.Do(func() error {
 		var e error
 		resp, e = p.http.Do(httpReq)
+		// LLM_BASE_URL can hold a gateway key.
+		e = httpclientx.RedactURLError(e)
+		if e != nil && callerCtx.Err() != nil {
+			// The caller's own short limit (the guest safety check allows 2 s)
+			// or a closed browser tab says nothing about the provider's health.
+			return circuitbreaker.Ignore(e)
+		}
 		return e
 	})
 	if doErr != nil {
 		// Both a transport failure and a short-circuited ErrOpen surface as an
 		// upstream error so callers (and isRetryable) treat them uniformly.
-		return nil, fmt.Errorf("%w: %v", llm.ErrUpstream, doErr)
+		return nil, fmt.Errorf("%w: %w", llm.ErrUpstream, doErr)
 	}
 	defer resp.Body.Close()
 

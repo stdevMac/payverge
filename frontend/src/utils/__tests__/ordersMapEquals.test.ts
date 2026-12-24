@@ -57,3 +57,26 @@ describe("ordersMapEquals (K-1)", () => {
     expect(ordersMapEquals({}, {})).toBe(true);
   });
 });
+
+describe("ordersMapEquals after a table move", () => {
+  const at = (bill: unknown) => ({
+    10: [{ ...order(1, "in_kitchen", "t1"), bill } as Order],
+  });
+  const table3 = { table_id: 3, counter_id: null, table: { name: "Table 3" } };
+
+  it("detects another table, counter or table name", () => {
+    expect(ordersMapEquals(at(table3), at({ ...table3 }))).toBe(true);
+    for (const moved of [
+      { ...table3, table_id: 8, table: { name: "Table 8" } },
+      { ...table3, table: { name: "Patio 3" } },
+      { table_id: 0, counter_id: 2 },
+    ]) {
+      expect(ordersMapEquals(at(table3), at(moved))).toBe(false);
+    }
+  });
+
+  it("takes a table that an event left out once, then stays equal", () => {
+    expect(ordersMapEquals(at(undefined), at(table3))).toBe(false);
+    expect(ordersMapEquals(at(table3), at(table3))).toBe(true);
+  });
+});

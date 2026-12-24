@@ -2,8 +2,8 @@
 
 /* eslint-disable no-restricted-syntax -- region color input default uses brand hex */
 
-import React, { useMemo } from "react";
-import { Input, Switch, SelectItem } from "@nextui-org/react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Input, Switch, SelectItem, type InputProps } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import type { TableShape } from "@/api/spaces";
 import type {
@@ -14,7 +14,7 @@ import type {
   SelectionRef,
 } from "./types";
 import { TABLE_SHAPES } from "./types";
-import { fromMm, toMm } from "./geometry";
+import { fromMm, tableIsInRegion, toMm } from "./geometry";
 
 interface PropertiesPanelProps {
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -30,6 +30,59 @@ function unitLabel(unit: string): "m" | "ft" | "mm" {
   if (unit === "ft") return "ft";
   if (unit === "mm") return "mm";
   return "m";
+}
+
+/**
+ * A seat count that is applied on blur or Enter. Applying the limits on every
+ * key turned a typed "12" into 22.
+ */
+function SeatInput({
+  seats,
+  min = 1,
+  onCommit,
+  ...props
+}: Omit<InputProps, "value" | "min"> & {
+  seats: number;
+  min?: number;
+  onCommit: (seats: number) => void;
+}) {
+  const [text, setText] = useState(String(seats));
+  const textRef = useRef(text);
+  const show = (next: string) => {
+    textRef.current = next;
+    setText(next);
+  };
+  useEffect(() => show(String(seats)), [seats]);
+
+  const commit = () => {
+    const entered = textRef.current.trim();
+    const typed = Math.floor(Number(entered));
+    show(String(seats));
+    if (!entered || !Number.isFinite(typed) || typed === seats) return;
+    onCommit(Math.min(99, Math.max(min, typed)));
+  };
+  // The panel can close before the field loses focus.
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => () => commitRef.current(), []);
+
+  return (
+    <Input
+      size="sm"
+      type="number"
+      min={min}
+      max={99}
+      variant="bordered"
+      classNames={{ inputWrapper: "border-warm-200" }}
+      {...props}
+      value={text}
+      onValueChange={show}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+      }}
+    />
+  );
 }
 
 export function PropertiesPanel({
@@ -217,21 +270,15 @@ export function PropertiesPanel({
           classNames={{ inputWrapper: "border-warm-200" }}
         />
         <div className="grid grid-cols-2 gap-2">
-          <Input
-            size="sm"
-            type="number"
-            min={1}
-            max={99}
+          <SeatInput
+            key={`min-${table.clientKey}`}
             label={t("editor.properties.minSeats")}
-            value={String(table.min_capacity ?? 1)}
-            onValueChange={(v) => {
-              // L3-24: clamp 1..99 (0 was previously allowed).
-              const n = Math.min(99, Math.max(1, Math.floor(Number(v) || 1)));
-              const maxCap = table.max_capacity ?? 99;
+            seats={table.min_capacity ?? 1}
+            onCommit={(n) =>
               onUpdateTable(table.clientKey, {
-                min_capacity: Math.min(n, maxCap),
-              });
-            }}
+                min_capacity: Math.min(n, table.max_capacity ?? 99),
+              })
+            }
             isInvalid={
               (table.min_capacity ?? 1) < 1 ||
               (table.min_capacity ?? 1) > 99 ||
@@ -245,23 +292,22 @@ export function PropertiesPanel({
                   ? t("editor.properties.capacityRange")
                   : undefined
             }
-            variant="bordered"
-            classNames={{ inputWrapper: "border-warm-200" }}
             data-testid="props-min-capacity"
           />
-          <Input
-            size="sm"
-            type="number"
-            min={1}
-            max={99}
+          <SeatInput
+            key={`max-${table.clientKey}`}
             label={t("editor.properties.maxSeats")}
-            value={String(table.max_capacity ?? 4)}
-            onValueChange={(v) => {
-              const n = Math.min(99, Math.max(1, Math.floor(Number(v) || 1)));
-              const minCap = table.min_capacity ?? 1;
+            seats={table.max_capacity ?? 4}
+            onCommit={(n) => {
+              const max = Math.max(n, table.min_capacity ?? 1);
+              // Bookings use the lower of the two, so the drawn seats follow
+              // unless they were set to a smaller number on purpose.
+              const drawn = table.visible_seat_count;
+              const follows =
+                drawn == null || drawn === table.max_capacity || drawn > max;
               onUpdateTable(table.clientKey, {
-                max_capacity: Math.max(n, minCap),
-                visible_seat_count: table.visible_seat_count ?? n,
+                max_capacity: max,
+                visible_seat_count: follows ? max : drawn,
               });
             }}
             isInvalid={
@@ -272,55 +318,27 @@ export function PropertiesPanel({
                 ? t("editor.properties.capacityRange")
                 : undefined
             }
-            variant="bordered"
-            classNames={{ inputWrapper: "border-warm-200" }}
             data-testid="props-max-capacity"
           />
         </div>
-        <Input
-          size="sm"
-          type="number"
+        <SeatInput
+          key={`visible-${table.clientKey}`}
+          min={0}
           label={t("editor.properties.visibleSeats")}
-          value={String(
-            table.visible_seat_count ?? table.max_capacity ?? 4,
-          )}
-          onValueChange={(v) => {
-            const n = Math.max(0, Math.floor(Number(v) || 0));
-            onUpdateTable(table.clientKey, { visible_seat_count: n });
-          }}
-          variant="bordered"
-          classNames={{ inputWrapper: "border-warm-200" }}
-        />
-        <LabelledSelect
-          size="sm"
-          label={t("editor.properties.region")}
-          selectedKeys={
-            table.region_id != null ? [String(table.region_id)] : ["none"]
+          seats={table.visible_seat_count ?? table.max_capacity ?? 4}
+          onCommit={(n) =>
+            onUpdateTable(table.clientKey, { visible_seat_count: n })
           }
-          onSelectionChange={(keys) => {
-            const v = Array.from(keys)[0] as string;
-            if (v === "none" || v == null) {
-              onUpdateTable(table.clientKey, { region_id: undefined });
-            } else {
-              onUpdateTable(table.clientKey, { region_id: Number(v) });
-            }
-          }}
-          variant="bordered"
-          classNames={{ trigger: "border-warm-200" }}
-        >
-          {[
-            <SelectItem key="none" value="none">
-              {t("editor.properties.noRegion")}
-            </SelectItem>,
-            ...doc.regions
-              .filter((r) => r.id != null)
-              .map((r) => (
-                <SelectItem key={String(r.id)} value={String(r.id)}>
-                  {r.name}
-                </SelectItem>
-              )),
-          ]}
-        </LabelledSelect>
+        />
+        <p className="text-xs text-ink-600" data-testid="props-region">
+          {t("editor.properties.region")}:{" "}
+          <span className="font-medium text-ink-800">
+            {doc.regions
+              .filter((r) => tableIsInRegion(table, r))
+              .map((r) => r.name)
+              .join(", ") || t("editor.properties.noRegion")}
+          </span>
+        </p>
         <div className="space-y-2 pt-1">
           <Switch
             size="sm"

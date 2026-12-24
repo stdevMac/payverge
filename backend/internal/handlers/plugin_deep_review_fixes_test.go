@@ -509,7 +509,7 @@ func registerReconPlugin(t *testing.T, name, status string) {
 // migrateSplitPluginTables migrates the tables the split-share plugin flow
 // touches and creates the alternative-payment idempotency index (F5) so the
 // dedup guard is exercised the way it is in production.
-func migrateSplitPluginTables(t *testing.T) {
+func migrateSplitPluginTables(t testing.TB) {
 	t.Helper()
 	require.NoError(t, database.GetDB().AutoMigrate(
 		&database.AlternativePayment{},

@@ -148,6 +148,34 @@ func TestScheduledPreviewReads_BoundedQueryCountNoNPlus1(t *testing.T) {
 	require.LessOrEqual(t, len(selectStmts(rec)), 3, "shifts + rates + settings only; no per-shift rate lookup")
 }
 
+func TestGetStaffFallbackRates(t *testing.T) {
+	d, g, rec := newLaborReadTestDB(t)
+	require.NoError(t, g.AutoMigrate(&Staff{}))
+	require.NoError(t, g.Create(&[]Staff{
+		{ID: 1, BusinessID: 1, Email: "a@x.test", Name: "A", EmploymentType: "hourly", HourlyRateCents: 1500},
+		{ID: 2, BusinessID: 1, Email: "b@x.test", Name: "B", EmploymentType: "salaried", HourlyRateCents: 1600},
+		{ID: 3, BusinessID: 1, Email: "c@x.test", Name: "C"},
+		{ID: 4, BusinessID: 2, Email: "d@x.test", Name: "D", HourlyRateCents: 1700},
+		{ID: 5, BusinessID: 1, Email: "e@x.test", Name: "E", EmploymentType: "hourly", HourlyRateCents: 1500},
+		{ID: 6, BusinessID: 1, Email: "f@x.test", Name: "F", EmploymentType: "salaried", HourlyRateCents: 1500},
+		{ID: 7, BusinessID: 1, Email: "g@x.test", Name: "G", EmploymentType: "hourly", HourlyRateCents: 1400},
+	}).Error)
+	// The primary position's rate comes first, as in GetApprovedWorkedMinutes.
+	require.NoError(t, g.Create(&[]StaffPosition{
+		{BusinessID: 1, StaffID: 5, PositionID: 3, PayRateCents: 2500, IsPrimary: true},
+		{BusinessID: 1, StaffID: 5, PositionID: 4, PayRateCents: 9000},
+		{BusinessID: 1, StaffID: 6, PositionID: 3, PayRateCents: 2600, IsPrimary: true},
+		{BusinessID: 1, StaffID: 7, PositionID: 3, IsPrimary: true},
+	}).Error)
+	rec.stmts = nil
+	rates, err := d.GetStaffFallbackRates(1)
+	require.NoError(t, err)
+	require.Equal(t, map[uint]int64{1: 1500, 5: 2500, 6: 2600, 7: 1400}, rates)
+	sels := selectStmts(rec)
+	require.Len(t, sels, 1)
+	require.NotContains(t, strings.ToLower(sels[0]), "select *")
+}
+
 func BenchmarkScheduledPreviewReads(b *testing.B) {
 	d, g, _ := newLaborReadTestDB(b)
 	require.NoError(b, g.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)

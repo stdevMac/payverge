@@ -396,6 +396,33 @@ func TestCashRegisterHandlersManualMovementLimitsReasonLength(t *testing.T) {
 	}
 }
 
+func TestCashRegisterHandlersManualMovementIdempotencyKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupCashRegisterHandlerDB(t)
+	business := createCashRegisterHandlerBusiness(t, "0xOwnerMovementKey")
+	session := createCashRegisterHandlerOpenSession(t, business.ID, 0)
+	router := cashRegisterHandlerRouter(t, business)
+	post := func(amount float64, key string) (int, map[string]any) {
+		w := performCashRegisterRequest(t, router, http.MethodPost, fmt.Sprintf("/inside/businesses/%d/cash-register/sessions/%d/movements", business.ID, session.ID), map[string]any{
+			"movement_type": "cash_in", "amount": amount, "reason": "float", "idempotency_key": key,
+		})
+		return w.Code, decodeCashRegisterHandlerJSON(t, w.Body)
+	}
+
+	code, first := post(5, "k")
+	require.Equal(t, http.StatusCreated, code)
+	code, again := post(5, "k")
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, first["movement"], again["movement"])
+	require.Equal(t, float64(5), again["session"].(map[string]any)["cash_in"])
+
+	code, body := post(6, "k")
+	require.Equal(t, http.StatusConflict, code)
+	require.Equal(t, "IDEMPOTENCY_KEY_REUSED", body["code"])
+	code, _ = post(5, strings.Repeat("k", 65))
+	require.Equal(t, http.StatusBadRequest, code)
+}
+
 func TestCashRegisterHandlersCloseRejectsDoubleClose(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupCashRegisterHandlerDB(t)
@@ -409,7 +436,7 @@ func TestCashRegisterHandlersCloseRejectsDoubleClose(t *testing.T) {
 	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 
 	second := performCashRegisterRequest(t, router, http.MethodPost, fmt.Sprintf("/inside/businesses/%d/cash-register/sessions/%d/close", business.ID, session.ID), map[string]any{
-		"counted_cash": 10,
+		"counted_cash": 9,
 	})
 	require.Equal(t, http.StatusConflict, second.Code, second.Body.String())
 }

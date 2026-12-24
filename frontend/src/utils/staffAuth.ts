@@ -4,7 +4,9 @@ import {
   resolveStaffTabs,
   type StaffTabResolveOpts,
 } from "@/constants/staffTabAccess";
+import { clearAssistantSessions } from "@/utils/assistantSession";
 import { apiCache } from "@/utils/cache";
+import { releasePushSubscription } from "@/utils/releasePushSubscription";
 
 export interface StaffData {
   id: number;
@@ -44,13 +46,16 @@ const clearStaffData = (): void => {
 
 // Clear all staff session data (backend clears httpOnly cookie)
 export const clearStaffSession = async (): Promise<void> => {
+  const released = releasePushSubscription();
   try {
     await axiosInstance.post("/staff/logout");
   } catch (error) {
     console.error("Error calling staff logout:", error);
   }
+  await released;
   clearStaffData();
   apiCache.endSession();
+  clearAssistantSessions();
 };
 
 /**

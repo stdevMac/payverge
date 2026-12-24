@@ -188,9 +188,11 @@ describe("DriverPerformance", () => {
       expect(screen.getByTestId("performance-table")).toBeTruthy();
     });
 
-    // Three null KPIs → three dashes in the row
+    // Two null KPIs → two dashes in the row. Without any rating there is no
+    // rating column at all.
     const dashes = screen.getAllByText("—");
-    expect(dashes.length).toBeGreaterThanOrEqual(3);
+    expect(dashes.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Rating")).toBeNull();
   });
 });
 

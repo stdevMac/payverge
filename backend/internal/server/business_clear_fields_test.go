@@ -52,6 +52,15 @@ func TestUpdateBusiness_ClearFlagRemovesWalletOnBusinessAndPayableBills(t *testi
 	assert.Empty(t, row.TippingAddr)
 }
 
+func TestUpdateBusiness_RefusesAnEmptyName(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	const owner = "0xOwnerEmptyName"
+	business := createBusinessHandlerTestBusiness(t, owner, "biz-empty-name")
+	w := putBusinessUpdate(t, business, owner, map[string]any{"name": "  "})
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+}
+
 func TestUpdateBusiness_ClearLogoFlagClearsItAndAbsentLogoKeepsIt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gdb := setupStaffHandlerTestDB(t)

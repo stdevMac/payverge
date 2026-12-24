@@ -18,6 +18,10 @@
  * 5. Letter+digit mixtures (e.g. `12a34`) are garbage → 0 / null.
  * 6. Magnitudes larger than MAX_SAFE_INTEGER/100 are clamped to that bound.
  *
+ * Money fields pass `currency`, which replaces rules 2-4 with a strict reading
+ * (see parseMoneyCore): "1.500" is 1500 in Chilean pesos, 1.5 in Kuwaiti
+ * dinars, and refused where it could be either.
+ *
  * `parseLocaleDecimal` returns 0 for garbage (legacy `|| 0` call sites).
  * `tryParseLocaleDecimal` returns null for empty/garbage (validation UX).
  *
@@ -25,7 +29,30 @@
  * cannot strip commas before we see them.
  */
 
+import { chargesWholeUnits, usesThreeDecimals } from "@/lib/currencyUnits";
+
 export type ParseLocaleDecimalOptions = {
+  /**
+   * Currency of a money field. An amount that could be read two ways, or that
+   * has more decimals than can be stored, is refused instead of guessed. Pass
+   * "" when the currency is unknown; that reads as a two-decimal currency.
+   */
+  currency?: string;
+  /**
+   * Locale of the person typing. Only used with a three-decimal currency, where
+   * "1,250" is 1.25 for a comma-decimal reader and 1250 for the others.
+   */
+  locale?: string;
+  /**
+   * In a currency without decimals, round "12.5" to whole units instead of
+   * refusing it. For guest fields, where the rounded amount is shown at once.
+   */
+  roundWholeUnits?: boolean;
+  /**
+   * Keep "1234.56" in a currency without decimals. For amounts that no guest is
+   * charged: supplier invoices, wages, the food cost of a dish.
+   */
+  allowDecimals?: boolean;
   /** Fractional digits kept after rounding. Default 2 (money cents). */
   maxFractionDigits?: number;
   /**
@@ -51,6 +78,100 @@ function clampAbs(n: number, maxAbs: number): number {
   return n;
 }
 
+function localeUsesDecimalComma(locale: string): boolean {
+  try {
+    return new Intl.NumberFormat(locale.replace(/_/g, "-"))
+      .format(1.5)
+      .includes(",");
+  } catch {
+    return false;
+  }
+}
+
+/** "1.234.567" and the Indian "1,00,000"; the last group always has 3 digits. */
+function isGrouped(text: string, separator: string): boolean {
+  const groups = text.split(separator);
+  const first = groups[0];
+  const last = groups[groups.length - 1];
+  const middle = groups.slice(1, -1);
+  return (
+    first.length >= 1 &&
+    first.length <= 3 &&
+    last.length === 3 &&
+    (middle.every((g) => g.length === 3) ||
+      (first.length <= 2 && middle.every((g) => g.length === 2)))
+  );
+}
+
+/**
+ * Money parse. Returns null for anything that has no single safe reading:
+ * - "1.500" / "1,500": thousands in a currency without decimals, a decimal in
+ *   a three-decimal currency, and refused in every other currency.
+ * - More decimals than can be stored ("12.345", or "0.5" yen), or groups that
+ *   are not groups ("1.2.3"), are refused rather than rounded or glued together.
+ */
+function parseMoneyCore(
+  raw: string,
+  currency: string,
+  opts: ParseLocaleDecimalOptions,
+): number | null {
+  const unsigned = raw.replace(/\p{Sc}/gu, "").trim();
+  const negative = unsigned.startsWith("-");
+  const body = (negative ? unsigned.slice(1).trim() : unsigned)
+    .replace(/\s/g, " ")
+    .replace(/\u2019/g, "'");
+  if (!/\d/.test(body) || /[^\d.,' ]/.test(body)) return null;
+
+  const separators = body.match(/\D/g) ?? [];
+  const kinds = new Set(separators);
+  const last = separators[separators.length - 1] ?? "";
+
+  let whole = body;
+  let fraction = "";
+  if (separators.length === 1 && (last === "." || last === ",")) {
+    const [before, after] = body.split(last);
+    const looksGrouped =
+      /^\d{1,3}$/.test(before) && Number(before) > 0 && after.length === 3;
+    if (looksGrouped && !chargesWholeUnits(currency)) {
+      const isDecimal =
+        usesThreeDecimals(currency) &&
+        (last === "." || localeUsesDecimalComma(opts.locale ?? "en"));
+      if (!isDecimal) return null;
+    }
+    if (!looksGrouped || usesThreeDecimals(currency)) {
+      whole = before;
+      fraction = after;
+    }
+  } else if (kinds.size === 1) {
+    if (!isGrouped(body, last)) return null;
+  } else if (kinds.size === 2) {
+    // Grouping first, then one decimal separator: "1.234,56".
+    const at = body.lastIndexOf(last);
+    whole = body.slice(0, at);
+    fraction = body.slice(at + 1);
+    const group = separators[0] ?? "";
+    if (last === " " || last === "'" || whole.includes(last)) return null;
+    if (!isGrouped(whole, group)) return null;
+  } else if (kinds.size > 2) {
+    return null;
+  }
+
+  let maxFrac = opts.maxFractionDigits ?? DEFAULT_MAX_FRAC;
+  // Finer fields (the cost of a gram) keep their decimals in any currency.
+  const wholeUnits =
+    !opts.allowDecimals &&
+    maxFrac <= DEFAULT_MAX_FRAC &&
+    chargesWholeUnits(currency);
+  if (wholeUnits && !opts.roundWholeUnits) maxFrac = 0;
+  fraction = fraction.replace(/0+$/, "");
+  if (fraction.length > maxFrac) return null;
+
+  const value = Number(`${whole.replace(/\D/g, "") || "0"}.${fraction || "0"}`);
+  if (value > (opts.maxAbs ?? DEFAULT_MAX_ABS)) return null;
+  const charged = wholeUnits ? Math.round(value) : value;
+  return negative && charged !== 0 ? -charged : charged;
+}
+
 /**
  * Core parse. Returns `{ ok:false }` for empty/garbage; `{ ok:true, value }`
  * for a successful parse (including 0).
@@ -60,6 +181,10 @@ function parseCore(
   opts?: ParseLocaleDecimalOptions,
 ): { ok: true; value: number } | { ok: false } {
   if (typeof raw !== "string") return { ok: false };
+  if (opts?.currency !== undefined) {
+    const value = parseMoneyCore(raw, opts.currency, opts);
+    return value === null ? { ok: false } : { ok: true, value };
+  }
 
   const maxFrac =
     opts?.maxFractionDigits === undefined
@@ -154,4 +279,23 @@ export function tryParseLocaleDecimal(
 ): number | null {
   const result = parseCore(raw, opts);
   return result.ok ? result.value : null;
+}
+
+/**
+ * An amount that guests are charged. Only the `saved` amount may have more
+ * decimals than the currency allows: an older version stored it, and it must not
+ * stop the rest of the dish or bill from being edited or paid.
+ */
+export function parseChargedAmount(
+  raw: string,
+  currency: string,
+  saved?: number | null,
+): number | null {
+  if (saved != null) {
+    // The field shows the saved amount in full or with two decimals.
+    if (raw.trim() === String(saved)) return saved;
+    const shown = tryParseLocaleDecimal(raw, { currency, allowDecimals: true });
+    if (shown === Number(saved.toFixed(2))) return saved;
+  }
+  return tryParseLocaleDecimal(raw, { currency });
 }

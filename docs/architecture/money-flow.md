@@ -209,8 +209,13 @@ switch. Payverge never holds a private key.
 - **The RPC is always there.** `RPC_URL` defaults to the public Base mainnet
   endpoint, so every instance can verify USDC transfers. In production,
   startup refuses an RPC that serves any chain other than Base mainnet
-  (chain id 8453). If the RPC cannot be reached at startup, crypto
-  settlement is unavailable and startup only warns.
+  (chain id 8453). If the RPC cannot be reached at startup, the
+  backend starts anyway and keeps trying in the background (every 5 seconds
+  at first, then once a minute). Until it answers, guests are not offered USDC
+  (`features.crypto_payments` is `false`), a transfer that was already sent
+  gets a retryable `503 verification_unavailable`, and refund checks wait. If
+  a production RPC then turns out to serve another chain, USDC stays off and
+  the log says so.
 - **A business opts in.** Guest crypto routes answer `422 plugin_unavailable`
   until the owner enables the `usdc_payment` plugin and sets a settlement
   wallet ([payments.go](../../backend/internal/handlers/payments.go),
@@ -240,8 +245,7 @@ switch. Payverge never holds a private key.
   signs and sends it from their own wallet, and submits the hash. The
   [cryptorefund](../../backend/internal/services/cryptorefund/worker.go)
   worker verifies the outbound transfer and applies the refund and the fiscal
-  credit note exactly once. Mainnet refund submission is off unless
-  `CRYPTO_REFUND_MAINNET_ENABLED` is set.
+  credit note exactly once.
 
 ## Known limitations
 

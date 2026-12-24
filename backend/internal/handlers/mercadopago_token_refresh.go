@@ -27,8 +27,10 @@ type RefreshStats struct {
 	Failed    int
 }
 
-// RefreshMercadoPagoTokens refreshes OAuth access tokens for enabled mercadopago
-// businesses whose token_expires_at is within 30 days of now.
+// RefreshMercadoPagoTokens refreshes OAuth access tokens for mercadopago
+// businesses whose token_expires_at is within 30 days of now. A business that
+// turned Mercado Pago off is included, because refunds of its earlier payments
+// still need the token; its revoked grant is not retried.
 //
 // Secrets (access_token / refresh_token) are persisted via UpdateBusinessPluginConfig
 // so they remain encrypted at rest. Failure counters and oauth_status use
@@ -43,7 +45,7 @@ type RefreshStats struct {
 // helpers (SetTestDB / GetDB) own the connection used here.
 func RefreshMercadoPagoTokens(db *database.DB, client *mercadopago.OAuthClient, now time.Time) RefreshStats {
 	stats := RefreshStats{}
-	_ = db // connection is package-global (see GetBusinessPluginConfig)
+	_ = db // connection is package-global (see GetBusinessPluginConfigState)
 	if client == nil {
 		return stats
 	}
@@ -53,14 +55,14 @@ func RefreshMercadoPagoTokens(db *database.DB, client *mercadopago.OAuthClient, 
 		now = now.UTC()
 	}
 
-	businessIDs, err := database.ListBusinessesWithPluginEnabled("mercadopago")
+	businessIDs, err := database.ListBusinessesWithPlugin("mercadopago")
 	if err != nil {
 		log.Printf("MercadoPago token refresh: list businesses failed: %v", err)
 		return stats
 	}
 
 	for _, businessID := range businessIDs {
-		cfg, cfgErr := database.GetBusinessPluginConfig(businessID, "mercadopago")
+		cfg, enabled, platformActive, cfgErr := database.GetBusinessPluginConfigState(businessID, "mercadopago")
 		if cfgErr != nil {
 			log.Printf("MercadoPago token refresh: load config business=%d: %v", businessID, cfgErr)
 			stats.Failed++
@@ -69,6 +71,12 @@ func RefreshMercadoPagoTokens(db *database.DB, client *mercadopago.OAuthClient, 
 
 		mode, _ := cfg["connection_mode"].(string)
 		if strings.TrimSpace(mode) != "oauth" {
+			stats.Skipped++
+			continue
+		}
+
+		status := strings.TrimSpace(stringFromAny(cfg["oauth_status"]))
+		if (!enabled || !platformActive) && (status == "reauth_required" || status == "disconnected") {
 			stats.Skipped++
 			continue
 		}

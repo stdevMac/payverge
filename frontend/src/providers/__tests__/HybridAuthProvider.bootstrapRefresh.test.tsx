@@ -2,8 +2,8 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { render, waitFor } from "@testing-library/react";
-import { HybridAuthProvider } from "../HybridAuthProvider";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { HybridAuthProvider, useAuth } from "../HybridAuthProvider";
 import { SESSION_HINT_KEY, type RefreshAuthResult } from "@/utils/refreshAuth";
 
 const mockRefreshAuthSession = jest.fn();
@@ -65,7 +65,8 @@ jest.mock("@/api/users/profile", () => ({ getUserProfile: jest.fn() }));
 jest.mock("@/api/staffProfile", () => ({ getStaffProfile: jest.fn() }));
 jest.mock("@/api", () => ({ axiosInstance: { post: jest.fn() } }));
 jest.mock("@/utils/staffAuth", () => ({ clearStaffSession: jest.fn() }));
-jest.mock("@/utils/guestRoute", () => ({ isGuestRoute: () => false }));
+let mockGuestRoute = false;
+jest.mock("@/utils/guestRoute", () => ({ isGuestRoute: () => mockGuestRoute }));
 jest.mock("@/utils/safeRedirect", () => ({ isSafeRedirectUrl: () => false }));
 jest.mock("@/utils/walletAuth", () => ({ buildWalletAuthMessage: jest.fn() }));
 jest.mock("@/utils/errorLogger", () => ({ logError: jest.fn() }));
@@ -116,7 +117,7 @@ describe("HybridAuthProvider bootstrap refresh", () => {
     localStorage.clear();
   });
 
-  it("clears the session hint when bootstrap confirms the refresh session is dead", async () => {
+  it("marks the session hint expired when bootstrap confirms the refresh session is dead", async () => {
     mockRefreshAuthSession.mockResolvedValue(deadRefresh);
 
     render(
@@ -128,14 +129,11 @@ describe("HybridAuthProvider bootstrap refresh", () => {
     await waitFor(() => expect(mockClearUser).toHaveBeenCalled());
 
     expect(mockRefreshAuthSession).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
   });
 
-  it.each([
-    ["already-rotated", rotatedRefresh],
-    ["transient", transientRefresh],
-  ])("preserves the session hint after a %s bootstrap result", async (_label, result) => {
-    mockRefreshAuthSession.mockResolvedValue(result);
+  it("keeps the session hint and asks to sign in after an already-rotated bootstrap result", async () => {
+    mockRefreshAuthSession.mockResolvedValue(rotatedRefresh);
 
     render(
       <HybridAuthProvider>
@@ -147,5 +145,136 @@ describe("HybridAuthProvider bootstrap refresh", () => {
 
     expect(mockRefreshAuthSession).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
+  });
+
+  function Probe() {
+    const { isInitialized, isOAuthUser, sessionInfoError } = useAuth();
+    return (
+      <output>
+        {isInitialized
+          ? `error:${sessionInfoError} operator:${isOAuthUser}`
+          : "loading"}
+      </output>
+    );
+  }
+  const renderProbe = () =>
+    render(
+      <HybridAuthProvider>
+        <Probe />
+      </HybridAuthProvider>,
+    );
+  const owner = {
+    authenticated: true,
+    type: "user",
+    user_id: 5,
+    email: "owner@example.com",
+  };
+  const guest = { authenticated: true, type: "customer", customer_id: 9 };
+
+  it.each([
+    ["rate limited", { ...transientRefresh, status: 429 }],
+    ["503", transientRefresh],
+    ["offline", { ...transientRefresh, status: 0 }],
+  ])(
+    "retries instead of signing out when the renewal is %s",
+    async (_label, result) => {
+      jest.useFakeTimers();
+      try {
+        mockGetCurrentUser.mockResolvedValue({ id: 5, email: owner.email });
+        mockRefreshAuthSession
+          .mockResolvedValueOnce(result)
+          .mockImplementationOnce(async () => {
+            mockGetSessionInfo.mockResolvedValue(owner);
+            return { ok: true };
+          });
+        renderProbe();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "error:true operator:false",
+        );
+        expect(mockClearUser).not.toHaveBeenCalled();
+        expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
+
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(5_000);
+        });
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "error:false operator:true",
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it("stays anonymous without a session hint", async () => {
+    localStorage.clear();
+    renderProbe();
+    await waitFor(() => expect(mockClearUser).toHaveBeenCalled());
+    expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "error:false operator:false",
+    );
+  });
+
+  it("renews the operator session when only the guest cookie is left", async () => {
+    mockGetSessionInfo.mockResolvedValueOnce(guest).mockResolvedValue(owner);
+    mockGetCurrentUser.mockResolvedValue({ id: 5, email: owner.email });
+    mockRefreshAuthSession.mockResolvedValue({ ok: true });
+    renderProbe();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "error:false operator:true",
+      ),
+    );
+  });
+
+  it("keeps the guest session when there is no operator session to renew", async () => {
+    mockGetSessionInfo.mockResolvedValue(guest);
+    mockRefreshAuthSession.mockResolvedValue(deadRefresh);
+    renderProbe();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "error:false operator:false",
+      ),
+    );
+    expect(mockRefreshAuthSession).toHaveBeenCalledTimes(1);
+    const { axiosInstance } = jest.requireMock("@/api");
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+  });
+
+  it("does not renew an operator session on a guest page", async () => {
+    mockGuestRoute = true;
+    try {
+      mockGetSessionInfo.mockResolvedValue(guest);
+      renderProbe();
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent("error:false"),
+      );
+      expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+    } finally {
+      mockGuestRoute = false;
+    }
+  });
+
+  it("forgets the assistant conversation when another tab signs out", async () => {
+    mockGetSessionInfo.mockResolvedValue(owner);
+    mockGetCurrentUser.mockResolvedValue({ id: 5, email: owner.email });
+    renderProbe();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("operator:true"),
+    );
+    sessionStorage.setItem("payverge_ops_session_7_user:5", '{"threadId":1}');
+    sessionStorage.setItem("payverge_director_handoff_7", '{"prompt":"x"}');
+    sessionStorage.setItem("unrelated", "keep");
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: SESSION_HINT_KEY, newValue: null }),
+      );
+    });
+    expect(Object.keys(sessionStorage)).toEqual(["unrelated"]);
+    sessionStorage.clear();
   });
 });

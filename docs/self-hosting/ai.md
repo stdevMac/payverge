@@ -66,6 +66,9 @@ LLM_API_KEY=sk-litellm-...
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_API_KEY=sk-...
 OPENROUTER_MODEL_CHAT=gpt-4o-mini
+OPENROUTER_MODEL_MENU=gpt-4o-mini
+OPENROUTER_MODEL_DIRECTOR=gpt-4o-mini
+OPENROUTER_MODEL_GUARDRAIL=gpt-4o-mini
 ```
 
 The model variables keep their `OPENROUTER_` prefix for compatibility, but the
@@ -121,6 +124,10 @@ Completions and leaves out these OpenRouter-only extensions:
 | Prompt caching hints (`cache_control`) | Stripped. |
 | `image_config` | Stripped. |
 | Ranking headers (`HTTP-Referer`, `X-Title`) | Not sent. |
+| Strict JSON schemas (`strict: true`) | Sent with `strict: false`, because OpenAI refuses schemas with optional fields in strict mode. |
+
+If the endpoint refuses a request because `max_tokens` is above the model's
+limit, the client asks again with half of it, down to 4096.
 
 On OpenRouter, the ranking headers default to the instance identity:
 
@@ -216,12 +223,15 @@ and are not configurable through the environment:
 | Feature | Timeout |
 |---|---|
 | waiter / WhatsApp waiter | 20 s |
-| wizard, ops assistant, marketing | 30 s |
+| ops assistant, marketing | 30 s |
 | director | 35 s |
-| menu extraction, image | 60 s |
+| image | 60 s |
+| wizard | 3 min |
+| menu extraction | 5 min |
 
-The HTTP client has a 60 s overall timeout. Size your hardware so the chat
-model answers well inside 20 s.
+A request whose caller sets no limit of its own gets the time in this table,
+but never less than 60 s. A request that times out is not sent again. Size
+your hardware so the chat model answers well inside 20 s.
 
 ## Docker Compose
 

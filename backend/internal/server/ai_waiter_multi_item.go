@@ -48,7 +48,7 @@ func waiterDistinctlyNamedEntities(snapshot WaiterMenuSnapshot, userMessage stri
 	}
 	kept := make([]WaiterMenuEntity, 0, len(matched))
 	for i, entity := range matched {
-		if phrases[i] != "" && waiterPhraseIsFragmentOfAnother(phrases, i) {
+		if phrases[i] != "" && waiterPhraseIsFragmentOfAnother(phrases, i, padded) {
 			continue
 		}
 		kept = append(kept, entity)
@@ -83,13 +83,16 @@ func waiterEntitiesShareADisplayName(entities []WaiterMenuEntity) bool {
 	return false
 }
 
-func waiterPhraseIsFragmentOfAnother(phrases []string, index int) bool {
+// waiterPhraseIsFragmentOfAnother reports whether the phrase was typed only as
+// part of a longer matched name. "a burger and a cheese burger" names both.
+func waiterPhraseIsFragmentOfAnother(phrases []string, index int, padded string) bool {
 	phrase := " " + phrases[index] + " "
 	for i, other := range phrases {
 		if i == index || other == "" || len(other) <= len(phrases[index]) {
 			continue
 		}
-		if strings.Contains(" "+other+" ", phrase) {
+		if strings.Contains(" "+other+" ", phrase) &&
+			!strings.Contains(strings.ReplaceAll(padded, " "+other+" ", " | "), phrase) {
 			return true
 		}
 	}

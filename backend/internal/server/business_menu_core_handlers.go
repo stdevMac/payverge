@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 
@@ -77,7 +79,7 @@ func CreateMenu(c *gin.Context) {
 		RespondBindError(c, err)
 		return
 	}
-	sanitized, sanitization := services.SanitizeMenuCategories(req.Categories)
+	sanitized, sanitization := services.SanitizeMenuCategories(req.Categories, business.DefaultCurrency)
 	if refuseDemoMenuImages(c, business.ID, sanitized) {
 		return
 	}
@@ -258,7 +260,7 @@ func GetMenu(c *gin.Context) {
 	}
 
 	// Apply translations if requested language is different from business default language
-	if languageCode != businessDefaultLanguage {
+	if !strings.EqualFold(languageCode, businessDefaultLanguage) {
 		var missing bool
 		categories, missing = applyTranslationsToMenu(uint(businessID), categories, languageCode)
 		if missing {
@@ -368,12 +370,13 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 			// Options, allergens and dietary tags are best-effort. The batch
 			// translator does not populate them, so a miss here must NOT flag the
 			// menu as needing a backfill (that would loop forever); fall back to
-			// the original text instead.
+			// the original text instead. They use getFresh too: after a reorder the
+			// old position holds another dish's options and allergens.
 			translatedOptions := make([]database.MenuItemOption, len(item.Options))
 			for k, option := range item.Options {
 				translatedOption := option
 				optionEntityID := entityID*1000 + uint(k)
-				if value, ok := getMenuTranslation(lookup, "menu_item_option", optionEntityID, option.ID, "name"); ok {
+				if value, ok := getFreshMenuTranslation(lookup, "menu_item_option", optionEntityID, option.ID, "name", option.Name); ok {
 					translatedOption.Name = value
 				}
 				translatedOptions[k] = translatedOption
@@ -382,7 +385,7 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 
 			translatedAllergens := make([]string, len(item.Allergens))
 			for k, allergen := range item.Allergens {
-				if value, ok := lookup.get("allergen", entityID*10000+uint(k), "name"); ok {
+				if value, ok := lookup.getFresh("allergen", entityID*10000+uint(k), "name", allergen); ok {
 					translatedAllergens[k] = value
 				} else {
 					translatedAllergens[k] = allergen
@@ -392,7 +395,7 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 
 			translatedTags := make([]string, len(item.DietaryTags))
 			for k, tag := range item.DietaryTags {
-				if value, ok := lookup.get("dietary_tag", entityID*100000+uint(k), "name"); ok {
+				if value, ok := lookup.getFresh("dietary_tag", entityID*100000+uint(k), "name", tag); ok {
 					translatedTags[k] = value
 				} else {
 					translatedTags[k] = tag
@@ -422,16 +425,6 @@ func getFreshMenuTranslation(lookup *translationLookup, entityType string, posit
 	}
 	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
 		return lookup.getFresh(entityType, actualEntityID, fieldName, currentSource)
-	}
-	return "", false
-}
-
-func getMenuTranslation(lookup *translationLookup, entityType string, positionID uint, actualID, fieldName string) (string, bool) {
-	if value, ok := lookup.get(entityType, positionID, fieldName); ok {
-		return value, true
-	}
-	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
-		return lookup.get(entityType, actualEntityID, fieldName)
 	}
 	return "", false
 }
@@ -717,7 +710,7 @@ func AddMenuCategory(c *gin.Context) {
 		Description: req.Description,
 		Items:       req.Items,
 	}
-	sanitizedCategories, sanitization := services.SanitizeMenuCategories([]database.MenuCategory{category})
+	sanitizedCategories, sanitization := services.SanitizeMenuCategories([]database.MenuCategory{category}, business.DefaultCurrency)
 	category = sanitizedCategories[0]
 	if refuseDemoMenuImages(c, business.ID, sanitizedCategories) {
 		return
@@ -797,7 +790,7 @@ func UpdateMenuCategory(c *gin.Context) {
 		Description: req.Description,
 		Items:       req.Items,
 	}
-	sanitizedCategories, sanitization := services.SanitizeMenuCategories([]database.MenuCategory{category})
+	sanitizedCategories, sanitization := services.SanitizeMenuCategories([]database.MenuCategory{category}, business.DefaultCurrency)
 	category = sanitizedCategories[0]
 	if req.Items == nil {
 		// A name/description edit carries no items; the write keeps the stored ones.
@@ -981,6 +974,49 @@ func validateMenuItemWrite(item database.MenuItem) (string, bool) {
 	return "", true
 }
 
+// validateMenuItemPrices rejects a price or option price that a bill cannot
+// charge exactly as written: 12.255 dinars, or half a yen.
+func validateMenuItemPrices(item database.MenuItem, currency string) (string, bool) {
+	ok := money.IsChargeablePrice(item.Price, currency)
+	for _, option := range item.Options {
+		ok = ok && money.IsChargeablePrice(option.PriceChange, currency)
+	}
+	if ok {
+		return "", true
+	}
+	return unchargeablePriceMessage(currency), false
+}
+
+func unchargeablePriceMessage(currency string) string {
+	if money.ChargesWholeUnits(currency) {
+		return fmt.Sprintf("Prices in %s cannot have decimals", strings.ToUpper(strings.TrimSpace(currency)))
+	}
+	return "Prices can have at most two decimals"
+}
+
+// menuItemPricesUnchanged lets staff edit or 86 a dish that an older version
+// saved with a price the rule above refuses.
+func menuItemPricesUnchanged(businessID uint, req UpdateMenuItemRequest) bool {
+	_, categories, err := database.GetMenuByBusinessID(businessID)
+	if err != nil {
+		return false
+	}
+	for ci, category := range categories {
+		for ii, stored := range category.Items {
+			match := ci == req.CategoryIndex && ii == req.ItemIndex
+			if req.ItemID != "" {
+				match = stored.ID == req.ItemID
+			}
+			if !match {
+				continue
+			}
+			return stored.Price == req.Item.Price && slices.EqualFunc(stored.Options, req.Item.Options,
+				func(a, b database.MenuItemOption) bool { return a.PriceChange == b.PriceChange })
+		}
+	}
+	return false
+}
+
 // validateOrderableName rejects a name too long to be copied into a bill line.
 func validateOrderableName(name string) (string, bool) {
 	if utf8.RuneCountInString(strings.TrimSpace(name)) > services.MaxMenuItemNameLength {
@@ -995,7 +1031,7 @@ func menuItemPriceRangeError() string {
 }
 
 func sanitizeMenuItemWrite(item database.MenuItem) (database.MenuItem, services.GeneratedMenuSanitizeReport, bool) {
-	categories, report := services.SanitizeMenuCategories([]database.MenuCategory{{Items: []database.MenuItem{item}}})
+	categories, report := services.SanitizeMenuCategories([]database.MenuCategory{{Items: []database.MenuItem{item}}}, "")
 	if len(categories) == 0 || len(categories[0].Items) == 0 {
 		return database.MenuItem{}, report, false
 	}
@@ -1015,6 +1051,13 @@ func AddMenuItem(c *gin.Context) {
 		return
 	}
 	if msg, ok := validateMenuItemWrite(req.Item); !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": msg,
+			"code":  "VALIDATION_INVALID_INPUT",
+		})
+		return
+	}
+	if msg, ok := validateMenuItemPrices(req.Item, business.DefaultCurrency); !ok {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": msg,
 			"code":  "VALIDATION_INVALID_INPUT",
@@ -1121,6 +1164,13 @@ func UpdateMenuItem(c *gin.Context) {
 		return
 	}
 	if msg, ok := validateMenuItemWrite(req.Item); !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": msg,
+			"code":  "VALIDATION_INVALID_INPUT",
+		})
+		return
+	}
+	if msg, ok := validateMenuItemPrices(req.Item, business.DefaultCurrency); !ok && !menuItemPricesUnchanged(business.ID, req) {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": msg,
 			"code":  "VALIDATION_INVALID_INPUT",

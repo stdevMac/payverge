@@ -56,8 +56,15 @@ const (
 	ErrCodePaymentFailed    = "PAYMENT_FAILED"
 	ErrCodePaymentDeclined  = "PAYMENT_DECLINED"
 	ErrCodeConflict         = "CONFLICT"
-	ErrCodeNotFound         = "NOT_FOUND"
-	ErrCodeServerError      = "SERVER_ERROR"
+	// ErrCodeIdempotencyKeyReused: the idempotency key belongs to a request with
+	// different content.
+	ErrCodeIdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED"
+	ErrCodeNotFound             = "NOT_FOUND"
+	ErrCodeServerError          = "SERVER_ERROR"
+
+	// Why a manager's time entry was refused (timesheets tell them apart).
+	ErrCodeTimeEntryOpenPunch = "time_entry_open_punch"
+	ErrCodeTimeEntryOverlap   = "time_entry_overlap"
 
 	// Operator inventory / delivery validation codes (Batch E — FE apiErrors.json).
 	ErrCodeInventoryInsufficientStock       = "inventory_insufficient_stock"
@@ -89,6 +96,36 @@ const (
 	// messages/*/fiscal.json and accounting.json — the fiscal console is en/es/
 	// es-AR only, so this never belongs in the 21-locale guest apiErrors tree.
 	ErrCodeFiscalReceiptAlreadyIssued = "fiscal_receipt_already_issued"
+	// Other manual fiscal requests that queue nothing, localized in the same files.
+	ErrCodeFiscalNotConfigured           = "fiscal_not_configured"
+	ErrCodeFiscalBillNotPaid             = "fiscal_bill_not_paid"
+	ErrCodeFiscalCreditNoteAlreadyQueued = "fiscal_credit_note_already_queued"
+	ErrCodeFiscalTestInvoice             = "fiscal_test_invoice"
+	ErrCodeFiscalInvoiceOtherIssuer      = "fiscal_invoice_other_issuer"
+
+	// Operator-tier codes for failures the operator can act on. The accounting
+	// drawers and the Mercado Pago charge dialogs translate them (en/es/es-AR).
+	ErrCodeFiscalReceiverInvalid      = "fiscal_receiver_invalid"
+	ErrCodeFiscalReceiverIDRequired   = "fiscal_receiver_id_required"
+	ErrCodeFiscalReceiverNameRequired = "fiscal_receiver_name_required"
+	// ErrCodeFiscalReissueNotAllowed refuses a corrected invoice.
+	ErrCodeFiscalReissueNotAllowed       = "fiscal_reissue_not_allowed"
+	ErrCodePayrollPeriodOverlap          = "payroll_period_overlap"
+	ErrCodeMercadoPagoReconnect          = "mercadopago_reconnect_required"
+	ErrCodeMercadoPagoPermissionsMissing = "mercadopago_permissions_missing"
+	ErrCodeMercadoPagoRejected           = "mercadopago_rejected"
+	ErrCodeMercadoPagoChargeInProgress   = "mercadopago_charge_in_progress"
+	ErrCodeMercadoPagoAmountTooSmall     = "mercadopago_amount_too_small"
+	ErrCodeMercadoPagoBalanceChanged     = "mercadopago_balance_changed"
+	ErrCodeMercadoPagoCurrencyMismatch   = "mercadopago_currency_mismatch"
+	ErrCodeMercadoPagoStoreAddress       = "mercadopago_store_address"
+
+	// A staff actor tried to hand out a role that includes a permission they do
+	// not hold (apiErrors.json).
+	ErrCodeStaffRoleExceedsAccess = "STAFF_ROLE_EXCEEDS_ACCESS"
+
+	// The only platform admin asked to delete their account (account.json).
+	ErrCodeLastPlatformAdmin = "last_platform_admin"
 
 	ErrCodeInternal           = "INTERNAL"
 	ErrCodeNotAuthenticated   = "AUTH_NOT_AUTHENTICATED"
@@ -102,6 +139,7 @@ const (
 	ErrCodeVisitNotRecorded         = "visit_not_recorded"
 	ErrCodeRequestIDRequired        = "request_id_required"
 	ErrCodeLoyaltyAlreadyApplied    = "loyalty_discount_already_applied"
+	ErrCodeLoyaltyBillBeingPaid     = "loyalty_bill_being_paid"
 	ErrCodeLoyaltyUndoNotOwner      = "loyalty_undo_not_owner"
 	ErrCodeLoyaltyNotEnabled        = "loyalty_not_enabled"
 	ErrCodeLoyaltyRateNotConfigured = "loyalty_rate_not_configured"
@@ -215,6 +253,8 @@ func MapDeliveryActionError(err error) (int, string, string) {
 		return http.StatusNotFound, ErrCodeNotFound, "Delivery order not found"
 	case errors.Is(err, services.ErrDeliveryInvalidState):
 		return http.StatusBadRequest, ErrCodeInvalidInput, "Delivery is not in a state that allows this action"
+	case errors.Is(err, services.ErrDeliveryStatusTerminal):
+		return http.StatusConflict, ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled"
 	default:
 		return http.StatusInternalServerError, ErrCodeInternal, "Could not process the delivery action"
 	}

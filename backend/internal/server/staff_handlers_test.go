@@ -37,6 +37,7 @@ func setupStaffHandlerTestDB(t *testing.T) *gorm.DB {
 	database.SetTestDB(gormDB)
 	structs.SecretKey = []byte("test-secret-key-for-testing-purposes")
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.Shift{},
 		&database.Business{},
 		&database.Staff{},
 		&database.StaffIdentity{},
@@ -252,7 +253,12 @@ func TestAcceptInvitation_ReactivatesRemovedStaffAndBumpsVersion(t *testing.T) {
 	gdb := setupStaffHandlerTestDB(t)
 	business := createOwnedBusiness(t, "0xRehireOwner", "Rehire Biz")
 	staff := createStaffMember(t, business.ID, "rehire@example.com", "Old Name")
-	require.NoError(t, gdb.Model(staff).Updates(map[string]any{"is_active": false, "authz_version": 6}).Error)
+	require.NoError(t, gdb.Model(staff).Updates(map[string]any{
+		"is_active": false, "authz_version": 6, "custom_permissions": `["financial:read"]`,
+	}).Error)
+	require.NoError(t, gdb.Create(&database.StaffPermissionDeny{
+		BusinessID: business.ID, StaffID: staff.ID, Permission: "menu:write", CreatedBy: "owner", Reason: "seed",
+	}).Error)
 	inviteBody, err := json.Marshal(map[string]string{"email": "REHIRE@example.com", "name": "New Name", "role": string(database.StaffRoleHost)})
 	require.NoError(t, err)
 	inviteRecorder := httptest.NewRecorder()
@@ -286,6 +292,16 @@ func TestAcceptInvitation_ReactivatesRemovedStaffAndBumpsVersion(t *testing.T) {
 
 	var audit database.RBACAuditLog
 	require.NoError(t, gdb.Where("staff_id = ? AND action = ?", staff.ID, database.RBACActionStaffReactivated).Take(&audit).Error)
+	assert.Equal(t, `["financial:read"]`, audit.OldPermissions)
+	assert.Empty(t, audit.NewPermissions)
+
+	assert.Empty(t, rows[0].CustomPermissions, "old extra grants must not come back with the invited role")
+	var membership database.StaffMembership
+	require.NoError(t, gdb.Where("legacy_staff_id = ?", staff.ID).Take(&membership).Error)
+	assert.Empty(t, membership.CustomPermissions)
+	var denies int64
+	require.NoError(t, gdb.Model(&database.StaffPermissionDeny{}).Where("staff_id = ?", staff.ID).Count(&denies).Error)
+	assert.Equal(t, int64(1), denies, "re-inviting must not lift a deny")
 }
 
 func TestAcceptInvitation_AllowsOneIdentityAcrossBusinesses(t *testing.T) {
@@ -521,7 +537,7 @@ func TestAcceptInvitation_RehireSessionFailureRestoresInactiveMembership(t *test
 	gin.SetMode(gin.TestMode)
 	gdb := setupStaffHandlerTestDB(t)
 	business := createOwnedBusiness(t, "0xRehireRestore", "Rehire Restore")
-	staff := &database.Staff{BusinessID: business.ID, Email: "restore-rehire@example.com", Name: "Before", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "owner", AuthzVersion: 6}
+	staff := &database.Staff{BusinessID: business.ID, Email: "restore-rehire@example.com", Name: "Before", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "owner", AuthzVersion: 6, CustomPermissions: `["bills:refund"]`}
 	require.NoError(t, database.GetDBWrapper().StaffService.Create(staff))
 	require.NoError(t, database.GetDBWrapper().StaffService.SoftDelete(staff.ID))
 	invitation := createStaffInvitation(t, business.ID, staff.Email, "After", database.StaffRoleManager)
@@ -547,6 +563,7 @@ func TestAcceptInvitation_RehireSessionFailureRestoresInactiveMembership(t *test
 	assert.Equal(t, "Before", restored.Name)
 	assert.Equal(t, database.StaffRoleServer, restored.Role)
 	assert.Equal(t, 6, restored.AuthzVersion)
+	assert.Equal(t, `["bills:refund"]`, restored.CustomPermissions)
 	var membership database.StaffMembership
 	require.NoError(t, gdb.Where("legacy_staff_id = ?", staff.ID).Take(&membership).Error)
 	assert.False(t, membership.IsActive)

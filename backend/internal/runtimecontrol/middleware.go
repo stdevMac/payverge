@@ -18,6 +18,7 @@ func Middleware(service *Service) gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		session := isSessionRoute(c.Request.Method, c.Request.URL.Path)
 		for _, key := range []ControlKey{ControlMaintenance, ControlReadOnly} {
 			enabled, err := service.Enabled(c.Request.Context(), key)
 			if err != nil {
@@ -25,6 +26,10 @@ func Middleware(service *Service) gin.HandlerFunc {
 				return
 			}
 			if enabled {
+				if session {
+					c.Set(middleware.ContextWritesPaused, true)
+					continue
+				}
 				block(c, key)
 				return
 			}
@@ -52,9 +57,44 @@ func isRecoveryPath(path string) bool {
 	return strings.HasPrefix(path, "/api/v1/health") || strings.HasPrefix(path, "/api/v1/admin/runtime-controls") || strings.HasPrefix(path, "/api/v1/webhooks/")
 }
 
+// sessionRoutes are the POST routes that open, renew or end a session of an
+// existing account. They stay reachable during maintenance and read-only mode:
+// access tokens live 15 minutes, so blocking them locks out the admin who has to
+// switch the mode off. Exact paths only. Anything that creates or changes an
+// account (register, password reset, wallet link, accept-invitation) stays
+// blocked, and sign-in checks ContextWritesPaused before creating a wallet user.
+var sessionRoutes = map[string]struct{}{
+	"/api/v1/auth/refresh":              {},
+	"/api/v1/auth/login":                {},
+	"/api/v1/auth/challenge":            {},
+	"/api/v1/auth/signin":               {},
+	"/api/v1/auth/logout":               {},
+	"/api/v1/auth/signout":              {},
+	"/api/v1/staff/request-login-code":  {},
+	"/api/v1/staff/verify-login-code":   {},
+	"/api/v1/staff/redeem-sign-in-link": {},
+	"/api/v1/staff/logout":              {},
+	"/api/v1/customer/refresh":          {},
+	"/api/v1/customer/logout":           {},
+}
+
+func isSessionRoute(method, path string) bool {
+	_, ok := sessionRoutes[path]
+	return ok && method == http.MethodPost
+}
+
+// isPublicDeliveryOrder matches the guest delivery checkout. Operator delivery
+// routes live under /api/v1/inside/ and must keep working.
+func isPublicDeliveryOrder(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+	return strings.HasPrefix(path, "/api/v1/businesses/") &&
+		(strings.HasSuffix(path, "/delivery/orders") || strings.HasSuffix(path, "/delivery/quote"))
+}
+
 func featureControlForPath(path string) (ControlKey, bool) {
 	switch {
-	case strings.Contains(path, "/guest/table/") && strings.Contains(path, "/order"):
+	case strings.Contains(path, "/guest/table/") && strings.Contains(path, "/order"),
+		isPublicDeliveryOrder(path):
 		return ControlGuestOrders, true
 	case strings.Contains(path, "/upload"):
 		return ControlUploads, true

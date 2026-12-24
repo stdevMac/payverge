@@ -41,7 +41,11 @@ bounded exponential backoff with jitter. Terminal failures go **`dead`** after
 - `POST .../fiscal/delivery-tasks/:taskId/retry` (`fiscal:retry`) requeues a dead
   channel with a new idempotency salt and writes a `fiscal_delivery_task_requeued`
   audit event. Double-click is safe.
-- Full re-send (`.../receipts/:id/resend`) requeues all channels for that receipt.
+- Full re-send (`.../receipts/:id/resend`) requeues all channels for that receipt or
+  credit note, every time it is asked for, and returns an error if it could not.
+- The ticket with the CAE is a print job of its own (`source_type = fiscal_receipt`),
+  next to the receipt printed at payment. Credit notes are not printed: they go out by
+  email, and their PDF is on the Invoices page.
 
 **SLO / observability**
 
@@ -93,6 +97,22 @@ Without steps 3 and 4, WSAA login or `FECAESolicitar` will reject — validation
    issued/credited from **Fiscal → Receipts**.
 
 `setup_status` progression: `draft → credentials_set → ready`.
+
+### Changing the setup later
+
+ARCA numbers invoices from 1 again for each CUIT, environment and point of sale.
+Each stored invoice keeps the ones it was issued under.
+
+- **Sandbox to production**: save `production`, upload the production certificate
+  (ARCA does not accept the sandbox one there), then *Validate* again. The change
+  applies at once, without a restart.
+- **Credit notes** are only issued for invoices of the current CUIT and
+  environment. An older production invoice needs its earlier setup back, or a
+  credit note made by hand at ARCA. A sandbox invoice needs none.
+- **Unfinished jobs**: when a production number was sent and its answer was lost
+  before the CUIT or environment changed, the job stops with
+  `attempt_under_other_issuer`. Look the number up at ARCA, or put the earlier
+  setup back and retry. Payverge does not send a second invoice on its own.
 
 ### Invoice letter
 
@@ -167,10 +187,10 @@ After `expires_at` the control counts as off again.
    Watch logs + the `payverge_fiscal_*` metrics.
 
 > **Data‑compat note:** the receipt's `provider_receipt_id` stores the AFIP
-> comprobante key (`type-pos-number`) used by status reconciliation. The feature is
-> unreleased, so no legacy rows exist; if any pre‑release row ever stored a bare CAE
-> there, a status check on it fails *closed* (terminal, never spurious‑authorize) —
-> re‑issue rather than reconcile.
+> comprobante key (`type-pos-number`) used by status reconciliation. Receipts issued
+> before migration 000002 have no `environment` and `issuer_tax_id`; they are told
+> apart from a voucher with the same number by their CAE, and a case that cannot be
+> decided stops with an error for a person.
 
 ### Observability
 
@@ -213,8 +233,13 @@ suite, so CI never needs AFIP connectivity.
 - **Validation fails with a WSAA error** → the certificate isn't authorized for
   `wsfe`, or clock skew, or wrong CUIT. Re‑check AFIP steps 2–3.
 - **`FECAESolicitar` rejects (e.g. 10016)** → the point of sale isn't registered for
-  web services, or a field is malformed. The rejection is recorded on the receipt as
-  `failed_permanent` with the AFIP code/message.
+  web services, or a field is malformed. The job ends as
+  `failed_permanent` with the AFIP code/message, and is listed under **Needs
+  attention** on the Invoices tab, where it can be retried. If you settled it at ARCA
+  by hand, use **Mark as resolved** there.
+- **An authorized invoice is wrong (customer or letter)** → issue a full
+  credit note, then use **Issue corrected invoice** on the bill in **Issue
+  invoice**.
 - **Jobs pile up, nothing issues** → `PLUGIN_SECRET_KEY` is missing/invalid so
   credentials can't be decrypted (the startup log warns loudly), or the backend
   isn't running the current build (the worker always starts as of this version).

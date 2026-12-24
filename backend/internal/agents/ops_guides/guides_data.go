@@ -279,8 +279,8 @@ func enGuides() []Guide {
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"support", "contact support", "connect me with support", "human help", "conectame con soporte", "soporte", "help from payverge"},
-				"I can create a support request for the Payverge team. Tell me you want support and I will escalate — I will not change restaurant data.",
-				[]string{"Say that you want to contact support", "Confirm the escalation when asked", "Watch for the confirmation that the request was filed"}))
+				"I can send a support request to the Payverge team. Write what is wrong and ask me to contact support. If your role cannot send requests, ask the owner or a manager. I will not change restaurant data.",
+				[]string{"Write what is wrong", "Ask me to contact support in the same message", "Wait for the message that says the request was sent"}))
 		default:
 			out = append(out, g)
 		}
@@ -421,8 +421,8 @@ func esGuides() []Guide {
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"soporte", "contactar soporte", "conéctame con soporte", "ayuda humana", "hablar con alguien"},
-				"Puedo crear una solicitud de soporte para el equipo de Payverge. Dime que quieres soporte y la escalaré; no cambiaré datos del restaurante.",
-				[]string{"Indica que quieres contactar con soporte", "Confirma la escalación cuando se te pida", "Espera la confirmación de que se registró la solicitud"}))
+				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un encargado. No cambiaré datos del restaurante.",
+				[]string{"Escribe qué pasa", "Pídeme contactar con soporte en el mismo mensaje", "Espera el mensaje que confirma que se envió la solicitud"}))
 		}
 	}
 	return applyGuidePresentation("es", out)
@@ -506,8 +506,8 @@ func esARGuides() []Guide {
 			g.Steps = []string{"Abrí Configuración", "Editá la sección que necesitás", "Guardá los cambios"}
 		case "support-contact":
 			g.Phrases = []string{"soporte", "contactar soporte", "conectame con soporte", "ayuda humana", "hablar con alguien"}
-			g.Answer = "Puedo crear una solicitud de soporte para el equipo de Payverge. Decime que querés soporte y la escalo; no voy a cambiar datos del restaurante."
-			g.Steps = []string{"Indicá que querés contactar con soporte", "Confirmá la escalación cuando te lo pida", "Esperá la confirmación de que se registró la solicitud"}
+			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un encargado. No voy a cambiar datos del restaurante."
+			g.Steps = []string{"Escribí qué pasa", "Pedime contactar con soporte en el mismo mensaje", "Esperá el mensaje que confirma que se envió la solicitud"}
 		}
 		out = append(out, g)
 	}

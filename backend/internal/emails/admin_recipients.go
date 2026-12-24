@@ -9,6 +9,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/logger"
 )
 
 // ErrNoRecipients is returned by every send path when the message has no
@@ -95,7 +96,42 @@ func (e *EmailServer) sendAdminAlert(templateName string, templateBody map[strin
 		logrus.WithField("template_name", templateName).Warn("admin alert skipped: no operator inbox configured")
 		return nil
 	}
-	return e.SendTransactionalEmail(AdminsEmails, templateName, templateBody, LanguageEnglish)
+	return sendToEachAdmin(templateName, func(to []string) error {
+		return e.SendTransactionalEmail(to, templateName, templateBody, LanguageEnglish)
+	})
+}
+
+// SendCustomAdminEmail sends an untemplated alert to every admin.
+func (e *EmailServer) SendCustomAdminEmail(subject, htmlBody, textBody string) error {
+	if !HasAdminRecipients() {
+		return ErrNoRecipients
+	}
+	return sendToEachAdmin("custom", func(to []string) error {
+		return e.SendCustomEmail(to, subject, htmlBody, textBody)
+	})
+}
+
+// sendToEachAdmin sends one message per admin, so one blocked or failing address
+// does not cost the others their alert. It fails only when nobody was reached.
+func sendToEachAdmin(name string, send func(to []string) error) error {
+	var failures []error
+	sent := false
+	for _, addr := range AdminsEmails {
+		if strings.TrimSpace(addr) == "" {
+			continue
+		}
+		if err := send([]string{addr}); err != nil {
+			logrus.WithField("template_name", name).WithError(err).
+				Warnf("admin alert not sent to %s", logger.RedactEmail(addr))
+			failures = append(failures, err)
+			continue
+		}
+		sent = true
+	}
+	if sent {
+		return nil
+	}
+	return errors.Join(failures...)
 }
 
 func hasRecipient(to []string) bool {

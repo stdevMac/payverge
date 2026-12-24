@@ -15,7 +15,7 @@ Postmark.
 |---|---|
 | Try Payverge, no mail delivery | nothing |
 | Deliver through your own mailbox or relay | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |
-| Deliver through Resend | `RESEND_API_KEY` (or `EMAIL_PROVIDER=resend` with `EMAIL_API_KEY`), `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
+| Deliver through Resend | every variable of the [Resend recipe](#resend); production refuses to start when one is missing |
 | Deliver through Postmark | `EMAIL_PROVIDER=postmark`, `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
 
 After changing these values, restart the backend (`docker compose up -d backend`).
@@ -31,8 +31,8 @@ Email provider: smtp (EMAIL_VERIFICATION=required)
 |---|---|---|---|
 | `log` | no | nothing | not applicable |
 | `smtp` | yes | `SMTP_HOST` (plus credentials for most relays) | bounces go to the sender mailbox; see [Bounces and suppression](#bounces-and-suppression) |
-| `resend` | yes | `EMAIL_API_KEY` or `RESEND_API_KEY` | webhook at `/api/v1/webhooks/email/resend` |
-| `postmark` | yes | `EMAIL_API_KEY` | none |
+| `resend` | yes | `RESEND_API_KEY` (or `EMAIL_API_KEY`), both sender addresses, the webhook secret and the domain settings: see [Resend](#resend) | webhook at `/api/v1/webhooks/email/resend` |
+| `postmark` | yes | `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` | none |
 
 ### How the provider is chosen
 
@@ -291,12 +291,22 @@ Payverge keeps its own suppression list in the `email_suppressions` table. It
 is checked before **every** send, whatever the provider. A suppressed address
 is skipped without contacting the provider.
 
+The block is not final for the mail a person needs to sign in. A login code, a
+password reset, an email confirmation or a staff invitation is tried again once a
+day has passed since the last bounce or complaint. When the provider reports that
+a message reached the mailbox, a block after a bounce is lifted for all mail. A
+complaint keeps blocking everything else, and an address you suppressed by hand
+gets no mail at all until you delete the row.
+
 | Provider | How addresses reach the list |
 |---|---|
-| `resend` | Hard bounces, complaints and provider suppressions, delivered by the webhook at `POST /api/v1/webhooks/email/resend`. Set `RESEND_WEBHOOK_SECRET` to the signing secret from the Resend dashboard. |
+| `resend` | Permanent bounces, complaints and provider suppressions, delivered by the webhook at `POST /api/v1/webhooks/email/resend`. Set `RESEND_WEBHOOK_SECRET` to the signing secret from the Resend dashboard. |
 | `postmark` | Not automatically. |
 | `smtp` | Not automatically. A `5xx` refusal at send time is recorded as `rejected` and not retried. Bounces that arrive later go to the `SMTP_FROM` mailbox. |
 | `log` | Not applicable. |
+
+A temporary bounce, such as a full mailbox, does not block the address. Releases
+up to 1.1.0 stored those as blocks; such rows are now ignored.
 
 The webhook route exists only when the provider is `resend`. With any other
 provider, `/api/v1/webhooks/email/resend` returns 404.
@@ -312,7 +322,29 @@ docker compose exec postgres psql -U payverge -d payverge -c \
    ON CONFLICT (email) DO NOTHING;"
 ```
 
-To lift it, delete the row.
+To lift a block, delete the row:
+
+```bash
+docker compose exec postgres psql -U payverge -d payverge -c \
+  "DELETE FROM email_suppressions WHERE email = lower('someone@example.com');"
+```
+
+The unsubscribe link in platform updates and milestone emails is kept apart from
+this list: it stops those two kinds of email and the daily briefing, and nothing
+else. For a venue's contact address it also applies to the owner's account. To
+undo it, open the unsubscribe link again and choose **Subscribe again**, which
+turns all three back on. The link works for the address it was sent to, whether
+or not that address has an account. The briefing alone can also be switched with
+"Reports & analytics" on the account page. If the email is gone or its link has
+expired, do the same by hand:
+
+```bash
+docker compose exec postgres psql -U payverge -d payverge -c \
+  "DELETE FROM email_delivery_events WHERE provider = 'payverge' AND webhook_id =
+     'unsubscribe:' || encode(sha256(convert_to(lower('someone@example.com'), 'UTF8')), 'hex');
+   UPDATE users SET email_enabled = true, updates_enabled = true, reports_enabled = true
+   WHERE lower(email) = lower('someone@example.com');"
+```
 
 ## Missing or invalid configuration
 
@@ -414,7 +446,23 @@ RESEND_API_KEY=re_...
 RESEND_WEBHOOK_SECRET=whsec_...
 FROM_EMAIL=noreply@your-domain.com
 FROM_EMAIL_UPDATES=updates@your-domain.com
+EMAIL_ALLOWED_FROM_DOMAINS=your-domain.com
+EMAIL_SPF_DOMAIN=send.your-domain.com
+EMAIL_DKIM_DOMAIN=your-domain.com
+EMAIL_RETURN_PATH_DOMAIN=send.your-domain.com
+EMAIL_DMARC_POLICY=quarantine
 ```
+
+In production all of them are required, and the backend does not start until
+they are right:
+
+- Both sender addresses use a domain listed in `EMAIL_ALLOWED_FROM_DOMAINS`.
+- The SPF, DKIM and return-path domains are the ones Resend shows for your
+  verified domain. Each is an allowed domain or a subdomain of one.
+- `EMAIL_DMARC_POLICY` is `quarantine` or `reject`, the `p=` value of your
+  domain's DMARC record.
+- `RESEND_WEBHOOK_SECRET` is the `whsec_` secret Resend shows for the webhook
+  below, so add the webhook first.
 
 In the Resend dashboard, add a webhook pointing to
 `https://<your API host>/api/v1/webhooks/email/resend`. Subscribe it to the

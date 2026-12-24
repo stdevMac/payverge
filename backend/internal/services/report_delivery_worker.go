@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
@@ -65,6 +64,7 @@ type ReportEmail struct {
 	Language     string
 	WindowStart  time.Time
 	WindowEnd    time.Time
+	ReportDate   string // first day of the window, in the owner's language
 }
 
 type ReportRenderer interface {
@@ -95,37 +95,29 @@ func (r reportAnalyticsRenderer) Render(_ context.Context, schedule database.Rep
 	if owner == "" {
 		owner = "Business Owner"
 	}
+	language := DetermineBusinessOwnerLanguage(business)
+	reportDay := delivery.WindowStart.In(database.ResolveBusinessLocation(business))
 	message := ReportEmail{
 		Frequency:    schedule.Frequency,
 		Recipients:   []string{business.Email},
 		OwnerName:    owner,
 		DashboardURL: BuildBusinessDashboardURL(business),
-		Language:     DetermineBusinessOwnerLanguage(business),
+		Language:     language,
 		WindowStart:  delivery.WindowStart,
 		WindowEnd:    delivery.WindowEnd,
+		ReportDate:   formatLocalizedDate(reportDay, language),
 	}
 	currency := resolveReportCurrency(business)
 
 	switch schedule.Frequency {
 	case database.ReportFrequencyDaily:
-		report, reportErr := r.analytics.GetDailySales(schedule.BusinessID, delivery.WindowStart.In(database.ResolveLocation(schedule.Timezone)))
+		report, reportErr := r.analytics.GetPaymentWindowSummary(schedule.BusinessID, delivery.WindowStart, delivery.WindowEnd)
 		if reportErr != nil {
 			return ReportEmail{}, fmt.Errorf("render daily analytics: %w", reportErr)
 		}
-		message.TotalOrders = fmt.Sprintf("%d", report.TransactionCount)
+		message.TotalOrders = fmt.Sprintf("%d", report.BillCount)
 		message.TotalRevenue = formatReportMoney(report.TotalRevenue, currency)
 		message.AverageBill = formatReportMoney(report.AverageTicket, currency)
-		if _, enqueueErr := EnqueueTelegramDailySummary(PluginDailySummary{
-			BusinessID:   schedule.BusinessID,
-			Date:         delivery.WindowStart,
-			RevenueCents: int64(math.Round(report.TotalRevenue * 100)),
-			OrderCount:   report.TransactionCount,
-			PaymentCount: report.TransactionCount,
-			Currency:     currency,
-			GeneratedAt:  time.Now().UTC(),
-		}); enqueueErr != nil {
-			log.Printf("Error enqueueing Telegram daily summary for business ID %d: %v", schedule.BusinessID, enqueueErr)
-		}
 	case database.ReportFrequencyWeekly:
 		summary, reportErr := r.analytics.GetPaymentWindowSummary(schedule.BusinessID, delivery.WindowStart, delivery.WindowEnd)
 		if reportErr != nil {
@@ -135,7 +127,7 @@ func (r reportAnalyticsRenderer) Render(_ context.Context, schedule database.Rep
 		if itemsErr != nil {
 			return ReportEmail{}, fmt.Errorf("render weekly popular items: %w", itemsErr)
 		}
-		message.TotalOrders = fmt.Sprintf("%d", summary.TransactionCount)
+		message.TotalOrders = fmt.Sprintf("%d", summary.BillCount)
 		message.TotalRevenue = formatReportMoney(summary.TotalRevenue, currency)
 		message.AverageBill = formatReportMoney(summary.AverageTicket, currency)
 		message.TopItems = formatWeeklyTopItems(items, message.Language)
@@ -155,7 +147,7 @@ func (s emailReportSender) Send(_ context.Context, message ReportEmail, idempote
 	case database.ReportFrequencyDaily:
 		return s.server.SendDailySummaryEmailIdempotent(
 			message.Recipients, message.OwnerName, message.TotalOrders, message.TotalRevenue,
-			message.AverageBill, message.DashboardURL, message.Language, idempotencyKey,
+			message.AverageBill, message.ReportDate, message.DashboardURL, message.Language, idempotencyKey,
 		)
 	case database.ReportFrequencyWeekly:
 		return s.server.SendWeeklyAnalyticsEmailIdempotent(
@@ -198,6 +190,17 @@ func (rs *ReportScheduler) runOnce(now time.Time) {
 }
 
 func (rs *ReportScheduler) processDueSchedule(ctx context.Context, schedule database.ReportSchedule, now time.Time) {
+	stopped, err := rs.venueStopped(schedule.BusinessID)
+	if err != nil {
+		log.Printf("Error checking the venue of report schedule %d: %v", schedule.ID, err)
+		return
+	}
+	if stopped {
+		// Move on without sending, so a venue that is reopened gets its next
+		// report and not every one it missed.
+		rs.advanceFinishedOccurrence(schedule, now)
+		return
+	}
 	enabled, err := rs.pluginEnabled(schedule)
 	if err != nil {
 		log.Printf("Error checking report provider for schedule %d: %v", schedule.ID, err)
@@ -231,19 +234,54 @@ func (rs *ReportScheduler) processDueSchedule(ctx context.Context, schedule data
 		return
 	}
 	if claimed == nil {
-		rs.deadLetterExpiredFinalLease(ctx, delivery.ID, now)
+		if delivery.State == database.ReportDeliveryStateSent || delivery.State == database.ReportDeliveryStateDeadLetter {
+			rs.advanceFinishedOccurrence(schedule, now)
+			return
+		}
+		rs.deadLetterExpiredFinalLease(ctx, schedule, delivery.ID, now)
 		return
 	}
 	if providerDisabledErr != nil {
-		rs.failClaimedDelivery(ctx, *claimed, now, providerDisabledErr)
+		rs.failClaimedDelivery(ctx, schedule, *claimed, now, providerDisabledErr)
 		return
 	}
 	rs.processClaimedDelivery(ctx, schedule, *claimed, now)
 }
 
-func (rs *ReportScheduler) deadLetterExpiredFinalLease(ctx context.Context, deliveryID uint, now time.Time) {
+// venueStopped reports whether the venue is suspended or closed. Its owner can no
+// longer open the dashboard to turn the reports off.
+func (rs *ReportScheduler) venueStopped(businessID uint) (bool, error) {
+	var stopped int64
+	err := rs.db.GetGorm().Model(&database.Business{}).
+		Where("id = ? AND (is_active = ? OR closed_at IS NOT NULL)", businessID, false).
+		Count(&stopped).Error
+	return stopped > 0, err
+}
+
+// advanceFinishedOccurrence moves a schedule past a window that was already sent
+// or given up on, or that belongs to a suspended or closed venue. That happens when the operator picks a later hour after today's
+// report went out, and for schedules an older version left on a failed report. It
+// counts from now, so a schedule that stood still for weeks resumes with the next
+// report instead of sending every missed one.
+func (rs *ReportScheduler) advanceFinishedOccurrence(schedule database.ReportSchedule, now time.Time) {
+	ref := schedule.NextSendAt.Add(time.Nanosecond)
+	if now.After(ref) {
+		ref = now
+	}
+	next := database.CalculateNextSendTimeFrom(&schedule, ref)
+	if _, err := rs.db.AdvanceReportSchedule(schedule.ID, schedule.NextSendAt, next); err != nil {
+		log.Printf("Error advancing report schedule %d: %v", schedule.ID, err)
+	}
+}
+
+// nextReportOccurrence is the occurrence after the one the schedule points at.
+func nextReportOccurrence(schedule database.ReportSchedule) time.Time {
+	return database.CalculateNextSendTimeFrom(&schedule, schedule.NextSendAt.Add(time.Nanosecond))
+}
+
+func (rs *ReportScheduler) deadLetterExpiredFinalLease(ctx context.Context, schedule database.ReportSchedule, deliveryID uint, now time.Time) {
 	const outcomeUnknown = "report worker lease expired after final attempt; provider delivery outcome is unknown"
-	won, err := rs.db.DeadLetterExpiredReportDelivery(deliveryID, now, rs.maxAttempts, outcomeUnknown)
+	won, err := rs.db.DeadLetterExpiredReportDelivery(deliveryID, now, nextReportOccurrence(schedule), rs.maxAttempts, outcomeUnknown)
 	if err != nil {
 		log.Printf("Error closing expired final report lease %d: %v", deliveryID, err)
 		return
@@ -272,11 +310,11 @@ func (rs *ReportScheduler) processClaimedDelivery(ctx context.Context, schedule 
 		}
 	}
 	if err != nil {
-		rs.failClaimedDelivery(ctx, delivery, now, err)
+		rs.failClaimedDelivery(ctx, schedule, delivery, now, err)
 		return
 	}
 
-	next := database.CalculateNextSendTimeFrom(&schedule, schedule.NextSendAt.Add(time.Nanosecond))
+	next := nextReportOccurrence(schedule)
 	won, ackErr := rs.db.AcknowledgeReportDelivery(delivery.ID, delivery.LeaseToken, now, next)
 	if ackErr != nil {
 		log.Printf("Error acknowledging report delivery %d: %v", delivery.ID, ackErr)
@@ -287,11 +325,11 @@ func (rs *ReportScheduler) processClaimedDelivery(ctx context.Context, schedule 
 	}
 }
 
-func (rs *ReportScheduler) failClaimedDelivery(ctx context.Context, delivery database.ReportDelivery, now time.Time, cause error) {
+func (rs *ReportScheduler) failClaimedDelivery(ctx context.Context, schedule database.ReportSchedule, delivery database.ReportDelivery, now time.Time, cause error) {
 	permanent := isPermanentReportDeliveryError(cause)
 	exhausted := delivery.AttemptCount >= rs.maxAttempts
 	if permanent || exhausted {
-		won, err := rs.db.DeadLetterReportDelivery(delivery.ID, delivery.LeaseToken, now, cause.Error())
+		won, err := rs.db.DeadLetterReportDelivery(delivery.ID, delivery.LeaseToken, now, nextReportOccurrence(schedule), cause.Error())
 		if err != nil {
 			log.Printf("Error dead-lettering report delivery %d: %v", delivery.ID, err)
 			return

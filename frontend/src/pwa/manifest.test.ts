@@ -20,6 +20,7 @@ function readPngFileDimensions(filename: string) {
   return readPngDimensions(fs.readFileSync(file));
 }
 
+import { storefrontLocales } from "@/i18n/localeRegistry";
 import { pwaManifestHref } from "./manifestHref";
 
 describe("PWA manifest and offline assets", () => {
@@ -124,10 +125,21 @@ describe("PWA manifest and offline assets", () => {
     expect(html).toContain(heading);
     expect(html).toContain(paragraph);
     expect(html).toContain(retry);
-    expect(html).toContain('href="/app"');
+    // Reloads the page the visitor was on, a guest's table or bill included.
+    expect(html).toContain('<a href="">');
     expect(html).toContain('content="width=device-width,initial-scale=1,viewport-fit=cover"');
     expect(html).toContain('<main class="card">');
     expect(html).toContain("background:#faf9f6");
     expect(html).toContain("background:#fff");
+  });
+
+  it.each([...storefrontLocales])("ships an offline page for guest locale %s", (locale) => {
+    const html = fs.readFileSync(
+      path.join(publicDirectory, "offline", `${locale.toLowerCase()}.html`),
+      "utf8",
+    );
+    expect(html).toContain(`<html lang="${locale}"`);
+    expect(html).toContain('<a href="">');
+    if (locale !== "en") expect(html).not.toContain("You’re offline");
   });
 });

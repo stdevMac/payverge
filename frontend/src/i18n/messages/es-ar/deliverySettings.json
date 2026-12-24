@@ -26,7 +26,7 @@
     "loadError": "No se pudieron cargar las entregas. Comprobá tu conexión e intentá de nuevo.",
     "cancelPaidWarning": "Este pedido puede haber sido pagado en línea. Cancelarlo queda registrado, pero cualquier compensación al cliente es responsabilidad tuya — Payverge no gestiona reembolsos.",
     "columns": {
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "out_for_delivery": "En camino"
     },
     "card": {
@@ -35,7 +35,7 @@
       "awaitingAcceptance": "Esperando aceptación en Cuentas"
     },
     "filters": {
-      "awaiting_payment": "Esperando pago",
+      "awaiting_payment": "Por confirmar",
       "out_for_delivery": "En camino"
     },
     "emptyBoard": {
@@ -84,6 +84,7 @@
       "nameRequired": "Escribí el nombre del proveedor.",
       "urlInvalid": "Escribí un enlace completo que empiece con https://.",
       "urlWrongProvider": "Escribí un enlace de {provider}. Para otro sitio, elegí un ícono personalizado.",
+      "urlHidden": "Los clientes no van a ver este enlace. Escribí el enlace a tu propia página de {provider}.",
       "iconRequired": "Elegí un proveedor o agregá un ícono.",
       "incomplete": "Completá los enlaces de socios marcados antes de guardar."
     },
@@ -96,7 +97,7 @@
       "noZones": "Todavía no hay zonas. Agregá una para comenzar a aceptar entregas propias.",
       "activationNeedsName": "Ponele un nombre a la zona antes de activarla.",
       "activationNeedsGeography": "Agregá códigos postales o ciudades antes de activar la zona.",
-      "invalidMoney": "Ingresá un monto válido (por ejemplo 0 o 12,50).",
+      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "activateConfirmBody": "Las zonas activas habilitan la entrega propia. Confirmá que esta zona está lista para recibir pedidos."
     },
     "configuration": {
@@ -109,7 +110,7 @@
       "paymentModeMismatch": "El pago en línea está seleccionado pero no hay método de pago conectado — los nuevos pedidos usarán efectivo contra entrega.",
       "baseFee": "Tarifa de entrega base",
       "freeAboveHelp": "Poné 0 para nunca eximir la tarifa",
-      "invalidMoney": "Ingresá un monto válido (por ejemplo 0 o 12,50)."
+      "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     },
     "save": {
       "unsavedChanges": "Tenés cambios sin guardar."

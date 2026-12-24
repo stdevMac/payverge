@@ -22,6 +22,7 @@ import {
   Spinner,
 } from "@nextui-org/react";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import {
   Calendar,
   Users,
@@ -46,8 +47,16 @@ import { useGuestApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { appendOptionalSuffix } from "@/utils/appendOptionalSuffix";
 import { localDateKey } from "@/lib/localDate";
 import { guestReservationDetailsPath } from "@/lib/guestReservationPaths";
-import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
+import {
+  DATE_TIME_SHORT,
+  businessDateKey,
+  formatBusinessDateTime,
+  resolveBusinessTimeZone,
+} from "@/utils/businessTime";
+import { addLocalDays } from "@/utils/zonedDateTime";
 import { getRadiusClass, getShadowClass } from "./designClasses";
+import StorefrontLoadError from "./StorefrontLoadError";
+import { getApiErrorStatus } from "@/utils/apiError";
 import {
   getGuestSlotState,
   pickRecommendedSlotTime,
@@ -114,7 +123,7 @@ const fallbackCopy = {
   submit: "Book",
   pleaseNote: "Please Note:",
   confirmationRequired: "Your reservation will be confirmed by the restaurant",
-  arriveTime: "Please arrive within 15 minutes of your reservation time",
+  arriveTime: "Please arrive within {{minutes}} minutes of your reservation time",
   cancellationPolicy:
     "Cancellations must be made at least {{hours}} hours in advance",
   modalTitle: "Reservation Requested!",
@@ -133,7 +142,7 @@ const fallbackCopy = {
   party: "Party Size",
   important: "Important:",
   importantDesc:
-    "Please arrive within 15 minutes of your reservation time. Your table will be held for 15 minutes after your reservation time.",
+    "Please arrive within {{minutes}} minutes of your reservation time. Your table will be held for {{minutes}} minutes after your reservation time.",
   viewReservation: "View Reservation",
   viewInfo: "View Restaurant Info",
   checkMenu: "Check Out Menu",
@@ -254,26 +263,25 @@ const formatWithParams = (
   );
 };
 
-const quickDateOptions = () => {
-  const today = new Date();
-  const tomorrow = new Date(today);
-  tomorrow.setDate(today.getDate() + 1);
+// Dates are venue calendar days: a guest booking from another timezone must be
+// offered the restaurant's today, not their own. Without a known venue zone the
+// device's day is the best guess.
+const venueToday = (timeZone?: string) =>
+  timeZone && resolveBusinessTimeZone(timeZone) === timeZone
+    ? businessDateKey(new Date(), timeZone)
+    : localDateKey();
 
-  const weekend = new Date(today);
-  while (![0, 6].includes(weekend.getDay())) {
-    weekend.setDate(weekend.getDate() + 1);
+const quickDateOptions = (today: string) => {
+  let weekend = today;
+  while (![0, 6].includes(new Date(`${weekend}T12:00:00`).getDay())) {
+    weekend = addLocalDays(weekend, 1);
   }
-
-  // Use the LOCAL calendar day, not the UTC day (toISOString). Otherwise the
-  // "Today" quick option resolves to tomorrow for evening guests behind UTC
-  // (US Pacific/Mountain/Central/Eastern), blocking same-day booking.
-  const toInput = (date: Date) => localDateKey(date);
 
   // labels are looked up by parent via i18n; we only return stable keys
   return [
-    { key: "today" as const, value: toInput(today) },
-    { key: "tomorrow" as const, value: toInput(tomorrow) },
-    { key: "weekend" as const, value: toInput(weekend) },
+    { key: "today" as const, value: today },
+    { key: "tomorrow" as const, value: addLocalDays(today, 1) },
+    { key: "weekend" as const, value: weekend },
   ];
 };
 
@@ -346,8 +354,11 @@ export default function GuestReservationForm({
   const localizeGuestError = useGuestApiErrorMessage();
   const [settings, setSettings] = useState<ReservationSettingsDto | null>(null);
   const [loading, setLoading] = useState(true);
+  // The settings request failed, so whether booking is on is unknown.
+  const [settingsFailed, setSettingsFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  useSuppressCookieBanner(showConfirmation);
   const [reservationId, setReservationId] = useState<number | null>(null);
   const [confirmationCode, setConfirmationCode] = useState("");
   const [reservationStatus, setReservationStatus] = useState<
@@ -471,6 +482,7 @@ export default function GuestReservationForm({
       if (!settingsLoadedRef.current) {
         setLoading(true);
       }
+      setSettingsFailed(false);
       const data = await guestReservationAPI.getSettings(customUrl);
       setSettings(data);
       settingsLoadedRef.current = true;
@@ -485,6 +497,8 @@ export default function GuestReservationForm({
       });
     } catch (error) {
       console.error("Failed to load reservation settings:", error);
+      const status = getApiErrorStatus(error);
+      setSettingsFailed(status !== 403 && status !== 404);
       toast.error(reservationT("loadError"));
     } finally {
       setLoading(false);
@@ -582,14 +596,12 @@ export default function GuestReservationForm({
     }
   }, [loadAvailability, selectedDate, partySize]);
 
-  const getMinDate = () => localDateKey();
-
-  const getMaxDate = () => {
-    if (!settings) return "";
-    const maxDate = new Date();
-    maxDate.setDate(maxDate.getDate() + settings.max_advance_days);
-    return localDateKey(maxDate);
-  };
+  const minDate = venueToday(timezone);
+  const maxDate = settings
+    ? addLocalDays(minDate, settings.max_advance_days)
+    : "";
+  // How long the venue holds the table; 0 means it promises nothing.
+  const graceMinutes = settings?.no_show_grace_minutes ?? 15;
 
   const getSlotState = useCallback(
     (slot: ReservationAvailabilitySlotDto): SlotState =>
@@ -650,7 +662,7 @@ export default function GuestReservationForm({
   );
   const selectedSlotState = selectedSlot ? getSlotState(selectedSlot) : null;
   const isWaitlistSelection = selectedSlotState === "waitlist";
-  const quickDates = quickDateOptions().filter(
+  const quickDates = quickDateOptions(minDate).filter(
     (option, index, array) =>
       array.findIndex((item) => item.value === option.value) === index,
   );
@@ -830,6 +842,10 @@ export default function GuestReservationForm({
     );
   }
 
+  if (!settings && settingsFailed) {
+    return <StorefrontLoadError t={t} onRetry={() => void loadSettings()} />;
+  }
+
   if (!settings?.enabled) {
     return (
       <Card className="max-w-2xl mx-auto">
@@ -949,8 +965,8 @@ export default function GuestReservationForm({
                     type="date"
                     value={selectedDate}
                     onChange={(event) => handleDateChange(event.target.value)}
-                    min={getMinDate()}
-                    max={getMaxDate()}
+                    min={minDate}
+                    max={maxDate}
                     startContent={
                       <Calendar className="w-4 h-4 text-gray-400" />
                     }
@@ -1318,7 +1334,14 @@ export default function GuestReservationForm({
                           {settings.approval_mode === "manual" ? (
                             <li>• {reservationT("confirmationRequired")}</li>
                           ) : null}
-                          <li>• {reservationT("arriveTime")}</li>
+                          {graceMinutes > 0 ? (
+                            <li>
+                              •{" "}
+                              {reservationT("arriveTime", {
+                                minutes: graceMinutes,
+                              })}
+                            </li>
+                          ) : null}
                           {settings.allow_cancellation ? (
                             <li>
                               •{" "}
@@ -1359,8 +1382,15 @@ export default function GuestReservationForm({
       </div>
 
       <Modal
+        scrollBehavior="inside"
         isOpen={showConfirmation}
-        onClose={() => setShowConfirmation(false)}
+        onClose={() => {
+          setShowConfirmation(false);
+          // The form behind still holds the booked time. Clear it, or another
+          // press on the button books a second table.
+          setSelectedTime("");
+          void loadAvailability();
+        }}
         size="2xl"
       >
         <ModalContent>
@@ -1482,19 +1512,23 @@ export default function GuestReservationForm({
                     </div>
                   </div>
 
-                  <div className="bg-brand/10 border border-brand/20 rounded-lg p-4">
-                    <p className="text-brand-dark text-sm">
-                      <strong>
-                        {modalT("important", fallbackCopy.important)}
-                      </strong>{" "}
-                      {reservationStatus === "waitlist"
-                        ? modalT(
-                            "importantWaitlistDesc",
-                            fallbackCopy.modalImportantWaitlistDesc,
-                          )
-                        : modalT("importantDesc", fallbackCopy.importantDesc)}
-                    </p>
-                  </div>
+                  {reservationStatus === "waitlist" || graceMinutes > 0 ? (
+                    <div className="bg-brand/10 border border-brand/20 rounded-lg p-4">
+                      <p className="text-brand-dark text-sm">
+                        <strong>
+                          {modalT("important", fallbackCopy.important)}
+                        </strong>{" "}
+                        {reservationStatus === "waitlist"
+                          ? modalT(
+                              "importantWaitlistDesc",
+                              fallbackCopy.modalImportantWaitlistDesc,
+                            )
+                          : modalT("importantDesc", fallbackCopy.importantDesc, {
+                              minutes: graceMinutes,
+                            })}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </ModalBody>
               <ModalFooter className="flex flex-wrap gap-3">

@@ -23,6 +23,8 @@ import toast from "react-hot-toast";
 import { sanitizeErrorKey } from "@/utils/errorMessages";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
+import { useTapGuard } from "@/hooks/useTapGuard";
+import { sameOrderPlace } from "@/utils/ordersMapEquals";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
@@ -226,7 +228,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
                 onPress={() => onStatusUpdate(order.id, "ready")}
                 isLoading={isLoading}
                 startContent={!isLoading && <CheckCircle className="w-5 h-5" />}
-                className="rounded-xl font-semibold text-white"
+                className="rounded-xl bg-emerald-700 font-semibold text-white shadow-emerald-700/30 hover:bg-emerald-800"
               >
                 {t("actions.ready")}
               </Button>
@@ -254,6 +256,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
     prev.order.id === next.order.id &&
     prev.order.status === next.order.status &&
     prev.order.updated_at === next.order.updated_at &&
+    sameOrderPlace(prev.order, next.order) &&
     sameOrderItems(prev.order.items, next.order.items) &&
     prev.order.notes === next.order.notes &&
     prev.elapsedMinutes === next.elapsedMinutes &&
@@ -281,6 +284,10 @@ interface KitchenDisplayModeProps {
     // modifiers + notes only when this is empty.
     allergensByItemId?: Record<string, string[]>;
   businessTimezone?: string | null;
+  /** Translated reasons why the board may be out of date or incomplete. */
+  warnings?: string[];
+  /** When the orders were last loaded, in epoch ms. */
+  lastUpdatedAt?: number | null;
 }
 
 const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
@@ -292,6 +299,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     onOrderStatusChange,
     allergensByItemId = {},
   businessTimezone = null,
+  warnings = [],
+  lastUpdatedAt = null,
 }) => {
     const operationalAlerts = useOptionalOperationalAlerts();
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -367,7 +376,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     // Fullscreen handling
     const toggleFullscreen = () => {
         if (!document.fullscreenElement) {
-            containerRef.current?.requestFullscreen().catch((err) => {
+            // The whole page, so toasts (rendered in <body>) stay visible.
+            document.documentElement.requestFullscreen().catch((err) => {
                 console.error(
           `Error attempting to enable full-screen mode: ${err.message} (${err.name})`,
                 );
@@ -398,12 +408,17 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         document.addEventListener("fullscreenchange", handleFullscreenChange);
         return () => {
             document.removeEventListener("fullscreenchange", handleFullscreenChange);
+            // The page stays full screen when this view goes away by itself.
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         };
     }, []);
+
+    const acceptTap = useTapGuard();
 
     // Status updates — use parent's optimistic callback when available
     const handleStatusUpdate = useCallback(
       async (orderId: number, status: string) => {
+        if (!acceptTap()) return;
         void operationalAlerts?.claimByResource(
           "order",
           orderId,
@@ -441,7 +456,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
           setActionLoading(null);
         }
       },
-      [businessId, onOrderStatusChange, onRefresh, operationalAlerts, t, locale],
+      [acceptTap, businessId, onOrderStatusChange, onRefresh, operationalAlerts, t, locale],
     );
 
     // Group orders by status
@@ -503,11 +518,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     return (
         <div
             ref={containerRef}
-            // L1-5: z-[100] above TopMenu (z-50) once Root A no longer traps stacking;
-            // [&:fullscreen] fills the UA fullscreen layer without the thin-strip
-            // collapse. The `&` is required — without it the arbitrary variant
-            // is silently dropped by Tailwind (emits no CSS).
-            className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-warm-50 p-0 text-ink-950 [&:fullscreen]:h-screen [&:fullscreen]:w-screen"
+            // L1-5: z-[100] above TopMenu (z-50) once Root A no longer traps stacking.
+            className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-warm-50 p-0 text-ink-950"
             tabIndex={-1}
         >
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_8%,rgba(26,107,106,0.18),transparent_26%),radial-gradient(circle_at_90%_8%,rgba(255,255,255,0.72),transparent_22%),linear-gradient(180deg,#faf9f6_0%,#ece9df_100%)]" />
@@ -530,8 +542,25 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                             {t("title")}
                         </h1>
                         <p className="flex items-center gap-1 text-xs text-white/60">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 motion-safe:animate-pulse"></span>
-              {t("liveUpdates")} •{" "}
+              {warnings.length === 0 ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 motion-safe:animate-pulse"></span>
+                  {t("liveUpdates")} •{" "}
+                </>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                  {lastUpdatedAt !== null &&
+                    `${t("lastUpdated").replace(
+                      "{time}",
+                      formatKdsFireTime(
+                        new Date(lastUpdatedAt),
+                        locale,
+                        businessTimezone,
+                      ),
+                    )} • `}
+                </>
+              )}
               {formatKdsFireTime(currentTime, locale, businessTimezone)}
                         </p>
                     </div>
@@ -558,6 +587,28 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                         )}
                     </Button>
                 </div>
+            </div>
+
+            <div role="status" className="relative z-10">
+              {warnings.length > 0 && (
+                <div
+                  data-testid="kds-warnings"
+                  className="flex items-center justify-between gap-3 border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900"
+                >
+                  <div>
+                    {warnings.map((warning) => (
+                      <p key={warning}>{warning}</p>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    className="shrink-0 rounded-xl border border-amber-700 px-3 py-1.5"
+                  >
+                    {getTranslation("common.retry", locale) as string}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Kanban Board (desktop) / Stacked List (mobile) */}

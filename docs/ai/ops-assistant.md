@@ -24,9 +24,16 @@ handlers are in
 | `GET /assistant/threads/:threadId/messages` | `assistant:read` |
 | `POST /assistant/messages/:messageId/feedback` | `assistant:write` |
 
-There is no thread list, archive, restore or delete route. The widget keeps
-the current thread id in `localStorage`; asking with a thread id that no
-longer exists (or belongs to another business) starts a new thread.
+There is no thread list, archive, restore or delete route. A thread is open to
+the person who started it and to the venue's owner. For anyone else, and for
+threads from before 1.2.0 (which have no author) for everyone but the owner, it
+answers like a thread that does not exist: `404` when reading or rating it. The
+widget keeps the current thread id in `sessionStorage`; asking with a thread id
+that does not exist for the caller starts a new thread.
+
+Platform admins can read the transcript of a thread only after it was sent to
+support, on request or automatically when the assistant fails to answer
+(`GET /api/v1/admin/ops-threads/:business_id/:thread_id/messages`).
 
 The service is built in [main.go](../../backend/cmd/app/main.go) only when an
 AI provider is configured (search for `NewOpsAssistantService`). Without one,
@@ -73,7 +80,11 @@ flowchart TD
    the guide catalog, never a `500`. See [guardrails.md](guardrails.md).
 5. **Deterministic guidance.** When the guide catalog has a strong match for
    the message and active tab, the answer comes from the catalog and the
-   model is skipped.
+   model is skipped. A request to contact support goes to the agent loop
+   instead when the caller has `assistant:write`, because only the loop has
+   the `create_support_escalation` tool. If the model fails there and nothing
+   was sent, the answer still comes from the catalog and says that no request
+   was sent.
 6. **Persist.** The user turn is stored after `pii.Redact`.
 7. **Agent loop.** `RunAgentLoop` in
    [loop.go](../../backend/internal/agents/loop.go) runs with the director
@@ -89,8 +100,13 @@ flowchart TD
 8. **Finalize.** `FinalizeOpsV2` in
    [ops_finalizer.go](../../backend/internal/agents/ops_finalizer.go) builds
    the reply. Its doc comment states the rule: *"Model actions, URLs, steps,
-   follow-ups, workflow, and execution claims are ignored."* Navigation
-   actions come from the guide catalog and the server's access snapshot. A
+   follow-ups, workflow, and execution claims are ignored."* When no guide
+   matches, the model's answer and up to 5 of its steps are kept if they pass
+   the same safety checks, but never its links or actions. Once a support
+   request went out, the answer is always a fixed "request sent" text. When
+   the user asked for support and nothing was sent, only the model's questions
+   are kept, followed by a fixed line that no request was sent; without a
+   question the support card is shown. Navigation actions come from the guide catalog and the server's access snapshot. A
    state summary is shown only when a tool produced it. Action metadata that
    the model leaks into prose (`href: …`, JSON action objects) is stripped by
    [ops_leaked_actions.go](../../backend/internal/agents/ops_leaked_actions.go).

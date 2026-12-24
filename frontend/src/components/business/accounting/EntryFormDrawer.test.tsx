@@ -118,6 +118,7 @@ function renderDrawer(
     open: true,
     onClose: jest.fn(),
     businessId: "42",
+    locale: "en",
     currency: "USD",
     initial: null,
     t,
@@ -214,6 +215,18 @@ describe("EntryFormDrawer", () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
+  // Colombian supplier invoices and bank statements carry centavos.
+  it("records an expense with centavos in Colombian pesos", () => {
+    renderDrawer({ currency: "COP" });
+    fillValidForm();
+    const amount = getFieldInput("entryForm.amount");
+    fireEvent.change(amount, { target: { value: "1234.56" } });
+    fireEvent.blur(amount);
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(mockMutate.mock.calls[0][0]).toMatchObject({ amount: 1234.56 });
+  });
+
   it("shows amountPositive when amount is zero or negative", () => {
     renderDrawer();
 
@@ -233,6 +246,30 @@ describe("EntryFormDrawer", () => {
       screen.getByText("entryForm.errors.amountPositive"),
     ).toBeInTheDocument();
     expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["1,500", undefined],
+    ["12,50", 12.5],
+  ])("reads the amount %p as %p", (typed, value) => {
+    renderDrawer();
+    fireEvent.change(getCategorySelect(), { target: { value: "rent" } });
+    fireEvent.change(getFieldInput("entryForm.amount"), {
+      target: { value: typed },
+    });
+    fireEvent.change(getFieldInput("entryForm.description"), {
+      target: { value: "Rent" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+
+    if (value === undefined) {
+      expect(
+        screen.getByText("entryForm.errors.amountPositive"),
+      ).toBeInTheDocument();
+      expect(mockMutate).not.toHaveBeenCalled();
+    } else {
+      expect(mockMutate.mock.calls[0][0]).toMatchObject({ amount: value });
+    }
   });
 
   it("swaps category options when type toggles income/expense", async () => {
@@ -287,13 +324,21 @@ describe("EntryFormDrawer", () => {
         entry_type: "expense",
         category: "inventory",
         amount: 25.5,
-        currency: "USD",
         occurred_at: "2026-03-05T12:00:00Z",
         description: "Produce restock",
         notes: "From market",
         reference: "INV-9",
       }),
     );
+    // The server books it in the venue's own currency.
+    expect(payload).not.toHaveProperty("currency");
+  });
+
+  it("does not copy the reference of a scheduled entry when duplicating", () => {
+    renderDrawer({ initial: entry({ reference: "recurring:7:2026-01-01" }) });
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(mockMutate.mock.calls[0][0].reference).toBeUndefined();
   });
 
   it("keeps the picked date in venues far east of UTC", () => {
@@ -326,7 +371,7 @@ describe("EntryFormDrawer", () => {
       "true",
     );
 
-    expect(getFieldInput("entryForm.amount")).toHaveValue(120);
+    expect(getFieldInput("entryForm.amount")).toHaveValue("120");
     expect(getFieldInput("entryForm.description")).toHaveValue("Private event");
     expect(getFieldInput("entryForm.notes")).toHaveValue("Deposit");
     expect(getFieldInput("entryForm.reference")).toHaveValue("EVT-3");
@@ -372,8 +417,55 @@ describe("EntryFormDrawer", () => {
       opts.onError(new Error("backend says no"));
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("backend says no");
+    // Never the raw English: the translated reason or the action's own copy.
+    expect(screen.getByRole("alert")).toHaveTextContent("errors.saveEntry");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows the translated server error, not the English body", () => {
+    renderDrawer({ locale: "es" });
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    const opts = mockMutate.mock.calls[0][1] as {
+      onError: (err: unknown) => void;
+    };
+    act(() => {
+      opts.onError(
+        Object.assign(new Error("failed to create manual entry"), {
+          status: 500,
+          response: {
+            status: 500,
+            data: { error: "failed to create manual entry", code: "SERVER_ERROR" },
+          },
+        }),
+      );
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).not.toHaveTextContent("failed to create manual entry");
+    expect(alert).toHaveTextContent(/Algo salió mal/i);
+  });
+
+  it("says who can help when changes are switched off on the server", () => {
+    renderDrawer({ locale: "es" });
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    const opts = mockMutate.mock.calls[0][1] as {
+      onError: (err: unknown) => void;
+    };
+    act(() => {
+      opts.onError(
+        Object.assign(new Error("off"), {
+          status: 503,
+          response: {
+            status: 503,
+            data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+          },
+        }),
+      );
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /desactivados en este servidor.*administrador/,
+    );
   });
 
   it("does not render when closed", () => {
@@ -438,7 +530,9 @@ describe("EntryFormDrawer", () => {
       expect(
         screen.getByTestId("entry-saved-template-failed"),
       ).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("template refused");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "recurring.createError",
+      );
 
       await act(async () => {
         fireEvent.click(

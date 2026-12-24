@@ -197,7 +197,7 @@ func setupOpsReadOnlyStateBusiness(t *testing.T, suffix int) *database.Business 
 // (or on another tenant's thread id) must open a fresh thread, not fail.
 func TestOpsAskWithMissingThreadStartsNewThread(t *testing.T) {
 	biz := setupOpsReadOnlyStateBusiness(t, 40)
-	other, err := database.CreateOpsAssistantThread(biz.ID+1000, "other tenant", "en")
+	other, err := database.CreateOpsAssistantThread(biz.ID+1000, database.OpsAssistantViewer{}, "other tenant", "en")
 	require.NoError(t, err)
 	svc := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 
@@ -210,7 +210,7 @@ func TestOpsAskWithMissingThreadStartsNewThread(t *testing.T) {
 		require.NotNil(t, result)
 		require.NotEqual(t, id, result.Thread.ID)
 		require.Equal(t, biz.ID, result.Thread.BusinessID)
-		_, err = database.GetOpsAssistantThreadByID(biz.ID, result.Thread.ID)
+		_, err = database.GetOpsAssistantThreadByID(biz.ID, result.Thread.ID, database.OpsAssistantViewer{Owner: true})
 		require.NoError(t, err)
 	}
 

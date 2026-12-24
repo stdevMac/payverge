@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/accounting"
-	"github.com/stdevmac/payverge/backend/internal/analytics"
+	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 
@@ -91,35 +92,23 @@ func ComposeProfitLoss(summary *accounting.Summary, cogsDollars float64) ProfitL
 }
 
 // previousPeriodWindow returns the immediately preceding window of the same
-// CALENDAR-DAY length, re-derived on business-local midnights. Subtracting the
-// raw UTC duration instead would skew the boundary by an hour whenever the
-// prior window crosses a DST transition in the business's timezone.
+// CALENDAR-DAY length, re-derived on business-local day boundaries (midnight or
+// the venue's service-day cutoff). Subtracting the raw UTC duration instead would
+// skew the boundary by an hour whenever the prior window crosses a DST transition.
 func previousPeriodWindow(start, end time.Time, loc *time.Location) (time.Time, time.Time) {
-	startLocal := start.In(loc)
-	endLocal := end.In(loc)
-	days := calendarDaysBetween(startLocal, endLocal)
-	if days < 1 {
-		days = 1
-	}
-	prevStart := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, loc).
-		AddDate(0, 0, -days)
-	return prevStart.UTC(), start
+	prior := reporting.PriorWindow(reporting.Window{Start: start, End: end, Label: "custom", Loc: loc})
+	return prior.Start, start
 }
 
-// calendarDaysBetween counts local calendar days from a's date to b's date.
-func calendarDaysBetween(a, b time.Time) int {
-	au := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.UTC)
-	bu := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)
-	return int(bu.Sub(au).Hours() / 24)
-}
-
-func (h *AccountingHandler) buildProfitLossPeriod(businessID uint, start, end time.Time) (ProfitLossPeriod, error) {
-	summary, err := h.accounting.GetSummary(businessID, start, end)
+func (h *AccountingHandler) buildProfitLossPeriod(business *database.Business, start, end time.Time) (ProfitLossPeriod, error) {
+	businessID := business.ID
+	entriesStart, entriesEnd := calendarDateRange(start, end, business)
+	summary, err := h.accounting.GetSummaryWithEntryDates(businessID, start, end, entriesStart, entriesEnd)
 	if err != nil {
 		return ProfitLossPeriod{}, err
 	}
 	cogs := 0.0
-	calc := foodcost.NewCalculator(h.db, analytics.NewAnalyticsService(h.db))
+	calc := foodcost.NewCalculator(h.db, h.businessAnalytics(business))
 	if report, ferr := calc.AnalyzeWindow(businessID, start, end); ferr == nil {
 		cogs = report.EstimatedCOGS
 	}
@@ -129,7 +118,7 @@ func (h *AccountingHandler) buildProfitLossPeriod(businessID uint, start, end ti
 
 // GetProfitLoss handles GET /accounting/profit-loss?start&end[&compare=prev].
 func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
-	businessID, business, ok := h.loadBusiness(c)
+	_, business, ok := h.loadBusiness(c)
 	if !ok {
 		return
 	}
@@ -138,7 +127,7 @@ func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
 		return
 	}
 
-	current, err := h.buildProfitLossPeriod(businessID, start, end)
+	current, err := h.buildProfitLossPeriod(business, start, end)
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to compute profit & loss")
 		return
@@ -147,7 +136,7 @@ func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
 	stmt := ProfitLossStatement{Current: current}
 	if strings.EqualFold(strings.TrimSpace(c.Query("compare")), "prev") {
 		prevStart, prevEnd := previousPeriodWindow(start, end, resolveBusinessLocation(business))
-		prev, perr := h.buildProfitLossPeriod(businessID, prevStart, prevEnd)
+		prev, perr := h.buildProfitLossPeriod(business, prevStart, prevEnd)
 		if perr != nil {
 			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to compute prior-period profit & loss")
 			return
@@ -168,7 +157,7 @@ func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
 
 // ExportProfitLossCSV handles GET /accounting/profit-loss/export.csv.
 func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
-	businessID, business, ok := h.loadBusiness(c)
+	_, business, ok := h.loadBusiness(c)
 	if !ok {
 		return
 	}
@@ -176,12 +165,13 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 	if !ok {
 		return
 	}
-	current, err := h.buildProfitLossPeriod(businessID, start, end)
+	current, err := h.buildProfitLossPeriod(business, start, end)
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to export profit & loss")
 		return
 	}
 
+	categoryLabel := h.customCategoryLabels(business.ID)
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf(
 		`attachment; filename="profit-loss-%s-%s.csv"`,
@@ -197,13 +187,13 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 	}
 	writePLCSV("revenue", "recognized_payments", current.Revenue)
 	for _, line := range current.OtherIncomeByCategory {
-		writePLCSV("other_income", line.Category, line.Amount)
+		writePLCSV("other_income", categoryLabel(database.AccountingEntryTypeIncome, line.Category), line.Amount)
 	}
 	writePLCSV("other_income", "_total", current.OtherIncome)
 	writePLCSV("cogs", "estimated_food_cost", current.COGS)
 	writePLCSV("labor", "paid_payroll", current.Labor)
 	for _, line := range current.OpexByCategory {
-		writePLCSV("opex", line.Category, line.Amount)
+		writePLCSV("opex", categoryLabel(database.AccountingEntryTypeExpense, line.Category), line.Amount)
 	}
 	writePLCSV("opex", "_total", current.Opex)
 	writePLCSV("net", "net_profit_loss", current.Net)

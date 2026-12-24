@@ -54,6 +54,8 @@ interface CategoryCardProps {
     category: MenuCategory & { items: MenuItem[] };
     categoryIndex: number;
     originalCategoryIndex: number;
+    /** The venue's currency. */
+    currency: string;
     tString: (key: string) => string;
     onAddItemOpen: (catIdx: number) => void;
     handleEditCategory: (catIdx: number) => void;
@@ -83,6 +85,7 @@ export function CategoryCard({
     category,
     categoryIndex,
     originalCategoryIndex,
+    currency,
     tString,
     onAddItemOpen,
     handleEditCategory,
@@ -294,6 +297,7 @@ export function CategoryCard({
                                 >
                                     <MenuItemCard
                                         item={item}
+                                        currency={currency}
                                         originalCategoryIndex={originalCategoryIndex}
                                         originalItemIndex={originalItemIndex}
                                         tString={tString}
@@ -328,6 +332,7 @@ export function CategoryCard({
                             <MenuItemCard
                                 key={itemIndex}
                                 item={item}
+                                currency={currency}
                                 originalCategoryIndex={originalCategoryIndex}
                                 originalItemIndex={originalItemIndex}
                                 tString={tString}
@@ -369,6 +374,7 @@ export function CategoryCard({
                             <MenuItemCard
                                 key={itemIndex}
                                 item={item}
+                                currency={currency}
                                 originalCategoryIndex={originalCategoryIndex}
                                 originalItemIndex={originalItemIndex}
                                 tString={tString}

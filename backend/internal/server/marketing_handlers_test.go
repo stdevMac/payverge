@@ -115,6 +115,7 @@ func newMarketingSuggestionsHandler(t *testing.T, report menuengineering.Report)
 		&database.Bill{},
 		&database.Bundle{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Menu{},
 		&database.Offer{},
 		&database.MarketingActivity{},
@@ -145,7 +146,7 @@ func marketingSuggestionsContext(w *httptest.ResponseRecorder, businessID string
 
 func TestGetMarketingSuggestions_EmptyReasonAllHandled(t *testing.T) {
 	report := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	business, engine := newMarketingSuggestionsHandler(t, report)
 	engine.SetHandledLoader(func(_ uint, _ []string, _ time.Time) ([]database.HandledMarketingActivity, error) {
@@ -565,6 +566,13 @@ func TestMarketingSocialHandle_AcceptsOnlyConservativeProfileHandles(t *testing.
 		{name: "bare", raw: "@cafe.sur_1", want: "@cafe.sur_1"},
 		{name: "recognized url first segment", raw: "https://instagram.com/cafe.sur/extra/path", want: "@cafe.sur"},
 		{name: "json recognized platform", raw: `{"tiktok":"https://www.tiktok.com/@cafe_sur/videos"}`, want: "@cafe_sur"},
+		{name: "facebook vanity name", raw: "https://www.facebook.com/casasur", want: "@casasur"},
+		{name: "facebook profile.php", raw: `{"facebook":"https://facebook.com/profile.php?id=1000123"}`, want: ""},
+		{name: "facebook people", raw: "https://facebook.com/people/Casa-Sur/1000123", want: ""},
+		{name: "facebook p", raw: "https://facebook.com/p/Casa-Sur-1000123", want: ""},
+		{name: "facebook pages", raw: "https://www.facebook.com/pages/Casa-Sur/1000123", want: ""},
+		{name: "facebook groups", raw: "https://facebook.com/groups/casasur", want: ""},
+		{name: "facebook share", raw: "https://facebook.com/share/1AbC", want: ""},
 		{name: "unrecognized host", raw: "https://example.com/cafe", want: ""},
 		{name: "unsupported scheme", raw: "ftp://instagram.com/cafe", want: ""},
 		{name: "malformed url", raw: "https://instagram.com/%zz", want: ""},
@@ -1617,6 +1625,59 @@ func TestGenerateMarketingCaption_AllowsSubjectsThisVenueActuallySells(t *testin
 			require.Equal(t, i+1, provider.calls)
 		})
 	}
+}
+
+// The happy-hour idea advertises the offer of the next quiet window, which is
+// usually not running when the page is opened.
+func TestGenerateMarketingCaption_HappyHourOfferOutsideItsWindow(t *testing.T) {
+	business, provider := setupMarketingCaptionMenuScopeDB(t)
+	raw, err := json.Marshal([]database.MenuCategory{{ID: "parrilla", Name: "Parrilla", Items: []database.MenuItem{
+		{ID: "p-bife", Name: "Bife de Chorizo", Price: 98, IsAvailable: true},
+		{ID: "p-out", Name: "Provoleta", Price: 42, IsAvailable: false},
+	}}})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(&database.Menu{}).
+		Where("business_id = ?", business.ID).Update("categories", string(raw)).Error)
+	services.ResetPricingCache()
+
+	now := time.Now().UTC()
+	otherDay := int16(1 << uint(now.AddDate(0, 0, 3).Weekday()))
+	start, end := 17*60, 20*60
+	lastWeek, code, soldOut := now.AddDate(0, 0, -7), "VIP20", "p-out"
+	for _, offer := range []database.Offer{
+		{Name: "Evening Deal"},
+		{Name: "Ended Deal", EndDate: &lastWeek},
+		{Name: "Secret Deal", Code: &code},
+		{Name: "Cheese Deal", ApplicableTo: "item", TargetID: &soldOut},
+		{Name: "Paused Deal"},
+	} {
+		offer.BusinessID, offer.DiscountType, offer.DiscountValue = business.ID, "percentage", 20
+		offer.IsActive, offer.WeekdayMask, offer.StartMinute, offer.EndMinute = true, otherDay, &start, &end
+		if offer.ApplicableTo == "" {
+			offer.ApplicableTo = "all"
+		}
+		require.NoError(t, database.GetDB().Create(&offer).Error)
+	}
+	require.NoError(t, database.GetDB().Model(&database.Offer{}).
+		Where("name = ?", "Paused Deal").Update("is_active", false).Error)
+
+	ask := func(subject, play string) map[string]any {
+		w := postMarketingCaption(t, business.BusinessId,
+			fmt.Sprintf(`{"item_name":%q,"play":%q,"tone":"warm","language":"es"}`, subject, play))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		return resp
+	}
+	require.NotEmpty(t, ask("Evening Deal", "happy_hour")["caption"])
+	require.Equal(t, 1, provider.calls)
+	for _, refused := range [][2]string{
+		{"Ended Deal", "happy_hour"}, {"Secret Deal", "happy_hour"}, {"Paused Deal", "happy_hour"},
+		{"Cheese Deal", "happy_hour"}, {"Evening Deal", "offer"},
+	} {
+		require.Equal(t, "item_unavailable", ask(refused[0], refused[1])["code"], refused)
+	}
+	require.Equal(t, 1, provider.calls)
 }
 
 func TestGenerateMarketingCaption_AllowsClientTruncatedLongMenuItemSubject(t *testing.T) {

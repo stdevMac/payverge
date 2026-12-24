@@ -145,6 +145,19 @@ describe("PaymentSection custom tip input", () => {
     });
   });
 
+  it("does not charge a tip that can be read two ways", async () => {
+    render(
+      <PaymentSection {...baseProps} amount={20000} defaultCurrency="ARS" />,
+    );
+    const input = await screen.findByTestId("custom-tip-input");
+    const pay = await screen.findByRole("button", { name: /bill\.payNow/ });
+    fireEvent.change(input, { target: { value: "2000" } });
+    await waitFor(() => expect(pay).toBeEnabled());
+
+    fireEvent.change(input, { target: { value: "2.000" } });
+    expect(pay).toBeDisabled();
+  });
+
   it("clamps negative custom tips to zero", async () => {
     renderSection();
     const input = await screen.findByTestId("custom-tip-input");

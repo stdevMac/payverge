@@ -63,6 +63,7 @@ func TestWalletIdentityCreationRequiresInviteButExistingIdentityCanSignIn(t *tes
 	require.NoError(t, err)
 	require.True(t, created)
 	require.Equal(t, address, user.Address)
+	require.True(t, user.NotificationPreferences.ReportsEnabled, "the daily briefing's switch starts on")
 
 	user, created, err = getOrCreateWalletUserWithInvite(t.Context(), address, structs.RoleUser, "")
 	require.NoError(t, err, "existing identities do not need to spend another invite")

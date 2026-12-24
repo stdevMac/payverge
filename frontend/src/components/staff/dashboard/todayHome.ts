@@ -9,6 +9,7 @@ import type { MyCoverage } from "@/api/coverage";
 import type { ChecklistRun } from "@/api/engagement";
 import type { AnnouncementFeed, Announcement } from "@/api/chat";
 import type { TimeOffRequest } from "@/api/availability";
+import { businessDateKey } from "@/utils/businessTime";
 
 function ms(iso: string): number {
   return new Date(iso).getTime();
@@ -21,11 +22,20 @@ function localMidnight(atMs: number): number {
 }
 
 /**
- * Whole-calendar-day delta between two instants in local time: 0 = same day,
+ * Whole-calendar-day delta between two instants, in the venue's zone when it is
+ * given and in local time otherwise: 0 = same day,
  * 1 = tomorrow, -1 = yesterday. Rounds so a DST hour shift never bleeds into an
  * off-by-one. Drives the "Today / Tomorrow / <weekday>" bucketing.
  */
-export function calendarDayDelta(atMs: number, nowMs: number): number {
+export function calendarDayDelta(
+  atMs: number,
+  nowMs: number,
+  timeZone?: string,
+): number {
+  if (timeZone) {
+    const day = (at: number) => Date.parse(businessDateKey(at, timeZone));
+    return Math.round((day(atMs) - day(nowMs)) / 86_400_000);
+  }
   return Math.round((localMidnight(atMs) - localMidnight(nowMs)) / 86_400_000);
 }
 
@@ -71,12 +81,15 @@ export function pickNextShift(
   return upcomingOwnShifts(shifts, staffId, nowMs)[0] ?? null;
 }
 
-/** Today's checklist runs, matched on the run's date (date-only compare). */
+/**
+ * Today's checklist runs. A run's date is a calendar date (UTC midnight), so it is
+ * compared as one; `todayKey` is the venue's date.
+ */
 export function todayChecklistRuns(
   runs: ChecklistRun[],
   todayKey: string,
 ): ChecklistRun[] {
-  return runs.filter((r) => (r.for_date ?? "").slice(0, 10) === todayKey);
+  return runs.filter((r) => businessDateKey(r.for_date, "UTC") === todayKey);
 }
 
 /** Count of runs not yet complete (what still needs the staff member's action). */
@@ -111,6 +124,15 @@ export function pendingRequestSummary(
   ).length;
   const off = timeOff.filter((t) => t.status === "pending").length;
   return { total: claims + swaps + off, coverage: claims + swaps, timeOff: off };
+}
+
+/** Open shifts the caller asked for and a manager has not decided on yet. */
+export function pendingClaimShiftIds(mine: MyCoverage | null): Set<number> {
+  return new Set(
+    (mine?.claims ?? [])
+      .filter((c) => c.status === "pending")
+      .map((c) => c.shift_id),
+  );
 }
 
 /** The newest announcement for the caller plus whether they've acked it. */

@@ -1,5 +1,12 @@
 import type { OperationalAlert } from "@/api/operationalAlerts";
 
+function positiveInteger(value: unknown): number | null {
+  const id = typeof value === "string" ? Number(value) : value;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0
+    ? id
+    : null;
+}
+
 /**
  * Wave 4: maps an operational alert to the dashboard tab spec that resolves it
  * (consumed by handleSetActiveTab, which enforces staff tab permissions).
@@ -30,15 +37,20 @@ export function alertTabSpec(alert: OperationalAlert): string | null {
     return `delivery?sub=dispatch`;
   }
 
+  // Recent print jobs, with their "print again" button, are on this tab.
+  if (alert.resource_type === "print_job") {
+    return "printers";
+  }
+
+  // The resource of these alerts is an order or a payment, not a bill.
+  const billId = positiveInteger(alert.metadata?.bill_id);
   switch (alert.alert_type) {
     case "order_new":
     case "bill_new":
     case "payment_requested":
     case "payment_received":
     case "payment_refund_review":
-      return alert.resource_id != null
-        ? `bills?billId=${alert.resource_id}`
-        : "bills";
+      return billId ? `bills?billId=${billId}` : "bills";
     case "kitchen_order_ready":
       return "kitchen";
     case "reservation_new":

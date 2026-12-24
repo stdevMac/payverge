@@ -35,6 +35,7 @@ function Harness() {
         isOpen={tab !== null}
         onClose={() => setTab(null)}
         businessId={1}
+        currency="USD"
         onImportComplete={() => {}}
         initialTab={tab ?? "wizard"}
       />

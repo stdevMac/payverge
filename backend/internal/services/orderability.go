@@ -15,6 +15,9 @@ const (
 	OrderabilityInventoryWarn  OrderabilityState = "inventory_warning"
 	OrderabilityBusinessClosed OrderabilityState = "business_closed"
 	OrderabilityOrderingOff    OrderabilityState = "ordering_disabled"
+	// OrderabilityInsufficientStock: the dish can be ordered, but not this many.
+	// Only refused orders carry it, never the menu.
+	OrderabilityInsufficientStock OrderabilityState = "insufficient_stock"
 )
 
 type OrderabilityContext uint8

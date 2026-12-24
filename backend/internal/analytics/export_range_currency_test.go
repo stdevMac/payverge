@@ -100,7 +100,7 @@ func TestExportSalesDataCSVCurrencyHeaderIsLocalized(t *testing.T) {
 }
 
 // TestExportSalesDataCSVFallsBackToUSD pins the resolver order used everywhere
-// else (display → default → USD) so the column is never blank.
+// else (default → display → USD) so the column is never blank.
 func TestExportSalesDataCSVFallsBackToUSD(t *testing.T) {
 	db := setupAnalyticsTestDB(t)
 	fixedNow := time.Date(2026, 8, 23, 20, 0, 0, 0, time.UTC)

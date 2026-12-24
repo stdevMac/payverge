@@ -71,6 +71,7 @@ export default function OutstandingTab({
   });
   const bills = query.data?.bills ?? [];
   const total = query.data?.total ?? 0;
+  const carriedOver = query.data?.carried_over ?? 0;
 
   const billTString = useCallback(
     (key: string): string => {
@@ -176,6 +177,22 @@ export default function OutstandingTab({
             </span>
           ) : null}
         </div>
+        {carriedOver > 0 && !query.isError ? (
+          <p
+            className="border-b border-warm-200/80 px-4 py-3 text-sm text-ink-800 sm:px-5"
+            data-testid="outstanding-carried-over"
+          >
+            {t("outstanding.carriedOver", {
+              count: carriedOver,
+              amount: formatMoney(
+                query.data?.carried_over_amount ?? 0,
+                query.data?.currency || currency,
+                locale,
+              ),
+              start: formatDay(start, locale),
+            })}
+          </p>
+        ) : null}
         <div className="px-2 py-3 sm:px-4">
           {query.isError ? (
             <p role="alert" className="px-2 text-sm text-rose-700">
@@ -192,7 +209,11 @@ export default function OutstandingTab({
               }
               emptyState={{
                 icon: Banknote,
-                title: t("outstanding.empty"),
+                title: t(
+                  carriedOver > 0
+                    ? "outstanding.emptyInRange"
+                    : "outstanding.empty",
+                ),
               }}
               onRowClick={(b) => {
                 void openBillDetails(b.id);

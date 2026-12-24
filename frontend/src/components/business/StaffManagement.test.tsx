@@ -301,6 +301,17 @@ describe("StaffManagement controls follow the backend permission map", () => {
     }
   });
 
+  it("shows who is on the floor to whoever may manage the time clock", async () => {
+    signInAs("server", ["staff:read"]);
+    const { unmount } = renderTeam();
+    await screen.findByText("Dana");
+    expect(screen.queryByTestId("live-floor-board")).not.toBeInTheDocument();
+    unmount();
+    signInAs("manager", ["staff:read", "timeclock:manage"]);
+    renderTeam();
+    expect(await screen.findByTestId("live-floor-board")).toBeInTheDocument();
+  });
+
   it("lets a manager act on lower roles but not on another manager", async () => {
     signInAs("manager", [
       "staff:read",
@@ -321,6 +332,15 @@ describe("StaffManagement controls follow the backend permission map", () => {
     expect(
       screen.getByRole("button", { name: /inviteStaff/ }),
     ).toBeInTheDocument();
+  });
+
+  it("opens the staff detail to whoever may assign positions", async () => {
+    signInAs("manager", ["staff:read", "schedule:write"]);
+    renderTeam();
+    expect(await screen.findByText("Dana")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /manageStaffNamed/ }),
+    ).toHaveLength(2);
   });
 
   it("keeps the owner's controls on everyone", async () => {

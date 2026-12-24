@@ -33,7 +33,7 @@ func newTimeEntryTestDB(t *testing.T) *DB {
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&Business{}, &Staff{}, &Position{}, &StaffPosition{}, &TimeEntry{}, &RBACAuditLog{}))
+	require.NoError(t, gormDB.AutoMigrate(&Business{}, &Staff{}, &Position{}, &StaffPosition{}, &Shift{}, &TimeEntry{}, &RBACAuditLog{}))
 	// Partial unique: one open punch per (business, staff) — mirrors the genesis baseline index.
 	require.NoError(t, gormDB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_open ON time_entries (business_id, staff_id) WHERE status = 'open'").Error)
 	prev := db
@@ -458,6 +458,27 @@ func TestGetApprovedWorkedMinutesAggregates(t *testing.T) {
 
 	require.Equal(t, 180, byStaff[staffB].Minutes)
 	require.Equal(t, int64(0), byStaff[staffB].RateCents, "no primary position -> rate 0")
+
+	// The rate saved in the staff compensation form counts when the position has none.
+	rate := func(staffID uint) int64 {
+		t.Helper()
+		rows, err := d.GetApprovedWorkedMinutes(1, start, end)
+		require.NoError(t, err)
+		for _, r := range rows {
+			if r.StaffID == staffID {
+				return r.RateCents
+			}
+		}
+		t.Fatalf("staff %d has no row", staffID)
+		return 0
+	}
+	require.NoError(t, db.Model(&Staff{}).Where("1 = 1").Updates(map[string]any{"hourly_rate_cents": 1500, "employment_type": "hourly"}).Error)
+	require.Equal(t, int64(1500), rate(staffB))
+	require.Equal(t, int64(2000), rate(staffA), "a position rate wins")
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ?", staffA).Update("pay_rate_cents", 0).Error)
+	require.Equal(t, int64(1500), rate(staffA))
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", staffB).Update("employment_type", "salaried").Error)
+	require.Equal(t, int64(0), rate(staffB), "an old hourly rate of a salaried person does not count")
 }
 
 // TestGetApprovedWorkedMinutesAccessShape asserts the actuals aggregate is a
@@ -618,8 +639,13 @@ func TestEditTimeEntry(t *testing.T) {
 	require.NoError(t, err)
 	origIn := closed.ClockInAt
 
-	newIn := origIn.Add(-30 * time.Minute)
-	newOut := origIn.Add(8 * time.Hour)
+	newIn := origIn.Add(-8 * time.Hour)
+	newOut := origIn.Add(-30 * time.Minute)
+	future := time.Now().Add(time.Hour)
+	_, err = d.EditTimeEntry(1, closed.ID, manager, newIn, &future, 0, "")
+	require.ErrorIs(t, err, ErrTimeEntryInFuture)
+	_, err = d.CreateManualEntry(1, staffID, nil, newIn, &future, 0, "")
+	require.ErrorIs(t, err, ErrTimeEntryInFuture)
 	edited, err := d.EditTimeEntry(1, closed.ID, manager, newIn, &newOut, 15, "adjusted for early start")
 	require.NoError(t, err)
 	require.Equal(t, newIn.UTC(), edited.ClockInAt.UTC())
@@ -638,7 +664,7 @@ func TestEditTimeEntry(t *testing.T) {
 	require.Contains(t, audit.Reason, origIn.UTC().Format(time.RFC3339))
 
 	// An invalid range (out <= in) is rejected before persist.
-	bad := origIn.Add(-time.Hour)
+	bad := newIn.Add(-time.Hour)
 	_, err = d.EditTimeEntry(1, closed.ID, manager, newIn, &bad, 0, "")
 	require.ErrorIs(t, err, ErrTimeEntryInvalidRange)
 
@@ -751,4 +777,271 @@ func BenchmarkListForReviewPaged(b *testing.B) {
 		_, _, err := d.ListForReviewPaged(1, TimeEntryStatusPendingReview, time.Time{}, time.Time{}, 0, 50)
 		require.NoError(b, err)
 	}
+}
+
+// A punch without a shift id is linked to the shift the person is on (or about to
+// start), so review only flags punches that really have none.
+func TestClockInLinksScheduledShift(t *testing.T) {
+	now := time.Now().UTC()
+	type shift struct {
+		start, end time.Duration
+		published  bool
+		other      bool
+	}
+	cases := []struct {
+		name   string
+		shifts []shift
+		want   uint // 1-based index into shifts, 0 = none
+	}{
+		{"a little early", []shift{{start: 5 * time.Minute, end: 6 * time.Hour, published: true}}, 1},
+		{"late", []shift{{start: -3 * time.Hour, end: 2 * time.Hour, published: true}}, 1},
+		{"closest start of two", []shift{{start: -5 * time.Hour, end: 10 * time.Minute, published: true}, {start: 10 * time.Minute, end: 5 * time.Hour, published: true}}, 2},
+		{"much too early", []shift{{start: 5 * time.Hour, end: 9 * time.Hour, published: true}}, 0},
+		{"already over", []shift{{start: -9 * time.Hour, end: -time.Hour, published: true}}, 0},
+		{"draft", []shift{{start: 0, end: 6 * time.Hour}}, 0},
+		{"someone else's", []shift{{start: 0, end: 6 * time.Hour, published: true, other: true}}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTimeEntryTestDB(t)
+			staffID := seedTimeEntryBusiness(t, 1)
+			for i, s := range tc.shifts {
+				owner := staffID
+				if s.other {
+					owner = staffID + 1
+				}
+				status := ShiftStatusPrivateDraft
+				if s.published {
+					status = ShiftStatusFilled
+				}
+				require.NoError(t, db.Create(&Shift{ID: uint(i + 1), BusinessID: 1, ScheduleID: 1, PositionID: 1, StaffID: &owner,
+					StartsAt: now.Add(s.start), EndsAt: now.Add(s.end), Status: status, Published: s.published, CreatedByStaffID: 1}).Error)
+			}
+			e, err := d.ClockIn(1, staffID, nil)
+			require.NoError(t, err)
+			if tc.want == 0 {
+				require.Nil(t, e.ShiftID)
+				return
+			}
+			require.NotNil(t, e.ShiftID)
+			require.Equal(t, tc.want, *e.ShiftID)
+		})
+	}
+
+	t.Run("a failed lookup never blocks the punch", func(t *testing.T) {
+		d := newTimeEntryTestDB(t)
+		staffID := seedTimeEntryBusiness(t, 1)
+		require.NoError(t, db.Migrator().DropTable(&Shift{}))
+		_, err := d.ClockIn(1, staffID, nil)
+		require.NoError(t, err)
+	})
+}
+
+// BenchmarkClockIn measures one punch in (and the reset) with a season of shifts.
+func BenchmarkClockIn(b *testing.B) {
+	dsn := fmt.Sprintf("file:bench-clockin-%d?mode=memory&cache=shared", timeEntrySvcBenchSeq.Add(1))
+	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Error)})
+	require.NoError(b, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(b, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(b, gormDB.AutoMigrate(&Business{}, &Staff{}, &Shift{}, &TimeEntry{}))
+	prev := db
+	SetTestDB(gormDB)
+	defer SetTestDB(prev)
+	d := GetDBWrapper()
+	staffID := uint(7)
+	start := time.Now().UTC().AddDate(0, 0, -200)
+	for i := 0; i < 220; i++ {
+		s := start.AddDate(0, 0, i)
+		require.NoError(b, db.Create(&Shift{BusinessID: 1, ScheduleID: 1, PositionID: 1, StaffID: &staffID, StartsAt: s, EndsAt: s.Add(8 * time.Hour), Status: ShiftStatusFilled, Published: true, CreatedByStaffID: 1}).Error)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e, err := d.ClockIn(1, staffID, nil)
+		require.NoError(b, err)
+		require.NoError(b, db.Delete(&TimeEntry{}, e.ID).Error)
+	}
+}
+
+// Hours on a scheduled shift cost what that position pays, like the schedule's own
+// labor preview; hours without a rated shift cost the primary position's rate.
+func TestGetApprovedWorkedMinutesUsesTheShiftPositionRate(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	ana := seedTimeEntryBusiness(t, 1)
+	const server, bartender, host = uint(1), uint(2), uint(3)
+	for _, sp := range []StaffPosition{
+		{PositionID: server, PayRateCents: 1000, IsPrimary: true},
+		{PositionID: bartender, PayRateCents: 2000},
+		{PositionID: host}, // no rate set
+	} {
+		sp.BusinessID, sp.StaffID = 1, ana
+		require.NoError(t, db.Create(&sp).Error)
+	}
+	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	work := func(day int, positionID uint, hours int) {
+		in := start.AddDate(0, 0, day).Add(9 * time.Hour)
+		out := in.Add(time.Duration(hours) * time.Hour)
+		e := TimeEntry{BusinessID: 1, StaffID: ana, ClockInAt: in, ClockOutAt: &out, Status: TimeEntryStatusApproved, Source: TimeEntrySourceStaffPunch}
+		if positionID != 0 {
+			sh := Shift{BusinessID: 1, ScheduleID: 1, PositionID: positionID, StaffID: &ana, StartsAt: in, EndsAt: out, CreatedByStaffID: 1}
+			require.NoError(t, db.Create(&sh).Error)
+			e.ShiftID = &sh.ID
+		}
+		require.NoError(t, db.Create(&e).Error)
+	}
+	work(0, bartender, 8)
+	work(1, bartender, 1)
+	work(2, server, 2)
+	work(3, host, 3)
+	work(4, 0, 4) // unscheduled
+
+	rows, err := d.GetApprovedWorkedMinutes(1, start, start.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []StaffWorkedMinutes{
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 2000},
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 1000},
+	}, rows)
+
+	// When the primary position has no rate either, the hourly rate saved on the
+	// person pays the hours whose own position has none.
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ? AND is_primary = ?", ana, true).Update("pay_rate_cents", 0).Error)
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", ana).Updates(map[string]any{"hourly_rate_cents": 1500, "employment_type": "hourly"}).Error)
+	rows, err = d.GetApprovedWorkedMinutes(1, start, start.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []StaffWorkedMinutes{
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 2000},
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 1500},
+	}, rows)
+}
+
+// A rejection without a reason must not leave an earlier, already corrected one
+// looking current: readers take the last "Rejected: " marker of the note.
+func TestRejectAgainWithoutReasonReplacesTheOldOne(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	in := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	out := in.Add(8 * time.Hour)
+	e, err := d.CreateManualEntry(1, staffID, nil, in, &out, 0, "forgot")
+	require.NoError(t, err)
+
+	e, err = d.RejectTimeEntry(1, e.ID, 42, "")
+	require.NoError(t, err)
+	require.Equal(t, "forgot", e.Note)
+	reject := func(reason string) string {
+		_, err := d.EditTimeEntry(1, e.ID, 42, in, &out, 0, "")
+		require.NoError(t, err)
+		got, err := d.RejectTimeEntry(1, e.ID, 42, reason)
+		require.NoError(t, err)
+		return got.Note
+	}
+	require.Equal(t, "forgot\nRejected: clock-out looks wrong", reject("clock-out looks wrong"))
+	require.Equal(t, "forgot\nRejected: clock-out looks wrong\nRejected: ", reject(" "))
+}
+
+// BenchmarkGetApprovedWorkedMinutes aggregates a month of 20 people, two rated
+// positions each, every entry linked to its shift.
+func BenchmarkGetApprovedWorkedMinutes(b *testing.B) {
+	dsn := fmt.Sprintf("file:bench-worked-%d?mode=memory&cache=shared", timeEntrySvcBenchSeq.Add(1))
+	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Error)})
+	require.NoError(b, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(b, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(b, gormDB.AutoMigrate(&Staff{}, &StaffPosition{}, &Shift{}, &TimeEntry{}))
+	prev := db
+	SetTestDB(gormDB)
+	defer SetTestDB(prev)
+	d := GetDBWrapper()
+	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	for staffID := uint(1); staffID <= 20; staffID++ {
+		for p := uint(1); p <= 2; p++ {
+			require.NoError(b, db.Create(&StaffPosition{BusinessID: 1, StaffID: staffID, PositionID: p, PayRateCents: int64(p) * 1000, IsPrimary: p == 1}).Error)
+		}
+		for day := 0; day < 30; day++ {
+			in := start.AddDate(0, 0, day).Add(9 * time.Hour)
+			out := in.Add(8 * time.Hour)
+			sh := Shift{BusinessID: 1, ScheduleID: 1, PositionID: uint(day%2) + 1, StaffID: &staffID, StartsAt: in, EndsAt: out, CreatedByStaffID: 1}
+			require.NoError(b, db.Create(&sh).Error)
+			require.NoError(b, db.Create(&TimeEntry{BusinessID: 1, StaffID: staffID, ShiftID: &sh.ID, ClockInAt: in, ClockOutAt: &out, Status: TimeEntryStatusApproved, Source: TimeEntrySourceStaffPunch}).Error)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rows, err := d.GetApprovedWorkedMinutes(1, start, start.AddDate(0, 0, 30))
+		require.NoError(b, err)
+		require.NotEmpty(b, rows)
+	}
+}
+
+// Editing one entry over another would count the shared hours twice.
+func TestEditTimeEntryRejectsOverlap(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	at := func(hour int) time.Time { return time.Date(2026, 7, 1, hour, 0, 0, 0, time.UTC) }
+	add := func(from, to int) *TimeEntry {
+		out := at(to)
+		e, err := d.CreateManualEntry(1, staffID, nil, at(from), &out, 0, "")
+		require.NoError(t, err)
+		return e
+	}
+	morning, afternoon := add(9, 13), add(14, 18)
+	edit := func(id uint, from, to int) error {
+		out := at(to)
+		_, err := d.EditTimeEntry(1, id, 42, at(from), &out, 0, "")
+		return err
+	}
+
+	require.ErrorIs(t, edit(morning.ID, 9, 18), ErrTimeEntryOverlap)
+	kept, err := d.getTimeEntry(1, morning.ID)
+	require.NoError(t, err)
+	require.True(t, kept.ClockOutAt.Equal(at(13)), "a refused edit changes nothing")
+
+	// Its own hours do not count, and touching the next entry is not an overlap.
+	require.NoError(t, edit(morning.ID, 10, 14))
+
+	// A rejected entry returns to review when edited, so it is checked too, but it
+	// does not stand in the way of others while it is rejected.
+	_, err = d.RejectTimeEntry(1, afternoon.ID, 42, "")
+	require.NoError(t, err)
+	require.NoError(t, edit(morning.ID, 10, 16))
+	require.ErrorIs(t, edit(afternoon.ID, 15, 18), ErrTimeEntryOverlap)
+	require.NoError(t, edit(afternoon.ID, 16, 18))
+}
+
+// Punches carry seconds and the edit form whole minutes, so a rounded time may
+// reach a few seconds into the entry next to it.
+func TestTimeEntryOverlapIgnoresLessThanAMinute(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	staffID := seedTimeEntryBusiness(t, 1)
+	at := func(hour, min, sec int) time.Time { return time.Date(2026, 7, 1, hour, min, sec, 0, time.UTC) }
+	punch := func(from, to time.Time) *TimeEntry {
+		e := &TimeEntry{BusinessID: 1, StaffID: staffID, ClockInAt: from, ClockOutAt: &to,
+			Source: TimeEntrySourceStaffPunch, Status: TimeEntryStatusPendingReview}
+		require.NoError(t, d.GetGorm().Create(e).Error)
+		return e
+	}
+	edit := func(id uint, from, to time.Time) error {
+		_, err := d.EditTimeEntry(1, id, 42, from, &to, 0, "")
+		return err
+	}
+	morning := punch(at(9, 0, 5), at(13, 0, 20))
+	afternoon := punch(at(13, 0, 45), at(18, 0, 10))
+
+	require.NoError(t, edit(afternoon.ID, at(13, 0, 0), at(18, 0, 0)))
+	require.ErrorIs(t, edit(afternoon.ID, at(12, 59, 0), at(18, 0, 0)), ErrTimeEntryOverlap)
+
+	require.NoError(t, edit(afternoon.ID, at(13, 0, 45), at(18, 0, 10)))
+	require.NoError(t, edit(morning.ID, at(9, 0, 0), at(13, 1, 0)))
+	require.ErrorIs(t, edit(morning.ID, at(9, 0, 0), at(13, 2, 0)), ErrTimeEntryOverlap)
+
+	// A manual entry placed right after a punch, by the minute it shows.
+	out := at(19, 0, 0)
+	_, err := d.CreateManualEntry(1, staffID, nil, at(18, 0, 0), &out, 0, "")
+	require.NoError(t, err)
+
+	// A punch of a few seconds inside other hours still counts.
+	require.ErrorIs(t, edit(afternoon.ID, at(10, 0, 5), at(10, 0, 20)), ErrTimeEntryOverlap)
 }

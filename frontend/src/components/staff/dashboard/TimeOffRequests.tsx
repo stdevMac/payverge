@@ -16,6 +16,8 @@ import { useToast } from "@/contexts/ToastContext";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import type { StaffData } from "@/utils/staffAuth";
+import { useVenueTimeZone } from "@/hooks/useVenueTimeZone";
+import { wallTimeToInstant } from "@/utils/zonedDateTime";
 
 export interface TimeOffRequestsLabels {
   title: string;
@@ -64,12 +66,18 @@ function statusMeta(
   }
 }
 
-function formatRange(startIso: string, endIso: string, locale: string): string {
+function formatRange(
+  startIso: string,
+  endIso: string,
+  locale: string,
+  timeZone: string | undefined,
+): string {
   const fmt = new Intl.DateTimeFormat(intlLocaleFor(locale), {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone,
   });
   return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))}`;
 }
@@ -78,6 +86,13 @@ export default function TimeOffRequests({ staff, labels, locale }: TimeOffReques
   const businessId = String(staff.business_id);
   const toast = useToast();
   const queryClient = useQueryClient();
+  const timeZone = useVenueTimeZone(businessId);
+  // The form and the list both use the venue's clock.
+  const toISO = (wallTime: string) =>
+    (timeZone
+      ? wallTimeToInstant(wallTime, timeZone)
+      : new Date(wallTime)
+    ).toISOString();
   const listKey = queryKeys.timeOff.list(businessId);
 
   const query = useQuery({
@@ -107,8 +122,8 @@ export default function TimeOffRequests({ staff, labels, locale }: TimeOffReques
   const createMutation = useMutation({
     mutationFn: () =>
       availabilityApi.createTimeOff(businessId, {
-        starts_at: new Date(start).toISOString(),
-        ends_at: new Date(end).toISOString(),
+        starts_at: toISO(start),
+        ends_at: toISO(end),
         reason: reason.trim(),
       }),
     onSuccess: () => {
@@ -237,7 +252,7 @@ export default function TimeOffRequests({ staff, labels, locale }: TimeOffReques
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-ink-900">
-                    {formatRange(req.starts_at, req.ends_at, locale)}
+                    {formatRange(req.starts_at, req.ends_at, locale, timeZone)}
                   </p>
                   {req.reason ? (
                     <p className="mt-1 truncate text-sm text-ink-500">{req.reason}</p>

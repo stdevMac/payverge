@@ -92,7 +92,7 @@ sequenceDiagram
 - **Reserve.** `CallBudget.ReserveForRequest` in
   [call_budget.go](../../backend/internal/llm/call_budget.go) runs inside the
   provider client (`openrouter.WithBudget`). It estimates the input tokens,
-  assumes the full `max_tokens` output (8,192 when the caller sets none), and
+  assumes the full `max_tokens` output (8,192 when the caller sets none, 2,048 for an image), and
   prices that with the price table. `BudgetStore.Reserve` in
   [budget_store.go](../../backend/internal/llm/budget_store.go) takes row
   locks on the `ai_daily_spend` row of every ceiling the call is charged to,
@@ -101,7 +101,7 @@ sequenceDiagram
 - **Finalize or release.** After a response, the reservation is replaced by
   the real cost from the reported token usage. After a provider failure, the
   reservation is released.
-- **Crash recovery.** A reservation has a 2-minute TTL
+- **Crash recovery.** A reservation has a 6-minute TTL
   (`DefaultReservationTTL`). An hourly sweep (`ExpireStale`) settles stale
   rows. A call whose outcome is unknown keeps its full worst-case charge, so a
   crash never gives headroom back.
@@ -124,7 +124,7 @@ The price table is `defaultPrices` in
 |---|---|---|
 | `google/gemini-2.0-flash-001` | 0.10 | 0.40 |
 | `google/gemini-2.5-flash` | 0.30 | 2.50 |
-| `google/gemini-2.5-flash-image` | 0.30 | 2.50 |
+| `google/gemini-2.5-flash-image` | 0.30 | 30.00 |
 | `google/gemini-2.5-flash-lite` | 0.10 | 0.40 |
 
 Cached input tokens are charged at 25% of the input price. Add or override
@@ -199,9 +199,15 @@ Each feature has a context ceiling, set by `featureTimeouts` in
 |---|---|
 | Guardrail classifier | 2 s |
 | AI waiter | 20 s |
-| Setup wizard, ops assistant, marketing | 30 s |
+| Ops assistant, marketing | 30 s |
 | Director | 35 s |
-| Menu extraction, image generation | 60 s |
+| Image generation | 60 s |
+| Setup wizard | 3 min |
+| Menu extraction | 5 min |
+
+The provider client applies this ceiling, but never less than 60 s, to a call
+whose context has no deadline (`ProviderDeadline`). A call that times out is
+not retried.
 
 The agent loops also cap the number of model turns per answer (6 for the
 director and the ops assistant).

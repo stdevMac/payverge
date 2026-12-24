@@ -205,6 +205,11 @@ export default function AiWaiterDashboard({
   const [aiPriority, setAiPriority] = useState(
     business.ai_settings?.ai_priority || "balanced",
   );
+  // Priority mode and special instructions only shape WhatsApp replies: the
+  // table and page chat answers from the menu. Without that channel they do
+  // nothing, so they are not offered.
+  const [whatsappBuilt, setWhatsappBuilt] = useState(false);
+  const handleWhatsappBuilt = useCallback(() => setWhatsappBuilt(true), []);
   const [specialInstructions, setSpecialInstructions] = useState(
     business.ai_settings?.special_instructions || "",
   );
@@ -301,7 +306,11 @@ export default function AiWaiterDashboard({
   // match the ManagerPinModal pattern and guarantee WCAG keyboard dismissal
   // and focus return to the triggering "View chat" button on close.
   const transcriptTriggerRef = useRef<HTMLElement | null>(null);
+  // The transcript load in progress or shown. A response that belongs to an
+  // earlier one is dropped, or a slow chat would show under another table.
+  const transcriptLoadRef = useRef<{ convId: number } | null>(null);
   const handleModalClose = useCallback(() => {
+    transcriptLoadRef.current = null;
     onClose();
     transcriptTriggerRef.current?.focus?.();
   }, [onClose]);
@@ -336,13 +345,15 @@ export default function AiWaiterDashboard({
   const pollTranscript = useCallback(
     async (signal?: AbortSignal) => {
       if (!aiRequestsEnabled || !isOpen || selectedConvId == null) return;
+      const load = transcriptLoadRef.current;
+      if (load?.convId !== selectedConvId) return;
       try {
         const since = transcriptCursorRef.current;
         const url = since
           ? `/inside/businesses/${business.id}/ai/conversations/${selectedConvId}/messages?since=${encodeURIComponent(since)}`
           : `/inside/businesses/${business.id}/ai/conversations/${selectedConvId}/messages`;
         const response = await axiosInstance.get(url, signal ? { signal } : undefined);
-        if (signal?.aborted) return;
+        if (signal?.aborted || transcriptLoadRef.current !== load) return;
         const incoming = (response.data ?? []) as Message[];
         if (!since) {
           setTranscript(incoming);
@@ -911,7 +922,10 @@ export default function AiWaiterDashboard({
     // Remember the trigger so focus returns to it when the modal closes (C3).
     transcriptTriggerRef.current =
       (document.activeElement as HTMLElement) || null;
+    const load = { convId: conv.id };
+    transcriptLoadRef.current = load;
     setSelectedConversation(conv);
+    setTranscript([]);
     setStaffReply("");
     onOpen();
     setTranscriptError(false);
@@ -920,13 +934,15 @@ export default function AiWaiterDashboard({
       const response = await axiosInstance.get(
         `/inside/businesses/${business.id}/ai/conversations/${conv.id}/messages`,
       );
+      if (transcriptLoadRef.current !== load) return;
       setTranscript(response.data);
     } catch (error) {
+      if (transcriptLoadRef.current !== load) return;
       console.error("Failed to fetch transcript:", error);
       setTranscript([]);
       setTranscriptError(true);
     } finally {
-      setIsLoadingTranscript(false);
+      if (transcriptLoadRef.current === load) setIsLoadingTranscript(false);
     }
   };
 
@@ -941,10 +957,11 @@ export default function AiWaiterDashboard({
         },
       );
       // Update local state
-      setSelectedConversation({
-        ...selectedConversation,
-        is_paused: newPausedState,
-      });
+      setSelectedConversation((prev) =>
+        prev && prev.id === selectedConversation.id
+          ? { ...prev, is_paused: newPausedState }
+          : prev,
+      );
       // Refresh conversation list to show badge
       await fetchConversations(page);
     } catch (error) {
@@ -952,7 +969,9 @@ export default function AiWaiterDashboard({
       if (isConversationClosedError(error)) {
         toast.error(t("transcript.conversationClosed"));
         setSelectedConversation((prev) =>
-          prev ? { ...prev, status: "closed", is_paused: false } : prev,
+          prev && prev.id === selectedConversation.id
+            ? { ...prev, status: "closed", is_paused: false }
+            : prev,
         );
         await fetchConversations(page);
       } else {
@@ -1068,6 +1087,7 @@ export default function AiWaiterDashboard({
         `/inside/businesses/${business.id}/ai/conversations/${selectedConversation.id}/close`,
       );
       // Update local state and close modal
+      transcriptLoadRef.current = null;
       setSelectedConversation(null);
       onClose();
       // Refresh conversation list
@@ -1164,7 +1184,11 @@ export default function AiWaiterDashboard({
                   <span>{t("shell.idleBanner")}</span>
                 </div>
               ) : null}
-              <WhatsAppChannelStatus businessId={business.id} locale={locale} />
+              <WhatsAppChannelStatus
+                businessId={business.id}
+                locale={locale}
+                onBuilt={handleWhatsappBuilt}
+              />
               <PremiumPanel className="p-4 sm:p-6" withTexture={false}>
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex flex-col">
@@ -1202,61 +1226,65 @@ export default function AiWaiterDashboard({
                       }
                     />
 
-                    <LabelledSelect
-                      label={t("settings.priorityMode")}
-                      selectedKeys={[aiPriority]}
-                      onChange={(e) => handlePriorityChange(e.target.value)}
-                      description={t("settings.priorityDescription")}
-                      isDisabled={!aiEnabled}
-                      data-testid="ai-priority-select"
-                    >
-                      <SelectItem
-                        key="balanced"
-                        value="balanced"
-                        description={t("settings.priorities.balancedDesc")}
-                      >
-                        {t("settings.priorities.balanced")}
-                      </SelectItem>
-                      <SelectItem
-                        key="service"
-                        value="service"
-                        description={t("settings.priorities.serviceDesc")}
-                      >
-                        {t("settings.priorities.service")}
-                      </SelectItem>
-                      <SelectItem
-                        key="upselling"
-                        value="upselling"
-                        description={t("settings.priorities.upsellingDesc")}
-                      >
-                        {t("settings.priorities.upselling")}
-                      </SelectItem>
-                    </LabelledSelect>
-                    {aiPriority === "upselling" ? (
-                      <p
-                        className="-mt-2 text-[12px] leading-snug text-amber-700"
-                        role="note"
-                        data-testid="ai-upselling-guardrail"
-                      >
-                        {t("settings.upsellingGuardrail")}
-                      </p>
-                    ) : null}
+                    {whatsappBuilt ? (
+                      <>
+                        <LabelledSelect
+                          label={t("settings.priorityMode")}
+                          selectedKeys={[aiPriority]}
+                          onChange={(e) => handlePriorityChange(e.target.value)}
+                          description={t("settings.priorityDescription")}
+                          isDisabled={!aiEnabled}
+                          data-testid="ai-priority-select"
+                        >
+                          <SelectItem
+                            key="balanced"
+                            value="balanced"
+                            description={t("settings.priorities.balancedDesc")}
+                          >
+                            {t("settings.priorities.balanced")}
+                          </SelectItem>
+                          <SelectItem
+                            key="service"
+                            value="service"
+                            description={t("settings.priorities.serviceDesc")}
+                          >
+                            {t("settings.priorities.service")}
+                          </SelectItem>
+                          <SelectItem
+                            key="upselling"
+                            value="upselling"
+                            description={t("settings.priorities.upsellingDesc")}
+                          >
+                            {t("settings.priorities.upselling")}
+                          </SelectItem>
+                        </LabelledSelect>
+                        {aiPriority === "upselling" ? (
+                          <p
+                            className="-mt-2 text-[12px] leading-snug text-amber-700"
+                            role="note"
+                            data-testid="ai-upselling-guardrail"
+                          >
+                            {t("settings.upsellingGuardrail")}
+                          </p>
+                        ) : null}
 
-                    <Textarea
-                      label={t("settings.specialInstructions")}
-                      placeholder={t("settings.specialInstructionsPlaceholder")}
-                      value={specialInstructions}
-                      onValueChange={setSpecialInstructions}
-                      description={t("settings.specialInstructionsDescription")}
-                      minRows={3}
-                      isDisabled={!aiEnabled}
-                    />
-                    <p
-                      className="-mt-2 text-[12px] leading-snug text-amber-700"
-                      role="note"
-                    >
-                      {t("settings.specialInstructionsWarning")}
-                    </p>
+                        <Textarea
+                          label={t("settings.specialInstructions")}
+                          placeholder={t("settings.specialInstructionsPlaceholder")}
+                          value={specialInstructions}
+                          onValueChange={setSpecialInstructions}
+                          description={t("settings.specialInstructionsDescription")}
+                          minRows={3}
+                          isDisabled={!aiEnabled}
+                        />
+                        <p
+                          className="-mt-2 text-[12px] leading-snug text-amber-700"
+                          role="note"
+                        >
+                          {t("settings.specialInstructionsWarning")}
+                        </p>
+                      </>
+                    ) : null}
                     <p
                       className="-mt-1 text-[12px] leading-snug text-amber-700"
                       role="note"
@@ -1275,10 +1303,14 @@ export default function AiWaiterDashboard({
                           name: aiName || "...",
                           business: business.name,
                         })}
-                        {aiPriority === "upselling" && " " + upsellIntroLine}
-                        {aiPriority === "balanced" &&
+                        {whatsappBuilt &&
+                          aiPriority === "upselling" &&
+                          " " + upsellIntroLine}
+                        {whatsappBuilt &&
+                          aiPriority === "balanced" &&
                           " " + t("settings.introTemplates.balanced")}
-                        {aiPriority === "service" &&
+                        {whatsappBuilt &&
+                          aiPriority === "service" &&
                           " " + t("settings.introTemplates.service")}
                         &quot;
                       </p>

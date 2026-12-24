@@ -536,3 +536,75 @@ func TestResolveWindowAt_ServiceDayCutoff(t *testing.T) {
 		t.Fatalf("service-day yesterday = [%v, %v), want [%v, %v)", yest.Start, yest.End, wantYStart, wantStart)
 	}
 }
+
+// With a cutoff every preset starts at the cutoff of its first date, and the hours
+// before the cutoff belong to the period of the day before.
+func TestResolveWindowAt_ServiceDayAppliesToEveryPreset(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+	at := func(y int, m time.Month, d, h int) time.Time { return time.Date(y, m, d, h, 0, 0, 0, loc) }
+	cases := []struct {
+		period string
+		now    time.Time
+		start  time.Time
+	}{
+		{"week", at(2026, 6, 3, 12), at(2026, 6, 1, 4)},
+		{"week", at(2026, 6, 1, 2), at(2026, 5, 25, 4)},
+		{"7d", at(2026, 6, 8, 2), at(2026, 6, 1, 4)},
+		{"month", at(2026, 6, 3, 12), at(2026, 6, 1, 4)},
+		{"month", at(2026, 6, 1, 2), at(2026, 5, 1, 4)},
+		{"quarter", at(2026, 7, 1, 2), at(2026, 4, 1, 4)},
+		{"year", at(2027, 1, 1, 2), at(2026, 1, 1, 4)},
+	}
+	for _, tc := range cases {
+		win, err := ResolveWindowAt(tc.period, nil, nil, loc, tc.now, 240)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.period, err)
+		}
+		if !win.Start.Equal(tc.start) || !win.End.Equal(tc.now) {
+			t.Fatalf("%s at %v = [%v, %v), want start %v", tc.period, tc.now, win.Start.In(loc), win.End.In(loc), tc.start)
+		}
+	}
+}
+
+// A custom range that starts at the cutoff is compared with days that start there too.
+func TestPriorWindow_CustomKeepsServiceDayCutoff(t *testing.T) {
+	start := time.Date(2026, 6, 10, 4, 0, 0, 0, time.UTC)
+	prior := PriorWindow(Window{Start: start, End: start.AddDate(0, 0, 3), Label: "custom", Loc: time.UTC})
+	if !prior.Start.Equal(start.AddDate(0, 0, -3)) || !prior.End.Equal(start) {
+		t.Fatalf("prior = [%v, %v)", prior.Start, prior.End)
+	}
+}
+
+func TestCalendarWindow(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 0, 0, 0, loc) }
+
+	start, end := CalendarWindow(at(7, 4), at(9, 4), loc, 240)
+	if !(at(7, 0).Equal(start)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+	if !(at(9, 0).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+
+	// Still open at 20:00, and at 01:30 after midnight.
+	_, end = CalendarWindow(at(7, 4), at(8, 20), loc, 240)
+	if !(at(8, 20).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+	_, end = CalendarWindow(at(7, 4), at(9, 1), loc, 240)
+	if !(at(9, 0).Equal(end)) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+
+	start, end = CalendarWindow(at(7, 0), at(8, 20), loc, 0)
+	if !at(7, 0).Equal(start) || !at(8, 20).Equal(end) {
+		t.Fatalf("got %s to %s", start, end)
+	}
+}

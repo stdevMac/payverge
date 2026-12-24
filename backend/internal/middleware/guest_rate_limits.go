@@ -24,13 +24,8 @@ const (
 	// blocked GET /guest/table/:code/bill — payment of an open check — with a
 	// 429 + 59s retry. 240/min fixes that reported flow.
 	//
-	// Residual ceiling: the untouched GLOBAL production limiter (300/min per
-	// IP, main.go GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE) binds just above the
-	// combined 240 read + 120 write guest budget, so a very busy multi-diner
-	// table behind one NAT IP can still see 429s — from the global layer, not
-	// this one. Raising the global limiter is a security-scoped decision that
-	// is deliberately out of this rebalance's scope; see the batch27
-	// adversarial review notes for issue #814.
+	// Refused requests still count against GlobalRequestsPerMinute, which is
+	// shared with the staff on the same address and leaves room for both.
 	GuestTableReadRequestsPerMinute = 240
 
 	// GuestOrderWriteRequestsPerMinute is the shared per-IP budget for
@@ -39,4 +34,25 @@ const (
 	// customer/receipt). Writes are user-initiated taps, not background
 	// polling, so this stays far tighter than the read budget.
 	GuestOrderWriteRequestsPerMinute = 120
+
+	// GlobalRequestsPerMinute is the default per-IP ceiling over the whole API
+	// (GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE). It runs before authentication, so
+	// guests, staff devices and dashboards on the venue's Wi-Fi share it: it
+	// must stay well above the guest budgets, or busy guests lock staff out of
+	// payments and the kitchen screen. At 300 it did.
+	GlobalRequestsPerMinute = 1200
+
+	// StaffAuthRequestsPerMinute and StaffAuthBurst are the defaults of the
+	// per-IP limit on staff sign-in. A code sign-in is two calls and a whole
+	// shift signs in from one address. Guessing a code is bounded per email in
+	// server.VerifyLoginCode, not here.
+	StaffAuthRequestsPerMinute = 30
+	StaffAuthBurst             = 10
+
+	// SessionRefreshRequestsPerMinute and SessionRefreshBurst limit session
+	// renewal per IP, apart from sign-in: every tablet in a venue renews within
+	// seconds of opening time. Keyed by IP, not by the refresh cookie, which is
+	// unverified here, so made-up tokens cannot get a fresh allowance each.
+	SessionRefreshRequestsPerMinute = 60
+	SessionRefreshBurst             = 20
 )

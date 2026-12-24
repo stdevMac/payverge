@@ -327,7 +327,9 @@ type DeliveryZone struct {
 	EstimatedTime       int   `json:"estimated_time"`
 	Priority            int   `gorm:"default:0" json:"priority"`
 	CutoffBufferMinutes int   `gorm:"default:0" json:"cutoff_buffer_minutes"`
-	IsActive            bool  `gorm:"default:true" json:"is_active"`
+	// No gorm default: GORM replaces a zero value with the tag's default on
+	// create, so a new zone saved as inactive went live.
+	IsActive bool `json:"is_active"`
 
 	// Operating Hours
 	OperatingHours string `gorm:"type:text" json:"operating_hours"`
@@ -381,13 +383,15 @@ type DeliverySettings struct {
 	// online when the business has an online payment method, else COD).
 	PaymentMode string `gorm:"column:payment_mode;default:''" json:"payment_mode"`
 	// Money fields stored as cents; emitted as dollars via MarshalJSON.
-	FlatDeliveryFee             int64          `gorm:"column:default_delivery_fee" json:"flat_delivery_fee"`
-	FreeDeliveryMinimum         int64          `gorm:"column:free_delivery_threshold" json:"free_delivery_minimum"`
-	MinimumOrderAmount          int64          `json:"minimum_order_amount"`
-	DeliveryRadius              float64        `gorm:"column:max_delivery_radius" json:"delivery_radius"`
-	EstimatedPrepTime           int            `json:"estimated_prep_time"`
-	MaxConcurrentDeliveries     int            `gorm:"default:5" json:"max_concurrent_deliveries"`
-	DeliveryHoursSameAsBusiness bool           `gorm:"default:true" json:"delivery_hours_same_as_business"`
+	FlatDeliveryFee     int64   `gorm:"column:default_delivery_fee" json:"flat_delivery_fee"`
+	FreeDeliveryMinimum int64   `gorm:"column:free_delivery_threshold" json:"free_delivery_minimum"`
+	MinimumOrderAmount  int64   `json:"minimum_order_amount"`
+	DeliveryRadius      float64 `gorm:"column:max_delivery_radius" json:"delivery_radius"`
+	EstimatedPrepTime   int     `json:"estimated_prep_time"`
+	// No gorm default on these two: GORM would replace a deliberate 0 (no
+	// limit) or false (custom hours) with it when the row is first created.
+	MaxConcurrentDeliveries     int            `json:"max_concurrent_deliveries"`
+	DeliveryHoursSameAsBusiness bool           `json:"delivery_hours_same_as_business"`
 	DeliveryStartTime           string         `json:"delivery_start_time"`
 	DeliveryEndTime             string         `json:"delivery_end_time"`
 	DeliveryInstructions        string         `gorm:"type:text" json:"delivery_instructions"`
@@ -429,8 +433,8 @@ func (DeliverySettings) TableName() string {
 // preloaded Business row.
 //
 // It delegates to the same resolver the rest of the app uses so the dispatch
-// board can never disagree with bills/orders: an explicitly set display
-// currency wins, default_currency is the fallback, and USD is the floor.
+// board can never disagree with bills/orders: default_currency wins,
+// display_currency is the fallback, and USD is the floor.
 // businesses.default_currency has no DB default, so without the floor every
 // business that never picked a currency would still render a blank chip.
 func ResolveDispatchCurrency(displayCurrency, defaultCurrency string) string {

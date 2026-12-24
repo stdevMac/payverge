@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { DecimalInput, type DecimalInputProps } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, Chip, Switch, Divider } from "@nextui-org/react";
 import { CreditCard, Copy, Percent, Receipt } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
@@ -23,6 +25,7 @@ const EVM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 // corrupt every bill total. Constrain to [0, 100].
 const RATE_MIN = 0;
 const RATE_MAX = 100;
+const RATE_FRACTION_DIGITS = 6;
 
 interface PaymentProfile {
   settlement_address: string;
@@ -48,6 +51,40 @@ interface BusinessPaymentSettingsTabProps {
   // P1-12: staff sessions cannot move the owner's payout wallets — render
   // those two inputs read-only with an explanatory description.
   walletFieldsDisabled?: boolean;
+}
+
+/** NaN for an empty or unreadable rate, which blocks Save. */
+const parseRate = (text: string) =>
+  tryParseLocaleDecimal(text, { maxFractionDigits: RATE_FRACTION_DIGITS }) ??
+  Number.NaN;
+
+/**
+ * Accepts "8,5" and keeps what is being typed. No `max`: DecimalInput would
+ * change 900 to 100 on blur instead of showing the out-of-range error.
+ */
+function RateInput({
+  rate,
+  onRate,
+  ...props
+}: Omit<DecimalInputProps, "value" | "onValueChange"> & {
+  rate: number;
+  onRate: (rate: number) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  // The typed text wins until the rate changes elsewhere (load, reset).
+  const text = Object.is(parseRate(typed), rate) ? typed : String(rate);
+  return (
+    <DecimalInput
+      {...props}
+      min={RATE_MIN}
+      maxFractionDigits={RATE_FRACTION_DIGITS}
+      value={Number.isNaN(rate) ? typed : text}
+      onValueChange={(next) => {
+        setTyped(next);
+        onRate(parseRate(next));
+      }}
+    />
+  );
 }
 
 export default function BusinessPaymentSettingsTab({
@@ -171,22 +208,13 @@ export default function BusinessPaymentSettingsTab({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Input
-            type="number"
+          <RateInput
             label={tString("payment.serviceFeeRateLabel")}
             placeholder={tString("payment.serviceFeeRatePlaceholder")}
-            value={profile.service_fee_rate.toString()}
-            onValueChange={(value) =>
-              handleInputChange(
-                "service_fee_rate",
-                Number.parseFloat(value || "0"),
-              )
-            }
+            rate={profile.service_fee_rate}
+            onRate={(rate) => handleInputChange("service_fee_rate", rate)}
             description={tString("payment.serviceFeeRateDescription")}
             variant="bordered"
-            min={RATE_MIN}
-            max={RATE_MAX}
-            step={0.01}
             isInvalid={serviceFeeInvalid}
             errorMessage={
               serviceFeeInvalid ? tString("payment.rateOutOfRange") : undefined
@@ -194,19 +222,13 @@ export default function BusinessPaymentSettingsTab({
             endContent={<span className="text-sm text-ink-500">%</span>}
           />
 
-          <Input
-            type="number"
+          <RateInput
             label={tString("payment.taxRateLabel")}
             placeholder={tString("payment.taxRatePlaceholder")}
-            value={profile.tax_rate.toString()}
-            onValueChange={(value) =>
-              handleInputChange("tax_rate", Number.parseFloat(value || "0"))
-            }
+            rate={profile.tax_rate}
+            onRate={(rate) => handleInputChange("tax_rate", rate)}
             description={tString("payment.taxRateDescription")}
             variant="bordered"
-            min={RATE_MIN}
-            max={RATE_MAX}
-            step={0.01}
             isInvalid={taxRateInvalid}
             errorMessage={
               taxRateInvalid ? tString("payment.rateOutOfRange") : undefined

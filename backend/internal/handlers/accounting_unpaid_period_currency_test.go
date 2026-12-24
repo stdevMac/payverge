@@ -147,8 +147,27 @@ func TestGetUnpaidBillsRowsCarryCurrencyAndTableID(t *testing.T) {
 	assert.Equal(t, "Mesa 4", resp.Data.Bills[0].TableLabel)
 }
 
-// TestGetUnpaidBillsCurrencyFallsBackToUSD keeps the resolution order identical
-// to every other money surface: display, then default, then USD.
+// The amounts are not converted, so they carry the currency bills are priced in
+// and not the one guests are shown.
+func TestGetUnpaidBillsCurrencyIsNotTheDisplayCurrency(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xTwoCurrencies")
+	require.NoError(t, database.GetDB().Model(business).
+		Updates(map[string]any{"display_currency": "ARS", "default_currency": "usd "}).Error)
+	createUnpaidTestBill(t, business.ID, 1, 100_00, 0, database.BillStatusOpen, time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC))
+
+	w := performAccountingRequest(t, unpaidBillsRouter(t, "0xTwoCurrencies"), http.MethodGet,
+		fmt.Sprintf("/inside/businesses/%d/accounting/unpaid-bills?start=2026-05-01&end=2026-05-31", business.ID), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	resp := decodeUnpaidEnvelope(t, w.Body.Bytes())
+	assert.Equal(t, "USD", resp.Data.Currency)
+	require.Len(t, resp.Data.Bills, 1)
+	assert.Equal(t, "USD", resp.Data.Bills[0].Currency)
+}
+
+// TestGetUnpaidBillsCurrencyFallsBackToUSD: a venue without a currency reports
+// USD, like the accounting summary.
 func TestGetUnpaidBillsCurrencyFallsBackToUSD(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupAccountingHandlerDB(t)
@@ -188,7 +207,7 @@ func TestGetUnpaidBillsCurrencyCostsNoExtraQuery(t *testing.T) {
 	t.Cleanup(func() { database.SetTestDB(prev) })
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{}, &database.User{}, &database.Staff{},
-		&database.StaffPermissionDeny{}, &database.Table{}, &database.Bill{},
+		&database.StaffPermissionDeny{}, &database.Table{}, &database.Bill{}, &database.DeliveryOrder{},
 	))
 	server.InitializeRBAC(database.GetDBWrapper())
 

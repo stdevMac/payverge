@@ -273,6 +273,41 @@ export default function AdminDemoPage() {
     );
   }
 
+  if (summary && !summary.instance) {
+    return (
+      <div className="flex flex-col gap-6 p-4 sm:p-6 md:p-8">
+        <h1 className="font-serif text-3xl font-bold text-foreground">
+          Demo Center
+        </h1>
+        {error && (
+          <div className="rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+            {error}
+          </div>
+        )}
+        <Card className="max-w-2xl border border-default-200 shadow-sm">
+          <CardBody className="items-start gap-4 p-5">
+            <p className="text-base font-semibold">No demo restaurants yet</p>
+            <p className="text-sm text-default-500">
+              You can create two made-up restaurants with sample menus and
+              orders. They are public: guests can open their pages, and they are
+              listed on this site&apos;s home page and sitemap next to your own
+              restaurants. If you have one restaurant, its page stops being the
+              home page unless PRIMARY_VENUE is set.
+            </p>
+            <Button
+              color="primary"
+              isLoading={action === "Create"}
+              isDisabled={busy}
+              onPress={() => void runSummaryAction("Create", ensureAdminDemo)}
+            >
+              Create demo restaurants
+            </Button>
+          </CardBody>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 md:p-8">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

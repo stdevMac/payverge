@@ -27,7 +27,10 @@ import MultipleImageUpload from "../MultipleImageUpload";
 import { AIImageTools } from "../MenuBuilder/components/AIImageTools";
 import type { DailyLimitInfo } from "../MenuBuilder/hooks/useMenuMutations";
 import TagSelector from "../TagSelector";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  parseChargedAmount,
+  tryParseLocaleDecimal,
+} from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 
 interface EditItemModalProps {
@@ -41,6 +44,8 @@ interface EditItemModalProps {
   setItemDescription: (description: string) => void;
   itemPrice: string;
   setItemPrice: (price: string) => void;
+  /** The price the dish has now; it stays valid while it is not changed. */
+  savedPrice?: number;
   itemCogs: string;
   setItemCogs: (cogs: string) => void;
   defaultCurrency: string;
@@ -77,6 +82,8 @@ interface EditItemModalProps {
   isGeneratingPhoto?: boolean;
   isEnhancing?: boolean;
   isSaving?: boolean;
+  onUploadStart: () => (url: string | null) => void;
+  isUploading?: boolean;
   dailyLimitReached?: DailyLimitInfo | null;
 }
 
@@ -91,6 +98,7 @@ export default function EditItemModal({
   setItemDescription,
   itemPrice,
   setItemPrice,
+  savedPrice,
   itemCogs,
   setItemCogs,
   defaultCurrency,
@@ -126,16 +134,22 @@ export default function EditItemModal({
   isGeneratingPhoto = false,
   isEnhancing = false,
   isSaving = false,
+  onUploadStart,
+  isUploading = false,
   dailyLimitReached,
 }: EditItemModalProps) {
   // An AI photo takes up to a minute; add it to the images as they are then.
   const latestImages = useRef(itemImages);
   latestImages.current = itemImages;
   // L3-2 / L3-5: tryParse returns null for garbage; never treat garbage as $0.
-  const parsedPrice = tryParseLocaleDecimal(itemPrice);
-  const priceValid = parsedPrice !== null && parsedPrice >= 0;
+  const parsedPrice = parseChargedAmount(itemPrice, defaultCurrency, savedPrice);
+  // The server refuses a dish without a price above 0.
+  const priceValid = parsedPrice !== null && parsedPrice > 0;
   // A3b: optional COGS — empty OK; garbage / negative → error slot + Save off.
-  const parsedCogs = tryParseLocaleDecimal(itemCogs);
+  const parsedCogs = tryParseLocaleDecimal(itemCogs, {
+    currency: defaultCurrency,
+    allowDecimals: true,
+  });
   const cogsInvalid =
     itemCogs.trim() !== "" &&
     (parsedCogs === null || parsedCogs < 0);
@@ -144,11 +158,24 @@ export default function EditItemModal({
   // then silently discarded the option with no feedback. Gate on a finite,
   // non-negative parse instead, and only surface inline feedback once the
   // operator has actually typed something invalid (not on a pristine field).
-  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice);
+  const parsedOptionPrice = tryParseLocaleDecimal(newOptionPrice, {
+    currency: defaultCurrency,
+  });
   const optionPriceValid =
     parsedOptionPrice !== null && parsedOptionPrice >= 0;
   const optionPriceInvalid =
     newOptionPrice.trim() !== "" && !optionPriceValid;
+  // Saving takes in a typed add-on that was not added yet, but not half of one.
+  const optionUnfinished =
+    !newOptionName.trim() !== !newOptionPrice.trim() || optionPriceInvalid;
+  const [showUnfinishedOption, setShowUnfinishedOption] = useState(false);
+  const optionRowRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!optionUnfinished) setShowUnfinishedOption(false);
+    else if (showUnfinishedOption) {
+      optionRowRef.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [optionUnfinished, showUnfinishedOption]);
   // #117: progressive disclosure — ops fields first; enrichment behind a tab.
   const [section, setSection] = useState<"basics" | "details">("basics");
   useEffect(() => {
@@ -240,10 +267,15 @@ export default function EditItemModal({
                       onValueChange={setItemPrice}
                       isRequired
                       min={0}
+                      currency={defaultCurrency}
                       isInvalid={itemPrice.trim() !== "" && !priceValid}
                       errorMessage={
                         itemPrice.trim() !== "" && !priceValid
-                          ? tString("validation.invalidPrice")
+                          ? tString(
+                              parsedPrice === 0
+                                ? "validation.priceAboveZero"
+                                : "validation.invalidPrice",
+                            )
                           : undefined
                       }
                       variant="bordered"
@@ -308,6 +340,7 @@ export default function EditItemModal({
                         value={newOptionPrice}
                         onValueChange={setNewOptionPrice}
                         min={0}
+                        currency={defaultCurrency}
                         variant="bordered"
                         size="sm"
                         isInvalid={optionPriceInvalid}
@@ -336,6 +369,15 @@ export default function EditItemModal({
                         {tString("buttons.add")}
                       </Button>
                     </div>
+                    {showUnfinishedOption && (
+                      <p
+                        ref={optionRowRef}
+                        role="alert"
+                        className="text-xs font-medium text-rose-700"
+                      >
+                        {tString("items.optionUnfinished")}
+                      </p>
+                    )}
                     {itemOptions.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {itemOptions.map((option, index) => (
@@ -363,6 +405,8 @@ export default function EditItemModal({
                       value={itemCogs}
                       onValueChange={setItemCogs}
                       min={0}
+                      currency={defaultCurrency}
+                      allowDecimals
                       isInvalid={cogsInvalid}
                       errorMessage={
                         cogsInvalid
@@ -392,6 +436,7 @@ export default function EditItemModal({
                   <MultipleImageUpload
                     images={itemImages}
                     onImagesChange={setItemImages}
+                    onUploadStart={onUploadStart}
                     maxImages={5}
                     businessId={businessId}
                   />
@@ -479,15 +524,19 @@ export default function EditItemModal({
               </button>
               <button
                 type="button"
-                onClick={onUpdateItem}
+                onClick={() =>
+                  optionUnfinished ? setShowUnfinishedOption(true) : onUpdateItem()
+                }
                 disabled={
-                  !itemName.trim() || !priceValid || cogsInvalid || isSaving
+                  !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
                 }
                 className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSaving
                   ? tString("buttons.saving")
-                  : tString("buttons.updateItem")}
+                  : isUploading
+                    ? tString("buttons.uploadingPhoto")
+                    : tString("buttons.updateItem")}
               </button>
             </ModalFooter>
           </>

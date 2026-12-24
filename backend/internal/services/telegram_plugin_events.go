@@ -98,6 +98,10 @@ func EnqueueTelegramInventoryLowStockAlerts(businessID uint, items []database.In
 	return createdCount, nil
 }
 
+// telegramDailySummaryEventID is the dedupe key of a venue's summary for one
+// service day (YYYY-MM-DD).
+func telegramDailySummaryEventID(day string) string { return "summary:daily:" + day }
+
 func EnqueueTelegramDailySummary(summary PluginDailySummary) (int, error) {
 	generatedAt := summary.GeneratedAt
 	if generatedAt.IsZero() {
@@ -116,7 +120,7 @@ func EnqueueTelegramDailySummary(summary PluginDailySummary) (int, error) {
 	_, created, err := EnqueuePluginNotification(PluginNotificationEvent{
 		BusinessID: summary.BusinessID,
 		EventType:  PluginEventDailySummary,
-		EventID:    "summary:daily:" + day,
+		EventID:    telegramDailySummaryEventID(day),
 		Payload: map[string]interface{}{
 			"date":              day,
 			"revenue_cents":     summary.RevenueCents,

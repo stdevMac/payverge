@@ -24,6 +24,11 @@ jest.mock("next/dynamic", () => ({
 
 import PaymentSection from "@/components/guest/PaymentSection";
 import { paymentPluginAPI } from "@/api/plugins";
+import {
+  resetInstanceCacheForTests,
+  setInstanceForTests,
+} from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   paymentPluginAPI: {
@@ -641,6 +646,53 @@ describe("PaymentSection", () => {
       paymentMethod: "paypal",
       transactionId: "pay_789",
     });
+  });
+
+  it("hides USDC while the backend has no settlement RPC, but still checks a sent transfer", async () => {
+    setInstanceForTests(
+      parseInstanceInfo({
+        registration_mode: "invite",
+        features: { crypto: true, crypto_payments: false },
+      }),
+    );
+    (paymentPluginAPI.getBusinessPaymentPlugins as jest.Mock).mockResolvedValue({
+      plugins: [
+        { name: "paypal", display_name: "PayPal", is_enabled: true },
+        { name: "usdc_payment", display_name: "USDC", is_enabled: true },
+      ],
+    });
+    const section = (
+      <PaymentSection
+        billId={1}
+        billToken="B42-rpc-down"
+        businessId={42}
+        amount={30}
+        businessName="Cafe"
+        businessAddress="0x1111111111111111111111111111111111111111"
+        tipAddress="0x456"
+        tableCode="T1"
+        onPaymentComplete={jest.fn()}
+        onCashierPayment={jest.fn()}
+      />
+    );
+    const { unmount } = render(section);
+    await waitFor(() => {
+      expect(screen.getByText("PayPal")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("paymentMethods.cryptoUsdc")).toBeNull();
+    expect(screen.queryByTestId("payment-processor")).toBeNull();
+    unmount();
+
+    writeCryptoInflight({
+      billToken: "B42-rpc-down",
+      txHash: "0xsent",
+      quoteToken: "q",
+      confirmed: false,
+    });
+    render(section);
+    expect(await screen.findByTestId("payment-processor")).toBeInTheDocument();
+    localStorage.clear();
+    resetInstanceCacheForTests();
   });
 
   it("hides USDC / Any-Token rails when no settlement address is configured", async () => {

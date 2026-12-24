@@ -10,9 +10,9 @@
 
 {{ if eq .missing_step "menu" }}
 <p style="margin:0 0 18px 0;">
-    Tu menú todavía está vacío. La forma más rápida: <strong>fotografía tu menú impreso y deja que la IA lo
-    construya</strong>, o agrega tus primeros artículos en un par de minutos. Los restaurantes con un
-    menú publicado reciben su primer pedido 5× más rápido.
+    {{ if .ai_available }}Tu menú todavía está vacío. La forma más rápida: <strong>fotografía tu menú impreso y deja que la IA lo
+    construya</strong>, o agrega tus primeros artículos en un par de minutos.{{ else }}Tu menú todavía está vacío.
+    Agrega tus primeros artículos en un par de minutos.{{ end }}
 </p>
 {{ else if eq .missing_step "tables" }}
 <p style="margin:0 0 18px 0;">

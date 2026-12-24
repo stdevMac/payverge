@@ -51,6 +51,10 @@ type TelegramWebhookMessage struct {
 	Text      string               `json:"text"`
 	Chat      TelegramWebhookChat  `json:"chat"`
 	From      *TelegramWebhookUser `json:"from"`
+	// Service messages Telegram sends when a group becomes a supergroup: the
+	// first arrives in the old chat, the second in the new one.
+	MigrateToChatID   int64 `json:"migrate_to_chat_id"`
+	MigrateFromChatID int64 `json:"migrate_from_chat_id"`
 }
 
 type TelegramWebhookChat struct {
@@ -77,6 +81,23 @@ func (p *TelegramUpdateProcessor) ProcessUpdate(_ context.Context, update Telegr
 		return err
 	}
 	if !isNew {
+		return nil
+	}
+
+	if msg := update.Message; msg != nil && (msg.MigrateToChatID != 0 || msg.MigrateFromChatID != 0) {
+		oldChatID, newChatID := chatID, msg.MigrateToChatID
+		if msg.MigrateFromChatID != 0 {
+			oldChatID, newChatID = msg.MigrateFromChatID, chatID
+		}
+		if oldChatID == 0 || newChatID == 0 {
+			return nil
+		}
+		if err := database.ReplaceTelegramChatIDEverywhere(oldChatID, newChatID); err != nil {
+			if delErr := database.DeleteTelegramUpdateReceipt(update.UpdateID); delErr != nil {
+				log.Printf("telegram: failed to roll back update receipt %d after chat migration error: %v", update.UpdateID, delErr)
+			}
+			return err
+		}
 		return nil
 	}
 

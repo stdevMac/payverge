@@ -87,7 +87,7 @@ func TestLocalizePushUnknownKey(t *testing.T) {
 	}
 }
 
-// TestLocalizePushStaffKeys asserts the five staff notification push keys
+// TestLocalizePushStaffKeys asserts the staff notification push keys
 // localize for en/es/es-AR, with the es-AR voseo delta on shift_assigned.
 func TestLocalizePushStaffKeys(t *testing.T) {
 	cases := []struct {
@@ -102,6 +102,12 @@ func TestLocalizePushStaffKeys(t *testing.T) {
 		{"en", PushKeySchedulePublished, PushArgs{WeekOf: "2026-06-29"}, "2026-06-29"},
 		{"en", PushKeyCoverageOffer, PushArgs{}, "coverage"},
 		{"en", PushKeyCoverageDecided, PushArgs{}, "coverage"},
+		{"en", PushKeyShiftChanged, PushArgs{ShiftDate: "2026-07-03", ShiftHours: "15:00-23:00"}, "2026-07-03, 15:00-23:00"},
+		{"es", PushKeyShiftChanged, PushArgs{ShiftDate: "2026-07-03", ShiftHours: "15:00-23:00"}, "2026-07-03, 15:00-23:00"},
+		{"en", PushKeyShiftRemoved, PushArgs{ShiftDate: "2026-07-03"}, "2026-07-03"},
+		{"es-AR", PushKeyShiftRemoved, PushArgs{ShiftDate: "2026-07-03"}, "Se eliminó tu turno del 2026-07-03"},
+		{"en", PushKeyHoursRejected, PushArgs{ShiftDate: "2026-07-03"}, "2026-07-03"},
+		{"es", PushKeyHoursRejected, PushArgs{ShiftDate: "2026-07-03"}, "no se aprobaron"},
 		{"en", PushKeyAnnouncement, PushArgs{Title: "All-hands Friday"}, "All-hands Friday"},
 	}
 	for _, tc := range cases {

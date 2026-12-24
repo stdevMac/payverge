@@ -7,7 +7,6 @@
 # Provider webhooks: called by the payment, email and chat providers.
 POST /api/v1/webhooks/stripe  # Stripe webhook
 POST /api/v1/webhooks/paypal  # PayPal webhook
-POST /api/v1/webhooks/mercadopago  # Mercado Pago webhook
 POST /api/v1/webhooks/telegram  # Telegram bot webhook
 POST /api/v1/webhooks/email/resend  # Resend delivery-event webhook
 

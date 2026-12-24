@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/llm"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/s3"
 
 	"github.com/google/uuid"
@@ -273,7 +275,7 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 								Type: llm.TypeObject,
 								Properties: map[string]*llm.JSONSchema{
 									"name":        {Type: llm.TypeString},
-									"price":       {Type: llm.TypeString},
+									"price":       {Type: llm.TypeString, Description: extractedPriceFormat},
 									"description": {Type: llm.TypeString},
 									"category":    {Type: llm.TypeString},
 									"allergens": {
@@ -292,7 +294,7 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 											Type: llm.TypeObject,
 											Properties: map[string]*llm.JSONSchema{
 												"name":  {Type: llm.TypeString},
-												"price": {Type: llm.TypeString},
+												"price": {Type: llm.TypeString, Description: extractedPriceFormat},
 											},
 										},
 									},
@@ -329,7 +331,8 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 		return nil, fmt.Errorf("AI extraction failed: %w", err)
 	}
 
-	if resp == nil || resp.Text == "" {
+	cut := resp != nil && strings.EqualFold(strings.TrimSpace(resp.FinishReason), "length")
+	if resp == nil || (resp.Text == "" && !cut) {
 		return nil, fmt.Errorf("no response from AI")
 	}
 	textResponse := cleanJSONResponse(resp.Text)
@@ -338,6 +341,9 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 	var aiData aiMenuData
 	if err := json.Unmarshal([]byte(textResponse), &aiData); err != nil {
 		logAIStructuredFailure(ctx, "extraction", resp, err)
+		if cut {
+			return nil, ErrExtractedMenuTooLarge
+		}
 		return nil, fmt.Errorf("%w: extraction", llm.ErrStructuredOutput)
 	}
 	// 4. Map to Public Struct (snake_case)
@@ -818,11 +824,33 @@ func (s *MenuAIService) continueConversation(ctx context.Context, sessionID uint
 	return &wizardResp, nil
 }
 
+// ErrGeneratedMenuTooLarge means the model ran out of output before the menu was
+// complete. Asking again gives the same result; the owner must ask for less.
+var ErrGeneratedMenuTooLarge = errors.New("generated menu exceeds the output limit")
+
+// ErrExtractedMenuTooLarge is the same for a menu read from photos.
+var ErrExtractedMenuTooLarge = errors.New("extracted menu exceeds the output limit")
+
+// wizardMenuMaxTokens fits about 100 dishes with descriptions and options
+// (100-150 tokens each). The old 4096 cut menus of 30 to 40 dishes.
+const wizardMenuMaxTokens = 16384
+
 // GenerateMenuFromWizard generates a full menu based on wizard session config
 func (s *MenuAIService) GenerateMenuFromWizard(ctx context.Context, sessionID uint) (*GeneratedMenu, error) {
 	session, err := database.GetWizardSessionByID(sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("session not found: %v", err)
+	}
+
+	business, err := database.GetBusinessByID(session.BusinessID)
+	if err != nil {
+		return nil, fmt.Errorf("load wizard business: %w", err)
+	}
+	// Dishes are sold in the default currency; the display currency is only a
+	// conversion shown to guests.
+	currency := strings.ToUpper(strings.TrimSpace(business.DefaultCurrency))
+	if currency == "" {
+		currency = "USD"
 	}
 
 	var config map[string]string
@@ -853,23 +881,28 @@ func (s *MenuAIService) GenerateMenuFromWizard(ctx context.Context, sessionID ui
 		}
 	}
 
-	prompt := buildGenerationPrompt(session.Language, conversationSummary.String(), config)
+	prompt := buildGenerationPrompt(session.Language, currency, conversationSummary.String(), config)
 
 	resp, err := s.provider.Generate(ctx, llm.GenerateRequest{
 		Model:      s.menuModel,
 		Fallbacks:  s.menuFallbacks,
 		Feature:    "wizard",
 		Messages:   []llm.Message{{Role: llm.RoleUser, Text: prompt}},
-		MaxTokens:  4096,
+		MaxTokens:  wizardMenuMaxTokens,
 		JSONMode:   true,
 		BusinessID: session.BusinessID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("menu generation failed: %v", err)
+		return nil, fmt.Errorf("menu generation failed: %w", err)
 	}
 
 	if resp == nil || resp.Text == "" {
 		return nil, fmt.Errorf("no response from AI")
+	}
+
+	if strings.EqualFold(strings.TrimSpace(resp.FinishReason), "length") {
+		logWizardStructuredFailure(ctx, resp, ErrGeneratedMenuTooLarge)
+		return nil, ErrGeneratedMenuTooLarge
 	}
 
 	// Clean up JSON
@@ -880,6 +913,8 @@ func (s *MenuAIService) GenerateMenuFromWizard(ctx context.Context, sessionID ui
 	if err := json.Unmarshal([]byte(textResponse), &menu); err != nil {
 		return nil, fmt.Errorf("failed to parse generated menu: %v", err)
 	}
+
+	menu.Currency = currency
 
 	// Drop any hallucinated allergen/dietary IDs and out-of-range prices before
 	// the menu is persisted or returned.
@@ -1104,6 +1139,10 @@ func (s *MenuAIService) EnhanceItemImage(
 
 // Helper functions
 
+// extractedPriceFormat keeps "$12.000" (twelve thousand pesos) from coming back
+// with a separator that reads as a decimal point.
+const extractedPriceFormat = `Write the price as a plain number: no currency symbol, no thousands separator, "." before decimals. "$12.000" on a menu in pesos is "12000"; "R$ 45,50" is "45.50". Keep the minus sign of an add-on that lowers the price: "-$3" is "-3".`
+
 func buildExtractionPrompt(pageCount int) string {
 	var pageChecklist strings.Builder
 	for i := 0; i < pageCount; i++ {
@@ -1114,8 +1153,9 @@ func buildExtractionPrompt(pageCount int) string {
             2. Preserve the menu's original language: copy dish names and descriptions verbatim in the language printed on the menu. Do NOT translate.
             3. DISH PHOTOS: For every dish that has a clear photograph, you MUST provide 'imageBox' as [page_index, ymin, xmin, ymax, xmax].
             4. Note: page_index refers to which of the %d images the photo is on (0 to %d).
-            5. Be extremely precise with bounding boxes. Do not include labels or text in the crop.`,
-		pageCount, pageChecklist.String(), pageCount, pageCount-1)
+            5. Be extremely precise with bounding boxes. Do not include labels or text in the crop.
+            6. PRICES: %s`,
+		pageCount, pageChecklist.String(), pageCount, pageCount-1, extractedPriceFormat)
 }
 
 func getOrDefault(m map[string]string, key, defaultVal string) string {
@@ -1128,8 +1168,8 @@ func getOrDefault(m map[string]string, key, defaultVal string) string {
 // buildGenerationPrompt builds the menu-generation prompt with an explicit
 // output-language requirement anchored to the session's NativeName. The
 // requirement is stated once in a prominent block and repeated on the final
-// line (anti-drift).
-func buildGenerationPrompt(language, conversationSummary string, config map[string]string) string {
+// line (anti-drift). currency is the ISO code the venue sells in.
+func buildGenerationPrompt(language, currency, conversationSummary string, config map[string]string) string {
 	native := resolvePromptLocale(language).NativeName
 	return fmt.Sprintf(`Generate a restaurant menu based on this conversation with the user:
 
@@ -1154,12 +1194,17 @@ CRITICAL INSTRUCTIONS:
 4. Generate AUTHENTIC dishes for the specified cuisine.
 5. Match the price range specified.
 
+PRICES:
+- Every "price" and "price_change" is an amount in %s (ISO 4217 code), with at most %d decimal places.
+- Use amounts a real restaurant charges in %s for that price range. Do not write US dollar amounts for another currency.
+- If the owner named prices in the conversation, use them.
+
 Use ONLY these exact allergen IDs: celery, crustaceans, dairy, eggs, fish, gluten, lupin, mollusc, mustard, peanut, sesame, so2, soya, treenuts
 Use ONLY these exact dietary_tags IDs: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium
 
 Return JSON in this format:
 {
-  "currency": "$",
+  "currency": "%s",
   "categories": [
     {
       "id": "unique-id",
@@ -1170,11 +1215,11 @@ Return JSON in this format:
           "id": "unique-id",
           "name": "Dish Name",
           "description": "Appetizing description",
-          "price": 12.99,
+          "price": <number>,
           "allergens": ["gluten", "dairy"],
           "dietary_tags": ["vegetarian"],
           "options": [
-            {"id": "opt-1", "name": "Add protein", "price_change": 4.00}
+            {"id": "opt-1", "name": "Add protein", "price_change": <number>}
           ]
         }
       ]
@@ -1191,6 +1236,8 @@ Write every item name and description in %s.`,
 		getOrDefault(config, "categories", "User's choice"),
 		getOrDefault(config, "items_per_category", "As specified by user"),
 		getOrDefault(config, "signature_dishes", "None specified"),
+		currency, money.DecimalDigits(currency), currency,
+		currency,
 		native,
 	)
 }

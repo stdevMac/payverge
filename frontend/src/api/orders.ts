@@ -122,7 +122,9 @@ export type OrderabilityState =
   | "inventory_out"
   | "inventory_warning"
   | "business_closed"
-  | "ordering_disabled";
+  | "ordering_disabled"
+  /** Only on refused orders: the dish is on sale, but not this many. */
+  | "insufficient_stock";
 
 export interface Orderability {
   state: OrderabilityState;
@@ -307,7 +309,8 @@ const deserializeOrderQuote = (value: unknown): OrderQuote => {
     } else if (
       unitPriceCents < 0 ||
       lineSubtotalCents < 0 ||
-      lineSubtotalCents !== expectedSubtotalCents
+      // The unit price of a dish leaves out its options; the subtotal has them.
+      (lineType !== "menu_item" && lineSubtotalCents !== expectedSubtotalCents)
     ) {
       throw quoteContractError(
         `lines[${index}].subtotal does not match unit price and quantity`,

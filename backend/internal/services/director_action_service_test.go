@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services/director_actions"
+	"github.com/stdevmac/payverge/backend/internal/services/director_tools"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -970,4 +971,37 @@ func resetMenuAndProposal(b *testing.B, db *database.DB, bizID uint) {
 	}).Error; err != nil {
 		b.Fatalf("resetMenuAndProposal: create proposal: %v", err)
 	}
+}
+
+// The applied price must be the whole amount the owner saw in the preview, for
+// both ways a price proposal is made.
+func TestPriceProposals_WholeUnitCurrencyAppliesPreviewedPrice(t *testing.T) {
+	db := newActionTestDB(t)
+	biz := seedActionTestBiz(t, db, "WholeUnits")
+	// Menu prices are in the default currency, not the one guests see converted.
+	require.NoError(t, db.GetGorm().Model(&database.Business{}).Where("id = ?", biz.ID).
+		Updates(map[string]any{"default_currency": "JPY", "display_currency": "USD"}).Error)
+	seedActionTestMenu(t, db, biz.ID) // burger "i1" @ 10
+	svc := NewDirectorActionService(db)
+	price := func() float64 {
+		_, cats, err := database.GetMenuByBusinessID(biz.ID)
+		require.NoError(t, err)
+		return cats[0].Items[0].Price
+	}
+
+	tool, err := (&director_tools.ProposePriceChangeTool{}).Run(context.Background(),
+		map[string]any{"item_name": "Burger", "value": float64(15)},
+		director_tools.ToolEnv{BusinessID: biz.ID, ThreadID: 1, DB: db})
+	require.NoError(t, err)
+	assert.Equal(t, 12.0, tool.Data["preview"].(director_actions.ActionPreview).Examples[0].After)
+	_, err = svc.Apply(context.Background(), ApplyDirectorActionInput{BusinessID: biz.ID, PublicID: tool.Data["proposal_id"].(string)})
+	require.NoError(t, err)
+	assert.Equal(t, 12.0, price())
+
+	res, err := svc.ProposePriceChange(context.Background(), ProposePriceChangeInput{BusinessID: biz.ID, MenuItemID: "i1", NewPrice: 13.64})
+	require.NoError(t, err)
+	assert.Equal(t, 14.0, res.Preview.Examples[0].After)
+	_, err = svc.Apply(context.Background(), ApplyDirectorActionInput{BusinessID: biz.ID, PublicID: res.PublicID})
+	require.NoError(t, err)
+	assert.Equal(t, 14.0, price())
 }

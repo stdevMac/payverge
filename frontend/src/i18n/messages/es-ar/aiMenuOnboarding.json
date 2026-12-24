@@ -7,7 +7,8 @@
     "errors": {
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; reintentá esta respuesta.",
       "generationCancelled": "Generación cancelada. Tocá Generar Menú para intentar de nuevo.",
-      "generateRetry": "Falló la generación. Tocá Generar Menú para intentar de nuevo."
+      "generateRetry": "Falló la generación. Tocá Generar Menú para intentar de nuevo.",
+      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pedí menos platos y tocá Generar Menú otra vez."
     }
   },
   "pdfDigitizer": {
@@ -20,14 +21,15 @@
       "extractingSubtitle": "El tiempo de procesamiento varía según el archivo; revisá el menú extraído antes de publicarlo"
     },
     "error": {
-      "invalidFile": "Por favor, subí un archivo PDF o imagen",
+      "invalidFile": "Subí un archivo PDF, PNG, JPG o WebP",
       "fileTooLarge": "Ese archivo es demasiado grande. Subí un menú de menos de {max} MB.",
       "tooManyPages": "Ese PDF tiene demasiadas páginas. Subí un menú con {max} páginas o menos.",
       "startExtractionFailed": "No se pudo iniciar la extracción del menú. Intentá de nuevo.",
       "fileUnreadable": "No pudimos leer este archivo. Volvé a seleccionarlo desde tu computadora.",
       "loadInputsFailed": "No pudimos leer las páginas subidas. Volvé a seleccionar el archivo.",
       "providerFailed": "El servicio de IA no pudo procesar este menú. Intentá de nuevo en unos minutos o pedile a tu administrador que revise la configuración de IA.",
-      "emptyResult": "No se encontraron platos en este archivo. Probá con una foto más nítida o un PDF con texto legible."
+      "emptyResult": "No se encontraron platos en este archivo. Probá con una foto más nítida o un PDF con texto legible.",
+      "menuTooLarge": "Este menú es demasiado largo para leerlo de una vez. Importalo por partes, con menos páginas cada vez."
     },
     "success": {
       "subtitle": "Revisá y editá el menú extraído a continuación"
@@ -58,6 +60,9 @@
       "confirm": "Confirmar e importar",
       "confirming": "Importando...",
       "back": "Volver a editar"
+    },
+    "errors": {
+      "invalidPrice": "Revisá el precio de {name}. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     }
   }
 }

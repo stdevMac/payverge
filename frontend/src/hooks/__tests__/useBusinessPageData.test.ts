@@ -1,10 +1,17 @@
 /** @jest-environment jsdom */
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import React from "react";
 
+import { useHashTabs } from "@/hooks/useHashTabs";
+import { createAppQueryClient } from "@/lib/createAppQueryClient";
 import { useBusinessPageData, normalizeExternalPartnerLinks } from "@/hooks/useBusinessPageData";
 import { guestDeliveryApi } from "@/api/delivery";
+import { guestReservationAPI } from "@/api/reservations";
 import { getBusinessGoogleDetails } from "@/api/googleReviews";
 import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { asDollars } from "@/types/money";
@@ -123,6 +130,181 @@ describe("useBusinessPageData — feature tab readiness", () => {
     await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
     expect(result.current.deliverySettingsLoading).toBe(false);
     expect(result.current.reservationSettingsLoading).toBe(false);
+  });
+});
+
+describe("useBusinessPageData — settings request failures", () => {
+  const mockReservations = guestReservationAPI.getSettings as jest.Mock;
+  const render = () =>
+    renderHook(() => useBusinessPageData(1, "biz", "en", false, ""), {
+      wrapper,
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("reports a failure instead of a disabled feature, and recovers on retry", async () => {
+    mockGet.mockRejectedValueOnce(new Error("Network Error"));
+    mockReservations.mockRejectedValueOnce(
+      Object.assign(new Error("busy"), { status: 429 }),
+    );
+    const { result } = render();
+    await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(true);
+    expect(result.current.reservationSettingsFailed).toBe(true);
+
+    mockGet.mockResolvedValueOnce({
+      ...baseSettings,
+      delivery_enabled: true,
+      in_house_delivery_enabled: true,
+    });
+    mockReservations.mockResolvedValueOnce({
+      enabled: true,
+      external_partner_links: [],
+    });
+    act(() => {
+      result.current.retryDeliverySettings();
+      result.current.retryReservationSettings();
+    });
+    await waitFor(() => expect(result.current.deliveryEnabled).toBe(true));
+    await waitFor(() => expect(result.current.reservationsEnabled).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+  });
+
+  it("treats a missing venue feature (404) as disabled, not as a failure", async () => {
+    const missing = Object.assign(new Error("not found"), { status: 404 });
+    mockGet.mockRejectedValueOnce(missing);
+    mockReservations.mockRejectedValueOnce(missing);
+    const { result } = render();
+    await waitFor(() => expect(result.current.featureTabsReady).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+    expect(result.current.deliveryEnabled).toBe(false);
+    expect(result.current.reservationsEnabled).toBe(false);
+  });
+});
+
+describe("useBusinessPageData — settings requests while offline", () => {
+  const mockReservations = guestReservationAPI.getSettings as jest.Mock;
+
+  // The app's own query client, and the tabs as the venue page builds them.
+  const renderReservationsLink = () => {
+    window.history.replaceState(null, "", "#reservations");
+    const client = createAppQueryClient();
+    return renderHook(
+      () => {
+        const data = useBusinessPageData(1, "biz", "en", false, "");
+        const validTabs = ["about", "menu"];
+        if (
+          data.deliveryEnabled ||
+          data.deliverySettingsLoading ||
+          data.deliverySettingsFailed
+        )
+          validTabs.push("delivery");
+        if (
+          data.reservationsEnabled ||
+          data.reservationSettingsLoading ||
+          data.reservationSettingsFailed
+        )
+          validTabs.push("reservations");
+        const { activeTab } = useHashTabs({
+          validTabs,
+          tabsReady: data.featureTabsReady,
+        });
+        return { ...data, validTabs, activeTab };
+      },
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) =>
+          React.createElement(QueryClientProvider, { client }, children),
+      },
+    );
+  };
+  type Result = ReturnType<typeof renderReservationsLink>["result"];
+
+  const expectRetryPanels = (result: Result) => {
+    expect(result.current.deliverySettingsFailed).toBe(true);
+    expect(result.current.reservationSettingsFailed).toBe(true);
+    expect(result.current.validTabs).toEqual([
+      "about",
+      "menu",
+      "delivery",
+      "reservations",
+    ]);
+    expect(result.current.activeTab).toBe("reservations");
+    expect(window.location.hash).toBe("#reservations");
+  };
+  const succeed = () => {
+    mockGet.mockResolvedValue({
+      ...baseSettings,
+      delivery_enabled: true,
+      in_house_delivery_enabled: true,
+    });
+    mockReservations.mockResolvedValue({
+      enabled: true,
+      external_partner_links: [],
+    });
+  };
+  const expectRecovered = async (result: Result) => {
+    await waitFor(() => expect(result.current.deliveryEnabled).toBe(true));
+    await waitFor(() => expect(result.current.reservationsEnabled).toBe(true));
+    expect(result.current.deliverySettingsFailed).toBe(false);
+    expect(result.current.reservationSettingsFailed).toBe(false);
+    expect(result.current.activeTab).toBe("reservations");
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGet.mockRejectedValue(new Error("Network Error"));
+    mockReservations.mockRejectedValue(new Error("Network Error"));
+  });
+
+  afterEach(() => {
+    act(() => onlineManager.setOnline(true));
+    mockGet.mockReset();
+    mockReservations
+      .mockReset()
+      .mockResolvedValue({ enabled: false, external_partner_links: [] });
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps the tab when the signal drops during the first load, and recovers by itself", async () => {
+    const { result } = renderReservationsLink();
+    act(() => onlineManager.setOnline(false));
+    // The first attempt fails; the automatic retry waits for a connection.
+    await waitFor(
+      () => expect(result.current.featureTabsReady).toBe(true),
+      { timeout: 4000 },
+    );
+    expect(mockReservations).toHaveBeenCalledTimes(1);
+    expectRetryPanels(result);
+
+    succeed();
+    act(() => onlineManager.setOnline(true));
+    await expectRecovered(result);
+  });
+
+  it("keeps the Try again panel when it is tapped offline", async () => {
+    const { result } = renderReservationsLink();
+    await waitFor(
+      () => expect(result.current.featureTabsReady).toBe(true),
+      { timeout: 4000 },
+    );
+    expectRetryPanels(result);
+
+    act(() => onlineManager.setOnline(false));
+    await act(async () => {
+      result.current.retryDeliverySettings();
+      result.current.retryReservationSettings();
+      // React Query tells its observers in a later timer.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expectRetryPanels(result);
+
+    succeed();
+    act(() => onlineManager.setOnline(true));
+    await expectRecovered(result);
   });
 });
 
@@ -450,6 +632,31 @@ describe("normalizeExternalPartnerLinks — unit tests (Task 7)", () => {
       { name: "Resy", url: "https://resy.com", provider_key: "resy" },
     ]);
     expect(result).toEqual([]);
+  });
+
+  it("keeps a custom link to a whole site or to a path ending in -demo", () => {
+    const result = normalizeExternalPartnerLinks([
+      { name: "Order", url: "https://order.marios.com", icon_url: "/media/a.png" },
+      { name: "Book", url: "https://book.test/marios-demo", icon_url: "/media/b.png" },
+    ]);
+    expect(result.map((link) => link.name)).toEqual(["Order", "Book"]);
+  });
+
+  it("keeps a branded link to a venue's own subdomain of the provider", () => {
+    expect(
+      normalizeExternalPartnerLinks([
+        { name: "Deliveroo", url: "https://marios.deliveroo.co.uk/", provider_key: "deliveroo" },
+        { name: "Deliveroo", url: "https://www.deliveroo.co.uk/", provider_key: "deliveroo" },
+      ]).map((link) => link.url),
+    ).toEqual(["https://marios.deliveroo.co.uk/"]);
+  });
+
+  it("never keeps a custom link that is not http or https", () => {
+    expect(
+      normalizeExternalPartnerLinks([
+        { name: "X", url: "javascript:alert(1)", icon_url: "/media/a.png" },
+      ]),
+    ).toEqual([]);
   });
 
   it("drops links with no provider_key and no icon_url", () => {

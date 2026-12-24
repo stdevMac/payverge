@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Non siamo riusciti ad avviare il checkout. Riprova.",
   "STRIPE_NOT_CONFIGURED": "I pagamenti sono temporaneamente non disponibili. Riprova tra qualche minuto.",
   "CONFLICT": "Questa modifica è in conflitto con lo stato attuale. Aggiorna e riprova.",
+  "NETWORK_ERROR": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
   "SERVER_ERROR": "Qualcosa è andato storto da parte nostra. Riprova.",
   "GENERIC_ERROR": "Qualcosa è andato storto. Riprova.",
   "INVITE_EXPIRED": "Questo invito è scaduto. Richiedi un nuovo invito.",
@@ -74,9 +75,14 @@
   "visit_not_recorded": "Questa visita non è ancora stata registrata. Ricontrolla tra un momento.",
   "request_id_required": "In questa richiesta manca un identificatore obbligatorio. Riprova.",
   "loyalty_discount_already_applied": "Su questo conto c'è già uno sconto fedeltà. Annullalo prima di riscattare di nuovo.",
+  "loyalty_bill_being_paid": "Questo conto è in fase di pagamento, quindi non puoi ancora usare i punti. Riprova tra qualche minuto.",
   "loyalty_undo_not_owner": "Solo l'ospite che ha applicato questo sconto fedeltà può annullarlo.",
   "loyalty_not_enabled": "I premi fedeltà non sono disponibili in questa attività.",
   "loyalty_rate_not_configured": "Il riscatto fedeltà non è ancora configurato in questa attività.",
   "loyalty_points_too_small": "Non sono punti sufficienti per applicare uno sconto.",
-  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto."
+  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto.",
+  "cash_session_required": "Apri la cassa prima di incassare contanti, poi riprova.",
+  "payment_request_expired": "Questa richiesta di pagamento è scaduta e non può essere confermata.",
+  "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo."
 }

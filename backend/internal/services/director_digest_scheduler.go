@@ -1,10 +1,12 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"html"
 	htmltemplate "html/template"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,8 +105,8 @@ func (s *DirectorDigestScheduler) loop() {
 	}
 }
 
-// loadActiveBusinesses returns a projected slice of active
-// businesses containing only the columns that the digest path consumes.
+// loadActiveBusinesses returns a projected slice of active (not suspended, not
+// closed) businesses containing only the columns that the digest path consumes.
 // Sensitive columns (onboarding_state, etc.) are never hydrated.
 //
 // Audited column set:
@@ -115,14 +117,15 @@ func (s *DirectorDigestScheduler) loop() {
 //   - email                         — recipient + DetermineBusinessOwnerLanguage
 //   - timezone                      — maybeDispatch local-hour gate
 //   - default_language              — DetermineBusinessOwnerLanguage fallback
-//   - user_id                       — DetermineBusinessOwnerLanguage → GetUserByID
-//   - owner_address                 — DetermineBusinessOwnerLanguage → GetUserByAddress
+//   - user_id                       — DetermineBusinessOwnerLanguage → GetUserByID, digestTurnedOff
+//   - owner_address                 — DetermineBusinessOwnerLanguage → GetUserByAddress, digestTurnedOff
 //   - director_digest_last_sent_at  — DB-backed dedup claim
+//   - display_currency, default_currency — resolveReportCurrency
 func (s *DirectorDigestScheduler) loadActiveBusinesses() ([]database.Business, error) {
 	var businesses []database.Business
 	q := s.db.
-		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at")
-	err := q.Where("is_active = ?", true).Find(&businesses).Error
+		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at", "display_currency", "default_currency")
+	err := q.Where("is_active = ? AND closed_at IS NULL", true).Find(&businesses).Error
 	return businesses, err
 }
 
@@ -164,12 +167,61 @@ func (s *DirectorDigestScheduler) maybeDispatch(business *database.Business, now
 		return
 	}
 
+	if s.digestTurnedOff(business) {
+		return
+	}
+
 	// Claim today's digest atomically before sending. The DB-backed claim
 	// survives restarts and multi-replica deployments.
 	if !s.claimDigest(business.ID, now) {
 		return
 	}
 	s.sendDigestEmail(business, localNow)
+}
+
+// digestTurnedOff reports whether the owner switched off "Reports & analytics"
+// on the account page the email links to. The unsubscribe page clears the same
+// switch. When no owner account is found, only an unsubscribe of the venue's
+// address itself stops the digest. When a lookup fails, the digest is sent.
+//
+// email_enabled is deliberately not consulted: accounts were created with it off
+// and no page can turn it on. Those accounts have every preference off, which is
+// "never chosen", not "turned off" (see NotificationPreferences.NeverChosen).
+func (s *DirectorDigestScheduler) digestTurnedOff(business *database.Business) bool {
+	find := func(where string, arg any) []database.User {
+		var owners []database.User
+		if err := s.db.Select("email_enabled", "news_enabled", "updates_enabled", "transactional_enabled",
+			"security_enabled", "reports_enabled", "statistics_enabled").
+			Where(where, arg).Find(&owners).Error; err != nil {
+			log.Printf("[DirectorDigestScheduler] email preference lookup failed for business %d: %v", business.ID, err)
+		}
+		return owners
+	}
+
+	var owners []database.User
+	if business.UserID != nil && *business.UserID != 0 {
+		owners = find("id = ?", *business.UserID)
+	}
+	if address := strings.ToLower(strings.TrimSpace(business.OwnerAddress)); len(owners) == 0 && address != "" {
+		owners = find("address = ?", address)
+	}
+	if email := strings.TrimSpace(business.Email); len(owners) == 0 && email != "" {
+		owners = find("LOWER(email) = LOWER(?)", email)
+	}
+	if len(owners) == 0 {
+		optedOut, err := emails.MarketingOptOuts(context.Background(), s.db, []string{business.Email})
+		if err != nil {
+			log.Printf("[DirectorDigestScheduler] opt-out lookup failed for business %d: %v", business.ID, err)
+		}
+		return len(optedOut) > 0
+	}
+	for i := range owners {
+		prefs := owners[i].NotificationPreferences
+		if !prefs.ReportsEnabled && !prefs.NeverChosen() {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *DirectorDigestScheduler) sendDigestEmail(business *database.Business, localNow time.Time) {
@@ -195,7 +247,7 @@ func (s *DirectorDigestScheduler) sendDigestEmail(business *database.Business, l
 	digestDate := formatLocalizedDate(localNow, language)
 	directorConsoleURL := buildDirectorConsoleURL(business)
 
-	insightsSummary := s.buildInsightsSummaryHTML(business.ID, language)
+	insightsSummary := s.buildInsightsSummaryHTML(business.ID, language, resolveReportCurrency(business))
 
 	if err := s.emailServer.SendDirectorDigestEmail(
 		[]string{business.Email},
@@ -234,12 +286,17 @@ func (s *DirectorDigestScheduler) claimDigest(businessID uint, now time.Time) bo
 	return res.RowsAffected == 1
 }
 
-func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, language string) htmltemplate.HTML {
+func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, language, currency string) htmltemplate.HTML {
 	if s.insightsFunc == nil {
 		return htmltemplate.HTML("")
 	}
-	insights := s.insightsFunc(businessID)
-	if len(insights) == 0 {
+	items := ""
+	for _, ins := range s.insightsFunc(businessID) {
+		if text := formatInsightText(ins, language, currency); text != "" {
+			items += `<li style="margin:0 0 8px 0;">` + text + `</li>`
+		}
+	}
+	if items == "" {
 		allGood := "&#10003; Everything looks good today — no issues found."
 		if isSpanishLanguage(language) {
 			allGood = "&#10003; Todo se ve bien hoy — no se encontraron problemas."
@@ -248,38 +305,38 @@ func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, lang
 		return htmltemplate.HTML(fmt.Sprintf(`<p style="margin:0 0 18px 0;color:#059669;font-weight:600;">%s</p>`, allGood))
 	}
 
-	buf := `<ul style="margin:0 0 18px 0;padding-left:20px;">`
-	for _, ins := range insights {
-		buf += `<li style="margin:0 0 8px 0;">` + formatInsightText(ins, language) + `</li>`
-	}
-	buf += `</ul>`
+	buf := `<ul style="margin:0 0 18px 0;padding-left:20px;">` + items + `</ul>`
 	// buf is constructed from trusted static markup + HTML-escaped user data
 	// (item names are escaped in formatInsightText). Marking as HTML.HTML
 	// prevents html/template from double-escaping the static tags.
 	return htmltemplate.HTML(buf)
 }
 
-func formatInsightText(ins DigestInsight, language string) string {
+// formatInsightText returns "" for a type it has no wording for; the caller
+// leaves it out instead of printing an internal name.
+func formatInsightText(ins DigestInsight, language, currency string) string {
 	// waste_high carries amount (dollars) + ingredient rather than count/item_names,
 	// so it gets its own localized line instead of the count-based formatters.
 	if ins.Type == "waste_high" {
 		amount, _ := ins.Params["amount"].(float64)
+		money := html.EscapeString(formatReportMoney(amount, currency))
 		ingredient, _ := ins.Params["ingredient"].(string)
 		ingredient = html.EscapeString(ingredient)
 		if isSpanishLanguage(language) {
-			return fmt.Sprintf("<strong>$%.0f de pérdida de inventario</strong> esta semana — %s es tu mayor pérdida; revisa merma, porciones y conteos.", amount, ingredient)
+			return fmt.Sprintf("<strong>%s de pérdida de inventario</strong> esta semana — %s es tu mayor pérdida; revisa merma, porciones y conteos.", money, ingredient)
 		}
-		return fmt.Sprintf("<strong>$%.0f of inventory loss</strong> this week — %s is your biggest loss; review spoilage, portioning, and counts.", amount, ingredient)
+		return fmt.Sprintf("<strong>%s of inventory loss</strong> this week — %s is your biggest loss; review spoilage, portioning, and counts.", money, ingredient)
 	}
 
 	// labor_high carries pct (fraction) + amount (dollars), no count/item_names.
 	if ins.Type == "labor_high" {
 		pct, _ := ins.Params["pct"].(float64)
 		amount, _ := ins.Params["amount"].(float64)
+		money := html.EscapeString(formatReportMoney(amount, currency))
 		if isSpanishLanguage(language) {
-			return fmt.Sprintf("<strong>El costo laboral es el %.0f%% de las ventas</strong> esta semana ($%.0f) — por encima del objetivo; revisa turnos y horas.", pct*100, amount)
+			return fmt.Sprintf("<strong>El costo laboral es el %.0f%% de las ventas</strong> esta semana (%s) — por encima del objetivo; revisa turnos y horas.", pct*100, money)
 		}
-		return fmt.Sprintf("<strong>Labor is %.0f%% of sales</strong> this week ($%.0f) — above target; review shifts and hours.", pct*100, amount)
+		return fmt.Sprintf("<strong>Labor is %.0f%% of sales</strong> this week (%s) — above target; review shifts and hours.", pct*100, money)
 	}
 
 	count, _ := ins.Params["count"].(int)
@@ -405,8 +462,13 @@ func formatInsightTextEN(insType string, count int, nameStr string, stock invent
 		return fmt.Sprintf("<strong>%d AI conversations</strong> are paused and waiting for staff follow-up.", count)
 	case "food_cost_high":
 		return fmt.Sprintf("<strong>%d menu items over 40%% food cost</strong>%s — review pricing or portioning.", count, nameStr)
+	case "marketing_posts":
+		if count == 1 {
+			return "<strong>1 marketing post</strong> marked as published in the last 7 days."
+		}
+		return fmt.Sprintf("<strong>%d marketing posts</strong> marked as published in the last 7 days.", count)
 	default:
-		return fmt.Sprintf("Action needed: %s (%d items)", html.EscapeString(insType), count)
+		return ""
 	}
 }
 
@@ -444,8 +506,13 @@ func formatInsightTextES(insType string, count int, nameStr string, stock invent
 		return fmt.Sprintf("<strong>%d conversaciones IA</strong> están pausadas esperando seguimiento del staff.", count)
 	case "food_cost_high":
 		return fmt.Sprintf("<strong>%d platos con costo de insumos sobre 40%%</strong>%s — revisa precios o porciones.", count, nameStr)
+	case "marketing_posts":
+		if count == 1 {
+			return "<strong>1 publicación de marketing</strong> marcada como publicada en los últimos 7 días."
+		}
+		return fmt.Sprintf("<strong>%d publicaciones de marketing</strong> marcadas como publicadas en los últimos 7 días.", count)
 	default:
-		return fmt.Sprintf("Acción necesaria: %s (%d elementos)", html.EscapeString(insType), count)
+		return ""
 	}
 }
 

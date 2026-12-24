@@ -107,7 +107,12 @@ groups:
   - name: payverge-email
     rules:
       - alert: PayvergeEmailDeadLetters
-        expr: sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
+        # A template and reason are exported only from their first failure on,
+        # and increase() ignores the first value of a new series. The first
+        # line counts series that did not exist an hour ago.
+        expr: >-
+          sum by (template, reason) (payverge_email_outbox_failed_total unless payverge_email_outbox_failed_total offset 1h) > 0
+          or sum by (template, reason) (increase(payverge_email_outbox_failed_total[1h])) > 0
         labels:
           severity: warning
         annotations:

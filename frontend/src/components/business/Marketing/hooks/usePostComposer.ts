@@ -85,6 +85,7 @@ import {
   loadGeneratedImageDraft,
   persistGeneratedImageDraft,
   preflightBrowserImage,
+  removeGeneratedImageDraft,
 } from "../generatedImageAcceptance";
 
 export type Tone = "warm" | "playful" | "elegant" | "punchy";
@@ -430,7 +431,7 @@ export function usePostComposer({
   t,
 }: UsePostComposerArgs): PostComposerState {
   const currency =
-    business.display_currency || business.default_currency || "USD";
+    business.default_currency || business.display_currency || "USD";
   const intlLocale = intlLocaleFor(business.default_language || "en");
   const visualMood = creativeProfile?.visual_mood || "";
   const ctaStyle = creativeProfile?.cta_style || "";
@@ -596,6 +597,12 @@ export function usePostComposer({
   const [baselineCreative, setBaselineCreative] = useState<
     Readonly<PostCreative>
   >(() => freezeCreative(cloneCreative(initialCreative)));
+  const draftBusinessId = String(business.id);
+  const draftId = suggestion?.id ?? `manual:${business.id}`;
+  /** The generated photo kept from an earlier session; Discard returns to it. */
+  const [openingDraft] = useState(() =>
+    loadGeneratedImageDraft(draftBusinessId, draftId),
+  );
   const workingCreativeRef = useRef(workingCreative);
   const baselineCreativeRef = useRef(baselineCreative);
   const creativeRevisionRef = useRef(0);
@@ -773,21 +780,38 @@ export function usePostComposer({
         // House voice: tone/language from editor (seeded from creative_profile);
         // CTA/hashtags/banned phrases load server-side from settings; destination
         // max_chars + hashtag force-off + must_include come from this request.
-        const text = await generateMarketingCaption(business.id, {
-          item_name: itemName,
-          play: marketingPlay,
-          tone: requestTone,
-          language: requestLanguage,
-          angle: suggestion?.copy_angle ?? "",
-          why_data: suggestion?.why_data ?? "",
-          max_chars: captionOpts.max_chars,
-          hashtag_behavior: captionOpts.hashtag_behavior,
-          ...(mustInclude.length > 0 ? { must_include: mustInclude } : {}),
-        });
+        let noCaptionCode = "";
+        const text = await generateMarketingCaption(
+          business.id,
+          {
+            item_name: itemName,
+            play: marketingPlay,
+            tone: requestTone,
+            language: requestLanguage,
+            angle: suggestion?.copy_angle ?? "",
+            why_data: suggestion?.why_data ?? "",
+            max_chars: captionOpts.max_chars,
+            hashtag_behavior: captionOpts.hashtag_behavior,
+            ...(mustInclude.length > 0 ? { must_include: mustInclude } : {}),
+          },
+          undefined,
+          (code) => {
+            noCaptionCode = code;
+          },
+        );
         if (
           captionRequestRef.current !== requestID ||
           creativeRevisionRef.current !== requestRevision
         ) {
+          return;
+        }
+        if (!text?.trim()) {
+          // No AI on this server, or it wrote nothing usable: keep the text.
+          setError(
+            noCaptionCode === "ai_unavailable"
+              ? "caption_ai_unavailable"
+              : "caption_failed",
+          );
           return;
         }
         const nextWorking = updateWorkingCreative(
@@ -888,7 +912,7 @@ export function usePostComposer({
       const accepted = await acceptGeneratedMarketingImage({
         providerUrl: url,
         businessId: String(business.id),
-        suggestionId: suggestion?.id ?? `manual:${business.id}`,
+        suggestionId: draftId,
         preflight: (candidate) =>
           preflightBrowserImage(candidate, (nextUrl) =>
             loadOptionalImage(nextUrl, "photo"),
@@ -938,6 +962,7 @@ export function usePostComposer({
     suggestion,
     creativeProfile?.visual_mood,
     business.name,
+    draftId,
     updateWorkingCreative,
   ]);
 
@@ -1326,13 +1351,23 @@ export function usePostComposer({
 
   const setPhoto = useCallback(
     (url: string, source: CreativeImageSource) => {
+      if (editorLockedRef.current) return;
+      // Another photo must not stay covered by the generated one, but "use this
+      // photo" can choose the generated one itself.
+      if (openingDraft && url === openingDraft.url) {
+        persistGeneratedImageDraft(openingDraft);
+      } else if (
+        url !== loadGeneratedImageDraft(draftBusinessId, draftId)?.url
+      ) {
+        removeGeneratedImageDraft(draftBusinessId, draftId);
+      }
       updateWorkingCreative((current) => ({
         ...current,
         photoUrl: url,
         imageSource: url ? source : "none",
       }));
     },
-    [updateWorkingCreative],
+    [updateWorkingCreative, openingDraft, draftBusinessId, draftId],
   );
   const setPhotoUrl = useCallback(
     (url: string) => setPhoto(url, url ? "upload" : "none"),
@@ -1353,6 +1388,8 @@ export function usePostComposer({
     creativeRevisionRef.current += 1;
     captionRequestRef.current += 1;
     imageRequestRef.current += 1;
+    if (openingDraft) persistGeneratedImageDraft(openingDraft);
+    else removeGeneratedImageDraft(draftBusinessId, draftId);
     const reset = cloneCreative(baselineCreativeRef.current);
     workingCreativeRef.current = reset;
     setWorkingCreative(reset);
@@ -1367,7 +1404,7 @@ export function usePostComposer({
     setDestinationIdState(baselineDestinationIdRef.current);
     setMotionOverride(baselineMotionOverrideRef.current);
     setMediaKind(baselineMediaKindRef.current);
-  }, []);
+  }, [openingDraft, draftBusinessId, draftId]);
 
   const logoUrl = useMemo(() => brandLogoUrl(business), [business]);
   /**

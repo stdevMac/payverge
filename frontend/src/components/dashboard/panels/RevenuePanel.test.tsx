@@ -20,8 +20,9 @@ jest.mock("@/api/analytics", () => ({
 jest.mock("@/api/business", () => ({ getBusiness: jest.fn().mockResolvedValue({ default_currency: "USD" }) }));
 // 15 buckets so the "last 7 vs prior 7" period-over-period delta has both
 // windows populated (prev7 = 700, last7 = 770 → +10%).
+const mockTrendRange = jest.fn();
 jest.mock("@/hooks/useAnalyticsTimeseries", () => ({
-  useAnalyticsTimeseries: () => ({
+  useAnalyticsTimeseries: (_id: string, range: unknown) => (mockTrendRange(range), {
     series: {
       buckets: Array.from({ length: 15 }, (_, i) => ({
         date: `2026-05-${String(i + 1).padStart(2, "0")}`,
@@ -83,6 +84,44 @@ describe("RevenuePanel", () => {
     render(<RevenuePanel businessId="42" />);
     await waitFor(() => expect(screen.getByTestId("line")).toBeInTheDocument());
     expect(screen.queryByTestId("metric-delta")).not.toBeInTheDocument();
+  });
+
+  // Card payments have no payer identity, so the backend knows 0 customers.
+  it("hides unique customers when nobody could be identified", async () => {
+    const sales = {
+      total_revenue: 300, total_tips: 30, transaction_count: 14, bill_count: 12,
+      unique_customers: 0, average_ticket: 25, payment_methods: {}, hourly_breakdown: {},
+    };
+    (analyticsApi.getSalesAnalytics as jest.Mock).mockResolvedValue(sales);
+    const { unmount } = render(<RevenuePanel businessId="42" />);
+    expect(await screen.findByText("Transactions")).toBeInTheDocument();
+    expect(screen.queryByText("Identified Customers")).not.toBeInTheDocument();
+    unmount();
+
+    (analyticsApi.getSalesAnalytics as jest.Mock).mockResolvedValue({ ...sales, unique_customers: 3 });
+    render(<RevenuePanel businessId="42" />);
+    expect(await screen.findByText("Identified Customers")).toBeInTheDocument();
+  });
+
+  it("asks for a trend of finished service days in the venue's timezone", async () => {
+    // 01:30 in Buenos Aires: the evening of July 31 is still open.
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-01T04:30:00Z"));
+    try {
+      (analyticsApi.getSalesAnalytics as jest.Mock).mockResolvedValue({
+        total_revenue: 300, transaction_count: 14, unique_customers: 9, average_ticket: 25,
+        payment_methods: {}, hourly_breakdown: {},
+      });
+      render(
+        <RevenuePanel
+          businessId="42"
+          venueDay={{ timezone: "America/Argentina/Buenos_Aires", service_day_start_minute: 240 }}
+        />,
+      );
+      expect(await screen.findByText("Transactions")).toBeInTheDocument();
+      expect(mockTrendRange).toHaveBeenLastCalledWith({ from: "2026-07-24", to: "2026-07-30" });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   // E1: zero-data was a dead end (a static icon + "No sales data available"

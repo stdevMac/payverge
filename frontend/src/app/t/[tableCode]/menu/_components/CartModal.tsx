@@ -23,6 +23,7 @@ import {
   type FiscalIdentityValue,
 } from "../../../../../components/common/FiscalIdentityFields";
 import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability";
+import { getApiErrorStatus } from "@/utils/apiError";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 
 interface CartModalProps {
@@ -40,6 +41,8 @@ interface CartModalProps {
   quoteBlocked: boolean;
   /** Reason-mapped blocked copy (#822); falls back to the generic key. */
   quoteBlockedMessage?: string;
+  /** Cart indexes that can no longer be ordered and must be removed. */
+  unavailableLines?: readonly number[];
   onUpdateQuantity: (index: number, quantity: number) => void;
   onSubmitOrder: () => void;
   onClearCart: () => void;
@@ -95,6 +98,7 @@ export default function CartModal({
   quoteValid,
   quoteBlocked,
   quoteBlockedMessage,
+  unavailableLines = [],
   onUpdateQuantity,
   onSubmitOrder,
   onClearCart,
@@ -201,8 +205,17 @@ export default function CartModal({
       onPromoApplied({ ...result.offer, code });
       setShowPromoInput(false);
       setPromoInput("");
-    } catch {
-      setPromoError(t("menu.promoInvalid"));
+    } catch (error) {
+      // Only the server can say the code is wrong; a lost connection, a rate
+      // limit or a server error says nothing about it.
+      const status = getApiErrorStatus(error);
+      setPromoError(
+        t(
+          status === 404 || status === 400
+            ? "menu.promoInvalid"
+            : "payment.errors.generic",
+        ),
+      );
     } finally {
       setPromoLoading(false);
     }
@@ -328,6 +341,11 @@ export default function CartModal({
                               </span>
                             )}
                           </div>
+                          {unavailableLines.includes(index) && (
+                            <p className="mt-0.5 text-xs font-semibold text-rose-700">
+                              {t("menu.currentlyUnavailable")}
+                            </p>
+                          )}
                           {item.itemType === "menu_item" &&
                             item.addOns &&
                             item.addOns.length > 0 && (

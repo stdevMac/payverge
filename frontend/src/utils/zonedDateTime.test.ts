@@ -102,6 +102,26 @@ describe("zonedDateTime", () => {
       ).toBe("2026-07-19T11:00");
     });
 
+    it.each([
+      ["before lunch", "2026-07-18T09:10:00.000Z", "2026-07-18T12:00"],
+      ["after the last lunch start", "2026-07-18T14:10:00.000Z", "2026-07-18T19:00"],
+      ["after the last dinner start", "2026-07-18T22:10:00.000Z", "2026-07-19T12:00"],
+    ])("uses both services of a day: %s", (_name, now, want) => {
+      expect(
+        nextBookableWallTime(
+          new Date(now),
+          0,
+          30,
+          "UTC",
+          () => [
+            { openHHMM: "12:00", closeHHMM: "15:00" },
+            { openHHMM: "19:00", closeHHMM: "23:00" },
+          ],
+          { serviceMinutes: 90 },
+        ),
+      ).toBe(want);
+    });
+
     it("skips a run of closed days", () => {
       const openMondayOnly = (localDate: string) =>
         localDate === "2026-07-20"

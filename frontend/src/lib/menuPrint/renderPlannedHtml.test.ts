@@ -614,8 +614,8 @@ describe("renderPlannedMenuHtml", () => {
       "inset-inline-start:13mm;top:14mm;width:15mm;height:16mm",
     );
     expect(html).not.toMatch(/(?:^|[;"\s])left:\d/m);
-    expect(html).toContain('aria-label="vegan"');
-    expect(html).toContain('aria-label="gluten"');
+    expect(html).toContain('aria-label="Vegan"');
+    expect(html).toContain('aria-label="Gluten"');
     expect(html).toContain('class="semantic-mark dietary-mark"');
     expect(html).not.toMatch(/[😀-🙏]/u);
     expect(html).toContain('class="folio-number">1</span>');
@@ -943,11 +943,37 @@ describe("renderPlannedMenuHtml", () => {
       /class="footer-marker-legend">([^<]*)<\/span>/,
     )?.[1];
     expect(legend).toBeDefined();
-    expect(legend).toBe("VG Vegan · GF Gluten-free · F Fish");
+    expect(legend).toBe("VG Vegan · GF Gluten-free · FI Fish");
     expect(count(legend!, "VG ")).toBe(1);
-    expect(html).toContain(
-      ".footer-marker-legend{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2",
+    expect(html).not.toContain("line-clamp");
+  });
+
+  it("prints translated legend names and spells out unknown allergens", () => {
+    const model = cloneModel(sparseRestaurantMenu);
+    model.language = "es";
+    model.markerLabels = { crustaceans: "Crustáceos", so2: "Dióxido de azufre" };
+    for (const section of model.sections) {
+      for (const item of section.items) {
+        item.dietaryTags = [];
+        item.allergens = [];
+      }
+    }
+    model.sections[0].items[0].allergens = ["celery", "crustaceans"];
+    model.sections[0].items[1].allergens = ["so2", "Kiwi and mango", "toString"];
+    const html = renderPlannedMenuHtml(
+      model,
+      planFixtureDocument({ model, contactPlacement: "footer" }),
+      { ...renderOptions, origin: "" },
     );
+    const legend = html.match(
+      /class="footer-marker-legend">([^<]*)<\/span>/,
+    )?.[1];
+    expect(legend).toBe(
+      "CE Celery · CR Crustáceos · SU Dióxido de azufre",
+    );
+    expect(html).toContain('aria-label="Crustáceos">CR</span>');
+    expect(html).toContain(">Kiwi and mango</span>");
+    expect(html).toContain(">toString</span>");
   });
 
   it("omits the marker legend when no items carry semantic markers", () => {
@@ -1027,10 +1053,10 @@ describe("renderPlannedMenuHtml", () => {
       expect(html).toContain('class="footer-qr footer-qr-compact"');
       expect(html).not.toContain("<figcaption>");
       expect(html).toContain(
-        ".block-footer{max-block-size:12mm;overflow:hidden}",
+        ".block-footer{overflow:hidden}",
       );
       expect(html).toContain(
-        ".footer-copy{block-size:12mm;max-block-size:12mm;overflow:hidden",
+        ".footer-copy{block-size:100%;overflow:hidden",
       );
       expect(html).toContain(
         ".footer-copy>*{min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:1.4}",
@@ -1048,7 +1074,7 @@ describe("renderPlannedMenuHtml", () => {
         expect(footers).toHaveLength(page.index === 0 ? 1 : 0);
         for (const footer of footers) {
           expect(footer.rect.widthMm).toBeLessThan(64);
-          expect(footer.rect.heightMm).toBe(12);
+          expect(footer.rect.heightMm).toBeGreaterThanOrEqual(12);
           for (const block of page.blocks.filter(
             (candidate) => candidate.kind !== "footer",
           )) {
