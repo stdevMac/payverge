@@ -52,6 +52,7 @@ jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
 }));
 
 jest.mock("@/api/fiscal", () => ({
+  ...jest.requireActual("@/api/fiscal"),
   listReceiptDelivery: jest.fn(() => Promise.resolve([])),
 }));
 
@@ -439,6 +440,39 @@ describe("ReceiptDetailDrawer", () => {
     );
     expect(screen.getByTestId("credit-reason")).toHaveValue("customer refund");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("names each credit with its own request id and says when nothing was queued", async () => {
+    mockCredit.mockImplementation(
+      (_vars: unknown, opts?: { onError?: (err: unknown) => void }) =>
+        opts?.onError?.({
+          response: {
+            status: 409,
+            data: {
+              error: "A credit note for this invoice is already being processed.",
+              code: "fiscal_credit_note_already_queued",
+            },
+          },
+        }),
+    );
+    renderDrawer();
+    const creditOnce = async () => {
+      fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+      fireEvent.change(await screen.findByTestId("credit-reason"), {
+        target: { value: "cold dish" },
+      });
+      fireEvent.click(screen.getByTestId("credit-confirm"));
+    };
+    await creditOnce();
+    expect(await screen.findByTestId("credit-error")).toHaveTextContent(
+      "receiptDetail.creditAlreadyQueued",
+    );
+    // Trying again from the same dialog is the same request.
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+    const ids = () =>
+      mockCredit.mock.calls.map(([vars]) => vars.requestId as string);
+    expect(ids()[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids()[1]).toBe(ids()[0]);
   });
 
   it("explains an amount above the invoice total instead of ignoring it", async () => {

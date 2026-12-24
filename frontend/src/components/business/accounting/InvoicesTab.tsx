@@ -295,6 +295,13 @@ export default function InvoicesTab({
     useState<ReceiptRow | null>(null);
   const [issueDrawerOpen, setIssueDrawerOpen] = useState(false);
   const [fiscalCountry, setFiscalCountry] = useState<string>("");
+  // True only when the settings loaded and say that no invoice can be issued.
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  const reloadSettings = useCallback(
+    () => setSettingsVersion((version) => version + 1),
+    [],
+  );
 
   useEffect(() => {
     setPage(1);
@@ -306,15 +313,19 @@ export default function InvoicesTab({
     let cancelled = false;
     void getSettings(numericBizId)
       .then((settings) => {
-        if (!cancelled) setFiscalCountry(settings?.country || "");
+        if (cancelled) return;
+        setFiscalCountry(settings?.country || "");
+        setSetupRequired(!settings || settings.mode === "off");
       })
       .catch(() => {
-        if (!cancelled) setFiscalCountry("");
+        if (cancelled) return;
+        setFiscalCountry("");
+        setSetupRequired(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [numericBizId]);
+  }, [numericBizId, settingsVersion]);
 
   const typeFilterOptions = useMemo(
     () => receiptTypeFilterOptions(fiscalCountry),
@@ -749,6 +760,7 @@ export default function InvoicesTab({
         }
         businessTimezone={businessTimezone}
         canManageSensitive={sensitive}
+        onReceiptsChanged={reloadSettings}
         variant="setup-only"
       />
 
@@ -767,7 +779,14 @@ export default function InvoicesTab({
               <Download className="h-4 w-4" aria-hidden />
               {t("invoices.exportCsv")}
             </button>
-            {canIssue ? (
+            {canIssue && setupRequired ? (
+              <p
+                className="max-w-xs text-xs text-ink-600"
+                data-testid="invoices-setup-required"
+              >
+                {t("invoices.setupRequired")}
+              </p>
+            ) : canIssue ? (
               <button
                 type="button"
                 className={accountingPrimaryButtonClass}

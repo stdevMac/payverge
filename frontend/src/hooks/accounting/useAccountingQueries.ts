@@ -331,12 +331,20 @@ export function useCreditNote(businessId: AccountingBizId) {
       receiptId,
       reason,
       amountCents,
+      requestId,
     }: {
       receiptId: number;
       reason: string;
       amountCents?: number;
+      requestId?: string;
     }) =>
-      fiscalApi.creditFiscalReceipt(numericId, receiptId, reason, amountCents),
+      fiscalApi.creditFiscalReceipt(
+        numericId,
+        receiptId,
+        reason,
+        amountCents,
+        requestId,
+      ),
     onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
   });
 }

@@ -5196,7 +5196,8 @@
         "pdfFailed": "Could not download the invoice PDF. Try again.",
         "printFailed": "Could not print the invoice. Download the PDF and print it from there.",
         "exportFailed": "Could not export the invoices."
-      }
+      },
+      "setupRequired": "To issue invoices, set up e-invoicing above and choose Manual or Automatic."
     },
     "receiptDetail": {
       "title": "Invoice details",
@@ -5231,7 +5232,8 @@
         "creditFailed": "Could not issue the credit note.",
         "deliveryQueued": "Delivery queued again.",
         "deliveryFailed": "Could not retry the delivery."
-      }
+      },
+      "creditAlreadyQueued": "Nothing new was queued. A credit note for this invoice is already being processed. Wait until it is authorized, then check the invoice."
     },
     "issueInvoice": {
       "title": "Issue invoice",
@@ -5279,7 +5281,9 @@
       "emptyHint": "Try searching by table or guest name, or issue by bill ID below.",
       "alreadyIssued": "Already invoiced",
       "viewInvoice": "View invoice",
-      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one."
+      "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
+      "notConfiguredError": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
+      "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced."
     },
     "payrollRuns": {
       "title": "Payroll Runs",

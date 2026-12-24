@@ -357,6 +357,30 @@ describe("IssueInvoiceDrawer", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [409, "fiscal_not_configured", "issueInvoice.notConfiguredError"],
+    [400, "fiscal_bill_not_paid", "issueInvoice.notPaidError"],
+  ])("explains a %s %s refusal", async (status, code, message) => {
+    mockIssueMutate.mockImplementation(
+      (
+        _args: { billId: number },
+        opts?: { onError?: (err: unknown) => void },
+      ) => opts?.onError?.({ response: { status, data: { error: "x", code } } }),
+    );
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issueById/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.billIdLabel"), {
+      target: { value: "1704" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.continue/i }),
+    );
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("shows empty copy when no issuable bills", () => {
     mockIssuableData = [];
     renderDrawer();

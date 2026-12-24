@@ -5196,7 +5196,8 @@
         "pdfFailed": "No se pudo descargar el PDF de la factura. Inténtalo de nuevo.",
         "printFailed": "No se pudo imprimir la factura. Descarga el PDF e imprímelo desde ahí.",
         "exportFailed": "No se pudieron exportar las facturas."
-      }
+      },
+      "setupRequired": "Para emitir facturas, configura la facturación electrónica arriba y elige Manual o Automático."
     },
     "receiptDetail": {
       "title": "Detalle de factura",
@@ -5231,7 +5232,8 @@
         "creditFailed": "No se pudo emitir la nota de crédito.",
         "deliveryQueued": "Entrega en cola otra vez.",
         "deliveryFailed": "No se pudo reintentar la entrega."
-      }
+      },
+      "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Espera a que se autorice y revisa la factura."
     },
     "issueInvoice": {
       "title": "Emitir factura",
@@ -5279,7 +5281,9 @@
       "emptyHint": "Prueba buscar por mesa o nombre del cliente, o emite por ID de cuenta abajo.",
       "alreadyIssued": "Ya facturada",
       "viewInvoice": "Ver factura",
-      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usa Ver factura en esa cuenta en lugar de emitir una segunda."
+      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usa Ver factura en esa cuenta en lugar de emitir una segunda.",
+      "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configúrala en Facturación electrónica, en la pestaña Facturas, y después emite la factura.",
+      "notPaidError": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo."
     },
     "payrollRuns": {
       "title": "Nóminas",

@@ -1548,14 +1548,16 @@
       "feedback": {
         "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo.",
         "printFailed": "No se pudo imprimir la factura. Descargá el PDF e imprimilo desde ahí."
-      }
+      },
+      "setupRequired": "Para emitir facturas, configurá la facturación electrónica arriba y elegí Manual o Automático."
     },
     "issueInvoice": {
       "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el ID interno desde la pestaña Cuentas.",
       "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por ID de cuenta abajo.",
       "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por ID de cuenta.",
       "retryLoad": "Intentá de nuevo",
-      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda."
+      "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda.",
+      "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura."
     },
     "periodLock": {
       "dateRequired": "Elegí una fecha de cierre. Una fecha vacía no cierra los libros."
@@ -1564,7 +1566,8 @@
       "confirmMarkPaidBody": "Confirmá que la nómina de {period} ha sido pagada. Esto actualiza el libro contable."
     },
     "receiptDetail": {
-      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}."
+      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}.",
+      "creditAlreadyQueued": "No se agregó nada nuevo. Ya se está procesando una nota de crédito de esta factura. Esperá a que se autorice y revisá la factura."
     }
   },
   "menuBuilder": {

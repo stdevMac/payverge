@@ -6,7 +6,12 @@ import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Search } from "lucide-react";
 import type { Locale } from "@/i18n/localeRegistry";
 import type { IssuableBill, IssueReceiverOverride } from "@/api/fiscal";
-import { resolveReceiptType } from "@/api/fiscal";
+import {
+  FISCAL_BILL_NOT_PAID,
+  FISCAL_NOT_CONFIGURED,
+  FISCAL_RECEIPT_ALREADY_ISSUED,
+  resolveReceiptType,
+} from "@/api/fiscal";
 import {
   useIssuableBills,
   useIssueInvoice,
@@ -18,7 +23,7 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
-import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import { getApiErrorCode } from "@/utils/apiError";
 import DetailDrawer from "../shared/DetailDrawer";
 import {
   accountingPrimaryButtonClass,
@@ -67,10 +72,13 @@ const TAX_CONDITIONS = [
   { key: "exento", labelKey: "issueInvoice.receiver.condition.exento" },
 ] as const;
 
-// Backend code (server.ErrCodeFiscalReceiptAlreadyIssued): the bill already has a
-// live fiscal receipt. The picker marks those rows and swaps Issue for "View
-// invoice", but the manual bill-ID field below bypasses the picker entirely.
-const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
+// The picker marks bills with a live fiscal receipt and lists paid ones only,
+// but the manual bill-ID field below bypasses the picker entirely.
+const issueErrorKeys: Record<string, string> = {
+  [FISCAL_RECEIPT_ALREADY_ISSUED]: "issueInvoice.alreadyIssuedError",
+  [FISCAL_NOT_CONFIGURED]: "issueInvoice.notConfiguredError",
+  [FISCAL_BILL_NOT_PAID]: "issueInvoice.notPaidError",
+};
 
 function mutationErrorMessage(err: unknown, fallback: string): string {
   if (err && typeof err === "object") {
@@ -311,16 +319,12 @@ export default function IssueInvoiceDrawer({
           onSuccess?.();
         },
         onError: (err) => {
-          if (
-            getApiErrorCode(err) === FISCAL_RECEIPT_ALREADY_ISSUED ||
-            getApiErrorStatus(err) === 409
-          ) {
-            // #907: this used to come back 202 {"ok":true} and the drawer showed
-            // "Invoice issue queued" for a bill that already had a factura.
-            setErrorMessage(t("issueInvoice.alreadyIssuedError"));
-          } else {
-            setErrorMessage(mutationErrorMessage(err, t("issueInvoice.error")));
-          }
+          // #907: these used to come back 202 {"ok":true} and the drawer showed
+          // "Invoice issue queued" for an invoice that was never queued.
+          const key = issueErrorKeys[getApiErrorCode(err) ?? ""];
+          setErrorMessage(
+            key ? t(key) : mutationErrorMessage(err, t("issueInvoice.error")),
+          );
           setIssuingBillId(null);
         },
       },

@@ -200,11 +200,11 @@ describe("fiscalApi", () => {
       data: { ok: true, business_id: 42 },
     });
 
-    await fiscalApi.creditFiscalReceipt(42, 12, "partial refund", 500);
+    await fiscalApi.creditFiscalReceipt(42, 12, "partial refund", 500, "req-1");
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/fiscal/receipts/12/credit",
-      { reason: "partial refund", amount_cents: 500 },
+      { reason: "partial refund", amount_cents: 500, request_id: "req-1" },
     );
   });
 
