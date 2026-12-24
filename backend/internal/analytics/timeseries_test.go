@@ -127,6 +127,36 @@ func TestGetDailySeriesBucketsByStoredDayBoundary(t *testing.T) {
 
 // mkPaidBill seeds a confirmed crypto payment on a paid bill, so that the
 // recognized-payments CTE picks it up via the confirmed_at branch.
+// A fully refunded bill is not a sold bill, on its own day or on the refund day.
+func TestGetDailySeriesLeavesRefundedBillsOutOfTheTicket(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	business := database.Business{Name: "Refund Series Bistro"}
+	require.NoError(t, db.GetGorm().Create(&business).Error)
+	day := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	refund := func(billNo string, at time.Time) {
+		t.Helper()
+		require.NoError(t, db.GetGorm().Model(&database.Payment{}).Where("tx_hash = ?", "series_"+billNo).
+			Updates(map[string]any{"status": database.PaymentStatusRefunded, "reversed_at": at, "updated_at": at}).Error)
+	}
+	mkPaidBill(t, db, business.ID, "KEPT", 5000, 0, day)
+	mkPaidBill(t, db, business.ID, "SAME-DAY", 5000, 0, day)
+	mkPaidBill(t, db, business.ID, "NEXT-DAY", 6000, 0, day)
+	refund("SAME-DAY", day.Add(2*time.Hour))
+	refund("NEXT-DAY", day.Add(22*time.Hour))
+
+	series, err := NewAnalyticsService(db).GetDailySeries(business.ID, day, day.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	require.Len(t, series.Buckets, 2)
+	assert.InDelta(t, 110, series.Buckets[0].Revenue, 0.01)
+	assert.Equal(t, 2, series.Buckets[0].Bills)
+	assert.InDelta(t, 55, series.Buckets[0].AverageTicket, 0.01)
+	assert.Equal(t, 4, series.Buckets[0].Transactions, "every payment and refund is an event")
+	assert.InDelta(t, -60, series.Buckets[1].Revenue, 0.01)
+	assert.Equal(t, 0, series.Buckets[1].Bills)
+	assert.Zero(t, series.Buckets[1].AverageTicket)
+	assert.Equal(t, 1, series.Buckets[1].Transactions)
+}
+
 func mkPaidBill(t *testing.T, db *database.DB, businessID uint, billNo string, amountCents, tipCents int64, at time.Time) {
 	t.Helper()
 	bill := database.Bill{
