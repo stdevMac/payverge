@@ -67,10 +67,20 @@ func reportDeliveryIdempotencyKey(scheduleID uint, start, end time.Time) string 
 
 // EnsureReportDelivery creates or returns the unique outbox row for a due
 // schedule occurrence. The database uniqueness constraint arbitrates two
-// replicas that observe the same due schedule.
+// replicas that observe the same due schedule. An occurrence that already has a
+// row keeps it, so a retry finishes the window it started with even when the
+// venue's timezone or service-day cutoff changed in between.
 func (db *DB) EnsureReportDelivery(schedule *ReportSchedule, scheduledAt time.Time) (*ReportDelivery, bool, error) {
 	if db == nil || db.conn == nil || schedule == nil || schedule.ID == 0 {
 		return nil, false, errors.New("report delivery schedule is required")
+	}
+	var existing ReportDelivery
+	err := db.conn.Where("schedule_id = ? AND scheduled_for = ?", schedule.ID, scheduledAt).Limit(1).Find(&existing).Error
+	if err != nil {
+		return nil, false, err
+	}
+	if existing.ID != 0 {
+		return &existing, false, nil
 	}
 	start, end := ReportWindowForSchedule(schedule, scheduledAt)
 	row := ReportDelivery{
@@ -157,36 +167,66 @@ func (db *DB) RetryReportDelivery(id uint, leaseToken string, nextAttempt time.T
 	return result.RowsAffected == 1, result.Error
 }
 
-// DeadLetterReportDelivery records a terminal failure without advancing the
-// regular schedule. Manual recovery can inspect and replay the durable row.
-func (db *DB) DeadLetterReportDelivery(id uint, leaseToken string, failedAt time.Time, lastError string) (bool, error) {
-	result := db.conn.Model(&ReportDelivery{}).
-		Where("id = ? AND state = ? AND lease_token = ?", id, ReportDeliveryStateLeased, leaseToken).
-		Updates(map[string]any{
-			"state":            ReportDeliveryStateDeadLetter,
-			"lease_token":      "",
-			"lease_expires_at": nil,
-			"next_attempt_at":  failedAt,
-			"last_error":       truncateReportDeliveryError(lastError),
-			"updated_at":       failedAt,
-		})
-	return result.RowsAffected == 1, result.Error
+// DeadLetterReportDelivery records a terminal failure and moves the schedule on
+// to nextSendAt, so one failed report does not stop the ones after it. Manual
+// recovery can inspect and replay the durable row.
+func (db *DB) DeadLetterReportDelivery(id uint, leaseToken string, failedAt, nextSendAt time.Time, lastError string) (bool, error) {
+	return db.deadLetterReportDelivery(id, failedAt, nextSendAt, lastError,
+		"state = ? AND lease_token = ?", ReportDeliveryStateLeased, leaseToken)
 }
 
 // DeadLetterExpiredReportDelivery closes the otherwise-stuck state where a
-// worker crashes during its final allowed attempt and its lease later expires.
-// The outcome is deliberately described as unknown for operator review.
-func (db *DB) DeadLetterExpiredReportDelivery(id uint, failedAt time.Time, maxAttempts int, lastError string) (bool, error) {
-	result := db.conn.Model(&ReportDelivery{}).
-		Where("id = ? AND state = ? AND attempt_count >= ? AND lease_expires_at <= ?", id, ReportDeliveryStateLeased, maxAttempts, failedAt).
-		Updates(map[string]any{
-			"state":            ReportDeliveryStateDeadLetter,
-			"lease_token":      "",
-			"lease_expires_at": nil,
-			"next_attempt_at":  failedAt,
-			"last_error":       truncateReportDeliveryError(lastError),
-			"updated_at":       failedAt,
-		})
+// worker crashes during its final allowed attempt and its lease later expires,
+// and moves the schedule on to nextSendAt. The outcome is deliberately described
+// as unknown for operator review.
+func (db *DB) DeadLetterExpiredReportDelivery(id uint, failedAt, nextSendAt time.Time, maxAttempts int, lastError string) (bool, error) {
+	return db.deadLetterReportDelivery(id, failedAt, nextSendAt, lastError,
+		"state = ? AND attempt_count >= ? AND lease_expires_at <= ?", ReportDeliveryStateLeased, maxAttempts, failedAt)
+}
+
+// deadLetterReportDelivery commits the terminal state and the schedule
+// advancement together. last_sent_at stays: nothing was sent.
+func (db *DB) deadLetterReportDelivery(id uint, failedAt, nextSendAt time.Time, lastError, guard string, guardArgs ...any) (bool, error) {
+	won := false
+	err := db.conn.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&ReportDelivery{}).
+			Where("id = ?", id).
+			Where(guard, guardArgs...).
+			Updates(map[string]any{
+				"state":            ReportDeliveryStateDeadLetter,
+				"lease_token":      "",
+				"lease_expires_at": nil,
+				"next_attempt_at":  failedAt,
+				"last_error":       truncateReportDeliveryError(lastError),
+				"updated_at":       failedAt,
+			})
+		if result.Error != nil || result.RowsAffected != 1 {
+			return result.Error
+		}
+		var row ReportDelivery
+		if err := tx.Select("schedule_id", "scheduled_for").First(&row, id).Error; err != nil {
+			return err
+		}
+		if _, err := advanceReportSchedule(tx, row.ScheduleID, row.ScheduledFor, nextSendAt); err != nil {
+			return err
+		}
+		won = true
+		return nil
+	})
+	return won && err == nil, err
+}
+
+// AdvanceReportSchedule moves a schedule past an occurrence that needs no more
+// work. It writes only when the schedule still points at that occurrence (or an
+// older one), so a time the operator has just chosen is kept.
+func (db *DB) AdvanceReportSchedule(scheduleID uint, occurrence, nextSendAt time.Time) (bool, error) {
+	return advanceReportSchedule(db.conn, scheduleID, occurrence, nextSendAt)
+}
+
+func advanceReportSchedule(tx *gorm.DB, scheduleID uint, occurrence, nextSendAt time.Time) (bool, error) {
+	result := tx.Model(&ReportSchedule{}).
+		Where("id = ? AND next_send_at <= ?", scheduleID, occurrence).
+		Update("next_send_at", nextSendAt)
 	return result.RowsAffected == 1, result.Error
 }
 

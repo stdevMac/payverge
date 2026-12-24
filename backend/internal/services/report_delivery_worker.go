@@ -231,19 +231,44 @@ func (rs *ReportScheduler) processDueSchedule(ctx context.Context, schedule data
 		return
 	}
 	if claimed == nil {
-		rs.deadLetterExpiredFinalLease(ctx, delivery.ID, now)
+		if delivery.State == database.ReportDeliveryStateSent || delivery.State == database.ReportDeliveryStateDeadLetter {
+			rs.advanceFinishedOccurrence(schedule, now)
+			return
+		}
+		rs.deadLetterExpiredFinalLease(ctx, schedule, delivery.ID, now)
 		return
 	}
 	if providerDisabledErr != nil {
-		rs.failClaimedDelivery(ctx, *claimed, now, providerDisabledErr)
+		rs.failClaimedDelivery(ctx, schedule, *claimed, now, providerDisabledErr)
 		return
 	}
 	rs.processClaimedDelivery(ctx, schedule, *claimed, now)
 }
 
-func (rs *ReportScheduler) deadLetterExpiredFinalLease(ctx context.Context, deliveryID uint, now time.Time) {
+// advanceFinishedOccurrence moves a schedule past a window that was already sent
+// or given up on. That happens when the operator picks a later hour after today's
+// report went out, and for schedules an older version left on a failed report. It
+// counts from now, so a schedule that stood still for weeks resumes with the next
+// report instead of sending every missed one.
+func (rs *ReportScheduler) advanceFinishedOccurrence(schedule database.ReportSchedule, now time.Time) {
+	ref := schedule.NextSendAt.Add(time.Nanosecond)
+	if now.After(ref) {
+		ref = now
+	}
+	next := database.CalculateNextSendTimeFrom(&schedule, ref)
+	if _, err := rs.db.AdvanceReportSchedule(schedule.ID, schedule.NextSendAt, next); err != nil {
+		log.Printf("Error advancing report schedule %d: %v", schedule.ID, err)
+	}
+}
+
+// nextReportOccurrence is the occurrence after the one the schedule points at.
+func nextReportOccurrence(schedule database.ReportSchedule) time.Time {
+	return database.CalculateNextSendTimeFrom(&schedule, schedule.NextSendAt.Add(time.Nanosecond))
+}
+
+func (rs *ReportScheduler) deadLetterExpiredFinalLease(ctx context.Context, schedule database.ReportSchedule, deliveryID uint, now time.Time) {
 	const outcomeUnknown = "report worker lease expired after final attempt; provider delivery outcome is unknown"
-	won, err := rs.db.DeadLetterExpiredReportDelivery(deliveryID, now, rs.maxAttempts, outcomeUnknown)
+	won, err := rs.db.DeadLetterExpiredReportDelivery(deliveryID, now, nextReportOccurrence(schedule), rs.maxAttempts, outcomeUnknown)
 	if err != nil {
 		log.Printf("Error closing expired final report lease %d: %v", deliveryID, err)
 		return
@@ -272,11 +297,11 @@ func (rs *ReportScheduler) processClaimedDelivery(ctx context.Context, schedule 
 		}
 	}
 	if err != nil {
-		rs.failClaimedDelivery(ctx, delivery, now, err)
+		rs.failClaimedDelivery(ctx, schedule, delivery, now, err)
 		return
 	}
 
-	next := database.CalculateNextSendTimeFrom(&schedule, schedule.NextSendAt.Add(time.Nanosecond))
+	next := nextReportOccurrence(schedule)
 	won, ackErr := rs.db.AcknowledgeReportDelivery(delivery.ID, delivery.LeaseToken, now, next)
 	if ackErr != nil {
 		log.Printf("Error acknowledging report delivery %d: %v", delivery.ID, ackErr)
@@ -287,11 +312,11 @@ func (rs *ReportScheduler) processClaimedDelivery(ctx context.Context, schedule 
 	}
 }
 
-func (rs *ReportScheduler) failClaimedDelivery(ctx context.Context, delivery database.ReportDelivery, now time.Time, cause error) {
+func (rs *ReportScheduler) failClaimedDelivery(ctx context.Context, schedule database.ReportSchedule, delivery database.ReportDelivery, now time.Time, cause error) {
 	permanent := isPermanentReportDeliveryError(cause)
 	exhausted := delivery.AttemptCount >= rs.maxAttempts
 	if permanent || exhausted {
-		won, err := rs.db.DeadLetterReportDelivery(delivery.ID, delivery.LeaseToken, now, cause.Error())
+		won, err := rs.db.DeadLetterReportDelivery(delivery.ID, delivery.LeaseToken, now, nextReportOccurrence(schedule), cause.Error())
 		if err != nil {
 			log.Printf("Error dead-lettering report delivery %d: %v", delivery.ID, err)
 			return

@@ -96,9 +96,9 @@ func TestGetDueReportSchedulesAccessShape(t *testing.T) {
 }
 
 // TestGetDueReportSchedulesSkipsUnclaimableOccurrences pins that schedules
-// whose current occurrence is dead-lettered, sent, backing off or under a
-// live lease cannot fill the bounded batch: dead letters never advance
-// next_send_at, so they would otherwise starve every later schedule forever.
+// whose current occurrence is backing off or under a live lease cannot fill the
+// bounded batch, while a sent or dead-lettered occurrence is returned so the
+// worker can move the schedule on.
 func TestGetDueReportSchedulesSkipsUnclaimableOccurrences(t *testing.T) {
 	wrapper := setupDueReportSchedulesDB(t, nil)
 	now := time.Now().UTC()
@@ -133,7 +133,7 @@ func TestGetDueReportSchedulesSkipsUnclaimableOccurrences(t *testing.T) {
 		case 3:
 			row.State = ReportDeliveryStateSent
 		}
-		blocked[s.ID] = true
+		blocked[s.ID] = i%4 == 1 || i%4 == 2
 		require.NoError(t, db.Omit("Schedule").Create(&row).Error)
 	}
 	// A leased occurrence whose lease expired is still due: the worker must
@@ -148,11 +148,12 @@ func TestGetDueReportSchedulesSkipsUnclaimableOccurrences(t *testing.T) {
 
 	got, err := wrapper.GetDueReportSchedules(now)
 	require.NoError(t, err)
-	require.Len(t, got, 5, "only the claimable schedules are due")
+	// 55 rows: 14 dead-lettered, 14 backing off, 14 leased, 13 sent.
+	require.Len(t, got, 14+13+5, "finished and claimable schedules are due")
 	for _, s := range got {
 		require.False(t, blocked[s.ID], "schedule %d has an unclaimable occurrence", s.ID)
 	}
-	require.Equal(t, expiredLease.ID, got[0].ID)
+	require.Equal(t, expiredLease.ID, got[27].ID)
 }
 
 func BenchmarkGetDueReportSchedules(b *testing.B) {
