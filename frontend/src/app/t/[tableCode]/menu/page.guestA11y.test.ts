@@ -13,7 +13,7 @@ describe("guest menu page a11y + load wiring", () => {
     expect(source).toContain("shouldShowMenuLoadingGate");
     expect(source).toContain("loadGuestMenuDependencies");
     expect(source).toContain("MENU_DEPENDENCY_TIMEOUT_MS");
-    expect(layout).toContain("lookupGuestTable");
+    expect(layout).toContain("requestGuestTable");
     expect(lookup).toContain("AbortSignal.timeout");
     expect(lookup).toContain("GUEST_TABLE_LOOKUP_TIMEOUT_MS");
   });

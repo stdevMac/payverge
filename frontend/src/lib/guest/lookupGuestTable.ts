@@ -23,6 +23,8 @@ export type GuestTableLookup =
 export async function lookupGuestTable(
   tableCode: string,
   path: "table" | "business" = "table",
+  // From visitorAddressHeaders: the backend rate-limits per visitor.
+  visitor?: Record<string, string>,
 ): Promise<GuestTableLookup> {
   const apiUrl = getServerApiUrl();
   if (!apiUrl) return { kind: "not_found" };
@@ -33,6 +35,7 @@ export async function lookupGuestTable(
       `${apiUrl}/guest/table/${encodeURIComponent(tableCode)}${suffix}`,
       {
         cache: "no-store",
+        headers: visitor,
         signal: AbortSignal.timeout(GUEST_TABLE_LOOKUP_TIMEOUT_MS),
       },
     );

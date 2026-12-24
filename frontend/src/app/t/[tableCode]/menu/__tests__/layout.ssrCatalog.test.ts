@@ -6,6 +6,9 @@ const mockGetServerApiUrl = jest.fn(() => "http://api.test/api/v1");
 jest.mock("@/lib/serverApiUrl", () => ({
   getServerApiUrl: () => mockGetServerApiUrl(),
 }));
+jest.mock("next/headers", () => ({
+  headers: async () => ({ get: () => null }),
+}));
 
 jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {

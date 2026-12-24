@@ -31,6 +31,7 @@ import {
 } from "@/lib/storefront/lookupStorefront";
 import { guestTableNotFoundHtml } from "@/lib/guest/tableNotFoundHtml";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
+import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
 import { getServerHome } from "@/lib/instance/serverHome";
 import { isGuestPath } from "@/utils/guestPath";
 import {
@@ -295,7 +296,10 @@ export async function middleware(
       return persistPathLocaleCookie(NextResponse.redirect(url, 307), request);
     }
     if (home?.mode === "venue" && home.primary) {
-      const lookup = await lookupStorefront(home.primary.custom_url);
+      const lookup = await lookupStorefront(
+        home.primary.custom_url,
+        visitorAddressHeaders(request.headers),
+      );
       const rootLocale =
         lookup.kind === "found"
           ? applyVenueDefaultLocale(request, locale, lookup.defaultLanguage)
@@ -327,7 +331,11 @@ async function resolveGuestTableResponse(
   tableRoute: { tableCode: string; surface: "table" | "menu" },
   locale: string,
 ): Promise<NextResponse> {
-  const lookup = await lookupGuestTable(tableRoute.tableCode);
+  const lookup = await lookupGuestTable(
+    tableRoute.tableCode,
+    "table",
+    visitorAddressHeaders(request.headers),
+  );
   if (lookup.kind === "not_found") {
     const pageLocale: StorefrontLocale = isGuestLocale(locale)
       ? (locale as StorefrontLocale)
@@ -359,7 +367,10 @@ async function resolveStorefrontResponse(
   storefrontRoute: { slug: string },
   locale: string,
 ): Promise<NextResponse> {
-  const lookup = await lookupStorefront(storefrontRoute.slug);
+  const lookup = await lookupStorefront(
+    storefrontRoute.slug,
+    visitorAddressHeaders(request.headers),
+  );
   if (lookup.kind === "not_found") {
     const pageLocale: StorefrontLocale = isGuestLocale(locale)
       ? (locale as StorefrontLocale)
