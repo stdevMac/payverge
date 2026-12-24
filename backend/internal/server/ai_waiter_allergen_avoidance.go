@@ -90,6 +90,13 @@ func waiterAllergenAvoidanceTags(userMessage string) []string {
 	return tags
 }
 
+// waiterUnfilterableAllergy reports a stated allergy the menu data cannot filter
+// on ("allergic to shellfish"). Recommending dishes would ignore it.
+func waiterUnfilterableAllergy(locale, userMessage string) bool {
+	return waiterMessageStatesAvoidance(userMessage) &&
+		!services.DietaryAskAvoidsAllergens(waiterDietaryTags(locale, userMessage))
+}
+
 // waiterDietaryTags is the dietary constraint set a finalizer filters on: the
 // tags the guest asked for by name ("sin gluten", "vegetariano") plus the tags
 // implied by an allergen they stated ("soy alérgico al maní").

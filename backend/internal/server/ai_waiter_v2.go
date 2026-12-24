@@ -123,9 +123,10 @@ func FinalizeWaiterV2(in WaiterFinalizeInput) (assistantcontract.Response, error
 	}
 
 	selections, requestedCartCall, selectionTruncated := trustedWaiterCallSelections(in)
-	explicitCartIntent := explicitWaiterCartIntent(locale, in.UserMessage)
+	explicitCartIntent := explicitWaiterCartIntent(locale, in.UserMessage) &&
+		!waiterDiscoveryOrderTurn(locale, in.UserMessage, intent, matched)
 	if explicitCartIntent && len(selections) == 0 && !requestedCartCall {
-		selections = waiterSelectionsFromMatched(matched, in.Snapshot)
+		selections = waiterSelectionsFromMatched(waiterCartNamedEntities(in.Snapshot, in.UserMessage, matched), in.Snapshot)
 	}
 	if explicitCartIntent && len(selections) > 0 {
 		requestedCartCall = true
@@ -196,6 +197,11 @@ func FinalizeWaiterV2(in WaiterFinalizeInput) (assistantcontract.Response, error
 	case waiterIntentCategory:
 		finalizeWaiterCategory(&response, locale, in.UserMessage, in.Snapshot, copy, retrievedAt)
 	case waiterIntentRecommendation:
+		if requestedCartCall && waiterDiscoveryOrderTurn(locale, in.UserMessage, intent, matched) &&
+			explicitWaiterCartIntent(locale, in.UserMessage) {
+			// A stray cart call is not a recommendation the guest asked for.
+			selections, selectionTruncated = nil, false
+		}
 		finalizeWaiterRecommendation(&response, locale, in.UserMessage, selections, in.Snapshot, copy, retrievedAt, selectionTruncated)
 	case waiterIntentPairing:
 		if len(matched) != 1 {
@@ -300,8 +306,8 @@ func classifyWaiterV2Intent(locale, userMessage string, snapshot WaiterMenuSnaps
 	matched := waiterEntitiesMentionedByUser(message, snapshot)
 	matched = preferWaiterOfferWhenDealAsk(userMessage, matched)
 	dietaryRec := services.DietaryRecommendationIntent(locale, userMessage)
-	if services.DetectAllergenIntent(locale, userMessage) && !dietaryRec {
-		if len(matched) == 1 || !services.DetectRecommendationIntent(locale, userMessage) {
+	if services.DetectAllergenIntent(locale, userMessage) && (!dietaryRec || waiterUnfilterableAllergy(locale, userMessage)) {
+		if len(matched) == 1 || waiterUnfilterableAllergy(locale, userMessage) || !services.DetectRecommendationIntent(locale, userMessage) {
 			return waiterIntentAllergen, matched
 		}
 	}
@@ -399,11 +405,12 @@ func waiterInformationalIntent(intent waiterV2Intent) bool {
 }
 
 // waiterVisitQuestionTurn reports whether the guest asked one of those
-// questions without naming a single menu entity. Naming a dish keeps the turn
+// questions, or for help choosing, without naming a single menu entity. Naming a dish keeps the turn
 // orderable ("add a ribeye, and when do you close?").
 func waiterVisitQuestionTurn(locale, userMessage string, snapshot WaiterMenuSnapshot) bool {
 	intent, matched := classifyWaiterV2Intent(locale, userMessage, snapshot)
-	return waiterInformationalIntent(intent) && len(matched) == 0
+	return (waiterInformationalIntent(intent) && len(matched) == 0) ||
+		waiterDiscoveryOrderTurn(locale, userMessage, intent, matched)
 }
 
 func preferWaiterOfferWhenDealAsk(userMessage string, matched []WaiterMenuEntity) []WaiterMenuEntity {
@@ -1273,13 +1280,77 @@ func compactWaiterSearchText(value string) string {
 	}, value)
 }
 
+// waiterClauseBreaks separates the clauses of a guest message, so a question in
+// one clause does not hide a cart command in the next ("how much is it? add two").
+const waiterClauseBreaks = ".,;:!?¡¿\n"
+
+// waiterCartQuestionPhrases turn a later cart verb in the same clause into a
+// question about the menu ("what should I order", "what do you put in the burger").
+var waiterCartQuestionPhrases = []string{
+	"what should", "what can", "what could", "what do i", "what do you", "what would", "what else",
+	"which", "should i", "how much", "how many", "how do",
+}
+
+// waiterSpanishQuestionStarts open a question. Unaccented "que" alone is also a
+// conjunction ("que me agreguen una"), so it only counts with a question verb.
+var waiterSpanishQuestionStarts = []string{
+	"qué", "cuánto", "cuanto", "cuánta", "cuanta", "cuántos", "cuantos", "cuántas", "cuantas",
+	"cuál", "cual", "cuáles", "cuales", "cómo", "como", "con qué", "con que", "debería", "deberia",
+	"que le", "que lleva", "que llevan", "que trae", "que traen", "que tiene", "que tienen", "que va", "que puedo",
+	"que deberia", "que debería", "que conviene", "que me conviene", "que me recomendas", "que me recomiendas",
+}
+
+// waiterSpanishAddForms are the forms of "sumar" that ask to add a dish. The
+// bare stem also starts nouns ("suma", "sumo") and sits inside "consumo".
+var waiterSpanishAddForms = []string{
+	"sumá", "sumar", "sumame", "súmame", "sumale", "súmale", "sumalo", "súmalo", "sumala", "súmala",
+	"sumalos", "súmalos", "sumalas", "súmalas", "sumanos", "súmanos", "sumarme", "sumarle", "sumarlo", "sumarla",
+	"sumarnos", "sumes", "sumen", "sumás", "me sumas", "me suma",
+}
+
+// waiterSpanishAddVerb matches agregar / añadir / sumar at the start of a word:
+// "anad" sits inside "empanada" and "granada". Participles describe a dish
+// ("azúcar añadida", "¿qué agregados tiene?") and are not a command.
+func waiterSpanishAddVerb(message string) bool {
+	for _, word := range strings.Fields(message) {
+		if strings.HasPrefix(word, "agregad") || strings.HasPrefix(word, "añadid") || strings.HasPrefix(word, "anadid") {
+			continue
+		}
+		if strings.HasPrefix(word, "agreg") || strings.HasPrefix(word, "añad") || strings.HasPrefix(word, "añád") || strings.HasPrefix(word, "anad") {
+			return true
+		}
+	}
+	return containsAnyWaiterPhrase(message, waiterSpanishAddForms)
+}
+
+// containsAnyWaiterWordStart is containsAnyWaiterSubstring anchored to the start
+// of a word.
+func containsAnyWaiterWordStart(message string, values []string) bool {
+	message = " " + message
+	for _, value := range values {
+		if strings.Contains(message, " "+value) {
+			return true
+		}
+	}
+	return false
+}
+
 func explicitWaiterCartIntent(locale, userMessage string) bool {
 	message := normalizeWaiterSearchText(userMessage)
-	if message == "" || (locale != "en" && locale != "es" && locale != "es-AR") {
+	if message == "" || (locale != "en" && locale != "es" && locale != "es-AR") || waiterCartNegated(locale, message) {
 		return false
 	}
+	for _, clause := range strings.FieldsFunc(userMessage, func(r rune) bool { return strings.ContainsRune(waiterClauseBreaks, r) }) {
+		if waiterCartCommandClause(locale, normalizeWaiterSearchText(clause)) {
+			return true
+		}
+	}
+	return false
+}
+
+func waiterCartNegated(locale, message string) bool {
 	if locale == "en" {
-		if containsAnyWaiterPhrase(message, []string{
+		return containsAnyWaiterPhrase(message, []string{
 			"do not add", "do not put", "do not get", "do not order",
 			"don t add", "don t put", "don t get", "don t order",
 			"dont add", "dont put", "dont get", "dont order",
@@ -1289,25 +1360,61 @@ func explicitWaiterCartIntent(locale, userMessage string) bool {
 			"without adding", "without putting", "without getting", "without ordering",
 			"no add", "no put", "no get", "no order",
 			"cancel", "ready", "status", "did you add", "was it added", "already added",
-		}) {
-			return false
-		}
-		return containsAnyWaiterPhrase(message, []string{"add", "put", "get me", "order", "i d like", "i would like"})
+		})
 	}
-	if containsAnyWaiterSubstring(message, []string{
+	return containsAnyWaiterWordStart(message, []string{
 		"no quiero",
 		"no agreg", "no añad", "no anad", "no pong", "no poner", "no sum", "no pid", "no ped", "no orden", "no traig", "no traer",
 		"nunca agreg", "nunca añad", "nunca anad", "nunca pong", "nunca poner", "nunca sum", "nunca pid", "nunca ped", "nunca orden", "nunca traig", "nunca traer",
 		"sin agreg", "sin añad", "sin anad", "sin poner", "sin sum", "sin pedir", "sin ordenar", "sin traer", "no quiero pedir", "no quiero ordenar",
+		"ya agreg", "agregaste",
 	}) ||
-		strings.Contains(message, "cancel") || strings.Contains(message, "listo mi pedido") || strings.Contains(message, "estado de mi pedido") ||
-		strings.Contains(message, "ya agreg") || strings.Contains(message, "agregaste") {
+		strings.Contains(message, "cancel") || strings.Contains(message, "listo mi pedido") || strings.Contains(message, "estado de mi pedido")
+}
+
+func waiterCartCommandClause(locale, clause string) bool {
+	if locale == "en" {
+		padded := " " + clause + " "
+		for _, verb := range []string{" add ", " put ", " get me ", " order ", " i d like ", " i would like "} {
+			at := strings.Index(padded, verb)
+			if at >= 0 && !containsAnyWaiterPhrase(padded[:at+len(verb)], waiterCartQuestionPhrases) {
+				return true
+			}
+		}
 		return false
 	}
-	return strings.Contains(message, "agreg") || strings.Contains(message, "añad") || strings.Contains(message, "anad") || strings.Contains(message, "sum") ||
-		containsAnyWaiterPhrase(message, []string{
+	for _, start := range waiterSpanishQuestionStarts {
+		if clause == start || strings.HasPrefix(clause, start+" ") {
+			return false
+		}
+	}
+	return waiterSpanishAddVerb(clause) ||
+		containsAnyWaiterPhrase(clause, []string{
 			"poner", "pon", "pone", "poné", "ponelo", "ponlo", "quiero pedir", "pedime", "pídeme",
 			"quiero ordenar", "ordena", "ordená", "traeme", "tráeme", "mandame", "mandá", "manda",
+		})
+}
+
+// waiterDiscoveryOrderTurn reports whether the guest used an ordering word but
+// named no dish and asked us to help choose ("can I order something vegan?").
+// The menu answer wins over a cart clarification. Verbs that only make sense
+// for the cart ("add something vegan") stay cart requests.
+func waiterDiscoveryOrderTurn(locale, userMessage string, intent waiterV2Intent, matched []WaiterMenuEntity) bool {
+	if len(matched) > 0 {
+		return false
+	}
+	switch intent {
+	case waiterIntentRecommendation, waiterIntentCategory, waiterIntentAlternative, waiterIntentPairing:
+	default:
+		return false
+	}
+	message := normalizeWaiterSearchText(userMessage)
+	if locale == "en" {
+		return !containsAnyWaiterPhrase(message, []string{"add", "put", "get me", "cart"})
+	}
+	return !waiterSpanishAddVerb(message) && !strings.Contains(message, "carrito") &&
+		!containsAnyWaiterPhrase(message, []string{
+			"poner", "pon", "pone", "poné", "ponelo", "ponlo", "pedime", "pídeme", "traeme", "tráeme", "mandame", "mandá", "manda",
 		})
 }
 
@@ -1316,7 +1423,8 @@ func waiterCartContext(locale, userMessage string) bool {
 	if locale == "en" {
 		return containsAnyWaiterPhrase(message, []string{"add", "put", "get me", "order", "cart", "menu"})
 	}
-	return containsAnyWaiterSubstring(message, []string{"agreg", "añad", "anad", "sum", "carrito", "menu", "menú", "pedido", "mand"}) ||
+	return waiterSpanishAddVerb(message) ||
+		containsAnyWaiterWordStart(message, []string{"carrito", "menu", "menú", "pedido", "mand"}) ||
 		containsAnyWaiterPhrase(message, []string{
 			"poner", "pon", "pone", "poné", "ponelo", "ponlo", "pedime", "pídeme", "ordena", "ordená", "traeme", "tráeme", "mandame",
 		})

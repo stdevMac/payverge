@@ -1272,7 +1272,7 @@ func waiterNeedsModel(locale, userMessage string, snapshot WaiterMenuSnapshot) b
 	if waiterInformationalIntent(intent) && len(matched) == 0 {
 		return false
 	}
-	return true
+	return !waiterDiscoveryOrderTurn(locale, userMessage, intent, matched)
 }
 
 func waiterVisitFactsFromContext(business *database.Business, resv *database.ReservationSettings, billSummary string) services.WaiterVisitFacts {

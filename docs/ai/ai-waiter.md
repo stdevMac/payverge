@@ -194,8 +194,9 @@ decides. It returns true only for:
   (`explicitWaiterCartIntent` in
   [ai_waiter_v2.go](../../backend/internal/server/ai_waiter_v2.go)). It
   does **not** call the model when the one matched dish is unavailable, or
-  when the turn is a visit question that only borrows cart words ("can I
-  order at 10:30pm?").
+  when the turn only borrows cart words: a visit question ("can I order at
+  10:30pm?"), a request for advice ("what should I order?") or a question
+  about a dish ("what do you put in the burger?").
 
 Everything else is answered by the deterministic finalizer from the
 snapshot: the full menu, sold-out lists, opening hours and visit facts, bill
