@@ -355,6 +355,18 @@ export async function retryFailedJob(
   return response.data;
 }
 
+/** Takes a failed job that was settled at the tax authority by hand off the list. */
+export async function resolveFailedJob(
+  businessID: number | string,
+  jobID: number,
+): Promise<FiscalActionResponse> {
+  const response = await axiosInstance.post(
+    businessFiscalPath(businessID, `/jobs/${jobID}/resolve`),
+    {},
+  );
+  return response.data;
+}
+
 // uploadFiscalCredentials sends the AFIP/ARCA certificate + private key as a
 // multipart form (fields "certificate" and "private_key", matching the backend
 // UploadCredentials handler). The private key never round-trips back: the
@@ -396,6 +408,8 @@ export const FISCAL_NOT_CONFIGURED = "fiscal_not_configured";
 export const FISCAL_BILL_NOT_PAID = "fiscal_bill_not_paid";
 export const FISCAL_CREDIT_NOTE_ALREADY_QUEUED =
   "fiscal_credit_note_already_queued";
+export const FISCAL_TEST_INVOICE = "fiscal_test_invoice";
+export const FISCAL_INVOICE_OTHER_ISSUER = "fiscal_invoice_other_issuer";
 
 // creditFiscalReceipt enqueues a nota de crédito (credit note) for an authorized
 // receipt. Reason is required. amountCents optional (omit/0 = full original total).
@@ -489,6 +503,7 @@ export const fiscalApi = {
   resolveReceiptType,
   retryReceipt,
   retryFailedJob,
+  resolveFailedJob,
   resendFiscalReceipt,
   getReceiptPdf,
   listReceiptDelivery,

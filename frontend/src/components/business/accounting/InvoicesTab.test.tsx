@@ -16,10 +16,12 @@ import InvoicesTab from "./InvoicesTab";
 
 const mockRetryReceipt = jest.fn();
 const mockRetryFailedJob = jest.fn();
+const mockResolveFailedJob = jest.fn();
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useReceipts: jest.fn(),
   useResendReceipt: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
   useCreditNote: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  useResolveFailedJob: jest.fn(() => ({ mutate: mockResolveFailedJob, isPending: false })),
   useRetryFailedJob: jest.fn(() => ({ mutate: mockRetryFailedJob, isPending: false })),
   useRetryReceipt: jest.fn(() => ({ mutate: mockRetryReceipt, isPending: false })),
 }));
@@ -846,6 +848,10 @@ describe("InvoicesTab", () => {
       expect(mockRetryFailedJob).toHaveBeenCalledWith(31, expect.any(Object));
       mockRetryFailedJob.mock.calls[0][1].onSuccess();
       expect(toast.success).toHaveBeenCalledWith("invoices.feedback.retryQueued");
+      mockRetryFailedJob.mock.calls[0][1].onError({
+        response: { status: 400, data: { error: "x", code: "fiscal_bill_not_paid" } },
+      });
+      expect(toast.error).toHaveBeenCalledWith("issueInvoice.notPaidError");
 
       fireEvent.click(
         within(invoice).getByRole("button", { name: /changeCustomer/ }),
@@ -854,6 +860,22 @@ describe("InvoicesTab", () => {
         "data-search",
         "B-501",
       );
+    });
+
+    it("marks one as resolved only after a confirmation", async () => {
+      await renderTab({ initialFilter: "needs_attention" });
+      fireEvent.click(
+        within(screen.getByTestId("failed-invoice-32")).getByRole("button", {
+          name: /failed.resolve/,
+        }),
+      );
+      expect(mockResolveFailedJob).not.toHaveBeenCalled();
+      fireEvent.click(
+        await screen.findByTestId("failed-invoice-resolve-confirm"),
+      );
+      expect(mockResolveFailedJob).toHaveBeenCalledWith(32, expect.any(Object));
+      mockResolveFailedJob.mock.calls[0][1].onSuccess();
+      expect(toast.success).toHaveBeenCalledWith("invoices.failed.resolved");
     });
 
     it("offers no action without the grants", async () => {

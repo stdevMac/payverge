@@ -332,6 +332,15 @@ export function useRetryFailedJob(businessId: AccountingBizId) {
   });
 }
 
+/** Takes a failed invoice or credit note that was settled by hand off the list. */
+export function useResolveFailedJob(businessId: AccountingBizId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: number) => fiscalApi.resolveFailedJob(businessId, jobId),
+    onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
+  });
+}
+
 /** Maps to fiscalApi.creditFiscalReceipt(businessId, receiptId, reason, amountCents?). */
 export function useCreditNote(businessId: AccountingBizId) {
   const queryClient = useQueryClient();

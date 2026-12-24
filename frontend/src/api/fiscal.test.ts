@@ -5,6 +5,7 @@ import {
   issueReceipt,
   listReceipts,
   resendFiscalReceipt,
+  resolveFailedJob,
   retryFailedJob,
   retryReceipt,
   updateSettings,
@@ -129,6 +130,15 @@ describe("fiscalApi", () => {
     await retryFailedJob(42, 7);
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/fiscal/jobs/7/retry",
+      {},
+    );
+  });
+
+  it("marks a failed invoice as resolved", async () => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { ok: true } });
+    await resolveFailedJob(42, 7);
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "/inside/businesses/42/fiscal/jobs/7/resolve",
       {},
     );
   });

@@ -15,6 +15,8 @@ import {
 import type { Locale } from "@/i18n/localeRegistry";
 import {
   FISCAL_CREDIT_NOTE_ALREADY_QUEUED,
+  FISCAL_INVOICE_OTHER_ISSUER,
+  FISCAL_TEST_INVOICE,
   listReceiptDelivery,
   type FiscalDeliveryTask,
   type FiscalStatus,
@@ -64,6 +66,12 @@ export type ReceiptDetailDrawerProps = {
     key: string,
     replacements: Record<string, string | number>,
   ) => string;
+};
+
+const creditErrorKeys: Record<string, string> = {
+  [FISCAL_CREDIT_NOTE_ALREADY_QUEUED]: "receiptDetail.creditAlreadyQueued",
+  [FISCAL_TEST_INVOICE]: "receiptDetail.creditTestInvoice",
+  [FISCAL_INVOICE_OTHER_ISSUER]: "receiptDetail.creditOtherIssuer",
 };
 
 function DefinitionRow({
@@ -309,17 +317,19 @@ export default function ReceiptDetailDrawer({
           closeCredit();
           onClose();
         },
-        onError: (err) =>
+        onError: (err) => {
+          const key = creditErrorKeys[getApiErrorCode(err) ?? ""];
           setCreditError(
-            getApiErrorCode(err) === FISCAL_CREDIT_NOTE_ALREADY_QUEUED
-              ? t("receiptDetail.creditAlreadyQueued")
+            key
+              ? t(key)
               : accountingActionError(
                   err,
                   locale,
                   t,
                   t("receiptDetail.feedback.creditFailed"),
                 ),
-          ),
+          );
+        },
       },
     );
   }, [

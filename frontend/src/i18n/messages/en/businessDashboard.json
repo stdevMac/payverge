@@ -5227,10 +5227,15 @@
       "setupRequired": "To issue invoices, set up e-invoicing above and choose Manual or Automatic.",
       "failed": {
         "title": "Not issued",
-        "hint": "The tax authority did not issue these documents. Fix the cause, then retry.",
+        "hint": "The tax authority did not issue these documents. Fix the cause, then retry. If you already settled one with the tax authority, mark it as resolved.",
         "credentialsExpired": "The tax authority certificate has expired. Upload a new one in E-invoicing, then retry.",
         "changeCustomer": "Change customer details",
-        "nothingElse": "No other invoices need attention"
+        "nothingElse": "No other invoices need attention",
+        "resolve": "Mark as resolved",
+        "resolveTitle": "Mark as resolved?",
+        "resolveBody": "Do this only if you already settled this document for bill {bill} with the tax authority, or if it is not needed. Nothing will be issued, and it will leave this list.",
+        "resolved": "Marked as resolved.",
+        "resolveFailed": "Could not mark it as resolved."
       }
     },
     "receiptDetail": {
@@ -5267,7 +5272,9 @@
         "deliveryQueued": "Delivery queued again.",
         "deliveryFailed": "Could not retry the delivery."
       },
-      "creditAlreadyQueued": "Nothing new was queued. A credit note for this invoice is already being processed. Wait until it is authorized, then check the invoice."
+      "creditAlreadyQueued": "Nothing new was queued. A credit note for this invoice is already being processed. Wait until it is authorized, then check the invoice.",
+      "creditTestInvoice": "This invoice was issued in the test environment, so it has no legal value and needs no credit note.",
+      "creditOtherIssuer": "This invoice was issued under an earlier invoice setup. Issue its credit note directly with the tax authority."
     },
     "issueInvoice": {
       "title": "Issue invoice",

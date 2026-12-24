@@ -1,6 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import {
+  Button,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+} from "@nextui-org/react";
 import type { Locale } from "@/i18n/localeRegistry";
 import type { FailedFiscalJob } from "@/api/fiscal";
 import { formatMoney } from "@/components/business/accounting/format";
@@ -16,6 +24,8 @@ type FailedInvoicesListProps = {
   retrying: boolean;
   /** Omitted when the operator may not retry or issue. */
   onRetry?: (job: FailedFiscalJob) => void;
+  /** The document was settled at the tax authority by hand. */
+  onResolve?: (job: FailedFiscalJob) => void;
   onReview?: (job: FailedFiscalJob) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 };
@@ -28,9 +38,13 @@ export default function FailedInvoicesList({
   businessTimezone,
   retrying,
   onRetry,
+  onResolve,
   onReview,
   t,
 }: FailedInvoicesListProps) {
+  const [resolving, setResolving] = useState<FailedFiscalJob | null>(null);
+  const billLabel = (job: FailedFiscalJob) =>
+    operatorBillDisplayNumber({ id: job.bill_id, bill_number: job.bill_number });
   return (
     <section
       className="mb-4 rounded-xl border border-rose-200 bg-rose-50/60 p-3"
@@ -43,10 +57,7 @@ export default function FailedInvoicesList({
       <p className="mt-0.5 text-xs text-ink-600">{t("invoices.failed.hint")}</p>
       <ul className="mt-2 divide-y divide-rose-100">
         {jobs.map((job) => {
-          const bill = operatorBillDisplayNumber({
-            id: job.bill_id,
-            bill_number: job.bill_number,
-          });
+          const bill = billLabel(job);
           return (
             <li
               key={job.id}
@@ -104,11 +115,59 @@ export default function FailedInvoicesList({
                     {t("invoices.menu.retry")}
                   </button>
                 ) : null}
+                {onResolve ? (
+                  <button
+                    type="button"
+                    className={accountingSecondaryButtonClass}
+                    onClick={() => setResolving(job)}
+                    disabled={retrying}
+                    aria-label={`${t("invoices.failed.resolve")} ${bill}`}
+                  >
+                    {t("invoices.failed.resolve")}
+                  </button>
+                ) : null}
               </div>
             </li>
           );
         })}
       </ul>
+      <Modal
+        isOpen={resolving !== null}
+        onOpenChange={(open) => {
+          if (!open) setResolving(null);
+        }}
+        size="md"
+      >
+        <ModalContent>
+          {(onClose) => (
+            <>
+              <ModalHeader>{t("invoices.failed.resolveTitle")}</ModalHeader>
+              <ModalBody>
+                <p className="text-sm text-ink-700">
+                  {t("invoices.failed.resolveBody", {
+                    bill: resolving ? billLabel(resolving) : "",
+                  })}
+                </p>
+              </ModalBody>
+              <ModalFooter>
+                <Button variant="light" onPress={onClose}>
+                  {t("actions.cancel")}
+                </Button>
+                <Button
+                  color="primary"
+                  onPress={() => {
+                    if (resolving) onResolve?.(resolving);
+                    onClose();
+                  }}
+                  data-testid="failed-invoice-resolve-confirm"
+                >
+                  {t("invoices.failed.resolve")}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
     </section>
   );
 }

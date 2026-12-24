@@ -18,6 +18,7 @@ import { RECEIPTS_CSV_COLUMNS } from "@/utils/csvColumnManifests/receipts";
 import {
   useReceipts,
   useResendReceipt,
+  useResolveFailedJob,
   useRetryFailedJob,
   useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
@@ -43,6 +44,7 @@ import {
 import FailedInvoicesList from "./FailedInvoicesList";
 import IssueInvoiceDrawer from "./IssueInvoiceDrawer";
 import ReceiptDetailDrawer from "./ReceiptDetailDrawer";
+import { getApiErrorCode } from "@/utils/apiError";
 import { accountingActionError } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
@@ -399,6 +401,7 @@ export default function InvoicesTab({
   const resendMutation = useResendReceipt(businessId);
   const retryMutation = useRetryReceipt(businessId);
   const retryJobMutation = useRetryFailedJob(businessId);
+  const resolveJobMutation = useResolveFailedJob(businessId);
   const pdf = useReceiptPdf(businessId, {
     downloadFailed: t("invoices.feedback.pdfFailed"),
     printFailed: t("invoices.feedback.printFailed"),
@@ -892,7 +895,9 @@ export default function InvoicesTab({
               locale={locale}
               currency={currency}
               businessTimezone={businessTimezone}
-              retrying={retryJobMutation.isPending}
+              retrying={
+                retryJobMutation.isPending || resolveJobMutation.isPending
+              }
               onRetry={
                 canRetry
                   ? (job) =>
@@ -901,11 +906,31 @@ export default function InvoicesTab({
                           toast.success(t("invoices.feedback.retryQueued")),
                         onError: (err) =>
                           toast.error(
+                            getApiErrorCode(err) === "fiscal_bill_not_paid"
+                              ? t("issueInvoice.notPaidError")
+                              : accountingActionError(
+                                  err,
+                                  locale,
+                                  t,
+                                  t("invoices.feedback.retryFailed"),
+                                ),
+                          ),
+                      })
+                  : undefined
+              }
+              onResolve={
+                canRetry
+                  ? (job) =>
+                      resolveJobMutation.mutate(job.id, {
+                        onSuccess: () =>
+                          toast.success(t("invoices.failed.resolved")),
+                        onError: (err) =>
+                          toast.error(
                             accountingActionError(
                               err,
                               locale,
                               t,
-                              t("invoices.feedback.retryFailed"),
+                              t("invoices.failed.resolveFailed"),
                             ),
                           ),
                       })
