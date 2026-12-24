@@ -179,6 +179,8 @@ export default function RowActionsMenu({
       className={className}
       onClick={stopRowClick}
       onKeyDown={onWrapKeyDown}
+      // React Aria tables move focus that reaches a cell to its first control.
+      onFocus={stopRowClick}
       role="presentation"
     >
       <div ref={triggerWrapRef}>

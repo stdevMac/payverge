@@ -202,6 +202,26 @@ describe("RowActionsMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit" })).not.toBeInTheDocument();
   });
 
+  // A React Aria table answers a focus that reaches the cell by moving it to
+  // the cell's first control.
+  it("keeps the focus on its button inside a table", () => {
+    const onCellFocus = jest.fn();
+    render(
+      <div onFocus={onCellFocus}>
+        <RowActionsMenu
+          aria-label="Row actions"
+          items={items}
+          onAction={jest.fn()}
+        />
+      </div>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Row actions" });
+    trigger.focus();
+    expect(trigger).toHaveFocus();
+    expect(onCellFocus).not.toHaveBeenCalled();
+  });
+
   it("positions the portaled menu below the trigger", async () => {
     render(
       <RowActionsMenu
