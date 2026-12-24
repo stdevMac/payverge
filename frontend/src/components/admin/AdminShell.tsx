@@ -100,7 +100,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         {/* Sidebar */}
         <aside
           id="admin-sidebar"
-          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 border-r border-warm-200 bg-white px-4 py-6 transition-[transform,visibility] lg:visible lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 overflow-y-auto overscroll-contain border-r border-warm-200 bg-white px-4 py-6 transition-[transform,visibility] lg:visible lg:static lg:translate-x-0 lg:overflow-visible ${
             mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"
           }`}
         >
