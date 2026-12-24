@@ -198,9 +198,19 @@ export default function DeliveryAvailableCard({
   }
 
   const liveQuote = hasLiveQuote ? fulfillmentContext?.quote : null;
+  // A matched zone's fee replaces the flat fee, so without a quote the starting
+  // fee is the lowest zone fee; "free" is only true when every zone is free.
+  const zoneFees = (deliverySettings.zones ?? [])
+    .filter((zone) => zone.is_active)
+    .map((zone) => zone.delivery_fee);
   const deliveryFee = liveQuote
     ? liveQuote.delivery_fee
-    : deliverySettings.flat_delivery_fee;
+    : zoneFees.length > 0
+      ? Math.min(...zoneFees)
+      : deliverySettings.flat_delivery_fee;
+  const isFreeDelivery = liveQuote
+    ? deliveryFee === 0
+    : deliveryFee === 0 && zoneFees.every((fee) => fee === 0);
   const minTravelMinutes = liveQuote
     ? liveQuote.estimated_total_minutes
     : deliverySettings.estimated_delivery_minutes ||
@@ -335,7 +345,7 @@ export default function DeliveryAvailableCard({
               </div>
               <div>
                 <p className="text-sm font-medium">
-                  {deliveryFee === 0
+                  {isFreeDelivery
                     ? t("businessPage.delivery.freeDelivery") || "Free delivery"
                     : hasLiveQuote
                       ? t("businessPage.delivery.feeWithAmount", {

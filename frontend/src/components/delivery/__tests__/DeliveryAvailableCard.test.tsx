@@ -290,6 +290,37 @@ describe("DeliveryAvailableCard", () => {
     expect(screen.getByText(/Typical starting fee/i)).toBeInTheDocument();
   });
 
+  it.each([
+    { fees: [2500, 4000], shown: /^Starting at .?\$2,500\.00/ },
+    { fees: [0, 4000], shown: /^Starting at .?\$0\.00/ },
+    { fees: [0, 0], shown: /^Free delivery$/ },
+  ])("takes the starting fee from the zones, not a zero flat fee: $fees", ({ fees, shown }) => {
+    render(
+      <DeliveryAvailableCard
+        businessId={1}
+        businessName="Test Restaurant"
+        deliverySettings={makeSettings({
+          flat_delivery_fee: 0 as any,
+          free_delivery_minimum: 0 as any,
+          zones: fees.map((fee, i) => ({
+            id: i + 1,
+            name: `Zone ${i + 1}`,
+            delivery_fee: fee as any,
+            minimum_order_amount: 0 as any,
+            estimated_time: 20,
+            priority: 0,
+            cutoff_buffer_minutes: 0,
+            is_active: true,
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    if (fees.some((fee) => fee > 0)) {
+      expect(screen.queryByText(/^Free delivery$/)).not.toBeInTheDocument();
+    }
+  });
+
   it("hides the free-above / minimum-order line entirely when both thresholds are unset (DLV-GUEST-8)", () => {
     render(
       <DeliveryAvailableCard
