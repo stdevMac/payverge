@@ -207,7 +207,7 @@ describe("RowActionsMenu", () => {
   it("keeps the focus on its button inside a table", () => {
     const onCellFocus = jest.fn();
     render(
-      <div onFocus={onCellFocus}>
+      <div role="gridcell" tabIndex={-1} onFocus={onCellFocus}>
         <RowActionsMenu
           aria-label="Row actions"
           items={items}
