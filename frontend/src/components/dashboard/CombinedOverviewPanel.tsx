@@ -5,7 +5,6 @@ import type { Business } from "@/api/business";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { intlLocaleFor } from "@/utils/intlLocale";
-import { localDateKey } from "@/lib/localDate";
 import { useCombinedAnalyticsTimeseries } from "@/hooks/useCombinedAnalyticsTimeseries";
 import { seriesHasActivity } from "./mergeTimeseries";
 import { TrendChart } from "./charts/TrendChart";
@@ -35,13 +34,10 @@ export function CombinedOverviewPanel({
   const [period, setPeriod] = useState<PeriodKey>("30d");
 
   const days = PERIODS.find((entry) => entry.key === period)!.days;
-  const now = Date.now();
-  const from = localDateKey(new Date(now - days * 864e5));
-  const to = localDateKey(new Date(now - 864e5));
 
   const { seriesByCurrency, loading, error } = useCombinedAnalyticsTimeseries(
     businesses,
-    { from, to, enabled: businesses.length > 0 },
+    { days, enabled: businesses.length > 0 },
   );
   const hasHistoricalActivity = seriesHasActivity(seriesByCurrency);
   const showTodayEmpty =

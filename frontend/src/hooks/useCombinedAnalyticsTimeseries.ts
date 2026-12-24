@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { analyticsApi, type Timeseries } from "@/api/analytics";
 import { queryKeys } from "@/api/queryKeys";
+import { completedServiceDays, type VenueDay } from "@/utils/businessTime";
 import {
   mergeTimeseriesByCurrency,
   type CombinedCurrencySeries,
@@ -16,15 +17,16 @@ interface UseCombinedAnalyticsTimeseriesResult {
 }
 
 export function useCombinedAnalyticsTimeseries(
-  businesses: Array<{ id: number; default_currency?: string }>,
-  opts: { from: string; to: string; enabled?: boolean },
+  businesses: Array<{ id: number; default_currency?: string } & VenueDay>,
+  opts: { days: number; enabled?: boolean },
 ): UseCombinedAnalyticsTimeseriesResult {
-  const { from, to, enabled = true } = opts;
+  const { days, enabled = true } = opts;
   const shouldFetch = enabled && businesses.length > 0;
 
   const queries = useQueries({
     queries: businesses.map((business) => {
       const cacheKey = String(business.id);
+      const { from, to } = completedServiceDays(days, business);
       return {
         queryKey: [
           ...queryKeys.business.analytics(cacheKey),

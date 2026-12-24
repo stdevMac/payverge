@@ -12,6 +12,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { localDateKey } from "@/lib/localDate";
+import { completedServiceDays, type VenueDay } from "@/utils/businessTime";
 import { Button } from "@nextui-org/react";
 import { DollarSign, Download } from "lucide-react";
 import { analyticsApi, SalesData } from "@/api/analytics";
@@ -38,6 +39,8 @@ interface RevenuePanelProps {
   // back), so the period survives panel switches. Absent → local period state.
   period?: string;
   onPeriodChange?: (period: string) => void;
+  /** Timezone and service-day cutoff; the trend asks for finished service days. */
+  venueDay?: VenueDay;
 }
 
 // Canonical period keys — `as const` so the period state and PeriodTabs<K>
@@ -73,6 +76,7 @@ export default function RevenuePanel({
   currency: currencyProp,
   period: periodProp,
   onPeriodChange,
+  venueDay = {},
 }: RevenuePanelProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -243,6 +247,7 @@ export default function RevenuePanel({
   return (
     <RevenueBody
       businessId={businessId}
+      venueDay={venueDay}
       salesData={salesData}
       period={period}
       setPeriod={setPeriod}
@@ -259,6 +264,7 @@ export default function RevenuePanel({
 // salesData is confirmed non-null — avoids conditional hook calls.
 function RevenueBody({
   businessId,
+  venueDay,
   salesData,
   period,
   setPeriod,
@@ -269,6 +275,7 @@ function RevenueBody({
   locale,
 }: {
   businessId: string;
+  venueDay: VenueDay;
   salesData: SalesData;
   period: RevenuePeriodKey;
   setPeriod: (p: RevenuePeriodKey) => void;
@@ -286,11 +293,7 @@ function RevenueBody({
   //
   // Window LENGTH tracks the selected period so the trend describes the same
   // horizon as the KPI tiles (was hardcoded to 30 days for every period).
-  const today = new Date();
-  const from = localDateKey(
-    new Date(today.getTime() - TREND_WINDOW_DAYS[period] * 864e5),
-  );
-  const to = localDateKey(new Date(today.getTime() - 864e5));
+  const { from, to } = completedServiceDays(TREND_WINDOW_DAYS[period], venueDay);
   const {
     series,
     loading: trendLoading,
@@ -402,10 +405,14 @@ function RevenueBody({
           label={tString("metrics.averageTicket")}
           value={formatCurrency(salesData.average_ticket as number || 0)}
         />
-        <MetricStat
-          label={tString("metrics.uniqueCustomers")}
-          value={(salesData.unique_customers || 0).toString()}
-        />
+        {/* Card and guest-wallet payments carry no payer identity: with sales but no
+            known customer, a 0 would be wrong rather than empty. */}
+        {salesData.unique_customers || !salesData.transaction_count ? (
+          <MetricStat
+            label={tString("metrics.uniqueCustomers")}
+            value={(salesData.unique_customers || 0).toString()}
+          />
+        ) : null}
       </div>
 
       <section className="rounded-2xl border border-warm-200 bg-white p-4">

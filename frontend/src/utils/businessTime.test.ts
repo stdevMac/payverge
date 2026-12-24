@@ -1,7 +1,9 @@
 import {
   businessLocalHour,
+  completedServiceDays,
   formatBusinessTime,
   resolveBusinessTimeZone,
+  serviceDateKey,
   TIME_SHORT,
 } from "./businessTime";
 
@@ -88,5 +90,31 @@ describe("schedule chip venue formatting (#247)", () => {
     expect(bugStart).toMatch(/4:00\s*AM/);
     expect(bugEnd).toMatch(/12:00\s*PM/);
     expect(dinnerStart).not.toEqual(bugStart);
+  });
+});
+
+describe("service days", () => {
+  const bar = {
+    timezone: "America/Argentina/Buenos_Aires",
+    service_day_start_minute: 240,
+  };
+  // 04:30 UTC is 01:30 in Buenos Aires.
+  const afterMidnight = new Date("2026-08-01T04:30:00Z");
+
+  it("keeps the evening's date until the cutoff", () => {
+    expect(serviceDateKey(afterMidnight, bar)).toBe("2026-07-31");
+    expect(serviceDateKey(new Date("2026-08-01T07:00:00Z"), bar)).toBe(
+      "2026-08-01",
+    );
+    expect(
+      serviceDateKey(afterMidnight, { ...bar, service_day_start_minute: 0 }),
+    ).toBe("2026-08-01");
+  });
+
+  it("asks for finished service days only", () => {
+    expect(completedServiceDays(7, bar, afterMidnight)).toEqual({
+      from: "2026-07-24",
+      to: "2026-07-30",
+    });
   });
 });

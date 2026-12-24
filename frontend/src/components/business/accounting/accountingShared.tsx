@@ -47,6 +47,8 @@ export interface AccountingDashboardProps {
   /** Business IANA timezone; threaded into FiscalDashboard so receipt/credential
    *  dates render on the business calendar day, not the operator's device TZ. */
   businessTimezone?: string | null;
+  /** Minutes after midnight when the venue's day starts; decides what "today" is. */
+  serviceDayStartMinute?: number;
   /** Business address ISO country; gates AFIP identity capture on bill drawers. */
   country?: string | null;
   /**

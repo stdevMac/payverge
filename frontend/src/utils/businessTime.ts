@@ -1,3 +1,4 @@
+import { localDateKey } from "@/lib/localDate";
 import { intlLocaleFor } from "./intlLocale";
 
 export type BusinessDateTimeOptions = Omit<
@@ -114,6 +115,52 @@ export function businessDateKey(
   const d = parts.find((p) => p.type === "day")?.value;
   if (!y || !m || !d) return "";
   return `${y}-${m}-${d}`;
+}
+
+/** Moves a YYYY-MM-DD key by whole calendar days. */
+export function shiftDateKey(key: string, days: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return localDateKey(new Date(y, m - 1, d + days));
+}
+
+/** What the sales figures need to know about a venue's day. */
+export interface VenueDay {
+  timezone?: string | null;
+  service_day_start_minute?: number;
+}
+
+/**
+ * The service date (YYYY-MM-DD) of an instant: until the venue's cutoff it is still
+ * the evening before. Same rule as the backend's reports, which read these dates.
+ */
+export function serviceDateKey(
+  value: string | number | Date,
+  venue: VenueDay,
+): string {
+  const key = businessDateKey(value, venue.timezone ?? null);
+  const cutoff = venue.service_day_start_minute ?? 0;
+  if (!key || cutoff <= 0) return key;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: resolveBusinessTimeZone(venue.timezone ?? null),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return part("hour") * 60 + part("minute") < cutoff
+    ? shiftDateKey(key, -1)
+    : key;
+}
+
+/** The last `days` finished service days, for trend charts. */
+export function completedServiceDays(
+  days: number,
+  venue: VenueDay,
+  now: number | Date = Date.now(),
+): { from: string; to: string } {
+  const today = serviceDateKey(now, venue);
+  return { from: shiftDateKey(today, -days), to: shiftDateKey(today, -1) };
 }
 
 /** True when `value` falls on the same business-local calendar day as `now`. */

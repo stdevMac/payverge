@@ -1713,6 +1713,7 @@ export default function BusinessDashboardPage({
             businessId={numericBusinessId.toString()}
             currency={finalBusiness.default_currency}
             businessTimezone={finalBusiness.timezone ?? null}
+            serviceDayStartMinute={finalBusiness.service_day_start_minute}
             country={finalBusiness.address?.country}
             onNavigateToTab={handleSetActiveTab}
           />
@@ -1724,6 +1725,7 @@ export default function BusinessDashboardPage({
           <AccountingDashboard
             businessId={numericBusinessId.toString()}
             businessTimezone={finalBusiness.timezone ?? null}
+            serviceDayStartMinute={finalBusiness.service_day_start_minute}
             country={finalBusiness.address?.country}
             initialTab={
               accountingSubTab as

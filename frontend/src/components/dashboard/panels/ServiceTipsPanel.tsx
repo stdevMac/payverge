@@ -7,7 +7,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { localDateKey } from "@/lib/localDate";
+import { completedServiceDays, type VenueDay } from "@/utils/businessTime";
 import { DollarSign, Award } from "lucide-react";
 import { analyticsApi, TipAnalytics } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
@@ -28,6 +28,8 @@ interface ServiceTipsPanelProps {
   /** Fix 4: shared analytics period (controlled) + change reporter. */
   period?: string;
   onPeriodChange?: (period: string) => void;
+  /** Timezone and service-day cutoff; the trend asks for finished service days. */
+  venueDay?: VenueDay;
 }
 
 // Canonical display order for the currency-neutral tip-distribution bucket keys
@@ -95,6 +97,7 @@ export default function ServiceTipsPanel({
   currency: currencyProp,
   period: periodProp,
   onPeriodChange,
+  venueDay = {},
 }: ServiceTipsPanelProps) {
   // Translation setup — ported verbatim from TipReports.tsx
   const { locale } = useSimpleLocale();
@@ -235,6 +238,7 @@ export default function ServiceTipsPanel({
   return (
     <ServiceTipsBody
       businessId={businessId}
+      venueDay={venueDay}
       tipData={tipData}
       period={period}
       setPeriod={setPeriod}
@@ -263,6 +267,7 @@ export function tipperDisplayName(
 // above it), satisfying rules-of-hooks. Rendered only when tipData is non-null.
 function ServiceTipsBody({
   businessId,
+  venueDay,
   tipData,
   period,
   setPeriod,
@@ -275,6 +280,7 @@ function ServiceTipsBody({
   locale,
 }: {
   businessId: string;
+  venueDay: VenueDay;
   tipData: TipAnalytics;
   period: TipPeriodKey;
   setPeriod: (p: TipPeriodKey) => void;
@@ -295,9 +301,7 @@ function ServiceTipsBody({
   // Sub-day periods (today/yesterday) still show a short completed-days trend
   // (min 1 day) rather than a single empty point. Unknown keys default to 30.
   const spanDays = TIP_PERIOD_SPAN_DAYS[period] ?? 30;
-  const today = new Date();
-  const from = localDateKey(new Date(today.getTime() - spanDays * 864e5));
-  const to = localDateKey(new Date(today.getTime() - 864e5));
+  const { from, to } = completedServiceDays(spanDays, venueDay);
   const {
     series,
     loading: trendLoading,

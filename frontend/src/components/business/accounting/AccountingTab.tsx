@@ -46,8 +46,10 @@ import {
   formatMoney,
   formatPeriod,
 } from "@/components/business/accounting/format";
+import { serviceDateKey } from "@/utils/businessTime";
 import TimeRangePresets, {
   detectPreset,
+  rangeFor,
   type RangePreset,
 } from "./TimeRangePresets";
 import { type ActivityItem } from "./RecentActivity";
@@ -56,7 +58,6 @@ import SegmentedTabs from "../shared/SegmentedTabs";
 import DashboardTabShell from "../shared/DashboardTabShell";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import {
-  formatDateInput,
   type AccountingDashboardProps,
   type AccountingDashboardTab,
 } from "./accountingShared";
@@ -80,6 +81,7 @@ export function AccountingTab({
   canResendInvoices = canManagePayroll,
   canRetryInvoices = canManagePayroll,
   businessTimezone = null,
+  serviceDayStartMinute = 0,
   country = null,
   fiscalEntry = false,
 }: AccountingDashboardProps) {
@@ -154,11 +156,15 @@ export function AccountingTab({
     [t],
   );
 
-  const today = useMemo(() => new Date(), []);
-  const defaultEnd = formatDateInput(today);
-  const defaultStart = formatDateInput(
-    new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000),
+  const today = useCallback(
+    () =>
+      serviceDateKey(new Date(), {
+        timezone: businessTimezone,
+        service_day_start_minute: serviceDayStartMinute,
+      }),
+    [businessTimezone, serviceDayStartMinute],
   );
+  const { start: defaultStart, end: defaultEnd } = rangeFor("30d", today());
 
   const [startDate, setStartDate] = useState(defaultStart);
   const [endDate, setEndDate] = useState(defaultEnd);
@@ -417,8 +423,8 @@ export function AccountingTab({
   );
 
   const activePreset: RangePreset = useMemo(
-    () => detectPreset(startDate, endDate),
-    [startDate, endDate],
+    () => detectPreset(startDate, endDate, today()),
+    [startDate, endDate, today],
   );
 
   // Reporting-range order guard — mirrors the payroll date validation
@@ -588,6 +594,7 @@ export function AccountingTab({
       >
         <div className="max-w-full overflow-x-auto pb-1 lg:pb-0">
           <TimeRangePresets
+            today={today}
             active={activePreset}
             onSelect={handlePresetSelect}
             labels={presetLabels}
