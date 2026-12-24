@@ -4059,7 +4059,7 @@
           "webhookSecretPlaceholder": "Secreto de Webhooks de MercadoPago",
           "webhookSecretDescription": "Requerido para verificar notificaciones de pago de MercadoPago",
           "webhookUrl": "URL del webhook",
-          "webhookUrlHint": "En tu aplicación de Mercado Pago, abre Webhooks, agrega esta URL en modo producción y activa los eventos Pagos, Order (Point y QR) y Contracargos. Sin ella, los pagos tardan más en aparecer en la cuenta.",
+          "webhookUrlHint": "En tu aplicación de Mercado Pago, abre Webhooks, agrega esta URL en modo producción y activa los eventos Order (Point y QR) y Contracargos. Sin ella, los pagos con Point y QR tardan más en aparecer en la cuenta, y sus devoluciones y contracargos no aparecen.",
           "externalPosId": "Caja para cobros con QR (opcional)",
           "externalPosIdHint": "ID externo de una caja que ya tienes en Mercado Pago. Si lo dejas vacío, Payverge crea una en la dirección de tu negocio con el primer cobro con QR.",
           "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresa también el secreto de webhook de la cuenta nueva: el guardado es de la cuenta anterior.",

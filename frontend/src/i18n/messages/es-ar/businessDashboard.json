@@ -1217,7 +1217,7 @@
           "connectWithMercadoPago": "Conectar con Mercado Pago",
           "getCredentials": "Obtené Credenciales de MercadoPago",
           "selectOperatingCountry": "Seleccioná tu país de operación de MercadoPago",
-          "webhookUrlHint": "En tu aplicación de Mercado Pago, abrí Webhooks, agregá esta URL en modo producción y activá los eventos Pagos, Order (Point y QR) y Contracargos. Sin ella, los pagos tardan más en aparecer en la cuenta.",
+          "webhookUrlHint": "En tu aplicación de Mercado Pago, abrí Webhooks, agregá esta URL en modo producción y activá los eventos Order (Point y QR) y Contracargos. Sin ella, los pagos con Point y QR tardan más en aparecer en la cuenta, y sus devoluciones y contracargos no aparecen.",
           "externalPosIdHint": "ID externo de una caja que ya tenés en Mercado Pago. Si lo dejás vacío, Payverge crea una en la dirección de tu negocio con el primer cobro con QR.",
           "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de webhook de la cuenta nueva: el guardado es de la cuenta anterior.",
           "goToDeveloperPanel": "Andá a tu",

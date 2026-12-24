@@ -4059,7 +4059,7 @@
           "webhookSecretPlaceholder": "Secret from MercadoPago Webhooks",
           "webhookSecretDescription": "Required to verify MercadoPago payment notifications",
           "webhookUrl": "Webhook URL",
-          "webhookUrlHint": "In your Mercado Pago application, open Webhooks, add this URL in production mode and turn on the Payments, Order (Point and QR) and Chargebacks events. Without it, payments take longer to appear on the bill.",
+          "webhookUrlHint": "In your Mercado Pago application, open Webhooks, add this URL in production mode and turn on the Order (Point and QR) and Chargebacks events. Without it, Point and QR payments take longer to appear on the bill, and their refunds and chargebacks do not appear at all.",
           "externalPosId": "Register for QR charges (optional)",
           "externalPosIdHint": "External ID of a register you already have in Mercado Pago. Leave it empty and Payverge creates one at your business address with the first QR charge.",
           "webhookSecretAccountChanged": "You are changing both keys. Enter the webhook secret of the new account too: the saved one belongs to the old account.",

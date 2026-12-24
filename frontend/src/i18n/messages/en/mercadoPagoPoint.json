@@ -48,6 +48,6 @@
     "amountTooSmall": "The amount is too small to charge in this currency.",
     "balanceChanged": "The bill's balance changed. Check the amount and try again.",
     "currencyMismatch": "This Mercado Pago account charges in another currency than your business. Ask the owner to check the currency in Settings.",
-    "storeAddress": "Mercado Pago did not accept the business address. Ask the owner to complete the street, city and state in Settings, or to enter the ID of an existing Mercado Pago register in Payments & apps."
+    "storeAddress": "Mercado Pago did not accept the business address. Ask the owner to check the street, city and state in Settings. Mercado Pago takes only the city names on its own list, and the city of Buenos Aires may not be on it. If the address is already right, the owner can enter the ID of an existing Mercado Pago register in Payments & apps."
   }
 }
