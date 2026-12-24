@@ -16,6 +16,7 @@ import {
   Input,
   SelectItem,
 } from "@nextui-org/react";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   ArrowRightLeft,
@@ -239,7 +240,7 @@ export default function TableHostActions({
             onClick={(e) => e.stopPropagation()}
             aria-label={tString("hostActions.menuAria").replace("{name}", table.name)}
             title={tString("hostActions.menuTitle")}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className={`${touchIconBtn} inline-flex items-center justify-center rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50`}
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>

@@ -62,6 +62,7 @@
     "resetChat": "重置对话",
     "retrySend": "重试",
     "sendMessage": "发送消息",
+    "vegetarianList": "标注为素食的菜品：{dishes}。",
     "starterQuestions": [
       "今天有什么好菜？",
       "有素食选择吗？",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "购物车中有 {count}{{count, plural, one {件商品} other {件商品}}}",
     "loadingMenuAria": "正在加载菜单",
     "menuComingSoon": "菜单即将推出",
-    "menuComingSoonDescription": "该餐厅的菜单正在准备中。",
+    "menuComingSoonDescription": "菜单正在准备中，请咨询我们的店员。",
     "minimumOrder": "最低订单金额：{amount}",
     "moreItems": "+{count} 更多",
     "noImage": "暂无图片",
@@ -1430,7 +1431,7 @@
     "recommended": "推荐",
     "stripeDescription": "使用信用卡/借记卡支付",
     "methodsLoadError": "无法加载支付方式，请重试。",
-    "noTenderAvailable": "本店现在无法收款。请让店员打开收银机或启用刷卡通道。",
+    "noTenderAvailable": "准备付款了吗？请向服务员付款或到柜台付款。",
     "sublabel": {
       "cryptoWallet": "加密货币钱包",
       "noAccount": "无需账户",

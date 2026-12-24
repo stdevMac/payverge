@@ -21,6 +21,8 @@ import { OperationalAlertsProvider } from "../OperationalAlertsProvider";
 import { useOperationalAlerts } from "../useOperationalAlerts";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
 import { queryKeys } from "@/api/queryKeys";
+import { Toaster } from "react-hot-toast";
+import { clearAll, setDirty } from "@/hooks/unsavedChangesRegistry";
 
 declare global {
   var __lastAlertSSEOptions:
@@ -94,6 +96,13 @@ jest.mock("@/hooks/useSoundLeadership", () => ({
     mockOnAcquire.current = onAcquire;
     return mockLeadershipRef;
   }),
+}));
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/business/42/dashboard",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const mockShowInfo = jest.fn();
@@ -735,6 +744,56 @@ describe("OperationalAlertsProvider", () => {
       );
     });
     expect(mockShowWarning).not.toHaveBeenCalled();
+  });
+
+  describe("new-order toast", () => {
+    const createOrder = (metadata: Record<string, unknown>) =>
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 90,
+            priority: "urgent",
+            metadata,
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+
+    const ready = async () => {
+      renderProvider();
+      render(<Toaster />);
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+    };
+
+    afterEach(() => clearAll());
+
+    it("names the table and Review opens the orders to approve", async () => {
+      await ready();
+      createOrder({ order_number: "A-1", bill_id: 5, table_name: "Table 1" });
+      expect(await screen.findByText("New order, Table 1")).toBeInTheDocument();
+      expect(screen.getByText("Order #A-1 needs review")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(mockPush).toHaveBeenCalledWith("/business/42/dashboard?tab=bills");
+    });
+
+    it("keeps the order number when there is no table", async () => {
+      await ready();
+      createOrder({ order_number: "A-2", bill_id: 6 });
+      expect(await screen.findByText("New order #A-2")).toBeInTheDocument();
+    });
+
+    it("does not lead away from an unsaved form", async () => {
+      await ready();
+      setDirty("menu-item", true);
+      createOrder({ order_number: "A-3", bill_id: 7, table_name: "Table 2" });
+      expect(mockShowWarning).toHaveBeenCalledWith(
+        "New order, Table 2",
+        "Order #A-3 needs review",
+      );
+      expect(mockPush).not.toHaveBeenCalled();
+    });
   });
 
   it("urgent alert passes emphasize to the one-shot sound", async () => {

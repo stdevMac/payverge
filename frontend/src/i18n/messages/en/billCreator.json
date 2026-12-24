@@ -1,40 +1,37 @@
 {
-  "title": "Create New Bill",
+  "title": "Create a bill",
   "header": {
-    "subtitle": "Pick a service location, add items, and review the draft bill before sending it to the kitchen.",
-    "locationRequired": "Location required",
-    "itemsSelected": "items selected"
+    "subtitle": "Choose a table, add items, then send the order to the kitchen.",
+    "itemsSelected": "items selected",
+    "itemSelected": "item selected"
   },
   "billSummary": {
-    "title": "Bill Summary",
-    "description": "Review the draft before creating the live bill.",
-    "location": "Service Location",
-    "locationPlaceholder": "Choose a table or counter to continue",
-    "locationReady": "Ready to create this bill",
-    "locationHint": "Pick a table or counter so the order goes to the right place.",
+    "title": "Bill summary",
+    "description": "Check the order before you create the bill.",
     "subtotal": "Subtotal:",
-    "items": "Items",
-    "selectedItems": "Selected Items",
+    "items": "items",
+    "selectedItems": "Selected items",
     "each": "each",
     "addOns": "Add-ons",
     "note": "Note",
-    "autoDiscounts": "Auto Discounts",
-    "totalBeforeTaxService": "Total Before Tax/Service",
+    "autoDiscounts": "Automatic discounts",
+    "totalBeforeTaxService": "Total before tax and service",
     "tax": "Tax",
     "serviceFee": "Service fee",
     "tip": "Tip",
     "finalTotal": "Total",
     "noItemsSelected": "No items selected yet",
-    "noItemsDescription": "Search the menu or tap an item on the left to start building this bill."
+    "noItemsDescription": "Search the menu or tap an item to start this bill.",
+    "item": "item"
   },
   "menu": {
-    "title": "Menu Items",
+    "title": "Menu items",
     "description": "Search the menu or jump to a category to add items faster.",
     "searchPlaceholder": "Search menu items...",
     "noItemsFound": "No items found",
-    "noMenuItems": "No menu items",
+    "noMenuItems": "Your menu is empty",
     "noItemsMatch": "No items match \"{query}\". Try a different search term.",
-    "noItemsAvailable": "No menu items available for this business.",
+    "noItemsAvailable": "Add items to your menu to create a bill.",
     "clearSearch": "Clear search",
     "allCategories": "All",
     "item": "item",
@@ -43,26 +40,28 @@
     "bundlesTitle": "Bundles",
     "bundleBadge": "Bundle",
     "bundleSave": "Save",
-    "unavailable": "Unavailable"
+    "unavailable": "Unavailable",
+    "addItemsAction": "Add menu items"
   },
   "form": {
-    "selectTable": "Select Table",
+    "selectTable": "Which table?",
     "tableLabel": "Table",
     "chooseTable": "Choose a table",
     "noTablesAvailable": "No tables available",
     "allTablesHaveBills": "All active tables currently have open bills. Please close existing bills or add more tables.",
-    "allTablesOccupied": "All tables are occupied. Use a counter below for takeaway orders.",
-    "activeBillsCapped": "Showing the newest open bills — a busy floor may hide older occupied tables until you refresh.",
-    "or": "OR",
-    "selectCounter": "Select Counter",
+    "allTablesOccupied": "All tables are occupied. Use a counter for takeaway orders.",
+    "selectCounter": "Or a counter",
     "counterLabel": "Counter",
-    "chooseCounter": "Choose a counter for takeaway/quick service",
-    "noCountersAvailable": "No counters available",
-    "enableCountersMessage": "Enable counters in business settings for takeaway service",
-    "perfectForTakeaway": "Perfect for takeaway orders and quick service",
-    "orderNotes": "Order Notes",
-    "orderNotesPlaceholder": "Add special instructions, customer name, or notes for kitchen/staff...",
-    "orderNotesDescription": "Optional notes that will be visible to kitchen staff and on receipts"
+    "chooseCounter": "Choose a counter for takeaway",
+    "orderNotes": "Order notes",
+    "orderNotesPlaceholder": "Special instructions or the customer's name",
+    "orderNotesDescription": "Optional. The kitchen sees these notes, and they print on receipts.",
+    "noTablesYet": "You have no tables yet",
+    "addTables": "Add tables",
+    "noActiveTables": "All your tables are turned off",
+    "openTables": "Open Tables",
+    "viewOpenBills": "View open bills",
+    "whichCounter": "Which counter?"
   },
   "cart": {
     "decreaseQuantityAria": "Decrease quantity of {name}",
@@ -76,11 +75,10 @@
   },
   "buttons": {
     "cancel": "Cancel",
-    "createBill": "Create Bill",
+    "createBill": "Create bill",
     "retry": "Retry"
   },
   "messages": {
-    "billCreated": "Bill created successfully",
     "billCreateFailed": "Failed to create the bill",
     "orderCreateFailed": "The bill was saved, but the kitchen did not get the order. Send it again.",
     "tableOccupied": "That table already has an open bill. Close it first or choose another table.",
@@ -108,14 +106,18 @@
     "subtitle": "What next?",
     "viewBill": "View bill",
     "recordPayment": "Record payment",
-    "done": "Done"
+    "done": "Done",
+    "sentToKitchen": "Sent to the kitchen",
+    "approveHint": "Bill created for {location}. Approve the order in Kitchen so cooking can start.",
+    "viewInKitchen": "View in Kitchen"
   },
   "validation": {
-    "selectLocation": "Select a table or counter first",
+    "selectLocation": "Choose a table or counter first",
     "addItems": "Add at least one item",
-    "quotePending": "Waiting for price quote…",
-    "quoteError": "Price quote failed — adjust items and try again",
-    "quoteInvalid": "Quote is incomplete — check item availability"
+    "quotePending": "Updating the total…",
+    "quoteError": "Could not update the total. Change an item to try again.",
+    "quoteInvalid": "Some items are not available. Check them before creating the bill.",
+    "selectTable": "Choose a table first"
   },
   "unsentOrder": {
     "title": "Bill saved for {location}, but not sent to the kitchen",

@@ -552,6 +552,14 @@ func (s *Service) UpdateSettings(ctx context.Context, businessID uint, next data
 }
 
 func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order) error {
+	metadata := map[string]any{
+		"order_id":     order.ID,
+		"order_number": order.OrderNumber,
+		"bill_id":      order.BillID,
+	}
+	if tableName := s.orderTableName(ctx, order); tableName != "" {
+		metadata["table_name"] = tableName
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   order.BusinessID,
 		AlertType:    database.OperationalAlertTypeOrderNew,
@@ -560,13 +568,32 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 		Priority:     database.OperationalAlertPriorityUrgent,
 		Title:        fmt.Sprintf("New order #%s", order.OrderNumber),
 		Body:         fmt.Sprintf("Order #%s needs review", order.OrderNumber),
-		Metadata: map[string]any{
-			"order_id":     order.ID,
-			"order_number": order.OrderNumber,
-			"bill_id":      order.BillID,
-		},
+		Metadata:     metadata,
 	})
 	return err
+}
+
+// orderTableName names the table an order came from, or "" for counter and
+// delivery orders. The name is a convenience for staff, so a failed lookup is
+// ignored rather than losing the alert.
+func (s *Service) orderTableName(ctx context.Context, order database.Order) string {
+	if order.Bill.Table.Name != "" {
+		return order.Bill.Table.Name
+	}
+	if order.BillID == 0 || (order.Bill.ID == order.BillID && order.Bill.TableID == 0) {
+		return ""
+	}
+	var name string
+	if err := s.db.WithContext(ctx).
+		Table("bills").
+		Select("tables.name").
+		Joins("JOIN tables ON tables.id = bills.table_id").
+		Where("bills.id = ? AND bills.business_id = ?", order.BillID, order.BusinessID).
+		Limit(1).
+		Scan(&name).Error; err != nil {
+		return ""
+	}
+	return name
 }
 
 func (s *Service) CreateKitchenReadyAlert(ctx context.Context, order database.Order) error {

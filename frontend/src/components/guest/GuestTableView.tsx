@@ -191,6 +191,10 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
 
   const businessData = tableData?.business || null;
 
+  const menuHasDishes = Boolean(
+    tableData?.categories?.some((category) => category.items?.length),
+  );
+
   const promotionCatalog = {
     categories: tableData?.categories || [],
     orderability: tableData?.menu?.item_orderability || {},
@@ -574,31 +578,45 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
               </Link>
             ) : null}
 
-            <Link
-              href={`/t/${tableCode}/menu`}
-              data-testid="landing-browse-menu"
-              className="group relative flex items-center gap-4 overflow-hidden rounded-2xl border border-warm-200 bg-white px-5 py-5 transition-all hover:border-brand/40 hover:shadow-sm active:translate-y-px"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand text-white shadow-sm transition-transform group-hover:scale-[1.04]">
-                <Menu className="h-6 w-6" strokeWidth={1.75} />
-              </div>
-              <div className="flex-1">
-                <p className="font-title text-heading-md text-ink-950">
-                  {t("table.browseMenu")}
+            {menuHasDishes ? (
+              <Link
+                href={`/t/${tableCode}/menu`}
+                data-testid="landing-browse-menu"
+                className="group relative flex items-center gap-4 overflow-hidden rounded-2xl border border-warm-200 bg-white px-5 py-5 transition-all hover:border-brand/40 hover:shadow-sm active:translate-y-px"
+              >
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand text-white shadow-sm transition-transform group-hover:scale-[1.04]">
+                  <Menu className="h-6 w-6" strokeWidth={1.75} />
+                </div>
+                <div className="flex-1">
+                  <p className="font-title text-heading-md text-ink-950">
+                    {t("table.browseMenu")}
+                  </p>
+                  <p className="text-body-sm text-ink-600">
+                    {isBusinessClosed
+                      ? t("table.browseMenuDescriptionClosed")
+                      : t("table.browseMenuDescription")}
+                  </p>
+                </div>
+                <ChevronRight
+                  className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+                  strokeWidth={1.75}
+                />
+              </Link>
+            ) : (
+              <div
+                data-testid="landing-menu-preparing"
+                className="flex items-center gap-4 rounded-2xl border border-dashed border-warm-200 bg-white px-5 py-5"
+              >
+                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-warm-100">
+                  <Menu className="h-6 w-6 text-ink-400" strokeWidth={1.75} />
+                </div>
+                <p className="flex-1 text-body-sm text-ink-700">
+                  {t("menu.menuComingSoonDescription")}
                 </p>
-                <p className="text-body-sm text-ink-600">
-                  {isBusinessClosed
-                    ? t("table.browseMenuDescriptionClosed")
-                    : t("table.browseMenuDescription")}
-                </p>
               </div>
-              <ChevronRight
-                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
-                strokeWidth={1.75}
-              />
-            </Link>
+            )}
 
-            {isOrderingEnabled && !currentBill ? (
+            {menuHasDishes && isOrderingEnabled && !currentBill ? (
               <div className="flex items-center gap-4 rounded-2xl border border-dashed border-warm-200 bg-white px-5 py-5 text-ink-500">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-warm-100">
                   <Receipt
@@ -713,7 +731,6 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             })) || []
           }
           currency={business.default_currency || "USD"}
-          cartVisible={false}
         />
       )}
 

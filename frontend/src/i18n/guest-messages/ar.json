@@ -62,6 +62,7 @@
     "resetChat": "إعادة تعيين المحادثة",
     "retrySend": "إعادة المحاولة",
     "sendMessage": "أرسل رسالة",
+    "vegetarianList": "هذه الأطباق مصنّفة نباتية: {dishes}.",
     "starterQuestions": [
       "ما الأطباق الجيدة اليوم؟",
       "ما الخيارات النباتية؟",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {عنصر} other {عناصر}}} في السلة",
     "loadingMenuAria": "جارٍ تحميل القائمة",
     "menuComingSoon": "القائمة قريباً",
-    "menuComingSoonDescription": "يتم إعداد قائمة هذا المطعم.",
+    "menuComingSoonDescription": "يجري تحضير القائمة. يُرجى سؤال فريقنا.",
     "minimumOrder": "الحد الأدنى للطلب: {amount}",
     "moreItems": "+{count} المزيد",
     "noImage": "لا توجد صورة",
@@ -1430,7 +1431,7 @@
     "recommended": "موصى به",
     "stripeDescription": "ادفع ببطاقات الائتمان/الخصم",
     "methodsLoadError": "تعذّر تحميل طرق الدفع. يُرجى المحاولة مرة أخرى.",
-    "noTenderAvailable": "لا يمكن لهذا المكان استلام الدفع الآن. اطلب من الموظفين فتح الصندوق أو تفعيل معالج البطاقات.",
+    "noTenderAvailable": "هل أنت مستعد للدفع؟ ادفع للنادل أو عند المنضدة.",
     "sublabel": {
       "cryptoWallet": "محفظة كريبتو",
       "noAccount": "لا حاجة لحساب",

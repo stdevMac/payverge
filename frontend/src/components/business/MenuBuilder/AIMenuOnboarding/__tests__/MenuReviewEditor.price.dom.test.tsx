@@ -20,7 +20,11 @@ jest.mock("@/api/business", () => ({
   regenerateMenuItemImage: jest.fn(),
 }));
 
-const menuWith = (price: string): ExtractedMenu => ({
+const menuWith = (
+  price: string,
+  add_ons: { name: string; price: string }[] = [],
+  dietary_tags: string[] = [],
+): ExtractedMenu => ({
   restaurant_name: "R",
   currency: "$",
   categories: [
@@ -33,7 +37,8 @@ const menuWith = (price: string): ExtractedMenu => ({
           description: "",
           category: "Mains",
           allergens: [],
-          add_ons: [],
+          add_ons,
+          dietary_tags,
         },
       ],
     },
@@ -56,10 +61,7 @@ async function setup(price: string, currency = "ARS") {
       onCancel={jest.fn()}
     />,
   );
-  const user = userEvent.setup();
-  // The accordion takes the first focus that enters it.
-  await user.click(priceField());
-  return user;
+  return userEvent.setup();
 }
 
 beforeEach(() => {
@@ -119,4 +121,156 @@ it("shows the delete-category button without hovering", async () => {
   await setup("10");
   const button = screen.getByRole("button", { name: `${K}.deleteCategory` });
   expect(button.className).not.toMatch(/(^| )opacity-0( |$)/);
+});
+
+describe("prices that are missing", () => {
+  it("flags an empty price and moves there instead of importing", async () => {
+    const user = await setup("");
+    expect(priceField()).toHaveValue("");
+    expect(screen.getByText(`${K}.needsPrice`)).toBeInTheDocument();
+    expect(screen.getByText(`${K}.missingPricesOne`)).toBeInTheDocument();
+    await user.click(importButton());
+    expect(mockImport).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(`${K}.errors.priceMissing:Soup`);
+    await waitFor(() => expect(priceField()).toHaveFocus());
+
+    await user.type(priceField(), "8");
+    expect(screen.queryByText(`${K}.needsPrice`)).not.toBeInTheDocument();
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(importedItems()[0].price).toBe(8);
+  });
+
+  it("opens the category again when the price in it is needed", async () => {
+    const user = await setup("");
+    await user.click(screen.getByRole("button", { name: /categories.collapse: Mains/ }));
+    expect(screen.queryByRole("textbox", { name: /itemPriceAria/ })).not.toBeInTheDocument();
+    await user.click(importButton());
+    await waitFor(() => expect(priceField()).toHaveFocus());
+  });
+});
+
+describe("add-ons", () => {
+  const renderWith = (addOnPrice: string) => {
+    render(
+      <MenuReviewEditor
+        businessId={7}
+        extractedMenu={menuWith("10", [{ name: "Cheese", price: addOnPrice }], ["vegan"])}
+        currency="ARS"
+        onImport={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    return userEvent.setup();
+  };
+
+  it("takes a free add-on, and saves an edited price", async () => {
+    const user = renderWith("0");
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1));
+    expect(importedItems()[0].options[0].price_change).toBe(0);
+
+    await user.clear(priceField("Cheese"));
+    await user.type(priceField("Cheese"), "2.50");
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(2));
+    expect(mockImport.mock.calls[1][1][0].items[0].options[0].price_change).toBe(2.5);
+  });
+
+  it("asks about an add-on price it cannot read", async () => {
+    const user = renderWith("2 / 3");
+    expect(priceField("Cheese")).toHaveValue("2 / 3");
+    await user.click(importButton());
+    expect(mockImport).not.toHaveBeenCalled();
+    expect(screen.getByText(`${K}.errors.invalidPrice:Cheese`)).toBeInTheDocument();
+    await waitFor(() => expect(priceField("Cheese")).toHaveFocus());
+  });
+
+  it("shows the dietary tags that will be imported", () => {
+    renderWith("0");
+    expect(
+      screen.getByText("businessDashboard.dashboard.menuBuilder.items.dietaryTagNames.vegan"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("a menu that has dishes already", () => {
+  const renderOnto = (names: string[]) => {
+    render(
+      <MenuReviewEditor
+        businessId={7}
+        extractedMenu={{
+          ...menuWith("10"),
+          categories: [
+            ...menuWith("10").categories,
+            { ...menuWith("4").categories[0], name: "Drinks" },
+          ],
+        }}
+        currency="ARS"
+        currentCategories={names.map((name) => ({ name }))}
+        onImport={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    return userEvent.setup();
+  };
+  const importedNames = () =>
+    mockImport.mock.calls[0][1].map((category: { name: string }) => category.name);
+
+  it("says that this adds to it, and imports everything unless told otherwise", async () => {
+    const user = renderOnto(["mains "]);
+    expect(screen.getByText(`${K}.addsToMenu`)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(importedNames()).toEqual(["Mains", "Drinks"]);
+  });
+
+  it("skips the categories that are there when asked", async () => {
+    const user = renderOnto(["mains "]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(importedNames()).toEqual(["Drinks"]);
+  });
+
+  it("does not offer to skip when no name repeats", () => {
+    renderOnto(["Breakfast"]);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("does not import nothing", async () => {
+    const user = renderOnto(["Mains", "Drinks"]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(importButton());
+    expect(mockImport).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(`${K}.errors.nothingToImport`);
+  });
+});
+
+describe("an import that fails", () => {
+  const fail = async (error: unknown) => {
+    mockImport.mockReset().mockRejectedValueOnce(error);
+    await setup("8.50", "USD");
+    await userEvent.click(importButton());
+  };
+
+  it("never shows the English transport text", async () => {
+    await fail(
+      Object.assign(new Error("Something went wrong on our end."), {
+        response: { status: 500, data: {} },
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importMenu`);
+  });
+
+  it("does not invite a second import when the first may have worked", async () => {
+    await fail(Object.assign(new Error("timeout of 30000ms exceeded"), { code: "ECONNABORTED" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importUnknown`);
+  });
+
+  it("says nothing was imported when the device was offline", async () => {
+    await fail(Object.assign(new Error("offline"), { code: "ERR_NETWORK", offline: true }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importMenu`);
+  });
 });

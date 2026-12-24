@@ -302,7 +302,7 @@ func TestReservationAvailabilityInvalidateDuringComputeStartsFreshFlight(t *test
 func TestReservationAvailabilityInvalidationWiring(t *testing.T) {
 	cases := map[string][]string{
 		"business_settings_handlers.go": {"UpdateBusinessOperatingHours", "UpdateBusinessOperatingExceptions"},
-		"table_handlers.go":             {"UpdateTable", "CreateTableWithQR", "UpdateTableDetails", "DeleteTableSoft"},
+		"table_handlers.go":             {"UpdateTable", "CreateTableWithQR", "CreateTablesBulk", "UpdateTableDetails", "DeleteTableSoft"},
 		"space_handlers.go":             {"PublishSpaceLayout"},
 		"business_handlers.go":          {"UpdateBusiness"},
 		"table_floor_handlers.go":       {"SeatTable", "ClearTable", "TransferTable", "MergeTable", "seatReservationFromFloor"},

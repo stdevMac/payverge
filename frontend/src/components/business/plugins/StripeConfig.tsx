@@ -32,6 +32,35 @@ import {
   isMaskedSecret,
   isSecretSatisfied,
 } from "./configFields";
+import {
+  ConnectUnavailableNote,
+  ProviderFormFooter,
+  WebhookAddress,
+  formBlockers,
+  isConnectNotConfigured,
+} from "./ProviderSetup";
+
+const STRIPE_KEYS_PAGE = "https://dashboard.stripe.com/apikeys";
+const STRIPE_WEBHOOKS_PAGE = "https://dashboard.stripe.com/webhooks";
+
+/** The events the backend acts on; same list as docs/self-hosting/payments.md. */
+const STRIPE_WEBHOOK_EVENTS = [
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
+  "checkout.session.expired",
+  "payment_intent.succeeded",
+  "payment_intent.payment_failed",
+  "charge.refunded",
+  "charge.dispute.created",
+  "charge.dispute.funds_withdrawn",
+  "charge.dispute.funds_reinstated",
+  "charge.dispute.closed",
+] as const;
+
+const SECRET_KEY_ID = "stripe-secret-key";
+const PUBLISHABLE_KEY_ID = "stripe-publishable-key";
+const WEBHOOK_SECRET_ID = "stripe-webhook-secret";
 
 interface Plugin {
   id: number;
@@ -56,6 +85,8 @@ interface StripeConfigProps {
   /** The plugin was switched off; close the editor and reload the list. */
   onDisconnected?: () => void;
   businessId?: string;
+  /** False when this server has no Stripe app; undefined when unknown. */
+  connectAvailable?: boolean;
   /** Test seam for same-window OAuth redirect (defaults to location.assign). */
   navigateTo?: (url: string) => void;
 }
@@ -71,6 +102,9 @@ const stripeInputBaseClass =
 const stripeInputDefaultClass =
   "border-warm-200 hover:border-brand/30 focus:border-brand";
 const stripeInputInvalidClass = "border-rose-300 focus:border-rose-500";
+const stripeErrorClass = "mt-1 text-xs text-rose-700";
+const stripeLinkClass =
+  "font-medium text-brand underline underline-offset-2 hover:text-brand-dark";
 const stripeValidClass = "text-xs font-medium text-emerald-700";
 
 export default function StripeConfig({
@@ -81,6 +115,7 @@ export default function StripeConfig({
   onCancel,
   onDisconnected,
   businessId,
+  connectAvailable,
   navigateTo,
 }: StripeConfigProps) {
   const { locale } = useSimpleLocale();
@@ -120,6 +155,8 @@ export default function StripeConfig({
   const [showSecret, setShowSecret] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [connectRefused, setConnectRefused] = useState(false);
+  const canConnect = connectAvailable !== false && !connectRefused;
   const [formData, setFormData] = useState(() =>
     buildStripeInitialConfig(config),
   );
@@ -197,13 +234,46 @@ export default function StripeConfig({
     webhookSecretValidator,
   );
 
+  // The two keys look alike, and swapping them is the usual mistake.
+  const secretKeyError = !secretKeyFormatError
+    ? null
+    : /^pk_/.test(formData.secret_key.trim())
+      ? t("secretKeyIsPublishable")
+      : t("secretKeyInvalid");
+  const publishableKeyError =
+    !formData.publishable_key || publishableKeyValid
+      ? null
+      : /^(sk|rk)_/.test(formData.publishable_key.trim())
+        ? t("publishableKeyIsSecret")
+        : t("publishableKeyInvalid");
+
   // OAuth connected: save allowed without merchant keys.
   // Manual: require secret + publishable.
-  const canSave = isOAuthConnected && !needsReauth
-    ? !webhookSecretFormatError
-    : secretKeySatisfied &&
-      publishableKeyValid === true &&
-      !webhookSecretFormatError;
+  const usesConnect = isOAuthConnected && !needsReauth;
+  const blockers = formBlockers([
+    ...(usesConnect
+      ? []
+      : [
+          {
+            id: SECRET_KEY_ID,
+            label: t("secretKey"),
+            value: formData.secret_key,
+            ok: secretKeySatisfied,
+          },
+          {
+            id: PUBLISHABLE_KEY_ID,
+            label: t("publishableKey"),
+            value: formData.publishable_key,
+            ok: publishableKeyValid === true,
+          },
+        ]),
+    {
+      id: WEBHOOK_SECRET_ID,
+      label: t("webhookSecret"),
+      value: formData.webhook_secret,
+      ok: !webhookSecretFormatError,
+    },
+  ]);
 
   const handleConnectOAuth = async () => {
     if (!businessId) {
@@ -227,8 +297,12 @@ export default function StripeConfig({
           window.location.assign(url);
         });
       go(authorization_url);
-    } catch {
-      toast.error(t("oauthStartError"));
+    } catch (error) {
+      if (isConnectNotConfigured(error)) {
+        setConnectRefused(true);
+      } else {
+        toast.error(t("oauthStartError"));
+      }
       setIsConnecting(false);
     }
   };
@@ -253,6 +327,18 @@ export default function StripeConfig({
 
   const renderManualCredentialsForm = () => (
     <div className="space-y-4">
+      <p className={stripeCopyClass}>
+        {t("keysStep")}{" "}
+        <a
+          href={STRIPE_KEYS_PAGE}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={stripeLinkClass}
+        >
+          {t("openKeysPage")}
+        </a>
+      </p>
+
       {liveKeyDetected && (
         <div
           role="alert"
@@ -296,11 +382,17 @@ export default function StripeConfig({
       </div>
 
       <div>
-        <label className={stripeLabelClass}>
+        <label htmlFor={SECRET_KEY_ID} className={stripeLabelClass}>
           {t("secretKey")} <span className="text-rose-500">*</span>
         </label>
         <div className="relative">
           <input
+            id={SECRET_KEY_ID}
+            autoComplete="off"
+            aria-invalid={Boolean(secretKeyError)}
+            aria-describedby={
+              secretKeyError ? `${SECRET_KEY_ID}-error` : undefined
+            }
             type={showSecret ? "text" : "password"}
             placeholder={t("secretKeyPlaceholder")}
             value={formData.secret_key}
@@ -324,6 +416,11 @@ export default function StripeConfig({
             )}
           </button>
         </div>
+        {secretKeyError && (
+          <p id={`${SECRET_KEY_ID}-error`} role="alert" className={stripeErrorClass}>
+            {secretKeyError}
+          </p>
+        )}
         {isMaskedSecret(formData.secret_key) ? (
           <p className="mt-1 text-xs text-ink-600">{t("secretSavedHint")}</p>
         ) : (
@@ -337,10 +434,16 @@ export default function StripeConfig({
       </div>
 
       <div>
-        <label className={stripeLabelClass}>
+        <label htmlFor={PUBLISHABLE_KEY_ID} className={stripeLabelClass}>
           {t("publishableKey")} <span className="text-rose-500">*</span>
         </label>
         <input
+          id={PUBLISHABLE_KEY_ID}
+          autoComplete="off"
+          aria-invalid={Boolean(publishableKeyError)}
+          aria-describedby={
+            publishableKeyError ? `${PUBLISHABLE_KEY_ID}-error` : undefined
+          }
           type="text"
           placeholder={t("publishableKeyPlaceholder")}
           value={formData.publishable_key}
@@ -353,6 +456,15 @@ export default function StripeConfig({
               : stripeInputDefaultClass
           }`}
         />
+        {publishableKeyError && (
+          <p
+            id={`${PUBLISHABLE_KEY_ID}-error`}
+            role="alert"
+            className={stripeErrorClass}
+          >
+            {publishableKeyError}
+          </p>
+        )}
         {publishableKeyValid && (
           <div className="mt-1 flex items-center gap-1">
             <CircleCheck className="h-3 w-3 text-emerald-600" />
@@ -361,14 +473,35 @@ export default function StripeConfig({
         )}
       </div>
 
+      <p className={stripeCopyClass}>
+        {t("webhookStep")}{" "}
+        <a
+          href={STRIPE_WEBHOOKS_PAGE}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={stripeLinkClass}
+        >
+          {t("openWebhooksPage")}
+        </a>
+      </p>
+      <WebhookAddress
+        provider="stripe"
+        hint={t("webhookAddressHint")}
+        events={STRIPE_WEBHOOK_EVENTS}
+        testId="stripe-webhook-url"
+      />
+
       <div>
-        <label className={stripeLabelClass}>
+        <label htmlFor={WEBHOOK_SECRET_ID} className={stripeLabelClass}>
           {t("webhookSecret")}{" "}
           <span className="text-xs text-ink-500">
             ({tCommon("common.optional")})
           </span>
         </label>
         <input
+          id={WEBHOOK_SECRET_ID}
+          autoComplete="off"
+          aria-invalid={webhookSecretFormatError}
           type="password"
           placeholder={t("webhookSecretPlaceholder")}
           value={formData.webhook_secret}
@@ -475,15 +608,19 @@ export default function StripeConfig({
               <p className="font-medium">{t("reauthBannerTitle")}</p>
               <p className="mt-1 text-amber-800/90">{t("reauthBannerBody")}</p>
             </div>
-            <Button
-              color="primary"
-              className="bg-brand text-white"
-              onPress={() => void handleConnectOAuth()}
-              isLoading={isConnecting}
-              startContent={!isConnecting ? <Link2 size={16} /> : undefined}
-            >
-              {t("reconnect")}
-            </Button>
+            {canConnect ? (
+              <Button
+                color="primary"
+                className="min-h-11 bg-brand text-white"
+                onPress={() => void handleConnectOAuth()}
+                isLoading={isConnecting}
+                startContent={!isConnecting ? <Link2 size={16} /> : undefined}
+              >
+                {t("reconnect")}
+              </Button>
+            ) : (
+              <ConnectUnavailableNote />
+            )}
           </div>
         ) : isOAuthConnected ? (
           <div className="space-y-4">
@@ -516,6 +653,8 @@ export default function StripeConfig({
               </Button>
             </div>
           </div>
+        ) : !canConnect ? (
+          <ConnectUnavailableNote />
         ) : (
           <div className="space-y-4">
             <p className={stripeCopyClass}>{t("connectAccountMessage")}</p>
@@ -542,13 +681,16 @@ export default function StripeConfig({
           </h4>
           <p className="mb-4 text-xs text-ink-600">{t("oauthConnectedHint")}</p>
           <div>
-            <label className={stripeLabelClass}>
+            <label htmlFor={WEBHOOK_SECRET_ID} className={stripeLabelClass}>
               {t("webhookSecret")}{" "}
               <span className="text-xs text-ink-500">
                 ({tCommon("common.optional")})
               </span>
             </label>
             <input
+              id={WEBHOOK_SECRET_ID}
+              autoComplete="off"
+              aria-invalid={webhookSecretFormatError}
               type="password"
               placeholder={t("webhookSecretPlaceholder")}
               value={formData.webhook_secret}
@@ -571,34 +713,25 @@ export default function StripeConfig({
       ) : (
         <div className={stripePanelClass}>
           <h4 className={`${stripeSectionTitleClass} mb-2`}>
-            {t("manualAdvanced")}
+            {canConnect ? t("manualAdvanced") : t("apiConfiguration")}
           </h4>
-          <p className="mb-4 text-xs text-ink-600">{t("manualAdvancedHint")}</p>
-          {/* Accessible label for tests / screen readers */}
-          <span className="sr-only">{t("manualAdvanced")}</span>
+          {canConnect ? (
+            <p className="mb-4 text-xs text-ink-600">
+              {t("manualAdvancedHint")}
+            </p>
+          ) : null}
           {renderManualCredentialsForm()}
         </div>
       )}
 
       <div className="border-t border-warm-200/80" />
 
-      <div className="flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-xl px-4 py-2 text-sm font-medium text-ink-600 transition hover:bg-brand/5 hover:text-brand-700"
-        >
-          {tCommon("cancel")}
-        </button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={!canSave}
-          className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {tCommon("save")}
-        </button>
-      </div>
+      <ProviderFormFooter
+        blockers={blockers}
+        quiet={canConnect && !formData.secret_key && !formData.publishable_key}
+        onSave={onSave}
+        onCancel={onCancel}
+      />
 
       <Modal isOpen={isDisconnectOpen} onClose={onDisconnectClose}>
         <ModalContent>

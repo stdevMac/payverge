@@ -16,6 +16,20 @@ const mockGetAvailableCounters = jest.fn();
 const mockGetSummary = jest.fn();
 const mockUseOrderQuote = jest.fn();
 
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/business/1/dashboard",
+}));
+
+let mockStaffPermissions: string[] | null = null;
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({
+    isStaff: mockStaffPermissions !== null,
+    permissions: mockStaffPermissions ?? [],
+  }),
+}));
+
 const mockToastSuccess = jest.fn();
 const mockToastError = jest.fn();
 
@@ -172,26 +186,24 @@ beforeEach(() => {
 });
 
 describe("BillCreator accessible empty-location state", () => {
-  it("keeps the warning chip and disabled table placeholder at AA text contrast", async () => {
-    mockGetTablesWithStatus.mockResolvedValue({ tables: [] });
+  it("says every table is busy and offers the open bills", async () => {
+    mockGetTablesWithStatus.mockResolvedValue(
+      statusBoard([occupiedTable], [{ table_id: 7 }]),
+    );
     mockGetMenu.mockResolvedValue(simpleMenu);
-    mockGetOffers.mockResolvedValue([]);
     mockGetBundles.mockResolvedValue([]);
     mockGetAvailableCounters.mockResolvedValue({ counters: [] });
-    mockGetSummary.mockResolvedValue(null);
+    const onClose = jest.fn();
 
     render(
       <BillCreator
         isOpen
-        onClose={jest.fn()}
+        onClose={onClose}
         businessId={1}
         onBillCreated={jest.fn()}
       />,
     );
 
-    expect(
-      await screen.findByText("billCreator.header.locationRequired"),
-    ).toHaveClass("!text-amber-950");
     expect(
       await screen.findByText("billCreator.header.itemsSelected", {
         exact: false,
@@ -212,6 +224,106 @@ describe("BillCreator accessible empty-location state", () => {
     expect(screen.getByText("billCreator.form.allTablesHaveBills")).toHaveClass(
       "text-amber-800",
     );
+    expect(screen.queryByText("billCreator.form.noTablesYet")).toBeNull();
+
+    fireEvent.click(screen.getByText("billCreator.form.viewOpenBills"));
+    expect(onClose).toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=bills");
+  });
+
+  it("offers to add tables when there are none, without a counter block", async () => {
+    mockGetTablesWithStatus.mockResolvedValue({ tables: [] });
+    mockGetMenu.mockResolvedValue(simpleMenu);
+    mockGetBundles.mockResolvedValue([]);
+    mockGetAvailableCounters.mockResolvedValue({ counters: [] });
+    const onClose = jest.fn();
+
+    render(
+      <BillCreator
+        isOpen
+        onClose={onClose}
+        businessId={1}
+        onBillCreated={jest.fn()}
+      />,
+    );
+
+    await screen.findByText("billCreator.form.noTablesYet");
+    expect(screen.queryByText("billCreator.form.allTablesHaveBills")).toBeNull();
+    expect(screen.queryByText(/selectCounter/)).toBeNull();
+
+    // With dishes already picked, leaving asks first.
+    fireEvent.click(screen.getByText("Burger"));
+    fireEvent.click(screen.getByText("billCreator.form.addTables"));
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText("billCreator.discard"));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=tables"),
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("asks for the table before the menu, and marks it only after an attempt", async () => {
+    primeHappyLoad([]);
+    mockGetAvailableCounters.mockResolvedValue({ counters: [] });
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+      />,
+    );
+    const location = await screen.findByTestId("bill-creator-location");
+    const dish = screen.getByText("Burger");
+    expect(
+      location.compareDocumentPosition(dish) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    expect(screen.queryByText("billCreator.validation.selectTable")).toBeNull();
+    fireEvent.click(screen.getByText(/billCreator\.buttons\.createBill/));
+    expect(
+      await screen.findByText("billCreator.validation.selectTable"),
+    ).toBeInTheDocument();
+    expect(location).toContainElement(document.activeElement as HTMLElement);
+    expect(mockCreateBill).not.toHaveBeenCalled();
+  });
+
+  it("offers to add menu items when the menu is empty", async () => {
+    primeHappyLoad([]);
+    mockGetMenu.mockResolvedValue({ categories: [] });
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByText("billCreator.menu.addItemsAction"));
+    expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=menu");
+  });
+
+  it("does not send a server to pages where they cannot add anything", async () => {
+    mockStaffPermissions = ["tables:read", "tables:write", "menu:read"];
+    try {
+      primeHappyLoad([]);
+      mockGetTablesWithStatus.mockResolvedValue({ tables: [] });
+      mockGetAvailableCounters.mockResolvedValue({ counters: [] });
+      mockGetMenu.mockResolvedValue({ categories: [] });
+      render(
+        <BillCreator
+          isOpen
+          onClose={jest.fn()}
+          businessId={1}
+          onBillCreated={jest.fn()}
+        />,
+      );
+      await screen.findByText("billCreator.form.noTablesYet");
+      expect(screen.queryByText("billCreator.form.addTables")).toBeNull();
+      expect(screen.queryByText("billCreator.menu.addItemsAction")).toBeNull();
+    } finally {
+      mockStaffPermissions = null;
+    }
   });
 });
 
@@ -628,6 +740,8 @@ describe("BillCreator kitchen resend", () => {
     expect(mockToastError).toHaveBeenLastCalledWith(
       "billCreator.messages.orderAlreadyHandled",
     );
+    // Nothing was sent this time, so the step must not claim it.
+    expect(screen.queryByText("billCreator.success.sentToKitchen")).toBeNull();
   });
 
   it("warns that the kitchen got nothing before leaving", async () => {

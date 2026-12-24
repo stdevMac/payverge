@@ -2116,6 +2116,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/tables/status", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:read"), server.GetTablesWithStatus) // Get tables with status (occupied, available, reserved)
 		protectedRoutes.GET("/businesses/:id/tables/:tableId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:read"), server.GetTable)          // All staff can read
 		protectedRoutes.POST("/businesses/:id/tables", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:create"), server.CreateTableWithQR)
+		protectedRoutes.POST("/businesses/:id/tables/bulk", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:create"), server.CreateTablesBulk)
 		// First-value milestone: intentionally outside RequireOperationalBusiness.
 		// ProtectedRoutes supplies canonical authentication/tenant
 		// context; ownership is rechecked by the handler and RBAC stays enforced.

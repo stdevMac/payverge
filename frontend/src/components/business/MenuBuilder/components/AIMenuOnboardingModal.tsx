@@ -11,6 +11,7 @@ import AIMenuOnboarding from "../AIMenuOnboarding";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
+import { useBackToClose } from "../../modals/useBackToClose";
 
 interface AIMenuOnboardingModalProps {
     tString: (key: string) => string;
@@ -19,7 +20,10 @@ interface AIMenuOnboardingModalProps {
     businessId: number;
     currency: string;
     onImportComplete: () => void;
-    initialTab: "pdf" | "wizard";
+    initialTab: "pdf" | "wizard" | "paste";
+    venueName?: string;
+    /** What the menu holds already; an import is added to it. */
+    currentCategories?: { name: string }[];
 }
 
 export function AIMenuOnboardingModal({
@@ -30,6 +34,8 @@ export function AIMenuOnboardingModal({
     currency,
     onImportComplete,
     initialTab,
+    venueName,
+    currentCategories,
 }: AIMenuOnboardingModalProps) {
     // L3-3: while sanitization review is up, Esc must not close this modal.
     const [allowDismiss, setAllowDismiss] = useState(true);
@@ -48,14 +54,20 @@ export function AIMenuOnboardingModal({
     // On phones the banner covers the wizard's bottom buttons.
     useSuppressCookieBanner(isOpen);
 
+    const requestClose = () =>
+        hasUnsavedWork ? setConfirmingDiscard(true) : onClose();
+    useBackToClose(isOpen, () => {
+        // Back on the question means "keep working".
+        if (confirmingDiscard) setConfirmingDiscard(false);
+        else if (allowDismiss) requestClose();
+    });
+
     return (
         <>
         <Modal
             ref={dialogRef}
             isOpen={isOpen}
-            onClose={() =>
-                hasUnsavedWork ? setConfirmingDiscard(true) : onClose()
-            }
+            onClose={requestClose}
             size="4xl"
             scrollBehavior="inside"
             backdrop="blur"
@@ -85,6 +97,8 @@ export function AIMenuOnboardingModal({
                             onClose();
                         }}
                         initialTab={initialTab}
+                        venueName={venueName}
+                        currentCategories={currentCategories}
                         onBlockingOverlayChange={(blocking) =>
                             setAllowDismiss(!blocking)
                         }

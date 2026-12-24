@@ -202,6 +202,37 @@ it("labels sellable item quantity and excludes bundle children and discounts", (
   expect(screen.queryByText(/tableColumns\.items \(4\)/)).toBeNull();
 });
 
+it("lists paid extras under the item they belong to", () => {
+  const bill = fakeBill();
+  (bill as any).items = [
+    {
+      id: "menu",
+      name: "Burger",
+      price: 12.5,
+      quantity: 1,
+      subtotal: 14.5,
+      options: [{ id: "x", name: "Extra cheese", price_change: 2 }],
+    },
+  ];
+  renderWithClient(
+    <ManagerPinProvider>
+      <BillDetailsModal
+        isOpen
+        onClose={() => {}}
+        bill={bill}
+        onCloseBill={() => {}}
+        onBillUpdated={() => {}}
+        businessId={42}
+        tString={(key) => key}
+        currency="USD"
+      />
+    </ManagerPinProvider>,
+  );
+  expect(screen.getByText(/Extra cheese/)).toHaveTextContent(
+    "+ Extra cheese (+$2.00)",
+  );
+});
+
 it("counts bill header items as lines, not units (#683)", () => {
   const bill = fakeBill();
   (bill as any).items = [

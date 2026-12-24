@@ -56,6 +56,21 @@ describe("ShellChrome", () => {
     expect(screen.queryByTestId("public-footer")).toBeNull();
   });
 
+  it.each([
+    ["/business/42/dashboard", true],
+    ["/dashboard", false],
+    ["/account", false],
+  ])("on phones, %s has its own header: %s", (path, own) => {
+    mockPathname.mockReturnValue(path);
+    render(
+      <ShellChrome>
+        <p>content</p>
+      </ShellChrome>,
+    );
+    const hidden = screen.getByTestId("top-menu").closest(".max-lg\\:hidden");
+    expect(hidden !== null).toBe(own);
+  });
+
   it("suppresses Footer on nested dashboard subpaths", () => {
     mockPathname.mockReturnValue("/business/mara-ai-lounge/dashboard/orders");
     render(

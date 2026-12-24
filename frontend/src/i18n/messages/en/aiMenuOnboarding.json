@@ -1,21 +1,23 @@
 {
   "tabs": {
-    "pdfUpload": "Upload PDF / Images",
-    "aiWizard": "AI Menu Wizard",
+    "pdfUpload": "Scan or upload",
+    "aiWizard": "Describe it to AI",
     "mobile": {
-      "pdf": "PDF",
-      "wizard": "AI"
-    }
+      "pdf": "Scan",
+      "wizard": "Describe",
+      "paste": "Paste"
+    },
+    "label": "How to add your menu",
+    "pasteList": "Paste a list"
   },
-  "generatedMenuName": "Generated Menu",
+  "generatedMenuName": "Drafted menu",
   "wizard": {
-    "title": "AI Menu Wizard",
-    "description": "Tell us about your restaurant and let AI generate a complete menu with categories, items, descriptions, and prices tailored to your cuisine!",
-    "descriptionPro": "Have a conversation with our AI to generate a custom menu for your restaurant. Just answer a few questions about your cuisine, style, and preferences.",
-    "startConversation": "Start Conversation",
+    "title": "Describe your food",
+    "descriptionPro": "Answer a few questions about your food and AI drafts a menu for you to review.",
+    "startConversation": "Start conversation",
     "inputPlaceholder": "Type your response...",
     "sendAria": "Send message",
-    "generateMenu": "Generate",
+    "generateMenu": "Generate menu",
     "cancel": "Cancel",
     "dismiss": "Dismiss",
     "retryResponse": "Retry this response",
@@ -24,88 +26,86 @@
       "startSession": "Failed to start session",
       "sendMessage": "Failed to send message",
       "generateMenu": "Failed to generate menu",
-      "generationCancelled": "Generation cancelled. Tap Generate Menu to try again.",
-      "generateRetry": "Generation failed. Tap Generate Menu to try again.",
-      "menuTooLarge": "This menu is too large to create in one go. Ask for fewer dishes, then tap Generate Menu again.",
+      "generationCancelled": "Stopped. Tap Generate menu to try again.",
+      "generateRetry": "The menu could not be created. Tap Generate menu to try again.",
+      "menuTooLarge": "This menu is too large to create in one go. Ask for fewer dishes, then tap Generate menu again.",
       "structuredOutput": "The AI response was incomplete. Your answers are saved; retry this response.",
-      "replyDelayed": "This reply is taking longer than usual. Your message is saved and the reply is still being prepared — retry to fetch it without re-typing."
+      "replyDelayed": "This reply is taking longer than usual. Your message is saved and the reply is still being prepared. Retry to fetch it without typing again."
     },
     "generating": {
-      "title": "Generating Your Menu...",
-      "subtitle": "AI is crafting a menu based on your preferences",
-      "cancel": "Cancel generation",
+      "title": "Creating your menu",
+      "cancel": "Stop",
       "steps": {
-        "analyzing": "Analyzing your preferences",
-        "crafting": "Crafting menu items",
-        "pricing": "Optimizing pricing",
-        "finalizing": "Finalizing your menu"
+        "analyzing": "Reading your answers",
+        "crafting": "Writing dishes",
+        "pricing": "Suggesting prices",
+        "finalizing": "Almost done"
       }
-    }
+    },
+    "writing": "Writing a reply. This can take a couple of minutes."
   },
   "pdfDigitizer": {
-    "title": "AI Menu Digitizer",
-    "description": "Upload your PDF menu and let AI automatically extract all items, prices, and descriptions. Save hours of manual data entry!",
     "dropzone": {
-      "title": "Drop your menu PDF or image here",
-      "subtitle": "Supports PDF, PNG, JPG, WebP (up to 12 pages)"
+      "title": "Take a photo or choose a file",
+      "subtitle": "A PDF, or up to {max} photos of your menu."
     },
     "processing": {
-      "loadingPdf": "Loading PDF library...",
-      "converting": "Converting PDF to images...",
-      "uploading": "Uploading pages...",
-      "extracting": "AI is extracting menu data...",
-      "extractingSubtitle": "Processing time varies by file; review the extracted menu before publishing",
-      "finalizing": "Finalizing menu images...",
-      "waiting": "Please wait while we process your menu",
+      "loadingPdf": "Opening your file",
+      "converting": "Preparing the pages",
+      "uploading": "Sending the pages",
+      "extracting": "Reading your menu",
+      "extractingSubtitle": "This can take a few minutes. You review everything before publishing.",
+      "finalizing": "Almost done",
+      "waiting": "This takes a moment.",
       "progressLabel": "Progress",
       "cancel": "Cancel"
     },
     "error": {
-      "title": "Processing Failed",
-      "tryAgain": "Try Again",
-      "invalidFile": "Please upload a PDF, PNG, JPG or WebP file",
+      "title": "We couldn't read your menu",
+      "tryAgain": "Try again",
+      "invalidFile": "Choose a PDF or a photo (JPG, PNG, WebP).",
       "fileTooLarge": "That file is too large. Please upload a menu under {max} MB.",
       "tooManyPages": "That PDF has too many pages. Please upload a menu with {max} pages or fewer.",
-      "parseExtractedMenu": "Failed to parse extracted menu",
-      "extractionFailed": "Extraction failed",
-      "startExtractionFailed": "Could not start menu extraction. Try again.",
-      "timeout": "Processing timeout. Server took too long to respond.",
-      "processFileFailed": "Failed to process file",
-      "fileUnreadable": "We couldn't read this file. Please select it again from your computer.",
-      "loadInputsFailed": "We couldn't read the uploaded pages. Select the file again.",
+      "parseExtractedMenu": "The result could not be read. Try again.",
+      "extractionFailed": "Your menu could not be read. Try again.",
+      "startExtractionFailed": "Reading could not start. Try again.",
+      "timeout": "This took too long. Try again, or with fewer pages.",
+      "processFileFailed": "This file could not be read. Try again.",
+      "fileUnreadable": "We couldn't read this file. Choose it again.",
+      "loadInputsFailed": "We couldn't read the uploaded pages. Choose the file again.",
       "providerFailed": "The AI service could not process this menu. Try again in a few minutes, or ask your administrator to check the AI settings.",
       "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text.",
-      "menuTooLarge": "This menu is too long to read in one go. Import it in parts, with fewer pages each time."
+      "menuTooLarge": "This menu is too long to read in one go. Import it in parts, with fewer pages each time.",
+      "tooManyPhotos": "A menu can have up to {max} photos, so the rest were left out."
     },
     "success": {
-      "title": "Menu Extracted Successfully!",
-      "subtitle": "Review and edit the extracted menu below"
+      "title": "Your menu is ready to review",
+      "subtitle": "Check the names and prices."
     },
-    "extractButton": "Extract Menu with AI",
-    "readingFile": "Reading your file…"
+    "extractButton": "Read my menu",
+    "readingFile": "Reading your file…",
+    "takePhoto": "Take a photo",
+    "addPage": "Add another page",
+    "page": "Page {number}",
+    "movePage": "Move page {number} up",
+    "removeFile": "Remove {name}"
   },
   "reviewEditor": {
-    "title": "Review Extracted Menu",
-    "subtitle": "{{name}} • {{categories}} categories • {{items}} items",
+    "title": "Review your menu",
     "itemPriceAria": "Price for {name}",
     "categoryNameAria": "Category name for {name}",
     "itemNameAria": "Item name for {name}",
     "itemDescriptionAria": "Description for {name}",
     "unnamedCategory": "unnamed category",
     "unnamedItem": "unnamed item",
-    "cancel": "Cancel",
-    "import": "Import to Menu",
-    "addItem": "Add Item",
-    "addCategory": "Add Category",
-    "newItem": "New Item",
-    "newCategory": "New Category",
-    "categories": "categories",
-    "items": "items",
-    "descriptionPlaceholder": "Description...",
-    "generateAiImage": "Generate AI Image",
+    "cancel": "Back",
+    "import": "Import to menu",
+    "addItem": "Add item",
+    "addCategory": "Add category",
+    "newItem": "New item",
+    "newCategory": "New category",
+    "descriptionPlaceholder": "Description",
     "generateAiImageFor": "Generate AI image for {name}",
-    "confirmDelete": "Confirm Delete",
-    "confirmDeleteMessage": "Are you sure you want to delete this {{type}}?",
     "deleteButton": "Delete",
     "dismissError": "Dismiss error",
     "deleteCategory": "Delete category",
@@ -114,7 +114,7 @@
       "title": "Review menu changes",
       "description": "Some unsupported values will be removed. Review every change before importing this menu.",
       "dropped": "Removed",
-      "normalized": "Kept after normalization",
+      "normalized": "We corrected these for you",
       "fields": {
         "allergens": "Allergen",
         "dietary_tags": "Dietary tag",
@@ -134,12 +134,37 @@
     },
     "errors": {
       "generateImage": "Failed to generate image",
-      "importMenu": "Failed to import menu",
-      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
+      "importMenu": "The menu could not be imported. Nothing was lost; try again.",
+      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
+      "priceMissing": "Add a price for {name}.",
+      "nothingToImport": "There is nothing left to import.",
+      "importUnknown": "The connection dropped, so this menu may already be imported. Look at your menu before you try again."
     },
-    "deleteTypes": {
-      "category": "category",
-      "item": "item"
-    }
+    "keep": "Cancel",
+    "itemCount": "{count} items",
+    "itemCountOne": "1 item",
+    "categoryCount": "{count} categories",
+    "categoryCountOne": "1 category",
+    "needsPrice": "Needs a price",
+    "missingPrices": "{count} items need a price before you can import.",
+    "missingPricesOne": "1 item needs a price before you can import.",
+    "addOns": "Add-ons",
+    "addsToMenu": "This adds to your current menu.",
+    "skipExisting": "Skip categories you already have: {names}",
+    "skipped": "Skipped",
+    "confirmDeleteCategory": "Delete this category and its items?",
+    "confirmDeleteItem": "Delete this item?"
+  },
+  "pasteList": {
+    "label": "Paste or type a list",
+    "hint": "One dish per line, with its price. A line without a price starts a category.",
+    "placeholder": "Starters\nSoup of the day  8\nGarden salad  9.50",
+    "fallbackCategory": "Dishes",
+    "oneDish": "1 dish.",
+    "dishes": "{count} dishes.",
+    "oneMissing": "1 needs a price.",
+    "missing": "{count} need a price.",
+    "empty": "Write at least one dish.",
+    "review": "Review menu"
   }
 }

@@ -1,43 +1,43 @@
 {
   "metaTitle": "Aceptar invitación — Payverge",
   "metaDescription": "Acepta tu invitación de personal de Payverge y termina de configurar tu cuenta.",
-  "title": "Únete al Equipo",
-  "subtitle": "Has sido invitado a unirte como miembro del personal",
+  "title": "Únete al equipo",
+  "subtitle": "Revisa tu nombre y listo.",
   "loading": {
     "validating": "Validando invitación..."
   },
   "form": {
     "invitationInfo": {
       "title": "Invitación del Restaurante",
-      "description": "Has sido invitado a unirte al equipo de personal. Completa tu registro a continuación para comenzar.",
       "emailLabel": "Email"
     },
     "nameField": {
-      "label": "Nombre Completo",
-      "placeholder": "Ingresa tu nombre completo"
+      "label": "Tu nombre",
+      "placeholder": "Nombre y apellido"
     },
     "whatHappensNext": {
-      "title": "¿Qué sucede después?",
+      "title": "Para tener en cuenta",
       "items": [
-        "Tu cuenta de personal será creada",
-        "Podrás iniciar sesión con tu dirección de correo y códigos de acceso",
-        "El acceso se basará en tu rol asignado",
-        "No se requiere billetera de criptomonedas"
+        "La próxima vez, entra con tu correo y el código que te enviemos",
+        "Tu rol define lo que puedes ver"
+      ],
+      "itemsNoEmail": [
+        "Si necesitas entrar otra vez, pide un enlace de acceso al dueño o a tu gerente",
+        "Tu rol define lo que puedes ver"
       ]
     },
     "buttons": {
-      "accept": "Aceptar Invitación",
-      "accepting": "Creando Cuenta..."
+      "accept": "Unirme al equipo",
+      "accepting": "Un momento..."
     }
   },
   "success": {
-    "title": "¡Bienvenido al Equipo!",
-    "subtitle": "Tu cuenta de personal ha sido creada exitosamente.",
+    "title": "Ya eres parte del equipo",
+    "subtitle": "Tu cuenta está lista.",
     "businessLabel": "Negocio:",
     "roleLabel": "Rol:",
     "defaultBusiness": "Restaurante",
-    "continueButton": "Abrir Panel del Personal",
-    "loginInfo": "Tu sesión de personal ya está lista. Continúa al panel para empezar a trabajar."
+    "continueButton": "Ir a mi panel"
   },
   "roles": {
     "manager": "Gerente",
@@ -47,9 +47,9 @@
   },
   "messages": {
     "invalidLink": "Enlace de invitación inválido",
-    "nameRequired": "Por favor ingresa tu nombre completo",
+    "nameRequired": "Escribe tu nombre",
     "invalidToken": "Token de invitación inválido",
-    "accountCreated": "¡Cuenta creada exitosamente!",
+    "accountCreated": "Tu cuenta está lista",
     "acceptFailed": "Error al aceptar la invitación",
     "expiredTitle": "Esta invitación ya no es válida",
     "expiredHelp": "Es posible que haya expirado o ya se haya usado. Pídele a tu gerente que envíe una nueva invitación.",
@@ -57,7 +57,7 @@
     "transientHelp": "Revisa tu conexión e inténtalo de nuevo — el enlace de invitación sigue siendo válido."
   },
   "actions": {
-    "backToLogin": "Ir al Inicio de Sesión",
+    "backToLogin": "Ir al acceso del personal",
     "tryAgain": "Intentar de nuevo"
   },
   "footer": {

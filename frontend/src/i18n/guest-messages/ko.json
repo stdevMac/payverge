@@ -62,6 +62,7 @@
     "resetChat": "채팅 초기화",
     "retrySend": "다시 시도",
     "sendMessage": "메시지 보내기",
+    "vegetarianList": "채식으로 표시된 메뉴: {dishes}.",
     "starterQuestions": [
       "오늘 뭐가 좋아요?",
       "채식 메뉴 있나요?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "카트에 {count}개 항목",
     "loadingMenuAria": "메뉴 로드 중",
     "menuComingSoon": "메뉴 준비 중",
-    "menuComingSoonDescription": "이 레스토랑의 메뉴는 준비 중입니다.",
+    "menuComingSoonDescription": "메뉴를 준비하고 있습니다. 직원에게 문의해 주세요.",
     "minimumOrder": "최소 주문 금액: {amount}",
     "moreItems": "+{count}개 더보기",
     "noImage": "이미지 없음",
@@ -1430,7 +1431,7 @@
     "recommended": "추천",
     "stripeDescription": "신용/체크카드로 결제",
     "methodsLoadError": "결제 수단을 불러오지 못했습니다. 다시 시도해 주세요.",
-    "noTenderAvailable": "지금은 결제를 받을 수 없습니다. 직원에게 계산대를 열거나 카드 결제를 켜 달라고 요청하세요.",
+    "noTenderAvailable": "결제하시겠어요? 담당 직원이나 카운터에서 결제해 주세요.",
     "sublabel": {
       "cryptoWallet": "암호화폐 지갑",
       "noAccount": "계정 불필요",

@@ -78,6 +78,16 @@ export interface SetupStatusResponse {
   has_first_paid_bill: boolean;
   /** Server-authoritative milestone, recorded when an owned table QR is previewed. */
   qr_previewed: boolean;
+  /**
+   * Newer fields. Missing means unknown (an older backend, or a lookup that
+   * failed): never read it as "no" or zero.
+   */
+  has_first_order?: boolean;
+  /** Staff invitations still waiting for a reply; one already counts as staff started. */
+  pending_invites?: number;
+  /** Go-live steps only (profile, tables, menu); the counts above add the optional ones. */
+  required_completed?: number;
+  required_total?: number;
 }
 
 export async function getSetupStatus(

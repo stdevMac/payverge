@@ -352,6 +352,30 @@ func respondRegistrationClosed(c *gin.Context) {
 		"Registration is closed on this instance", map[string]interface{}{"reason": "registration_closed"})
 }
 
+// respondInviteRefused answers a sign-up that its invite code did not admit and
+// reports whether it did. params.reason lets the UI explain it on the invite
+// field; an unknown code is indistinguishable from an expired one.
+func respondInviteRefused(c *gin.Context, err error) bool {
+	status, code := http.StatusForbidden, server.ErrCodeForbidden
+	var reason, message string
+	switch {
+	case errors.Is(err, runtimecontrol.ErrInviteRequired):
+		reason, message = "invite_required", "A valid launch invitation is required"
+	case errors.Is(err, runtimecontrol.ErrInviteExpired):
+		reason, message = "invite_expired", "A valid launch invitation is required"
+	case errors.Is(err, runtimecontrol.ErrCohortFull):
+		status, code = http.StatusConflict, server.ErrCodeConflict
+		reason, message = "invite_full", "This launch cohort is full"
+	case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
+		status, code = http.StatusConflict, server.ErrCodeConflict
+		reason, message = "invite_already_claimed", "This email has already claimed an invitation"
+	default:
+		return false
+	}
+	server.RespondWithErrorParams(c, status, code, message, map[string]interface{}{"reason": reason})
+	return true
+}
+
 // NewAuthHandler creates a new auth handler
 func NewAuthHandler(db *gorm.DB, emailServer *emails.EmailServer) *AuthHandler {
 	handler := &AuthHandler{
@@ -618,16 +642,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 			respondRegistrationClosed(c)
 			return
 		}
-		if errors.Is(createErr, runtimecontrol.ErrInviteRequired) || errors.Is(createErr, runtimecontrol.ErrInviteExpired) {
-			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "A valid launch invitation is required")
-			return
-		}
-		if errors.Is(createErr, runtimecontrol.ErrCohortFull) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This launch cohort is full")
-			return
-		}
-		if errors.Is(createErr, runtimecontrol.ErrInviteAlreadyClaimed) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This email has already claimed an invitation")
+		if respondInviteRefused(c, createErr) {
 			return
 		}
 		if database.IsUniqueConstraintError(createErr) {

@@ -86,14 +86,22 @@ it("fires only one create request on a rapid double-tap (F32)", async () => {
   });
 });
 
-it("disables Create until a name is entered (F32 guard)", async () => {
-  mockCreateTableWithQR.mockResolvedValue({});
+it("suggests a name, and marks an empty one instead of sending it", async () => {
+  mockCreateTableWithQR.mockReset();
   render(<TableManager businessId={1} />);
   fireEvent.click(await screen.findByText(`${NS}.createTable`));
 
-  const createBtn = screen
-    .getAllByText(`${NS}.modals.create.create`)
-    .map((el) => el.closest("button"))
-    .find(Boolean)!;
-  expect(createBtn).toBeDisabled();
+  const nameInput = await screen.findByPlaceholderText(
+    `${NS}.modals.create.placeholder`,
+  );
+  expect(nameInput).toHaveValue(`${NS}.newTableName`);
+  fireEvent.change(nameInput, { target: { value: " " } });
+
+  // Enter in the name field submits the form.
+  fireEvent.submit(nameInput.closest("form")!);
+  expect(
+    await screen.findByText(`${NS}.modals.create.nameRequired`),
+  ).toBeInTheDocument();
+  expect(nameInput).toHaveFocus();
+  expect(mockCreateTableWithQR).not.toHaveBeenCalled();
 });

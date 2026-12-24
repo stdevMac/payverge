@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +23,12 @@ import {
   type OperationalAlertType,
 } from "@/api/operationalAlerts";
 import { queryKeys } from "@/api/queryKeys";
+import { usePathname, useRouter } from "next/navigation";
 import { useToast } from "@/contexts/ToastContext";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { hasUnsavedChanges } from "@/hooks/unsavedChangesRegistry";
+import { showOrderAlertToast } from "./showOrderAlertToast";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { useSoundLeadership } from "@/hooks/useSoundLeadership";
 import {
@@ -31,7 +37,11 @@ import {
 } from "@/utils/operationalAlertSound";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { localizeAlert, localizeClaimConflict } from "./operationalAlertCopy";
+import {
+  localizeAlert,
+  localizeClaimConflict,
+  orderAlertActions,
+} from "./operationalAlertCopy";
 import { isStaleServiceCall } from "./serviceCallTtl";
 import type { Locale } from "@/i18n/localeRegistry";
 
@@ -271,6 +281,22 @@ export function OperationalAlertsProvider({
   const queryClient = useQueryClient();
   const toast = useToast();
   const { locale } = useSimpleLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isStaff, permissions } = useStaffPermissionsContext();
+  // Orders are approved at the top of Bills; staff without Bills do it in
+  // Kitchen. Read through a ref: the toast outlives the render that made it.
+  const reviewOrders = useCallback(() => {
+    // Leaving would drop an edit that started after the toast appeared.
+    if (hasUnsavedChanges()) return;
+    const tab =
+      !isStaff || hasPerm(permissions, "bills:read") ? "bills" : "kitchen";
+    router.push(`${pathname}?tab=${tab}`);
+  }, [isStaff, pathname, permissions, router]);
+  const reviewOrdersRef = useRef(reviewOrders);
+  useEffect(() => {
+    reviewOrdersRef.current = reviewOrders;
+  }, [reviewOrders]);
   const [alerts, setAlerts] = useState<OperationalAlert[]>([]);
   const [soundEngine] = useState(() => createOperationalAlertSoundEngine());
   const [audioBlocked, setAudioBlocked] = useState(
@@ -429,7 +455,17 @@ export function OperationalAlertsProvider({
         // alertTypeAllowsToast) — disabled types stay in the list/badges only.
         if (alertTypeAllowsToast(settings, alert.alert_type)) {
           const localized = localizeAlert(alert, locale);
-          if (isUrgent) {
+          if (alert.alert_type === "order_new" && !hasUnsavedChanges()) {
+            const actions = orderAlertActions(locale);
+            showOrderAlertToast({
+              alertId: alert.id,
+              title: localized.title,
+              body: localized.body || undefined,
+              reviewLabel: actions.review,
+              dismissLabel: actions.dismiss,
+              onReview: () => reviewOrdersRef.current(),
+            });
+          } else if (isUrgent) {
             toast.showWarning?.(localized.title, localized.body || undefined);
           } else {
             toast.showInfo?.(localized.title, localized.body || undefined);

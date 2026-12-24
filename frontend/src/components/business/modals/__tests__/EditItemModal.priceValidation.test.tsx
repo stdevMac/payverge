@@ -66,6 +66,19 @@ function saveButton() {
     .closest("button") as HTMLButtonElement;
 }
 
+// The button stays enabled: pressing it says what is missing, and saves nothing.
+function expectRefused() {
+  baseProps.onUpdateItem.mockClear();
+  fireEvent.click(saveButton());
+  expect(baseProps.onUpdateItem).not.toHaveBeenCalled();
+}
+
+function expectSaved() {
+  baseProps.onUpdateItem.mockClear();
+  fireEvent.click(saveButton());
+  expect(baseProps.onUpdateItem).toHaveBeenCalledTimes(1);
+}
+
 function openDetails() {
   fireEvent.click(screen.getByTestId("edit-item-section-details"));
 }
@@ -93,7 +106,7 @@ describe("L3-5 EditItemModal locale decimal inputs (parity with AddItemModal)", 
   it("shows localized invalidPrice via isInvalid for negative typed price", () => {
     render(<EditItemModal {...baseProps} itemPrice="-3" />);
     expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
+    expectRefused();
   });
 
   it("waits for a running photo upload before it saves", () => {
@@ -109,12 +122,12 @@ describe("L3-5 EditItemModal locale decimal inputs (parity with AddItemModal)", 
   ])("refuses the price %p with a reason", (price, message) => {
     render(<EditItemModal {...baseProps} itemPrice={price} />);
     expect(screen.getByText(message)).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
+    expectRefused();
   });
 
   it("enables Save for a valid non-negative price", () => {
     render(<EditItemModal {...baseProps} itemPrice="12.50" itemName="Burger" />);
-    expect(saveButton()).not.toBeDisabled();
+    expectSaved();
   });
 });
 
@@ -204,5 +217,6 @@ it("saves a yen dish that an older version stored with decimals", () => {
   expect(onUpdateItem).toHaveBeenCalledTimes(1);
 
   rerender(<EditItemModal {...props} savedPrice={12.5} itemPrice="12.60" />);
-  expect(saveButton()).toBeDisabled();
+  fireEvent.click(saveButton());
+  expect(onUpdateItem).toHaveBeenCalledTimes(1);
 });

@@ -57,7 +57,7 @@ async function submitTyped(typed: string, currency: string, tip = "") {
   await user.click(
     screen.getByRole("button", { name: "recordPayment.actions.record" }),
   );
-  const amount = screen.getByLabelText("recordPayment.modal.amount");
+  const amount = screen.getByLabelText("recordPayment.modal.cashReceived");
   await user.clear(amount);
   await user.type(amount, typed);
   if (tip) {

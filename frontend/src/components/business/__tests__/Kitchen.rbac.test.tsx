@@ -227,16 +227,12 @@ describe("Kitchen feature-off RBAC", () => {
     ).toBeInTheDocument();
   });
 
-  // Kitchen/counter cluster consolidation: the owner's inline toggle
-  // duplicated the single source of truth in Settings → Kitchen. The owner
-  // now gets a directed empty state with an "Open settings" CTA instead;
-  // manager keeps the inline activation card (still tested above).
-  it("renders a directed 'open settings' empty state for owner (staffData=null), not the inline toggle", async () => {
+  // The owner used to be sent to "Settings → Kitchen", which does not exist.
+  it("gives the owner (staffData=null) the switch in place", async () => {
     renderWithRole(null);
     await waitFor(() =>
-      expect(screen.getByTestId("kitchen-owner-empty-state")).toBeInTheDocument(),
+      expect(screen.getByTestId("kitchen-activation-toggle")).toBeInTheDocument(),
     );
-    expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
     expect(screen.queryByTestId("kitchen-disabled-placeholder")).not.toBeInTheDocument();
   });
 

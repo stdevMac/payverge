@@ -1147,6 +1147,7 @@ function GuestBillPageContent() {
                   name: item.name,
                   quantity: item.quantity,
                   subtotal: item.subtotal,
+                  options: item.options,
                 })),
                 paymentDetails: paymentDetails
                   ? {

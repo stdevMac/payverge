@@ -122,3 +122,20 @@ describe("DashboardLayout forbidden state", () => {
     expect(screen.queryByText(/install/i)).toBeNull();
   });
 });
+
+// The phone layout hides the site header here, so the page must offer the way out.
+it.each(["business:generic", null])(
+  "leaves a way back to the venues when the venue cannot be shown (%s)",
+  (error) => {
+    renderShell(
+      <DashboardLayout {...layoutProps} error={error}>
+        <div />
+      </DashboardLayout>,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "businessDashboard.error.backToBusinesses",
+      }),
+    ).toHaveAttribute("href", "/dashboard?venues=all");
+  },
+);

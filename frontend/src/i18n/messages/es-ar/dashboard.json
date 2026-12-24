@@ -9,11 +9,11 @@
     "connectMessage": "Iniciá sesión con Google o tu correo electrónico para acceder al panel de negocios.",
     "signMessage": "Completá el inicio de sesión para autenticarte.",
     "subtitle": "Iniciá sesión con Google o tu correo electrónico para abrir tu panel de Payverge.",
-    "subtitleEmail": "Iniciá sesión con tu correo electrónico para abrir tu panel de Payverge."
+    "subtitleEmail": "Iniciá sesión con tu correo electrónico para abrir tu panel de Payverge.",
+    "title": "Iniciá sesión para gestionar tu restaurante"
   },
   "businesses": {
-    "noneTitle": "Todavía no tenés negocios",
-    "noneDescription": "Creá tu primer negocio para empezar a tomar pedidos, pagos y reservas desde un solo panel.",
+    "noneDescription": "Lleva un minuto. Después agregás tu menú y tus mesas.",
     "createNewDescription": "Configurá otro local — POS, KDS, reservas y delivery en minutos."
   },
   "miniStats": {

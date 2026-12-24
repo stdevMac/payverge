@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { Button } from "@nextui-org/react";
 import { Menu, AlertCircle, LockKeyhole } from "lucide-react";
 import {
@@ -13,6 +12,7 @@ import { Business } from "@/api/business";
 import { StaffData } from "@/utils/staffAuth";
 import DashboardSidebar from "./DashboardSidebar";
 import { MobileTodayBar } from "./sidebar/MobileTodayBar";
+import DrawerAccountLinks from "./sidebar/DrawerAccountLinks";
 import { Reservation } from "@/api/reservations";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { ConnectivityProvider } from "@/contexts/ConnectivityContext";
@@ -22,7 +22,6 @@ import { CommandPaletteProvider } from "./commandPalette/CommandPaletteProvider"
 import CommandPaletteTrigger from "./commandPalette/CommandPaletteTrigger";
 import OpsAssistantWidget from "@/components/opsAssistant/OpsAssistantWidget";
 import { useInstance } from "@/hooks/useInstance";
-import OpsAssistantProactiveNudge from "@/components/opsAssistant/OpsAssistantProactiveNudge";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import type { AccessState } from "./commandPalette/tabAccess";
 import RecentAlertsPopover from "./operational-alerts/RecentAlertsPopover";
@@ -32,7 +31,8 @@ import { useDialogBehavior } from "@/hooks/useDialogBehavior";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useTabScrollRestore } from "@/hooks/useTabScrollRestore";
 import { shouldReplaceDashboardWithFetchError } from "./dashboardFetchErrorPolicy";
-import { brandLinks } from "@/config/brand";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
+import { useSetupStatus } from "./onboarding/setupStatusCache";
 import { VENUES_OVERVIEW_PATH } from "@/utils/businessUrl";
 
 function DashboardStateFrame({ children }: { children: React.ReactNode }) {
@@ -50,33 +50,20 @@ function DashboardStateFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
+// The order an owner meets them: set up, serve, get paid.
 const CORE_TUTORIAL_TABS = [
-  "overview",
-  "bills",
+  "menu",
+  "tables",
   "kitchen",
-  "reservations",
-  "analytics",
+  "bills",
+  "plugins",
 ] as const;
-
-// Preview screenshot shown alongside each core tab's tour step. Images live in
-// frontend/public/onboarding/ and are displayed object-contain on a warm
-// backdrop, so their varying aspect ratios are letterboxed (never cropped).
-// Counters is setup-only (not dinner-ready), so it is not part of the core tour.
-const TUTORIAL_TAB_IMAGES: Record<(typeof CORE_TUTORIAL_TABS)[number], string> =
-  {
-    overview: "/onboarding/overview.webp",
-    bills: "/onboarding/bills.webp",
-    kitchen: "/onboarding/kds.webp",
-    reservations: "/onboarding/reservations.webp",
-    analytics: "/onboarding/analytics.webp",
-  };
 
 interface TutorialStep {
   type: "tab" | "support";
   tabKey?: string;
   title: string;
   description: string;
-  image?: string;
 }
 
 interface DashboardLayoutProps {
@@ -140,6 +127,14 @@ export default function DashboardLayout({
     loading: accessHook.loading || accessHook.isError,
     isSuspended: accessHook.isSuspended,
   };
+  // The status is unknown until the overview has loaded once in this tab; the
+  // venue's own completion date answers until then.
+  const setupStatus = useSetupStatus(business?.id);
+  const setupInProgress =
+    !isStaffUser &&
+    (setupStatus
+      ? !setupStatus.required_done
+      : business?.onboarding_completed_at === null);
   const [tutorialStepIndex, setTutorialStepIndex] = React.useState(0);
   const isMobileNav = useMediaQuery("(max-width: 1023px)");
   const mobileDrawerOpen = isMobileNav && sidebarOpen;
@@ -167,8 +162,7 @@ export default function DashboardLayout({
       type: "tab" as const,
       tabKey,
       title: tString(`tabs.${tabKey}`),
-      description: tString(`tabs.${tabKey}Desc`),
-      image: TUTORIAL_TAB_IMAGES[tabKey],
+      description: tString(`tutorial.steps.${tabKey}`),
     }));
 
     if (coreTabSteps.length === 0) return [];
@@ -394,6 +388,18 @@ export default function DashboardLayout({
     );
   }
 
+  // Phones have no site header on this route, so these screens need a way out.
+  const backToVenues = isStaffUser ? null : (
+    <div className="mt-4">
+      <Link
+        href={VENUES_OVERVIEW_PATH}
+        className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-brand hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      >
+        {tString("error.backToBusinesses")}
+      </Link>
+    </div>
+  );
+
   // Show other errors. #773: a refetch flake that still has last-good
   // business data must keep the operator shell (Tables / Menu / Fiscal)
   // instead of replacing it with "Something went wrong / Failed to load
@@ -455,6 +461,7 @@ export default function DashboardLayout({
         >
           {tString("error.retry")}
         </Button>
+        {backToVenues}
       </DashboardStateFrame>
     );
   }
@@ -466,6 +473,7 @@ export default function DashboardLayout({
         <p className="text-sm font-medium text-ink-700">
           {tString("error.businessNotFound")}
         </p>
+        {backToVenues}
       </DashboardStateFrame>
     );
   }
@@ -497,8 +505,8 @@ export default function DashboardLayout({
           <div className="relative flex h-full flex-col">
             <OfflineBanner />
             <LegacyOfflineQueueNotice />
-            {/* Spacer to push content below TopMenu */}
-            <div className="h-14 md:h-16 flex-shrink-0" />
+            {/* Spacer for the TopMenu, which phones and tablets do not show here. */}
+            <div className="hidden h-16 flex-shrink-0 lg:block" />
 
             <div className="flex flex-1 overflow-hidden">
               {/* Sidebar */}
@@ -521,6 +529,7 @@ export default function DashboardLayout({
                 onStartTutorial={
                   tutorialSteps.length > 0 ? handleTutorialRestart : undefined
                 }
+                accountSlot={<DrawerAccountLinks />}
                 onOpenOpsAssistant={
                   aiOff ? undefined : () => setOpsOpenSignal((n) => n + 1)
                 }
@@ -536,12 +545,13 @@ export default function DashboardLayout({
               >
                 {/* Mobile Header */}
                 <div className="relative z-30 border-b border-warm-200/80 bg-white/90 px-3 py-2 shadow-sm shadow-warm-300/20 backdrop-blur-xl sm:px-4 sm:py-3 lg:hidden">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <Button
                       isIconOnly
                       aria-label={tString("openMenuAria")}
                       variant="light"
                       size="sm"
+                      className={touchIconBtn}
                       isDisabled={tutorialOpen}
                       onMouseDown={(event) => {
                         event.preventDefault();
@@ -553,7 +563,7 @@ export default function DashboardLayout({
                     {/* h2 not h1 — the main content already provides the page-level
                   h1 ("Welcome back to <business>"). Two h1s on the same route
                   was an a11y red flag even though this one is lg:hidden. */}
-                    <h2 className="font-semibold text-ink-900 line-clamp-2">
+                    <h2 className="line-clamp-2 min-w-0 break-words text-center font-semibold leading-tight text-ink-900">
                       {business.name}
                     </h2>
                     <div className="flex items-center gap-1">
@@ -590,15 +600,6 @@ export default function DashboardLayout({
                   tabIndex={0}
                   className="min-h-0 min-w-0 flex-1 overflow-auto scroll-smooth"
                 >
-                  {business && activeTab === "overview" && !aiOff ? (
-                    <div className="px-4 pt-4 max-w-screen-2xl mx-auto">
-                      <OpsAssistantProactiveNudge
-                        businessId={business.id}
-                        activeTab={activeTab}
-                        onOpenAssistant={() => setOpsOpenSignal((n) => n + 1)}
-                      />
-                    </div>
-                  ) : null}
                   {children}
                 </div>
                 {/* M4: thumb-reachable TODAY rails on phones (sidebar is
@@ -616,6 +617,8 @@ export default function DashboardLayout({
                     globalOrdersLoaded={globalOrdersLoaded}
                     upcomingReservations={upcomingReservations}
                     hidden={tutorialOpen}
+                    setupInProgress={setupInProgress}
+                    onOpenMore={() => setSidebarOpen(true)}
                   />
                 ) : null}
                 {business && !aiOff ? (
@@ -656,79 +659,24 @@ export default function DashboardLayout({
                         <button
                           type="button"
                           onClick={handleTutorialSkip}
-                          className="text-sm font-medium text-ink-500 hover:text-ink-700 transition-colors"
+                          className="-my-2 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-ink-600 transition-colors hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         >
                           {tString("tutorial.skip")}
                         </button>
                       </div>
 
                       <div className="p-5 space-y-4">
-                        {currentTutorialStep.type === "support" ? (
-                          <div className="rounded-xl border border-warm-200 bg-brand/5 p-4 space-y-3">
-                            <div>
-                              <h4
-                                id={tutorialTitleId}
-                                className="text-base font-semibold text-ink-900"
-                              >
-                                {currentTutorialStep.title}
-                              </h4>
-                              <p className="text-sm text-ink-600 mt-1">
-                                {currentTutorialStep.description}
-                              </p>
-                            </div>
-                            <div className="space-y-2">
-                              <div className="text-sm font-medium text-ink-700">
-                                • {tString("footer.requestHelp")}
-                              </div>
-                              {brandLinks.whatsappUrl ||
-                              brandLinks.telegramUrl ? (
-                                <div className="text-sm font-medium text-ink-700">
-                                  • {tString("footer.urgentSupport")}
-                                </div>
-                              ) : null}
-                              {brandLinks.bookCallUrl ? (
-                                <div className="text-sm font-medium text-ink-700">
-                                  • {tString("footer.bookCall")}
-                                </div>
-                              ) : null}
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            {currentTutorialStep.image ? (
-                              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-warm-200 bg-warm-50">
-                                <Image
-                                  src={currentTutorialStep.image}
-                                  alt={currentTutorialStep.title}
-                                  fill
-                                  sizes="460px"
-                                  className="object-contain"
-                                />
-                              </div>
-                            ) : (
-                              <div className="aspect-[16/10] w-full rounded-xl border border-dashed border-warm-300 bg-warm-50 flex items-center justify-center">
-                                <span className="text-sm font-medium text-ink-500">
-                                  {tString("tutorial.comingSoonImage")}
-                                </span>
-                              </div>
-                            )}
-
-                            <div>
-                              <h4
-                                id={tutorialTitleId}
-                                className="text-base font-semibold text-ink-900"
-                              >
-                                {currentTutorialStep.title}
-                              </h4>
-                              <p className="text-sm text-ink-600 mt-1">
-                                {currentTutorialStep.description}
-                              </p>
-                              <p className="text-sm text-ink-500 mt-2">
-                                {tString("tutorial.stepHint")}
-                              </p>
-                            </div>
-                          </>
-                        )}
+                        <div>
+                          <h4
+                            id={tutorialTitleId}
+                            className="text-base font-semibold text-ink-900"
+                          >
+                            {currentTutorialStep.title}
+                          </h4>
+                          <p className="mt-1 text-sm leading-6 text-ink-600">
+                            {currentTutorialStep.description}
+                          </p>
+                        </div>
 
                         <div className="flex items-center justify-between gap-3 pt-1">
                           <Button

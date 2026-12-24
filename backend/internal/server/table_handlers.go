@@ -40,6 +40,13 @@ type CreateTableRequest struct {
 	Capacity int    `json:"capacity"`
 }
 
+// CreateTablesBulkRequest creates one table per name. The client sends the
+// names because it knows the operator's language ("Table 1", "Mesa 1").
+type CreateTablesBulkRequest struct {
+	Names    []string `json:"names" binding:"required,min=1,max=100,dive,max=64"`
+	Capacity int      `json:"capacity" binding:"min=0,max=99"`
+}
+
 // Table update request
 type UpdateTableRequest struct {
 	Name               string `json:"name" binding:"omitempty,max=64"`
@@ -337,6 +344,62 @@ func CreateTableWithQR(c *gin.Context) {
 		*database.Table
 		QRURL string `json:"qr_url"`
 	}{Table: table, QRURL: fmt.Sprintf("/t/%s", table.TableCode)})
+}
+
+// CreateTablesBulk creates several tables at once. It answers 201 with the new
+// tables, or 200 when every name was already in use and nothing was added.
+func CreateTablesBulk(c *gin.Context) {
+	business, ok := getTableRouteBusiness(c)
+	if !ok {
+		return
+	}
+	if !checkTableBusinessOwnership(c, business) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to modify this business"})
+		return
+	}
+
+	var req CreateTablesBulkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		RespondBindError(c, err)
+		return
+	}
+	for _, name := range req.Names {
+		if strings.TrimSpace(name) == "" {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+			return
+		}
+	}
+	capacity := req.Capacity
+	if capacity == 0 {
+		capacity = 4
+	}
+
+	created, skipped, err := database.CreateTablesBulk(business.ID, req.Names, capacity)
+	if err != nil {
+		log.Printf("bulk table create failed for business %d: %v", business.ID, err)
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not create tables")
+		return
+	}
+
+	if created == nil {
+		created = []database.Table{}
+	}
+	if skipped == nil {
+		skipped = []string{}
+	}
+
+	status := http.StatusOK
+	if len(created) > 0 {
+		status = http.StatusCreated
+		businessID := business.ID
+		runStampOnboardingAsync(func() {
+			if _, err := services.StampOnboardingCompletedIfReady(businessID); err != nil {
+				log.Printf("onboarding stamp after bulk table create failed for business %d: %v", businessID, err)
+			}
+		})
+		invalidateReservationAvailability(business.ID)
+	}
+	c.JSON(status, gin.H{"created": created, "skipped": skipped})
 }
 
 // UpdateTableDetails updates table information

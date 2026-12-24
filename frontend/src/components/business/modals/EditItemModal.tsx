@@ -17,8 +17,8 @@ import {
 } from "@nextui-org/react";
 import {
   Edit,
-  DollarSign,
   AlertTriangle,
+  ListPlus,
   Tag,
 } from "lucide-react";
 import { MenuCategory, MenuItemOption } from "../../../api/business";
@@ -32,6 +32,14 @@ import {
   tryParseLocaleDecimal,
 } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { btnPrimary } from "@/components/ui/buttonStyles";
+import { PriceSuggestion, currencyMark, isNameTaken } from "./moneyField";
+import { useChangedSinceOpen, useDiscardGuard } from "./useDiscardGuard";
+
+const EDIT_ITEM_FORM_ID = "edit-item-form";
+const EDIT_ITEM_NAME_ID = "edit-item-name";
+const EDIT_ITEM_PRICE_ID = "edit-item-price-field";
+const EDIT_ITEM_COGS_ID = "edit-item-cogs-field";
 
 interface EditItemModalProps {
   isOpen: boolean;
@@ -46,6 +54,8 @@ interface EditItemModalProps {
   setItemPrice: (price: string) => void;
   /** The price the dish has now; it stays valid while it is not changed. */
   savedPrice?: number;
+  /** The name it has now, which does not count as taken. */
+  savedName?: string;
   itemCogs: string;
   setItemCogs: (cogs: string) => void;
   defaultCurrency: string;
@@ -73,7 +83,7 @@ interface EditItemModalProps {
   onRemoveDietaryTag: (tag: string) => void;
   onUpdateItem: () => void;
   onResetForm: () => void;
-  tString: (key: string) => string;
+  tString: (key: string, params?: Record<string, string | number>) => string;
 
   onGenerateBreakdown?: (name: string, description: string, dietaryTags?: string[]) => Promise<string | null>;
   onGeneratePhoto?: (name: string, description: string, dietaryTags?: string[]) => Promise<string | null>;
@@ -99,6 +109,7 @@ export default function EditItemModal({
   itemPrice,
   setItemPrice,
   savedPrice,
+  savedName,
   itemCogs,
   setItemCogs,
   defaultCurrency,
@@ -181,14 +192,89 @@ export default function EditItemModal({
   useEffect(() => {
     if (isOpen) setSection("basics");
   }, [isOpen]);
+
+  const isDirty = useChangedSinceOpen(isOpen, [
+    itemName,
+    itemDescription,
+    itemPrice,
+    itemCogs,
+    itemImages,
+    itemAvailable,
+    itemOptions,
+    newOptionName,
+    newOptionPrice,
+    itemAllergens,
+    itemDietaryTags,
+  ]);
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    // A photo on its way counts as something to lose.
+    isDirty: isDirty || isUploading,
+    isSaving,
+    onClose: () => {
+      onResetForm();
+      onOpenChange();
+    },
+    title: tString("discard.changes"),
+    description: tString("discard.changesLost"),
+    keepLabel: tString("discard.keep"),
+    discardLabel: tString("discard.confirm"),
+  });
+
+  const [showMissing, setShowMissing] = useState(false);
+  useEffect(() => setShowMissing(false), [isOpen]);
+  const nameMissing = !itemName.trim();
+  const priceError =
+    itemPrice.trim() === ""
+      ? showMissing
+        ? tString("validation.priceRequired")
+        : undefined
+      : priceValid
+        ? undefined
+        : tString(
+            parsedPrice === 0
+              ? "validation.priceAboveZero"
+              : "validation.invalidPrice",
+          );
+  // The field may be in the section that is not shown yet.
+  const [focusField, setFocusField] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusField) return;
+    document.getElementById(focusField)?.focus();
+    setFocusField(null);
+  }, [focusField]);
+  const submit = () => {
+    if (isSaving || isUploading) return;
+    if (nameMissing || !priceValid) {
+      setShowMissing(true);
+      setSection("basics");
+      setFocusField(nameMissing ? EDIT_ITEM_NAME_ID : EDIT_ITEM_PRICE_ID);
+    } else if (optionUnfinished) {
+      setSection("basics");
+      setShowUnfinishedOption(true);
+    } else if (cogsInvalid) {
+      setSection("details");
+      setFocusField(EDIT_ITEM_COGS_ID);
+    } else {
+      onUpdateItem();
+    }
+  };
+  // Enter in the add-on row adds the add-on instead of saving the dish.
+  const addOptionOnEnter = (event: React.KeyboardEvent) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (newOptionName.trim() && optionPriceValid) onAddOption();
+  };
+
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onOpenChange={(next) => {
         // Parent onOpenChange is a close hook (or a useDisclosure toggle that
         // ignores the boolean). Only propagate close so an open/remount signal
         // cannot flip the dialog back open (#388).
-        if (next === false) onOpenChange();
+        if (next === false) requestClose();
       }}
       size="3xl"
       scrollBehavior="inside"
@@ -198,7 +284,7 @@ export default function EditItemModal({
       disableAnimation
     >
       <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
-        {(onClose) => (
+        {() => (
           <>
             <ModalHeader className="flex flex-col gap-1 border-b border-warm-200/80 bg-warm-50/70 px-6 py-5">
               <div className="flex min-w-0 items-center gap-3">
@@ -230,7 +316,7 @@ export default function EditItemModal({
                 disableAnimation
                 classNames={{
                   tabList: "gap-4 border-b border-warm-200 w-full",
-                  tab: "px-0 h-8 text-sm font-medium text-ink-500",
+                  tab: "px-0 h-11 text-sm font-medium text-ink-500",
                   cursor: "bg-brand",
                 }}
                 data-testid="edit-item-sections"
@@ -247,20 +333,51 @@ export default function EditItemModal({
                 />
               </Tabs>
 
+              <form
+                id={EDIT_ITEM_FORM_ID}
+                noValidate
+                className="contents"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submit();
+                }}
+              >
               {section === "basics" ? (
                 <div className="space-y-4" data-testid="edit-item-basics-panel">
                   {/* Name + price — operationally urgent controls up top. */}
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_160px]">
                     <Input
+                      id={EDIT_ITEM_NAME_ID}
                       label={tString("items.itemName")}
                       placeholder={tString("items.itemNamePlaceholder")}
                       value={itemName}
                       onValueChange={setItemName}
                       maxLength={255}
                       isRequired
+                      isInvalid={showMissing && nameMissing}
+                      errorMessage={
+                        showMissing && nameMissing
+                          ? tString("validation.nameRequired")
+                          : undefined
+                      }
+                      description={
+                        selectedCategoryIndex !== null &&
+                        // The dish itself is in the list under its saved name.
+                        isDirty &&
+                        isNameTaken(
+                          itemName,
+                          menu?.[selectedCategoryIndex]?.items?.filter(
+                            (item) => item.name !== savedName,
+                          ),
+                        )
+                          ? tString("items.duplicateName")
+                          : undefined
+                      }
                       variant="bordered"
                     />
+                    <div>
                     <DecimalInput
+                      id={EDIT_ITEM_PRICE_ID}
                       label={tString("items.itemPrice")}
                       placeholder={tString("items.itemPricePlaceholder")}
                       value={itemPrice}
@@ -268,20 +385,10 @@ export default function EditItemModal({
                       isRequired
                       min={0}
                       currency={defaultCurrency}
-                      isInvalid={itemPrice.trim() !== "" && !priceValid}
-                      errorMessage={
-                        itemPrice.trim() !== "" && !priceValid
-                          ? tString(
-                              parsedPrice === 0
-                                ? "validation.priceAboveZero"
-                                : "validation.invalidPrice",
-                            )
-                          : undefined
-                      }
+                      isInvalid={priceError !== undefined}
+                      errorMessage={priceError}
                       variant="bordered"
-                      startContent={
-                        <DollarSign className="w-4 h-4 text-ink-400" />
-                      }
+                      startContent={currencyMark(defaultCurrency)}
                       endContent={
                         <span className="text-xs font-medium text-ink-500">
                           {defaultCurrency}
@@ -289,6 +396,13 @@ export default function EditItemModal({
                       }
                       data-testid="edit-item-price"
                     />
+                    <PriceSuggestion
+                      value={itemPrice}
+                      currency={defaultCurrency}
+                      onAccept={setItemPrice}
+                      tString={tString}
+                    />
+                    </div>
                   </div>
                   <Textarea
                     label={tString("items.itemDescription")}
@@ -314,7 +428,7 @@ export default function EditItemModal({
                   {/* Options stay on Basics — common mid-shift tweak. */}
                   <section className="space-y-3 rounded-2xl border border-warm-200/80 bg-warm-50/50 p-3 shadow-sm shadow-warm-900/5">
                     <header className="flex items-center gap-2">
-                      <DollarSign className="w-4 h-4 text-ink-600" />
+                      <ListPlus className="w-4 h-4 text-ink-600" aria-hidden />
                       <h4 className="text-sm font-semibold text-ink-950">
                         {tString("items.options")}
                       </h4>
@@ -330,15 +444,17 @@ export default function EditItemModal({
                         placeholder={tString("items.optionNamePlaceholder")}
                         value={newOptionName}
                         onValueChange={setNewOptionName}
+                        onKeyDown={addOptionOnEnter}
                         variant="bordered"
                         size="sm"
-                        classNames={{ inputWrapper: "h-9 min-h-9" }}
+                        classNames={{ inputWrapper: "h-11 min-h-11" }}
                       />
                       <DecimalInput
                         aria-label={tString("items.optionPrice")}
                         placeholder={tString("items.optionPricePlaceholder")}
                         value={newOptionPrice}
                         onValueChange={setNewOptionPrice}
+                        onKeyDown={addOptionOnEnter}
                         min={0}
                         currency={defaultCurrency}
                         variant="bordered"
@@ -349,12 +465,10 @@ export default function EditItemModal({
                             ? tString("validation.invalidPrice")
                             : undefined
                         }
-                        startContent={
-                          <DollarSign className="w-3.5 h-3.5 text-ink-400" />
-                        }
+                        startContent={currencyMark(defaultCurrency)}
                         classNames={{
                           base: "w-full sm:w-32",
-                          inputWrapper: "h-9 min-h-9",
+                          inputWrapper: "h-11 min-h-11",
                         }}
                         data-testid="edit-item-option-price"
                       />
@@ -364,7 +478,7 @@ export default function EditItemModal({
                         size="sm"
                         onPress={onAddOption}
                         isDisabled={!newOptionName.trim() || !optionPriceValid}
-                        className="h-9 self-stretch border border-brand/15 bg-brand/10 px-4 text-sm font-semibold text-brand-dark shadow-sm shadow-brand/10 transition-colors hover:bg-brand/15 sm:self-auto"
+                        className="h-11 self-stretch border border-brand/15 bg-brand/10 px-4 text-sm font-semibold text-brand-dark shadow-sm shadow-brand/10 transition-colors hover:bg-brand/15 sm:self-auto"
                       >
                         {tString("buttons.add")}
                       </Button>
@@ -400,6 +514,7 @@ export default function EditItemModal({
                   {/* Full-width food-cost field so the helper is not clipped (#130/#150). */}
                   <div className="space-y-1.5">
                     <DecimalInput
+                      id={EDIT_ITEM_COGS_ID}
                       label={tString("items.itemCogs") || "Food cost (per plate)"}
                       placeholder={tString("items.itemCogsPlaceholder") || "0.00"}
                       value={itemCogs}
@@ -414,9 +529,7 @@ export default function EditItemModal({
                           : undefined
                       }
                       variant="bordered"
-                      startContent={
-                        <DollarSign className="w-4 h-4 text-ink-400" />
-                      }
+                      startContent={currencyMark(defaultCurrency)}
                       endContent={
                         <span className="text-xs font-medium text-ink-500">
                           {defaultCurrency}
@@ -510,27 +623,22 @@ export default function EditItemModal({
                   </section>
                 </div>
               )}
+              </form>
             </ModalBody>
             <ModalFooter className="gap-2 border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
               <button
                 type="button"
-                onClick={() => {
-                  onResetForm();
-                  onClose();
-                }}
-                className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-600 transition-colors hover:bg-white hover:text-ink-950"
+                onClick={requestClose}
+                className="min-h-11 rounded-full px-4 py-2 text-sm font-medium text-ink-600 transition-colors hover:bg-white hover:text-ink-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [@media(hover:hover)_and_(pointer:fine)]:min-h-0"
               >
                 {tString("buttons.cancel")}
               </button>
               <button
-                type="button"
-                onClick={() =>
-                  optionUnfinished ? setShowUnfinishedOption(true) : onUpdateItem()
-                }
-                disabled={
-                  !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
-                }
-                className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+                type="submit"
+                form={EDIT_ITEM_FORM_ID}
+                disabled={isSaving || isUploading}
+                aria-busy={isSaving}
+                className={btnPrimary}
               >
                 {isSaving
                   ? tString("buttons.saving")
@@ -543,5 +651,7 @@ export default function EditItemModal({
         )}
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

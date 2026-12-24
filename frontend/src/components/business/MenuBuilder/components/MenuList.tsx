@@ -29,7 +29,7 @@ interface MenuListProps {
     viewMode: "grid" | "list";
     clearSearch: () => void;
     inventoryStatuses?: Record<string, InventoryMenuItemStatus>;
-    onOpenAIFeature?: (feature: "pdf" | "wizard") => void;
+    onOpenAIFeature?: (feature: "pdf" | "wizard" | "paste") => void;
     // Optimistic-lock version + reload plumbing for the CAS-guarded reorder save.
     menuVersion: number;
     setMenuVersion: (version: number) => void;

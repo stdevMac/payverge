@@ -1,7 +1,4 @@
 {
-  "mobileNav": {
-    "label": "Hoy"
-  },
   "recentAlerts": {
     "acknowledge": "Tomar llamada",
     "markHandled": "Marcar atendida",
@@ -197,11 +194,16 @@
     "signMessage": "Completá el inicio de sesión para autenticarte."
   },
   "tutorial": {
-    "subtitle": "Nos enfocaremos en una pestaña clave a la vez para que veas lo que podés lograr allí.",
     "supportTitle": "¿Necesitás ayuda? Estamos aquí",
     "supportDescription": "Abrí Ayuda al final de la barra lateral para preguntarle al asistente, repetir este recorrido o contactar a soporte.",
     "supportDescriptionNoAi": "Abrí Ayuda al final de la barra lateral para repetir este recorrido o contactar a soporte.",
-    "stepHint": "Usá esta sección para completar tareas operativas clave rápidamente."
+    "steps": {
+      "menu": "Agregá acá tus platos y precios. Los clientes ven los cambios al instante.",
+      "tables": "Cada mesa tiene su propio código QR. Imprimilos y poné uno en cada mesa.",
+      "kitchen": "Acá llegan los pedidos nuevos. Aprobalos y marcalos como listos.",
+      "bills": "Acá está la cuenta de cada mesa. Cobrala y cerrala.",
+      "plugins": "Elegí cómo pagan los clientes desde el teléfono. El efectivo ya funciona sin configurar nada."
+    }
   },
   "welcome": {
     "features": {
@@ -230,7 +232,8 @@
     "hintRemainingOnFloor": "{amount} restante en cuentas abiertas",
     "welcome": {
       "subtitle": "Tu negocio está listo para aceptar pagos. Monitoreá el rendimiento, gestioná tu menú y rastreá ganancias todo en un lugar.",
-      "subtitleNoPaymentRail": "Monitoreá el rendimiento, gestioná tu menú y rastreá ganancias todo en un lugar. Configurá un medio de pago en Pagos y apps para empezar a aceptar pagos."
+      "subtitleNoPaymentRail": "Ya podés cobrar en efectivo. Agregá tarjetas cuando quieras.",
+      "subtitleCashOnly": "Ya podés cobrar en efectivo."
     },
     "roleSpecific": {
       "kitchen": {
@@ -269,8 +272,7 @@
         "description": "Creá tu menú digital para que los clientes puedan ver y pedir"
       },
       "enableCardPayments": {
-        "title": "Habilitar pagos con tarjeta",
-        "description": "Conectá Mercado Pago para que los clientes paguen con tarjeta. Lo cripto queda opcional hasta que lo actives."
+        "description": "Conectá un proveedor de tarjetas para que los clientes paguen desde su teléfono."
       },
       "enableUsdc": {
         "description": "Aceptá pagos en USDC en Base tras la confirmación de red"
@@ -289,7 +291,7 @@
         "description_other": "{count} cuentas siguen activas — revisalas y cobrá."
       },
       "printQr": {
-        "description": "Descargá los códigos QR para que los comensales escaneen, pidan y paguen desde su mesa."
+        "description": "Descargá los códigos QR para que los clientes escaneen, pidan y paguen desde su mesa."
       }
     },
     "roleSpecificActions": {
@@ -339,7 +341,8 @@
     },
     "additionalMetricsHide": "Ver menos",
     "thisWeek": "Esta semana",
-    "analyticsLoadErrorHint": "No se pudo cargar — actualizá para reintentar"
+    "analyticsLoadErrorHint": "No se pudo cargar — actualizá para reintentar",
+    "beforeFirstOrder": "Tus ventas van a aparecer acá después del primer pedido."
   },
   "tabs": {
     "bills": "Cuentas",
@@ -351,8 +354,7 @@
     "aiWaiter": "Mozo IA",
     "counter": "Mostradores",
     "directorConsole": "Insights de IA",
-    "plugins": "Pagos y apps",
-    "businessPage": "Escaparate"
+    "plugins": "Pagos y apps"
   },
   "sidebar": {
     "billsAlertBadge": "{count} pedidos por aprobar",
@@ -490,22 +492,18 @@
       "loadFailedHint": "Es un problema de conexión, no un menú vacío.",
       "loadFailedStale": "No se pudo actualizar el menú. Se muestra el último catálogo cargado.",
       "retryLoad": "Reintentá",
-      "subtitle": "Creá y gestioná tu menú digital",
       "eightySix": {
-        "mark": "Marcá 86",
         "restore": "Volver a poner",
-        "badge": "86",
-        "markAria": "Marcá {name} como 86",
-        "markInventoryOut": "Sin stock · seguir 86",
-        "markInventoryOutAria": "{name} está sin stock y ya salió del menú. Marcalo 86 para que siga afuera después de reponer.",
+        "markInventoryOut": "Sin stock · dejar afuera",
+        "markInventoryOutAria": "{name} está sin stock y ya salió del menú. Marcalo como agotado para que siga afuera después de reponer.",
         "restoreAria": "Volvé a poner {name} en el menú",
-        "markSuccess": "{name} marcado como 86",
         "restoreSuccess": "{name} vuelve a estar en el menú",
         "error": "No se pudo actualizar la disponibilidad: {message}"
       },
       "sanitization": {
         "description": "Se eliminarán algunos valores no compatibles. Revisá cada cambio antes de guardar.",
-        "invalidResponse": "No se pudo cargar la revisión del menú. Intentá guardar de nuevo."
+        "invalidResponse": "No se pudo cargar la revisión del menú. Intentá guardar de nuevo.",
+        "normalized": "Corregimos esto por vos"
       },
       "print": {
         "modalTitle": "Diseñá tu menú impreso",
@@ -589,19 +587,18 @@
         "proposeError": "No se pudo preparar el cambio de precio — probá de nuevo"
       },
       "add": {
-        "label": "Agregar categoría",
-        "ariaLabel": "Agregar categoría",
-        "manually": "Agregar categoría",
         "manuallyDescription": "Creá una categoría vacía para completarla.",
         "withAIDescription": "Describí tu restaurante y dejá que la IA prepare un borrador.",
-        "fromPdfDescription": "Subí un PDF o foto de un menú existente."
+        "fromPdfDescription": "Fotos o un PDF del menú que tenés."
       },
       "languagesPopover": {
         "subtitle": "Elegí los idiomas que admite tu menú."
       },
       "aiOnboarding": {
-        "drawerSubtitle": "Elegí por dónde empezar — nosotros nos encargamos del resto.",
-        "discardBody": "El menú todavía no está guardado. Si cerrás ahora, se pierde junto con tus cambios."
+        "drawerSubtitle": "Revisás todo antes de que llegue a tu menú.",
+        "discardBody": "El menú todavía no está guardado. Si cerrás ahora, se pierde junto con tus cambios.",
+        "drawerTitle": "Agregá tu menú",
+        "discardBack": "Todavía no está guardado. Si volvés ahora, se pierde junto con tus cambios."
       },
       "languages": {
         "selectLanguages": "Seleccioná idiomas a soportar",
@@ -625,27 +622,30 @@
               "description": "Subí un PDF o imagen y convertilo en datos de menú editables."
             },
             "image": {
-              "description": "Generá imágenes de platos desde el editor de elementos individuales."
+              "description": "Generá imágenes de platos desde el editor de platos individuales."
             },
             "translation": {
               "description": "Andá a herramientas de idioma para traducir y gestionar idiomas del menú."
             }
           },
-          "imageHint": "Abrí cualquier elemento del menú y usá \"Generar Imagen de Menú\" en el editor del elemento.",
+          "imageHint": "Abrí cualquier plato del menú y usá \"Generar imagen de menú\" en su editor.",
           "subtitle": "Usá IA para generar menús, digitalizar archivos, traducir contenido y acelerar el flujo de imágenes."
         },
         "emptyState": {
           "wizard": {
             "title": "Describilo a la IA",
-            "description": "Contanos sobre tu restaurante y la IA creará tu menú."
+            "description": "Contanos sobre tu restaurante y la IA prepara un borrador para que lo revises."
           },
           "pdf": {
             "title": "Escaneá tu menú",
-            "description": "Subí tu menú actual y la IA lo digitalizará."
+            "description": "Sacale una foto o subí tu menú actual: la IA lo prepara para que lo revises antes de publicar."
           },
           "manual": {
             "title": "Crealo a mano",
-            "description": "Creá tu menú desde cero con control total."
+            "description": "Agregá categorías y platos vos mismo."
+          },
+          "paste": {
+            "title": "Pegá o escribí una lista"
           }
         },
         "imageGeneration": {
@@ -700,33 +700,33 @@
         "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
       },
       "bundlesManager": {
-        "subtitle": "Creá ofertas combinadas para elementos de tu menú.",
+        "subtitle": "Creá ofertas combinadas para platos de tu menú.",
         "confirmDelete": "¿Estás seguro de que querés eliminar este combo?",
         "empty": {
-          "subtitle": "Combiná elementos para aumentar tus ventas."
+          "subtitle": "Combiná platos para aumentar tus ventas."
         },
         "form": {
           "descriptionPlaceholder": "Describí qué incluye...",
-          "itemSelectionPlaceholder": "Elegí elementos del menú y cantidades para crear este combo.",
+          "itemSelectionPlaceholder": "Elegí platos del menú y cantidades para crear este combo.",
           "imageDescription": "Subí o generá una imagen para representar este combo.",
           "priceInvalid": "Ingresá un precio mayor que 0. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
         },
         "messages": {
-          "validationError": "Agregá un nombre, un precio mayor que 0 y al menos un elemento antes de guardar.",
+          "validationError": "Agregá un nombre, un precio mayor que 0 y al menos un plato antes de guardar.",
           "fetchError": "No se pudieron cargar los combos. Actualizá la página.",
           "saveError": "No se pudo guardar el combo. Intentalo de nuevo.",
           "deleteError": "No se pudo eliminar el combo. Intentalo de nuevo.",
           "generateImageError": "No se pudo generar la imagen del combo. Intentalo de nuevo.",
-          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Bajá el precio o agregá elementos para guardar.",
+          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Bajá el precio o agregá platos para guardar.",
           "itemUnavailable": "{{name}} ya no está en el menú. Quitalo del combo y guardá de nuevo.",
-          "itemUnavailableGeneric": "Un elemento de este combo ya no está en el menú. Quitalo y guardá de nuevo."
+          "itemUnavailableGeneric": "Un plato de este combo ya no está en el menú. Quitalo y guardá de nuevo."
         }
       },
       "categories": {
         "categoryNamePlaceholder": "Ingresá nombre de categoría",
         "categoryDescriptionPlaceholder": "Ingresá descripción de categoría (opcional)",
-        "confirmDelete": "¿Estás seguro de que querés eliminar esta categoría y todos sus elementos?",
-        "createFirstDescription": "Creá tu primera categoría de menú para comenzar a construir tu menú de restaurante."
+        "createFirstDescription": "Empezá con una sección como Entradas y después agregá platos.",
+        "duplicateName": "Ya tenés una categoría con este nombre."
       },
       "items": {
         "aiToolsDescription": "Elegí cómo querés que la IA cree las imágenes de tus platos.",
@@ -765,23 +765,23 @@
           }
         },
         "aiGenerationDescription": "Generá un diagrama profesional de 'vista explosionada' de tu plato basado en su descripción e ingredientes.",
-        "itemNamePlaceholder": "Ingresá nombre del elemento",
-        "itemDescriptionPlaceholder": "Ingresá descripción del elemento",
+        "itemNamePlaceholder": "Ingresá nombre del plato",
+        "itemDescriptionPlaceholder": "Ingresá descripción del plato",
         "itemPricePlaceholder": "Ingresá precio",
         "optionNamePlaceholder": "Ingresá nombre de opción",
         "optionUnfinished": "Completá este extra con nombre y precio, o vaciá los dos campos.",
         "optionPricePlaceholder": "Ingresá precio adicional",
-        "optionsHelp": "Agregá opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omitilo si este elemento no tiene.",
+        "optionsHelp": "Agregá opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omitilo si este plato no tiene.",
         "allergensHelp": "Marcá todos los alérgenos que contiene este plato. Los clientes ven advertencias y pueden filtrar por ellos.",
         "dietaryTagsHelp": "Marcá las etiquetas que apliquen para que los clientes puedan filtrar el menú (ej. Vegano, Sin gluten).",
-        "confirmDelete": "¿Estás seguro de que querés eliminar este elemento?",
-        "noImageHint": "Hacé clic para agregar foto"
+        "noImageHint": "Hacé clic para agregar foto",
+        "duplicateName": "Ya tenés un plato con este nombre."
       },
       "translatedViewNotice": "Estás viendo la traducción en {viewLanguage} — solo lectura. Cambiá a {editLanguage} para editar.",
       "translatedEditBlocked": "Cambiá a {language} para editar",
-      "reorderItemsHint": "Cambiá a la vista de lista para arrastrar y reordenar elementos.",
+      "reorderItemsHint": "Cambiá a la vista de lista para arrastrar y reordenar platos.",
       "search": {
-        "noResultsDescription": "Ningún elemento del menú coincide con tus criterios de búsqueda. Intentá ajustar tus términos de búsqueda o filtros."
+        "noResultsDescription": "Ningún plato del menú coincide con tus criterios de búsqueda. Intentá ajustar tus términos de búsqueda o filtros."
       },
       "buttons": {
         "reorder": "Arrastrá para reordenar",
@@ -789,10 +789,20 @@
       },
       "validation": {
         "invalidPrice": "Ingresá un precio válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
-        "priceAboveZero": "Ingresá un precio mayor que 0."
+        "priceAboveZero": "Ingresá un precio mayor que 0.",
+        "nameRequired": "Escribí un nombre."
       },
       "header": {
         "handoff": "Construí, traducí, ajustá precios y enriquecé platos desde un solo espacio controlado."
+      },
+      "emptyWithAi": "Escaneá el que ya tenés, describí tu comida o escribilo.",
+      "emptyNoAi": "Pegá la lista que tenés, o empezá con una sección como Entradas y agregá platos.",
+      "discard": {
+        "typedLost": "Se va a perder lo que escribiste.",
+        "changesLost": "Se va a perder lo que cambiaste."
+      },
+      "firstValue": {
+        "livePage": "Esta es tu página real. Los pedidos que hagas acá son reales; podés cancelarlos."
       }
     },
     "counterManager": {
@@ -853,7 +863,7 @@
     },
     "staffManagement": {
       "positions": {
-        "subtitle": "Los roles sobre los que armás los turnos — cada turno necesita uno.",
+        "subtitle": "Los trabajos que asignás en los turnos, como mozo o parrillero. No cambian lo que la persona puede ver; eso lo define su rol.",
         "namePlaceholder": "Nombre del puesto (ej. Mozo)",
         "departmentHint": "Opcional — agrupá los puestos en áreas como Salón o Cocina. Cada área tiene su propio canal de chat del equipo.",
         "suggestionsLabel": "Roles comunes — tocá para agregar:",
@@ -862,8 +872,8 @@
         "retireConfirmDescription": "{name} se archivará y se ocultará de los nuevos turnos. Podés reactivarlo más tarde — no se destruye de forma permanente."
       },
       "invitations": {
-        "subtitle": "Seguí las invitaciones enviadas al personal",
-        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros"
+        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros",
+        "expiryHint": "Los enlaces de invitación funcionan 7 días. Renová uno para obtener otro."
       },
       "error": {
         "retry": "Reintentar",
@@ -874,10 +884,10 @@
       "confirmRemove": "¿Estás seguro de que querés remover a {name} de tu personal?",
       "modals": {
         "invite": {
-          "fullNamePlaceholder": "Ingresá el nombre completo del miembro del personal",
-          "emailPlaceholder": "Ingresá el email del miembro del personal",
           "rolePlaceholder": "Seleccioná un rol",
-          "noteDescriptionNoEmail": "El envío de correos está desactivado en este servidor, así que no se manda ningún email de invitación. Después de enviar la invitación vas a tener un enlace para copiar y compartir con el miembro del personal para que cree su cuenta."
+          "noteDescriptionNoEmail": "Este sitio no envía correos. Te vamos a dar un enlace para que se lo compartas.",
+          "title": "Invitá a alguien a tu equipo",
+          "noteDescription": "Le vamos a enviar un enlace por correo para unirse. Funciona durante 7 días."
         },
         "updateRole": {
           "selectRole": "Seleccioná un rol"
@@ -957,17 +967,19 @@
         "subtitle": "Buscá y filtrá a los miembros de tu personal"
       },
       "signInLink": {
-        "description": "Enviá este enlace directamente a {email}. Permite iniciar sesión una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta.",
-        "copyFailed": "No se pudo copiar — seleccioná el enlace y copialo manualmente"
+        "description": "Permite que {name} entre una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta, así que mandalo solo a esa persona.",
+        "copyFailed": "No se pudo copiar. Seleccioná el enlace y copialo a mano.",
+        "title": "Compartí este enlace de acceso con {name}"
       },
       "inviteFallback": {
-        "title": "Compartir el enlace de invitación",
-        "description": "La invitación se creó pero el correo a {email} no se pudo enviar. Copiá este enlace y enviáselo directamente — vence en 7 días.",
+        "title": "Compartí este enlace con {name}",
+        "description": "No pudimos enviar el correo a {email}. Compartí vos este enlace; funciona durante 7 días.",
         "linkLabel": "Enlace de invitación",
         "copy": "Copiar enlace",
         "copied": "Enlace de invitación copiado",
-        "copyFailed": "No se pudo copiar — seleccioná el enlace y copialo manualmente",
-        "done": "Listo"
+        "copyFailed": "No se pudo copiar. Seleccioná el enlace y copialo a mano.",
+        "done": "Listo",
+        "descriptionNoEmail": "Al abrirlo se unen a tu equipo. Funciona durante 7 días y podés copiarlo otra vez desde la lista de invitaciones."
       },
       "revokeModal": {
         "description": "El enlace de invitación actual dejará de funcionar de inmediato. Podés volver a invitar a esta persona más tarde con un enlace nuevo."
@@ -978,7 +990,8 @@
       },
       "table": {
         "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros"
-      }
+      },
+      "confirmResend": "{name} va a tener un enlace nuevo que funciona 7 días."
     },
     "kitchenManager": {
       "loadFailed": {
@@ -988,10 +1001,6 @@
       "shell": {
         "live": "En vivo",
         "off": "Desactivado"
-      },
-      "disabled": {
-        "contactOwner": "La cocina y los pedidos no están habilitados para este negocio. Pedile al propietario o gerente que los active en Configuración.",
-        "ownerBody": "La pantalla de cocina está apagada. Activala en Ajustes → Cocina."
       },
       "warnings": {
         "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Actualizá si falta la cuenta de una mesa.",
@@ -1012,12 +1021,16 @@
       "cancelWarning": "Esto anulará los artículos asociados en la cuenta",
       "eightySix": {
         "confirmDescription": "Los clientes ya no podrán pedir este plato. Podés volver a ponerlo desde Cocina o el editor de menú.",
-        "restoreAction": "Volver a poner",
-        "restoreConfirmTitle": "¿Volver a poner {name}?",
         "restoreConfirmDescription": "Los clientes van a poder pedir este plato de nuevo (salvo que el inventario siga en cero).",
-        "restoreConfirmLabel": "Volver a poner",
-        "restoreCancelLabel": "Mantener 86",
         "restoreSuccess": "{name} vuelve a estar en el menú"
+      },
+      "disabled": {
+        "contactOwner": "Los pedidos de cocina están desactivados en este negocio. Pedile al propietario o gerente que los active."
+      },
+      "emptyStates": {
+        "approved": {
+          "description": "Los pedidos nuevos necesitan tu aprobación primero. Aparecen arriba y pasan acá al aprobarlos."
+        }
       }
     },
     "tableManager": {
@@ -1034,7 +1047,10 @@
         "noResultsDescription": "Ninguna mesa coincide con tus criterios de búsqueda. Probá ajustar tus términos de búsqueda o filtros."
       },
       "emptyState": {
-        "description": "Creá tu primera mesa para empezar a gestionar asientos de clientes y pedidos."
+        "description": "Cada una va a tener 4 asientos y su propio código QR. Podés cambiar los nombres y los asientos después.",
+        "title": "¿Cuántas mesas tenés?",
+        "createFailed": "No pudimos crear tus mesas. Probá de nuevo; no se va a crear nada dos veces.",
+        "readOnlyBody": "Pedile a un dueño o gerente que las agregue."
       },
       "qrDownloadError": "No se pudo generar el QR. Probá con el panel de personalización.",
       "qrCustomization": {
@@ -1051,10 +1067,11 @@
       },
       "printAll": {
         "error": "No se pudo preparar la hoja de códigos QR. Probá de nuevo.",
-        "sheetScanCaption": "Escaneá para ver el menú y pedir"
+        "sheetScanCaption": "Escaneá para ver el menú y pedir",
+        "privateBody": "Los teléfonos no pueden abrir esta dirección ({{host}}). Pedile a quien administra el servidor que configure la dirección pública antes de imprimir."
       },
       "noOrdersBanner": {
-        "body": "Imprimí tu hoja de códigos QR y poné un código en cada mesa. Escaneá uno vos mismo y pedí un café — miralo aparecer en Cuentas."
+        "body": "Imprimí tu hoja de códigos QR y poné un código en cada mesa. Después escaneá uno y pedí un café: va a aparecer en Cocina."
       },
       "serviceCalls": {
         "title": "Llamadas de servicio abiertas",
@@ -1063,7 +1080,7 @@
         "assignTo": "Asignar a un mozo",
         "assignMe": "La tomo yo",
         "claimedBy": "Reclamada por {name}",
-        "ackVsResolveHint": "Reconocer toma la llamada. Marcá atendida cuando el invitado ya está servido.",
+        "ackVsResolveHint": "Reconocer toma la llamada. Marcá atendida cuando el cliente ya está servido.",
         "needsAttention": "Necesita atención",
         "markHandled": "Marcar atendida",
         "openTable": "Abrir mesa",
@@ -1083,7 +1100,8 @@
         "confirmDeactivateDescription": "Esto la oculta del plano de mesas. Podés reactivarla más tarde — no se elimina de forma permanente.",
         "nameRequired": "Escribí un nombre — solo espacios no se guardan.",
         "billItemsOne": "{count} artículo",
-        "billItemsOther": "{count} artículos"
+        "billItemsOther": "{count} artículos",
+        "blurToCommit": "Presioná Enter para guardar."
       },
       "hostActions": {
         "menuTitle": "Acciones de piso",
@@ -1139,7 +1157,19 @@
           "reservationTooEarly": "Es demasiado pronto para sentar esta reserva. Sentá a clientes sin reserva o probá más cerca de la hora."
         }
       },
-      "qrCustomizePartialError": "No se pudieron actualizar {count} mesa(s). Quedaron sin cambios; intentalo de nuevo."
+      "qrCustomizePartialError": "No se pudieron actualizar {count} mesa(s). Quedaron sin cambios; intentalo de nuevo.",
+      "firstOrderBanner": {
+        "body": "Ahora cobralo."
+      },
+      "guestLiveNotice": "Esta es tu página real. Los pedidos que hagas acá son reales; podés cancelarlos.",
+      "duplicateName": {
+        "warning": "Ya tenés una {{name}}."
+      },
+      "modals": {
+        "create": {
+          "nameRequired": "Escribí un nombre para la mesa."
+        }
+      }
     },
     "designCustomization": {
       "subtitle": "Personalizá la apariencia de la página de tu negocio",
@@ -1151,44 +1181,32 @@
       "patternOpacityHint": "Ajustá la visibilidad del patrón de fondo ({percent}%)"
     },
     "pluginManager": {
-      "subtitle": "Extendé tu negocio con integraciones y funciones poderosas",
+      "subtitle": "Elegí cómo pagan tus clientes y conectá las herramientas que usás.",
       "cardRailCallout": {
-        "title": "Ningún procesador de tarjetas habilitado",
-        "description": "Los clientes pueden pagar en caja cuando el cajón está abierto. Habilitá Mercado Pago para cobrar con tarjeta — no lo activamos hasta que conectes tu cuenta.",
+        "description": "Ya podés cobrar en efectivo. Activá {name} para cobrar con tarjeta.",
         "action": "Habilitar {name}"
       },
       "discardConfig": {
-        "description": "Tenés cambios sin guardar en la configuración del plugin. Si cerrás ahora, se van a descartar."
+        "description": "Tenés cambios sin guardar. Si cerrás ahora, se van a perder."
       },
-      "noPluginsDescription": "Todos los plugins pueden estar ya habilitados para tu negocio, o volvé más tarde para nuevas integraciones.",
-      "noSearchResultsDescription": "Probá buscar con palabras clave diferentes, ¡o dejanos saber lo que estás buscando!",
+      "noSearchResultsDescription": "Probá con otra palabra.",
       "customPlugin": {
-        "title": "¿Necesitás un Plugin Personalizado?",
-        "description": "¿No ves la integración que necesitás? Nuestro equipo puede construir plugins personalizados adaptados a los requisitos de tu negocio."
-      },
-      "modal": {
-        "description": "Este plugin será habilitado para tu negocio. Podés configurarlo más tarde en la configuración de plugins."
+        "title": "¿Necesitás algo más?",
+        "description": "¿No ves la integración que necesitás? Nuestro equipo puede crearla para vos."
       },
       "config": {
         "orEnterManually": "O ingresá manualmente",
         "walletRequiredDesc": "Para habilitar los pagos en cripto, primero debés configurar una dirección de billetera de liquidación.",
         "invalidAddress": "Ingresá una dirección de billetera válida (0x seguido de 40 caracteres hexadecimales)",
         "stripe": {
-          "connectAccountMessage": "Conectá tu cuenta de Stripe para comenzar a aceptar pagos mundialmente",
-          "getCredentials": "Obtené Credenciales de Stripe",
-          "secretKeyDescription": "Tu clave secreta de Stripe (comienza con sk_ - mantenela segura)",
-          "setupInstructions": "Obtené tus claves API desde tu Panel de Stripe",
-          "enterKeysStep": "Ingresá tu Clave Secreta y Clave Pública abajo",
-          "configureWebhookStep": "Configurá el endpoint de webhook (opcional)",
-          "testConnectionStep": "Probá la conexión",
-          "description": "Conectá tu cuenta de Stripe para aceptar pagos con tarjeta de crédito mundialmente",
+          "connectAccountMessage": "Iniciá sesión en Stripe y nosotros hacemos el resto.",
+          "description": "Cobrá con tarjeta con tu propia cuenta de Stripe.",
           "liveKeyWarningBeforeMode": "Activá",
           "connectWithStripe": "Conectar con Stripe",
-          "manualAdvanced": "Configuración manual (avanzado)",
-          "manualAdvancedHint": "Pegá tus propias claves de API de Stripe si preferís no usar Connect.",
+          "manualAdvancedHint": "Solo si preferís no usar Connect.",
           "oauthConnectSuccess": "Stripe conectado correctamente",
           "oauthConnectError": "No se pudo completar la conexión con Stripe. Intentá de nuevo.",
-          "oauthStartError": "No se pudo iniciar la conexión con Stripe. Intentá de nuevo o usá la configuración manual.",
+          "oauthStartError": "No se pudo iniciar la conexión con Stripe. Intentá de nuevo o usá tus claves acá abajo.",
           "businessMissing": "Falta el contexto del negocio. Recargá la página e intentá de nuevo.",
           "connectedChip": "Conectado",
           "reauthRequired": "Reconexión requerida",
@@ -1201,30 +1219,25 @@
           "disconnectError": "No se pudo desconectar Stripe. Intentá de nuevo.",
           "disconnectConfirm": "¿Desconectar Stripe de este negocio? Los comensales no van a poder pagar con tarjeta hasta que reconectes o ingreses las claves manualmente.",
           "oauthConnectedHint": "Este negocio usa Stripe Connect. Los webhooks de la plataforma manejan los eventos de pago. Opcionalmente podés agregar un secreto de firma de webhook por cuenta abajo.",
-          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de firma de la cuenta nueva: el guardado se borra al guardar."
+          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de firma de la cuenta nueva: el guardado se borra al guardar.",
+          "keysStep": "1. En Stripe, abrí Desarrolladores, Claves de API. Copiá las dos claves acá.",
+          "webhookStep": "2. Agregá un webhook para que Stripe nos avise de pagos, reembolsos y disputas.",
+          "webhookAddressHint": "Pegá esta dirección como URL del endpoint y seleccioná los eventos de abajo."
         },
         "paypal": {
-          "setupGuideToast": "Terminá los pasos de configuración y pegá tus credenciales aquí.",
-          "credentialsRequiredError": "Ingresá primero el ID y el Secreto de Cliente.",
-          "clientSecretDescription": "Tu Secreto de Cliente de aplicación PayPal (mantenelo seguro)",
-          "connectAccountMessage": "Conectá tu cuenta de PayPal para configurar y probar los pagos con PayPal",
-          "setupInstructions": "Elegí \"Conectar con PayPal\" para configuración guiada o \"Configuración Manual\" para configurar credenciales vos mismo",
-          "sandboxNote": "Usá sandbox para probar pagos",
-          "productionNote": "Usá producción para pagos reales",
-          "webhookIdDescription": "Usá el ID de Webhook alfanumérico de tu app de PayPal",
-          "credentialsHelpGoTo": "Andá a",
-          "description": "Conectá tu cuenta de PayPal para aceptar pagos mundialmente",
-          "credentialsHelpCreateApp": "Creá una nueva aplicación o seleccioná una existente",
-          "credentialsHelpCopyKeys": "Copiá tu \"Client ID\" y \"Client Secret\"",
-          "credentialsHelpSandbox": "Usá credenciales sandbox solo en un servidor de pruebas",
-          "setupGuideDescription": "Abrí el panel de desarrolladores de PayPal en una nueva pestaña, creá una app y pegá las credenciales generadas en este formulario.",
-          "webhookInfo": "El ID de Webhook habilita notificaciones de pago en tiempo real. En PayPal, suscribí el webhook a \"Checkout order\", \"Payment capture\" y \"Customer dispute created\""
+          "clientSecretDescription": "Parece demasiado corto. Copiá el secreto completo de tu app de PayPal.",
+          "connectAccountMessage": "Seguí los pasos de abajo. Lleva unos cinco minutos.",
+          "credentialsHelpGoTo": "Iniciá sesión en",
+          "description": "Cobrá con PayPal con tu propia cuenta de empresa.",
+          "credentialsHelpCreateApp": "Creá una app o abrí una que ya tengas. Elegí Live para cobrar pagos reales.",
+          "credentialsHelpCopyKeys": "Copiá su Client ID y su secreto en los campos de abajo.",
+          "webhookInfo": "2. En la misma app, agregá un webhook con esta dirección y los eventos de abajo. PayPal te muestra entonces el ID del webhook.",
+          "clientIdDescription": "Parece demasiado corto. Copiá el Client ID completo de tu app de PayPal.",
+          "credentialsHelpTitle": "1. Conseguí tus claves"
         },
         "mercadopago": {
-          "connectAccountMessage": "Conectá tu cuenta de Mercado Pago para comenzar a aceptar pagos en toda América Latina",
+          "connectAccountMessage": "Iniciá sesión en Mercado Pago y nosotros hacemos el resto.",
           "connectWithMercadoPago": "Conectar con Mercado Pago",
-          "getCredentials": "Obtené Credenciales de MercadoPago",
-          "selectOperatingCountry": "Seleccioná tu país de operación de MercadoPago",
           "webhookUrlHint": "En tu aplicación de Mercado Pago, abrí Webhooks, agregá esta URL en modo producción y activá los eventos Order (Point y QR) y Contracargos. Sin ella, los pagos con Point y QR tardan más en aparecer en la cuenta, y sus devoluciones y contracargos no aparecen.",
           "externalPosIdHint": "ID externo de una caja que ya tenés en Mercado Pago. Si lo dejás vacío, Payverge crea una en la dirección de tu negocio con el primer cobro con QR.",
           "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de webhook de la cuenta nueva: el guardado es de la cuenta anterior.",
@@ -1232,9 +1245,7 @@
           "navigateToCredentials": "Navegá a \"Tus integraciones\" → \"Credenciales\"",
           "copyCredentials": "Copiá tu \"Token de acceso\" y \"Clave pública\"",
           "useTestCredentials": "Usá credenciales de producción (APP_USR-). Los tokens TEST- solo funcionan en desarrollo local y se rechazan en producción.",
-          "setupInstructions": "Obtené tus credenciales desde el Panel de Desarrollador de MercadoPago",
-          "manualAdvanced": "Configuración manual (avanzado)",
-          "manualAdvancedHint": "Preferí Conectar con Mercado Pago arriba. Usá esto solo si gestionás las credenciales de API vos mismo.",
+          "manualAdvancedHint": "Solo si preferís no usar el botón de arriba.",
           "reconnect": "Volver a conectar",
           "reauthBannerTitle": "Tu conexión de Mercado Pago necesita atención",
           "reauthBannerBody": "No se pudieron renovar los tokens. Volvé a conectar tu cuenta para seguir aceptando pagos.",
@@ -1242,7 +1253,9 @@
           "disconnectError": "No se pudo desconectar Mercado Pago. Intentá de nuevo.",
           "oauthConnectError": "No se pudo completar la conexión con Mercado Pago. Intentá de nuevo.",
           "oauthStartError": "No se pudo iniciar la conexión con Mercado Pago. Intentá de nuevo.",
-          "businessMissing": "Falta el contexto del negocio. Cerrá y volvé a abrir este panel."
+          "businessMissing": "Falta el contexto del negocio. Cerrá y volvé a abrir este panel.",
+          "description": "Cobrá con tarjeta y QR con tu propia cuenta de Mercado Pago.",
+          "baseUrlDescription": "Mercado Pago envía sus avisos acá. Normalmente podés dejarla como está."
         },
         "trustpilot": {
           "viewYourReviewsHint": "Mirá lo que dicen tus clientes",
@@ -1292,19 +1305,24 @@
         "timezoneHelp": "Seleccioná la zona horaria de tu negocio para una programación precisa",
         "crossChainPayment": {
           "howItWorksDesc": "Cuando una ruta compatible se completa, el token de origen se transfiere y convierte a USDC en Base, y se liquida tras la confirmación de red."
+        },
+        "checkField": "Revisá: {field}",
+        "connectUnavailable": "La conexión con un clic no está configurada en este servidor. Usá tus claves acá abajo.",
+        "webhookAddress": {
+          "copyFailed": "No se pudo copiar. Seleccioná la dirección y copiala a mano."
         }
       },
       "toasts": {
         "telegramEnabled": "Telegram habilitado. Conectá tu cuenta de Telegram para finalizar la configuración."
       },
       "healthErrorBadge": "Error de webhook",
-      "healthErrorTooltip": "El último webhook de este proveedor falló. Revisá las credenciales del plugin y la configuración del webhook.",
-      "categorySubtitle": "Revisá capacidades, credenciales y preparación de lanzamiento.",
+      "healthErrorTooltip": "El último aviso de este proveedor falló. Revisá sus claves y la configuración del webhook.",
       "test": {
         "subtitle": "Verificá tus credenciales guardadas con una prueba en vivo.",
         "fail": "No se pudo conectar. Revisá tus credenciales.",
         "error": "No se pudo conectar con el proveedor de pagos. Intentá de nuevo."
-      }
+      },
+      "cardsNotOffered": "Los pagos con tarjeta no están activados en este servidor. Podés cobrar en efectivo."
     }
   },
   "inventoryManager": {
@@ -1628,7 +1646,7 @@
     },
     "bundlesManager": {
       "form": {
-        "itemSelectionPlaceholder": "Elegí elementos del menú y cantidades para crear este combo.",
+        "itemSelectionPlaceholder": "Elegí platos del menú y cantidades para crear este combo.",
         "imageDescription": "Subí o generá una imagen para representar este combo."
       }
     }
@@ -1638,33 +1656,26 @@
     "emptyHelp": "Pedí al dueño o gerente que agregue mesas en la pestaña Mesas."
   },
   "setupProgress": {
-    "recovery": {
-      "loading": "Cargando tu lista de configuración",
-      "loadErrorTitle": "No pudimos cargar tu lista de configuración.",
-      "retry": "Intentar de nuevo",
-      "refreshError": "No pudimos actualizar esta lista. Seguimos mostrando tu último progreso guardado.",
-      "support": "Contactar a soporte",
-      "savingCompletion": "Guardando tu progreso de configuración…",
-      "completionError": "Tu configuración está lista, pero no pudimos guardar la finalización.",
-      "retryCompletion": "Volver a guardar la finalización"
-    },
     "celebration": {
-      "body": "Imprimí tus códigos QR y colocalos en las mesas — es la forma más rápida de que un cliente haga su primer pedido.",
-      "previewCta": "Mirá lo que ven tus invitados",
-      "testOrderHint": "Consejo: escaneá un código vos mismo y pedí un café — miralo aparecer en Cuentas. Así comprobás todo el flujo de tus invitados."
-    },
-    "steps": {
-      "menu": "Traé tu menú"
+      "title": "Ya podés recibir pedidos",
+      "previewCta": "Mirá lo que ven tus clientes"
     },
     "paymentChooser": {
-      "title": "¿Cómo querés cobrar?",
-      "cashTitle": "Registrá pagos en efectivo — funciona hoy",
-      "cashBody": "Abrí la caja al inicio del turno y registrá los pagos en efectivo desde la pestaña Cuentas. Los totales y reportes se mantienen al día.",
-      "stripeTitle": "Cobrá con tarjeta en línea",
-      "stripeBody": "Conectá tus propias claves de Stripe en Pagos y apps para que los clientes paguen desde su teléfono.",
-      "walletTitle": "Recibí pagos en USDC",
+      "cashBody": "Abrí la caja al inicio del turno y registrá cada pago en efectivo en Cuentas.",
+      "providerBody": "Conectá tu propia cuenta de {{provider}} para que los clientes paguen desde su teléfono.",
       "walletBody": "Dos pasos: agregá una billetera de cobro en Configuración y activá USDC en Pagos y apps.",
-      "walletEnable": "Ahora activá USDC para que los clientes puedan pagar con él."
+      "walletEnable": "Tu billetera de cobro está lista. Activá USDC para que los clientes paguen con él."
+    },
+    "optional": {
+      "paymentHint": "Ya podés cobrar en efectivo. Agregá tarjetas cuando quieras.",
+      "paymentHintCashOnly": "Ya podés cobrar en efectivo.",
+      "staffHint": "Dales a mozos y cocina su propio acceso."
+    },
+    "service": {
+      "order": "Hacé un pedido de prueba",
+      "orderHint": "Escaneá el código de una mesa y pedí un café.",
+      "approve": "Aprobalo en Cocina",
+      "pay": "Cobralo en Cuentas"
     }
   },
   "help": {

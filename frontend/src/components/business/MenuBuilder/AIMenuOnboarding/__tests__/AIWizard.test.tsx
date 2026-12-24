@@ -47,19 +47,6 @@ jest.mock("@/api/business", () => ({
   generateMenuFromWizard: jest.fn(),
 }));
 
-jest.mock("@/utils/apiError", () => ({
-  errMessage: () => "",
-  getApiErrorCode: (err: { response?: { data?: { code?: string } } }) =>
-    err?.response?.data?.code,
-  getApiErrorStatus: (err: { response?: { status?: number }; status?: number }) =>
-    err?.response?.status ?? err?.status,
-  isApiNetworkError: (err: { code?: string; response?: unknown }) =>
-    err != null &&
-    typeof err === "object" &&
-    ("code" in err || "status" in err || "response" in err) &&
-    (err as { response?: unknown }).response == null,
-}));
-
 import AIWizard from "../AIWizard";
 import {
   startWizardSession,

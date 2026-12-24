@@ -277,6 +277,24 @@ describe("StaffLogin inline validation (fieldErrors)", () => {
   });
 });
 
+describe("StaffLogin forms", () => {
+  it("submits with Enter and focuses the field that is missing", async () => {
+    jest.clearAllMocks();
+    window.history.replaceState({}, "", "/staff/login");
+    (StaffAPI.requestLoginCode as jest.Mock).mockResolvedValueOnce({});
+    render(<StaffLogin />);
+    const email = document.querySelector("input[type='email']") as HTMLInputElement;
+
+    fireEvent.submit(email.closest("form") as HTMLFormElement);
+    expect(email).toHaveFocus();
+    expect(StaffAPI.requestLoginCode).not.toHaveBeenCalled();
+
+    fireEvent.change(email, { target: { value: "staff@test.com" } });
+    fireEvent.submit(email.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(StaffAPI.requestLoginCode).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("StaffLogin code-step error handling + resend cooldown", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -440,32 +458,14 @@ describe("StaffLogin with email delivery off (EMAIL_PROVIDER=log)", () => {
     resetInstanceCacheForTests();
   });
 
-  it("points the operator at their administrator instead of an inbox", async () => {
-    (StaffAPI.requestLoginCode as jest.Mock).mockResolvedValueOnce({
-      message: "ok",
-    });
+  it("offers no code form and points staff at a sign-in link", () => {
     render(<StaffLogin />);
-    const emailInput = document.querySelector(
-      "input[type='email']",
-    ) as HTMLInputElement;
-    await act(async () => {
-      fireEvent.change(emailInput, { target: { value: "staff@example.com" } });
-    });
-    const buttons = screen.getAllByRole("button");
-    await act(async () => {
-      fireEvent.click(buttons[buttons.length - 1]);
-    });
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledTimes(1);
-    });
-    expect((toast.success as jest.Mock).mock.calls[0][0]).toContain(
-      "messages.codeLogged",
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "steps.email.subtitleNoEmail",
     );
-    expect(
-      await screen.findByText(/steps\.code\.subtitleNoEmail/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/steps\.code\.subtitle$/)).toBeNull();
+    expect(document.querySelector("input")).toBeNull();
+    expect(screen.queryByText(/steps\.email\.button/)).toBeNull();
+    expect(screen.queryByText(/steps\.email\.subtitle$/)).toBeNull();
   });
 });
 
@@ -494,7 +494,7 @@ describe("StaffLogin Google button follows the instance", () => {
     setInstanceForTests(
       parseInstanceInfo({
         registration_mode: "invite",
-        features: { google_oauth: false },
+        features: { email: true, google_oauth: false },
       }),
     );
     render(<StaffLogin />);
@@ -541,23 +541,5 @@ describe("StaffLogin one-time sign-in link", () => {
       expect(toast.error).toHaveBeenCalledWith("staffLogin.messages.linkInvalid"),
     );
     expect(document.querySelector("input[type='email']")).toBeInTheDocument();
-  });
-
-  it("points staff at their manager before they ask for a code when email is off", () => {
-    window.history.replaceState({}, "", "/staff/login");
-    setInstanceForTests(
-      parseInstanceInfo({
-        registration_mode: "invite",
-        features: { email: false },
-      }),
-    );
-    try {
-      render(<StaffLogin />);
-      expect(
-        screen.getByText("staffLogin.steps.email.subtitleNoEmail"),
-      ).toBeInTheDocument();
-    } finally {
-      resetInstanceCacheForTests();
-    }
   });
 });

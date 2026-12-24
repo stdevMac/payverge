@@ -24,3 +24,27 @@ func TestBusinessHasPaidBill(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, has)
 }
+
+func TestBusinessHasOrder(t *testing.T) {
+	setupTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Order{}))
+
+	has, err := BusinessHasOrder(4242)
+	require.NoError(t, err)
+	assert.False(t, has, "no orders → false")
+
+	require.NoError(t, db.Create(&Order{BusinessID: 4243, BillID: 1, OrderNumber: "OTHER"}).Error)
+	has, err = BusinessHasOrder(4242)
+	require.NoError(t, err)
+	assert.False(t, has, "another venue's order doesn't count")
+
+	require.NoError(t, db.Create(&Order{BusinessID: 4242, BillID: 2, OrderNumber: "REJECTED", Status: OrderStatusOrderCancelled}).Error)
+	has, err = BusinessHasOrder(4242)
+	require.NoError(t, err)
+	assert.False(t, has, "a rejected order leaves nothing to approve or pay")
+
+	require.NoError(t, db.Create(&Order{BusinessID: 4242, BillID: 2, OrderNumber: "MINE", Status: OrderStatusPending}).Error)
+	has, err = BusinessHasOrder(4242)
+	require.NoError(t, err)
+	assert.True(t, has, "a pending order counts: it has been placed")
+}

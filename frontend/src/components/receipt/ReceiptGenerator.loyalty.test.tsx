@@ -31,6 +31,32 @@ const baseData = (loyaltyDiscount?: number) => ({
   items: [{ name: "VIP Tasting Bundle", quantity: 1, subtotal: 420 }],
 });
 
+it("lists paid extras under the dish", () => {
+  const data = baseData();
+  render(
+    <ReceiptGenerator
+      data={
+        {
+          ...data,
+          items: [
+            {
+              name: "Bruschetta",
+              quantity: 1,
+              subtotal: 14.5,
+              options: [{ name: "Extra cheese", price_change: 2 }],
+            },
+          ],
+        } as any
+      }
+      currency="USD"
+    />,
+  );
+  expect(screen.getByText(/^Extra cheese/)).toHaveTextContent(
+    // The amount is wrapped in direction marks.
+    /^Extra cheese \+\D*2\.00\D*$/,
+  );
+});
+
 describe("ReceiptGenerator loyalty discount line", () => {
   it("renders a negative loyalty-discount line when points were redeemed", () => {
     render(<ReceiptGenerator data={baseData(40) as any} currency="USD" />);

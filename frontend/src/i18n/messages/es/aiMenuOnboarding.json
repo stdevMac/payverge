@@ -1,21 +1,23 @@
 {
   "tabs": {
-    "pdfUpload": "Subir PDF / Imágenes",
-    "aiWizard": "Asistente de Menú AI",
+    "pdfUpload": "Escanear o subir",
+    "aiWizard": "Describirlo a la IA",
     "mobile": {
-      "pdf": "PDF",
-      "wizard": "AI"
-    }
+      "pdf": "Escanear",
+      "wizard": "Describir",
+      "paste": "Pegar"
+    },
+    "label": "Cómo agregar tu menú",
+    "pasteList": "Pegar una lista"
   },
-  "generatedMenuName": "Menú Generado",
+  "generatedMenuName": "Borrador del menú",
   "wizard": {
-    "title": "Asistente de Menú AI",
-    "description": "¡Cuéntanos sobre tu restaurante y deja que la IA genere un menú completo con categorías, platos, descripciones y precios adaptados a tu cocina!",
-    "descriptionPro": "Habla con nuestra IA para generar un menú personalizado para tu restaurante. Solo responde unas pocas preguntas sobre tu cocina, estilo y preferencias.",
-    "startConversation": "Iniciar Conversación",
+    "title": "Describe tu comida",
+    "descriptionPro": "Responde unas preguntas sobre tu comida y la IA prepara un borrador para que lo revises.",
+    "startConversation": "Empezar",
     "inputPlaceholder": "Escribe tu respuesta...",
     "sendAria": "Enviar mensaje",
-    "generateMenu": "Generar",
+    "generateMenu": "Generar Menú",
     "cancel": "Cancelar",
     "dismiss": "Cerrar",
     "retryResponse": "Reintentar esta respuesta",
@@ -24,102 +26,100 @@
       "startSession": "No se pudo iniciar la sesión",
       "sendMessage": "No se pudo enviar el mensaje",
       "generateMenu": "No se pudo generar el menú",
-      "generationCancelled": "Generación cancelada. Toca Generar Menú para intentar de nuevo.",
-      "generateRetry": "Falló la generación. Toca Generar Menú para intentar de nuevo.",
+      "generationCancelled": "Se detuvo. Toca Generar Menú para intentar de nuevo.",
+      "generateRetry": "No se pudo crear el menú. Toca Generar Menú para intentar de nuevo.",
       "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pide menos platos y toca Generar Menú otra vez.",
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; vuelve a intentarlo.",
-      "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando; reintenta para recuperarla sin volver a escribir."
+      "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando. Reintenta para recuperarla sin volver a escribir."
     },
     "generating": {
-      "title": "Generando Tu Menú...",
-      "subtitle": "La IA está creando un menú basado en tus preferencias",
-      "cancel": "Cancelar generación",
+      "title": "Creando tu menú",
+      "cancel": "Detener",
       "steps": {
-        "analyzing": "Analizando tus preferencias",
-        "crafting": "Creando platos del menú",
-        "pricing": "Optimizando precios",
-        "finalizing": "Finalizando tu menú"
+        "analyzing": "Leyendo tus respuestas",
+        "crafting": "Escribiendo los platos",
+        "pricing": "Sugiriendo precios",
+        "finalizing": "Casi listo"
       }
-    }
+    },
+    "writing": "Escribiendo una respuesta. Puede tardar un par de minutos."
   },
   "pdfDigitizer": {
-    "title": "Digitalizador de Menú AI",
-    "description": "Sube tu menú en PDF y deja que la IA extraiga automáticamente todos los artículos, precios y descripciones. ¡Ahorra horas de entrada de datos manual!",
     "dropzone": {
-      "title": "Suelta tu menú en PDF o imagen aquí",
-      "subtitle": "Formatos soportados: PDF, PNG, JPG, WebP (hasta 12 páginas)"
+      "title": "Toma una foto o elige un archivo",
+      "subtitle": "Un PDF o hasta {max} fotos de tu menú."
     },
     "processing": {
-      "loadingPdf": "Cargando librería PDF...",
-      "converting": "Convirtiendo PDF a imágenes...",
-      "uploading": "Subiendo páginas...",
-      "extracting": "La IA está extrayendo datos del menú...",
-      "extractingSubtitle": "El tiempo de procesamiento varía según el archivo; revisa el menú extraído antes de publicarlo",
-      "finalizing": "Finalizando imágenes del menú...",
-      "waiting": "Espera mientras procesamos tu menú",
+      "loadingPdf": "Abriendo tu archivo",
+      "converting": "Preparando las páginas",
+      "uploading": "Enviando las páginas",
+      "extracting": "Leyendo tu menú",
+      "extractingSubtitle": "Puede tardar unos minutos. Revisas todo antes de publicar.",
+      "finalizing": "Casi listo",
+      "waiting": "Tarda un momento.",
       "progressLabel": "Progreso",
       "cancel": "Cancelar"
     },
     "error": {
-      "title": "Fallo en el procesamiento",
+      "title": "No pudimos leer tu menú",
       "tryAgain": "Intentar de nuevo",
-      "invalidFile": "Sube un archivo PDF, PNG, JPG o WebP",
+      "invalidFile": "Elige un PDF o una foto (JPG, PNG, WebP).",
       "fileTooLarge": "Ese archivo es demasiado grande. Sube un menú de menos de {max} MB.",
       "tooManyPages": "Ese PDF tiene demasiadas páginas. Sube un menú con {max} páginas o menos.",
-      "parseExtractedMenu": "No se pudo interpretar el menú extraído",
-      "extractionFailed": "La extracción falló",
-      "startExtractionFailed": "No se pudo iniciar la extracción del menú. Inténtalo de nuevo.",
-      "timeout": "Tiempo de procesamiento agotado. El servidor tardó demasiado en responder.",
-      "processFileFailed": "No se pudo procesar el archivo",
-      "fileUnreadable": "No pudimos leer este archivo. Vuelve a seleccionarlo desde tu computadora.",
-      "loadInputsFailed": "No pudimos leer las páginas subidas. Vuelve a seleccionar el archivo.",
+      "parseExtractedMenu": "No se pudo leer el resultado. Inténtalo de nuevo.",
+      "extractionFailed": "No se pudo leer tu menú. Inténtalo de nuevo.",
+      "startExtractionFailed": "No se pudo empezar a leer. Inténtalo de nuevo.",
+      "timeout": "Tardó demasiado. Inténtalo de nuevo o con menos páginas.",
+      "processFileFailed": "No se pudo leer este archivo. Inténtalo de nuevo.",
+      "fileUnreadable": "No pudimos leer este archivo. Elígelo de nuevo.",
+      "loadInputsFailed": "No pudimos leer las páginas subidas. Elige el archivo de nuevo.",
       "providerFailed": "El servicio de IA no pudo procesar este menú. Inténtalo de nuevo en unos minutos o pide a tu administrador que revise la configuración de IA.",
       "emptyResult": "No se encontraron platos en este archivo. Prueba con una foto más nítida o un PDF con texto legible.",
-      "menuTooLarge": "Este menú es demasiado largo para leerlo de una vez. Impórtalo por partes, con menos páginas cada vez."
+      "menuTooLarge": "Este menú es demasiado largo para leerlo de una vez. Impórtalo por partes, con menos páginas cada vez.",
+      "tooManyPhotos": "Un menú puede tener hasta {max} fotos; las demás quedaron fuera."
     },
     "success": {
-      "title": "¡Menú extraído con éxito!",
-      "subtitle": "Revisa y edita el menú extraído a continuación"
+      "title": "Tu menú está listo para revisar",
+      "subtitle": "Revisa los nombres y los precios."
     },
-    "extractButton": "Extraer Menú con IA",
-    "readingFile": "Leyendo tu archivo…"
+    "extractButton": "Leer mi menú",
+    "readingFile": "Leyendo tu archivo…",
+    "takePhoto": "Tomar una foto",
+    "addPage": "Agregar otra página",
+    "page": "Página {number}",
+    "movePage": "Subir la página {number}",
+    "removeFile": "Quitar {name}"
   },
   "reviewEditor": {
-    "title": "Revisar Menú Extraído",
-    "subtitle": "{{name}} • {{categories}} categorías • {{items}} artículos",
+    "title": "Revisa tu menú",
     "itemPriceAria": "Precio de {name}",
     "categoryNameAria": "Nombre de la categoría {name}",
-    "itemNameAria": "Nombre del artículo {name}",
+    "itemNameAria": "Nombre del plato {name}",
     "itemDescriptionAria": "Descripción de {name}",
     "unnamedCategory": "categoría sin nombre",
-    "unnamedItem": "artículo sin nombre",
-    "cancel": "Cancelar",
-    "import": "Importar al Menú",
-    "addItem": "Añadir Artículo",
-    "addCategory": "Añadir Categoría",
-    "newItem": "Nuevo Artículo",
-    "newCategory": "Nueva Categoría",
-    "categories": "categorías",
-    "items": "artículos",
-    "descriptionPlaceholder": "Descripción...",
-    "generateAiImage": "Generar Imagen AI",
+    "unnamedItem": "plato sin nombre",
+    "cancel": "Volver",
+    "import": "Importar al menú",
+    "addItem": "Agregar plato",
+    "addCategory": "Agregar categoría",
+    "newItem": "Nuevo plato",
+    "newCategory": "Nueva categoría",
+    "descriptionPlaceholder": "Descripción",
     "generateAiImageFor": "Generar imagen con IA de {name}",
-    "confirmDelete": "Confirmar Eliminación",
-    "confirmDeleteMessage": "¿Estás seguro de que quieres eliminar este {{type}}?",
     "deleteButton": "Eliminar",
     "dismissError": "Descartar error",
     "deleteCategory": "Eliminar categoría",
-    "deleteItem": "Eliminar artículo",
+    "deleteItem": "Eliminar plato",
     "sanitization": {
       "title": "Revisar cambios del menú",
       "description": "Se eliminarán algunos valores no compatibles. Revisa cada cambio antes de importar este menú.",
       "dropped": "Eliminados",
-      "normalized": "Conservados tras normalizar",
+      "normalized": "Corregimos esto por ti",
       "fields": {
         "allergens": "Alérgeno",
         "dietary_tags": "Etiqueta dietética",
-        "price": "Artículo",
-        "name": "Nombre del artículo"
+        "price": "Plato",
+        "name": "Nombre del plato"
       },
       "reasons": {
         "unknown_enum_value": "Valor no compatible",
@@ -134,12 +134,37 @@
     },
     "errors": {
       "generateImage": "No se pudo generar la imagen",
-      "importMenu": "No se pudo importar el menú",
-      "invalidPrice": "Revisa el precio de {name}. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
+      "importMenu": "No se pudo importar el menú. No se perdió nada; inténtalo de nuevo.",
+      "invalidPrice": "Revisa el precio de {name}. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+      "priceMissing": "Agrega el precio de {name}.",
+      "nothingToImport": "No queda nada para importar.",
+      "importUnknown": "Se cortó la conexión, así que este menú quizá ya se importó. Mira tu menú antes de intentarlo de nuevo."
     },
-    "deleteTypes": {
-      "category": "categoría",
-      "item": "elemento"
-    }
+    "keep": "Cancelar",
+    "itemCount": "{count} platos",
+    "itemCountOne": "1 plato",
+    "categoryCount": "{count} categorías",
+    "categoryCountOne": "1 categoría",
+    "needsPrice": "Falta el precio",
+    "missingPrices": "A {count} platos les falta el precio para poder importar.",
+    "missingPricesOne": "A 1 plato le falta el precio para poder importar.",
+    "addOns": "Extras",
+    "addsToMenu": "Esto se agrega a tu menú actual.",
+    "skipExisting": "Omitir las categorías que ya tienes: {names}",
+    "skipped": "Omitida",
+    "confirmDeleteCategory": "¿Eliminar esta categoría y sus platos?",
+    "confirmDeleteItem": "¿Eliminar este plato?"
+  },
+  "pasteList": {
+    "label": "Pega o escribe una lista",
+    "hint": "Un plato por línea, con su precio. Una línea sin precio empieza una categoría.",
+    "placeholder": "Entradas\nSopa del día  8\nEnsalada de la huerta  9,50",
+    "fallbackCategory": "Platos",
+    "oneDish": "1 plato.",
+    "dishes": "{count} platos.",
+    "oneMissing": "A 1 le falta el precio.",
+    "missing": "A {count} les falta el precio.",
+    "empty": "Escribe al menos un plato.",
+    "review": "Revisar menú"
   }
 }

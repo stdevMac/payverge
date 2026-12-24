@@ -3,24 +3,22 @@
   "errors": {
     "inactive": "Tu cuenta de personal está inactiva. Contactá a tu gerente.",
     "generic": "El inicio de sesión del personal falló. Probá de nuevo.",
-    "cancelled": "Se canceló el acceso con Google. Intentá de nuevo o usá un código de acceso.",
+    "cancelled": "Se canceló el acceso con Google. Intentá de nuevo o entrá de otra forma.",
     "stateExpired": "El acceso con Google tardó demasiado o se abrió en otro navegador. Intentá de nuevo.",
-    "unverifiedEmail": "Google no verificó ese correo. Verificalo con Google o usá un código de acceso.",
-    "membershipSelection": "Tu cuenta pertenece a más de un negocio. Iniciá sesión con un código de acceso para elegir dónde querés trabajar."
+    "unverifiedEmail": "Google no verificó ese correo. Verificalo con Google o entrá de otra forma.",
+    "membershipSelection": "Tu cuenta pertenece a más de un negocio. Entrá de otra forma para elegir dónde querés trabajar."
   },
   "steps": {
     "email": {
       "title": "Ingresá tu correo electrónico",
       "placeholder": "Ingresá tu dirección de correo electrónico",
-      "subtitleNoEmail": "El correo está desactivado en este servidor, así que no se pueden enviar códigos. Pedí un enlace de acceso al propietario o a tu gerente: pueden crearlo en el panel, en Equipo."
+      "subtitleNoEmail": "Pedile un enlace de acceso al dueño o a tu gerente. Lo pueden crear en el panel, en Equipo."
     },
     "code": {
       "title": "Ingresá el código de verificación",
       "subtitle": "Revisá tu correo para el código de 6 dígitos",
       "placeholder": "Ingresá el código de 6 dígitos",
-      "notReceiving": "¿No lo recibís? Asegurate de usar el correo exacto con el que te invitó tu gerente.",
-      "subtitleNoEmail": "El correo está desactivado en este servidor, así que no se te envió el código",
-      "notReceivingNoEmail": "Pedí un enlace de acceso al propietario o a tu gerente. Pueden crearlo en el panel, en Equipo."
+      "notReceiving": "¿No lo recibís? Asegurate de usar el correo exacto con el que te invitó tu gerente."
     },
     "membership": {
       "title": "Elegí un negocio",
@@ -36,7 +34,6 @@
     "codeExpired": "El código de verificación venció. Por favor solicitá uno nuevo.",
     "invalidCode": "Código de verificación inválido. Por favor probá de nuevo.",
     "emailSent": "Si existe una cuenta de personal para {email}, te enviamos un código de acceso. Revisá tu bandeja de entrada y la carpeta de spam.",
-    "codeLogged": "El correo está desactivado en este servidor, así que no se envió ningún código. Pedí un enlace de acceso al propietario o a tu gerente.",
     "networkError": "Error de red. Por favor probá de nuevo.",
     "unknownError": "Ocurrió un error. Por favor probá de nuevo.",
     "linkInvalid": "Este enlace de acceso venció o ya se usó. Pedí uno nuevo."

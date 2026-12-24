@@ -1,7 +1,7 @@
-{{ define "subject" }}Primeros pasos en Payverge{{ end }}
+{{ define "subject" }}{{ if .missing_steps }}Primeros pasos en Payverge{{ else }}Tu restaurante está listo. Haz un pedido de prueba{{ end }}{{ end }}
 {{ define "content" }}
 <h1 style="margin:0 0 14px 0; font-size:20px; line-height:1.3; color:#1c1917;">
-    Primeros pasos en Payverge
+    {{ if .missing_steps }}Primeros pasos en Payverge{{ else }}Tu restaurante está listo. Haz un pedido de prueba{{ end }}
 </h1>
 
 <p style="margin:0 0 16px 0;">
@@ -9,34 +9,41 @@
 </p>
 
 <p style="margin:0 0 18px 0;">
-    Si aún no lo has hecho, aquí tienes unos pasos sencillos para terminar de configurar tu cuenta en Payverge.
+    {{ if .missing_steps }}Esto es lo que falta para recibir pedidos. Toma unos minutos y puedes cambiar todo después.{{ else }}Tu menú y tus mesas están listos. Lo que sigue:{{ end }}
 </p>
 
 <ol style="margin:0 0 22px 18px; padding:0;">
+    {{ range .missing_steps }}{{ if eq .step "menu" }}
     <li style="margin:0 0 12px 0;">
-        <strong>Agrega tu menú</strong><br />
-        Crea tus artículos, precios y categorías. Puedes añadir tantos artículos como necesites.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Agrega tu menú</a></strong><br />
+        Tus categorías, platos y precios.
     </li>
-
+    {{ else if eq .step "tables" }}
     <li style="margin:0 0 12px 0;">
-        <strong>Crea tus mesas</strong><br />
-        Cada mesa recibe un código QR que los clientes pueden escanear para ver tu menú.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Crea tus mesas</a></strong><br />
+        Cada mesa recibe un código QR que los clientes escanean para ver tu menú y pedir.
     </li>
-
+    {{ else }}
     <li style="margin:0 0 12px 0;">
-        <strong>Revisa tu configuración</strong><br />
-        Comprueba los impuestos, los cargos por servicio y los datos básicos del negocio para que todo esté listo.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Completa los datos de tu restaurante</a></strong><br />
+        El nombre y la moneda, para que los clientes vean los precios correctos.
     </li>
+    {{ end }}{{ else }}
+    <li style="margin:0 0 12px 0;">
+        <strong>Haz un pedido de prueba</strong><br />
+        Escanea el código de una mesa con tu teléfono, pide un café y apruébalo en Cocina.
+    </li>
+    <li style="margin:0 0 12px 0;">
+        <strong>Elige cómo cobrar</strong><br />
+        Ya puedes cobrar en efectivo. Agrega tarjetas cuando quieras.
+    </li>
+    {{ end }}
 </ol>
-
-<p style="margin:0 0 18px 0;">
-    Puedes completar todo esto en solo unos minutos y actualizarlo cuando quieras.
-</p>
 
 <div style="text-align:center; margin:28px 0;">
     <a href="{{ .dashboard_url }}"
         style="display:inline-block; padding:12px 18px; background:#1a6b6a; color:#ffffff; text-decoration:none; border-radius:6px; font-weight:600;">
-        Continuar configuración
+        {{ if .missing_steps }}Continuar configuración{{ else }}Abrir tu panel{{ end }}
     </a>
 </div>
 

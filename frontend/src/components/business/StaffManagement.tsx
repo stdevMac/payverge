@@ -315,11 +315,15 @@ export default function StaffManagement({
     name: string;
   } | null>(null);
   const [inviteFallback, setInviteFallback] = useState<{
+    name: string;
     email: string;
     url: string;
   } | null>(null);
   const [signInLink, setSignInLink] =
-    useState<StaffAPI.StaffSignInLinkResponse & { email: string } | null>(null);
+    useState<
+      | (StaffAPI.StaffSignInLinkResponse & { name: string; email: string })
+      | null
+    >(null);
   const [signInLinkFor, setSignInLinkFor] = useState<Staff | null>(null);
   const [signInLinkLoading, setSignInLinkLoading] = useState(false);
   const [pinFor, setPinFor] = useState<Staff | null>(null);
@@ -382,6 +386,7 @@ export default function StaffManagement({
         // P2-21: invitation created but the email did not go out — hand the
         // inviter a copyable link instead of celebrating a phantom send.
         setInviteFallback({
+          name: inviteForm.name,
           email: inviteForm.email,
           url: inviteLink,
         });
@@ -440,7 +445,11 @@ export default function StaffManagement({
         businessId,
         signInLinkFor.id,
       );
-      setSignInLink({ ...link, email: signInLinkFor.email });
+      setSignInLink({
+        ...link,
+        name: signInLinkFor.name,
+        email: signInLinkFor.email,
+      });
       setSignInLinkFor(null);
     } catch (error) {
       console.error("Error creating staff sign-in link:", error);
@@ -472,6 +481,7 @@ export default function StaffManagement({
         const invitationEmail =
           invitations.find((i) => i.id === invitationToResend.id)?.email ?? "";
         setInviteFallback({
+          name: invitationToResend.name,
           email: invitationEmail,
           url: inviteLink,
         });
@@ -659,9 +669,9 @@ export default function StaffManagement({
     ? commView
     : "messages";
 
-  // Cold start: no teammates yet (neither active staff nor pending invites).
-  // The People sub-tab swaps its overview/search/tables for the guided setup
-  // path until the first teammate exists.
+  // Until the first teammate joins, the People sub-tab shows the setup path,
+  // plus the people who still have to accept their invitation.
+  const nobodyJoined = staff.length === 0;
   const teamEmpty = staff.length === 0 && invitations.length === 0;
   const peopleSetupSteps = buildSetupSteps(
     setupT,
@@ -705,6 +715,20 @@ export default function StaffManagement({
         { label: tString("shell.positions"), value: positionsCount },
         { label: tString("overview.activeThisWeek"), value: activeThisWeek },
       ];
+
+  const renderInvitations = (rows: PendingInvitation[]) => (
+    <InvitationTable
+      invitations={rows}
+      businessId={businessId}
+      getRoleLabel={getRoleLabel}
+      tString={tString}
+      formatDate={formatDate}
+      isInvitationExpired={isInvitationExpired}
+      handleResendInvitation={handleResendInvitation}
+      handleRevokeInvitation={handleRevokeInvitation}
+      canManage={canInvite}
+    />
+  );
 
   return (
     <DashboardTabShell
@@ -771,12 +795,15 @@ export default function StaffManagement({
           )}
           {subTab === "people" &&
             !(staffQuery.isError && !staffQuery.data) &&
-            (teamEmpty ? (
-              <SetupChecklist
-                title={setupT("title")}
-                subtitle={setupT("subtitle")}
-                steps={peopleSetupSteps}
-              />
+            (nobodyJoined ? (
+              <>
+                {invitations.length > 0 ? renderInvitations(invitations) : null}
+                <SetupChecklist
+                  title={setupT("title")}
+                  subtitle={setupT("subtitle")}
+                  steps={peopleSetupSteps}
+                />
+              </>
             ) : (
               <>
                 <StaffSearchFilter
@@ -823,17 +850,9 @@ export default function StaffManagement({
                   filteredEmptyBody={staffNoMatchesBody}
                 />
 
-                <InvitationTable
-                  invitations={filteredInvitations}
-                  businessId={businessId}
-                  getRoleLabel={getRoleLabel}
-                  tString={tString}
-                  formatDate={formatDate}
-                  isInvitationExpired={isInvitationExpired}
-                  handleResendInvitation={handleResendInvitation}
-                  handleRevokeInvitation={handleRevokeInvitation}
-                  canManage={canInvite}
-                />
+                {invitations.length > 0
+                  ? renderInvitations(filteredInvitations)
+                  : null}
 
                 {canViewTips ? (
                   <TipsByStaffPanel
@@ -927,6 +946,8 @@ export default function StaffManagement({
 
       <InviteLinkFallbackModal
         isOpen={inviteFallback !== null}
+        emailOff={emailOff}
+        name={inviteFallback?.name}
         email={inviteFallback?.email ?? ""}
         invitationUrl={inviteFallback?.url ?? ""}
         onClose={() => setInviteFallback(null)}
@@ -936,6 +957,7 @@ export default function StaffManagement({
       <InviteLinkFallbackModal
         copyKey="signInLink"
         isOpen={signInLink !== null}
+        name={signInLink?.name}
         email={signInLink?.email ?? ""}
         invitationUrl={signInLink?.sign_in_url ?? ""}
         minutes={signInLink?.expires_in_minutes}

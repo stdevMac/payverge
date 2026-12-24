@@ -40,6 +40,7 @@ import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { BillItemEditor } from "./BillItemEditor";
 import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
+import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
@@ -865,6 +866,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {/* Paid extras explain why the line costs more than the dish. */}
+                      <OrderLineExtras
+                        options={item.options}
+                        formatMoney={formatCurrency}
+                      />
 
                       {bundleChildren.length > 0 && (
                         <div className="pl-4 border-l-2 border-brand/10 space-y-0.5">

@@ -55,5 +55,9 @@ describe("StaffInviteModal note vs features.email", () => {
       screen.getAllByText(/modals\.invite\.noteDescriptionNoEmail/).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/modals\.invite\.noteDescription$/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "modals.invite.createLink" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("modals.invite.sendInvitation")).toBeNull();
   });
 });

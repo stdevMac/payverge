@@ -5,7 +5,7 @@ export interface TimezoneOption {
   offset: string; // UTC offset for reference
 }
 
-export const TIMEZONE_OPTIONS: TimezoneOption[] = [
+const COMMON_TIMEZONES: TimezoneOption[] = [
   // Middle East & Gulf
   { value: "Asia/Dubai", label: "Dubai / Abu Dhabi (GST)", offset: "UTC+4" },
   { value: "Asia/Riyadh", label: "Riyadh / Saudi Arabia (AST)", offset: "UTC+3" },
@@ -76,10 +76,57 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   { value: "UTC", label: "UTC (Coordinated Universal Time)", offset: "UTC+0" },
 ];
 
-// Older venues may have saved the former name of the Buenos Aires zone.
-const LEGACY_ZONE_NAMES: Record<string, string> = {
+// Former zone names, still reported by browsers and saved on older venues.
+const RENAMED_ZONES: Record<string, string> = {
+  "Africa/Asmera": "Africa/Asmara",
   "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Godthab": "America/Nuuk",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
 };
+
+/** The current IANA name of a zone. */
+export function currentZoneName(zone: string): string {
+  return RENAMED_ZONES[zone] ?? zone;
+}
+
+function runtimeZones(): string[] {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [];
+  }
+}
+
+/** The common zones first, then every other zone this browser knows. */
+export const TIMEZONE_OPTIONS: TimezoneOption[] = (() => {
+  const seen = new Set(COMMON_TIMEZONES.map((tz) => tz.value));
+  const others: TimezoneOption[] = [];
+  for (const id of runtimeZones()) {
+    const value = currentZoneName(id);
+    if (!value.includes("/") || value.startsWith("Etc/") || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    others.push({ value, label: value, offset: "" });
+  }
+  others.sort((a, b) => a.value.localeCompare(b.value));
+  return [...COMMON_TIMEZONES, ...others];
+})();
 
 /**
  * Options for a venue timezone picker. The saved zone is always one of them, so
@@ -91,10 +138,10 @@ export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
   if (!zone || TIMEZONE_OPTIONS.some((tz) => tz.value === zone)) {
     return TIMEZONE_OPTIONS;
   }
-  const currentName = LEGACY_ZONE_NAMES[zone];
-  if (currentName) {
+  const current = currentZoneName(zone);
+  if (current !== zone && TIMEZONE_OPTIONS.some((tz) => tz.value === current)) {
     return TIMEZONE_OPTIONS.map((tz) =>
-      tz.value === currentName ? { ...tz, value: zone } : tz,
+      tz.value === current ? { ...tz, value: zone } : tz,
     );
   }
   return [...TIMEZONE_OPTIONS, { value: zone, label: zone, offset: "" }];
@@ -104,4 +151,13 @@ export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
 export function getTimezoneLabel(timezone: string): string {
   const option = TIMEZONE_OPTIONS.find(tz => tz.value === timezone);
   return option ? option.label : timezone;
+}
+
+/** The city of a zone for running text: no region, no zone abbreviation. */
+export function timezoneCity(timezone: string): string {
+  const label = getTimezoneLabel(currentZoneName(timezone));
+  return label
+    .replace(/\s*\(.*\)$/, "")
+    .replace(/^[\w-]+\/(?:.*\/)?/, "")
+    .replace(/_/g, " ");
 }

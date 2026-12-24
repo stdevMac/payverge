@@ -62,6 +62,7 @@
     "resetChat": "चैट रीसेट करें",
     "retrySend": "पुनः प्रयास करें",
     "sendMessage": "संदेश भेजें",
+    "vegetarianList": "इन व्यंजनों पर शाकाहारी का लेबल है: {dishes}।",
     "starterQuestions": [
       "आज क्या अच्छा है?",
       "शाकाहारी विकल्प?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "कार्ट में {count} {{count, plural, one {आइटम} other {आइटम}}}",
     "loadingMenuAria": "मेनू लोड हो रहा है",
     "menuComingSoon": "मेनू जल्द आ रहा है",
-    "menuComingSoonDescription": "इस रेस्तरां का मेनू तैयार किया जा रहा है।",
+    "menuComingSoonDescription": "मेनू तैयार किया जा रहा है। कृपया हमारे स्टाफ से पूछें।",
     "minimumOrder": "न्यूनतम ऑर्डर: {amount}",
     "moreItems": "+{count} और",
     "noImage": "कोई छवि नहीं",
@@ -1430,7 +1431,7 @@
     "recommended": "अनुशंसित",
     "stripeDescription": "क्रेडिट/डेबिट कार्ड से भुगतान करें",
     "methodsLoadError": "भुगतान विधियाँ लोड नहीं हो सकीं. कृपया पुनः प्रयास करें.",
-    "noTenderAvailable": "यह स्थान अभी भुगतान नहीं ले सकता. स्टाफ से कहें कि कैश रजिस्टर खोले या कार्ड प्रोसेसर चालू करे.",
+    "noTenderAvailable": "भुगतान के लिए तैयार हैं? अपने सर्वर को या काउंटर पर भुगतान करें।",
     "sublabel": {
       "cryptoWallet": "क्रिप्टो वॉलेट",
       "noAccount": "कोई खाता आवश्यक नहीं",

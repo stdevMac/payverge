@@ -105,12 +105,11 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
         {hideIdleDatesOnMobile ? (
           <button
             type="button"
-            className="rounded-full px-3 py-1.5 text-sm font-medium text-ink-600 sm:hidden"
+            className="min-h-11 rounded-full px-3 py-1.5 text-sm font-medium text-ink-600 sm:hidden"
             onClick={() => setDatesExpanded(true)}
             data-testid="bill-filters-dates-toggle"
           >
-            {tString("filters.fromDate")} {tString("filters.to")}{" "}
-            {tString("filters.toDate")}
+            {tString("filters.dateRange")}
           </button>
         ) : null}
 

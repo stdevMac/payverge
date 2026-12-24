@@ -59,24 +59,37 @@ function createButton() {
     .closest("button") as HTMLButtonElement;
 }
 
-it("disables Create when the price is negative (F24)", () => {
+// The button stays enabled: pressing it says what is missing, and saves nothing.
+function expectRefused() {
+  baseProps.onAddItem.mockClear();
+  fireEvent.click(createButton());
+  expect(baseProps.onAddItem).not.toHaveBeenCalled();
+}
+
+function expectSaved() {
+  baseProps.onAddItem.mockClear();
+  fireEvent.click(createButton());
+  expect(baseProps.onAddItem).toHaveBeenCalledTimes(1);
+}
+
+it("refuses to create when the price is negative (F24)", () => {
   render(<AddItemModal {...baseProps} itemPrice="-5" />);
-  expect(createButton()).toBeDisabled();
+  expectRefused();
 });
 
-it("disables Create when the price is empty", () => {
+it("refuses to create when the price is empty", () => {
   render(<AddItemModal {...baseProps} itemPrice="" />);
-  expect(createButton()).toBeDisabled();
+  expectRefused();
 });
 
-it("enables Create for a valid non-negative price", () => {
+it("creates for a valid non-negative price", () => {
   render(<AddItemModal {...baseProps} itemPrice="12.50" />);
-  expect(createButton()).not.toBeDisabled();
+  expectSaved();
 });
 
 it("refuses a zero price, which the server would drop", () => {
   render(<AddItemModal {...baseProps} itemPrice="0" />);
-  expect(createButton()).toBeDisabled();
+  expectRefused();
   expect(screen.getByText("validation.priceAboveZero")).toBeInTheDocument();
 });
 
@@ -89,7 +102,7 @@ it.each(["15.000", "1,500"])("refuses the ambiguous price %p in ARS", (price) =>
   render(
     <AddItemModal {...baseProps} defaultCurrency="ARS" itemPrice={price} />,
   );
-  expect(createButton()).toBeDisabled();
+  expectRefused();
   expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
 });
 
@@ -97,7 +110,7 @@ it("takes 15.000 as fifteen thousand in CLP", () => {
   render(
     <AddItemModal {...baseProps} defaultCurrency="CLP" itemPrice="15.000" />,
   );
-  expect(createButton()).not.toBeDisabled();
+  expectSaved();
 });
 
 describe("L3-2 no native English HTML5 number bubbles", () => {
@@ -113,31 +126,31 @@ describe("L3-2 no native English HTML5 number bubbles", () => {
   it("shows localized invalidPrice via isInvalid for negative typed price", () => {
     render(<AddItemModal {...baseProps} itemPrice="-3" />);
     expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
-    expect(createButton()).toBeDisabled();
+    expectRefused();
   });
 });
 
 describe("A3b COGS optional decimal with visible error", () => {
-  it("empty COGS keeps Create enabled when price is valid", () => {
+  it("empty COGS still creates when price is valid", () => {
     render(<AddItemModal {...baseProps} itemPrice="10" itemCogs="" />);
-    expect(createButton()).not.toBeDisabled();
+    expectSaved();
   });
 
-  it("garbage COGS shows invalidPrice and disables Create", () => {
+  it("garbage COGS shows invalidPrice and refuses to create", () => {
     render(<AddItemModal {...baseProps} itemPrice="10" itemCogs="abc" />);
     const cogs = screen.getByTestId("add-item-cogs");
     expect(cogs).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
-    expect(createButton()).toBeDisabled();
+    expectRefused();
   });
 
-  it("negative COGS disables Create with visible error", () => {
+  it("negative COGS refuses to create with visible error", () => {
     render(<AddItemModal {...baseProps} itemPrice="10" itemCogs="-1" />);
     expect(screen.getByTestId("add-item-cogs")).toHaveAttribute(
       "aria-invalid",
       "true",
     );
-    expect(createButton()).toBeDisabled();
+    expectRefused();
   });
 });
 

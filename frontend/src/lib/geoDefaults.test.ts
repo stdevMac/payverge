@@ -3,7 +3,9 @@ import {
   BUSINESS_TYPE_OPTIONS,
   getDefaultsForCountry,
   defaultRegisterCountryForLocale,
+  unsupportedLocalCurrency,
 } from "./geoDefaults";
+import { ISO_3166_ALPHA2_CODES } from "./isoCountries";
 
 describe("getDefaultsForCountry", () => {
   it("derives Argentina", () => {
@@ -56,6 +58,34 @@ describe("getDefaultsForCountry", () => {
       currency: "USD",
       timezone: "America/Guayaquil",
     });
+  });
+});
+
+describe("countries without a supported currency", () => {
+  it("prices Guatemala in USD, in its own time zone, and names the currency", () => {
+    expect(getDefaultsForCountry("GT")).toEqual({
+      currency: "USD",
+      timezone: "America/Guatemala",
+    });
+    expect(unsupportedLocalCurrency("gt")).toBe("GTQ");
+  });
+  it("says nothing where the country's own currency is used", () => {
+    for (const code of ["AR", "US", "EC", "PA", "FI", "ZZ", ""]) {
+      expect(unsupportedLocalCurrency(code)).toBeNull();
+    }
+  });
+  it("never leaves a country in UTC", () => {
+    const utc = ISO_3166_ALPHA2_CODES.filter(
+      (code) => getDefaultsForCountry(code).timezone === "UTC",
+    );
+    expect(utc).toEqual([]);
+  });
+  it("only names a missing currency where the price is in USD", () => {
+    for (const code of ISO_3166_ALPHA2_CODES) {
+      if (unsupportedLocalCurrency(code)) {
+        expect(getDefaultsForCountry(code).currency).toBe("USD");
+      }
+    }
   });
 });
 

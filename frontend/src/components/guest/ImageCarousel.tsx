@@ -14,7 +14,8 @@ interface ImageCarouselProps {
   images: string[];
   itemName: string;
   className?: string;
-  size?: "sm" | "md" | "lg";
+  /** "fill" takes the size given in `className`. */
+  size?: "sm" | "md" | "lg" | "fill";
 }
 
 export const ImageCarousel: React.FC<ImageCarouselProps> = ({
@@ -90,13 +91,14 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
   }, [loadableIndices, currentImageIndex]);
 
   // Size configurations
+  const small = {
+    button: "w-5 h-5",
+    icon: "w-3 h-3",
+    dot: "w-1.5 h-1.5",
+  };
   const sizeConfig = {
-    sm: {
-      container: "w-20 h-20",
-      button: "w-5 h-5",
-      icon: "w-3 h-3",
-      dot: "w-1.5 h-1.5",
-    },
+    fill: { container: "w-full h-full", ...small },
+    sm: { container: "w-20 h-20", ...small },
     md: {
       container: "w-28 h-28",
       button: "w-6 h-6",

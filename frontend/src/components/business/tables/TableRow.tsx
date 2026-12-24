@@ -8,6 +8,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { resolveQrStyle, type SavedQrStyle } from "../qrRender";
 import { downloadTableQR } from "./qrDownload";
@@ -113,7 +114,7 @@ function timeAgo(iso: string | null, t: TimeAgoTranslator): string {
   return ago("timeAgo.monthsAgo", `${mo}mo`, { n: mo });
 }
 
-interface TableRowProps {
+export interface TableRowProps {
   table: TableRowData;
   onSelect: (t: TableRowData) => void;
   // Currency code (e.g. "USD", "AED") for formatting the active-bill
@@ -136,6 +137,65 @@ interface TableRowProps {
   onHostActionComplete?: () => void | Promise<void>;
 }
 
+/** Texts and links that the desktop row and the phone card share. */
+export function useTableRowLabels(
+  table: TableRowData,
+  currency: string,
+  businessTimezone: string | null,
+) {
+  const { locale } = useSimpleLocale();
+  const tString = useCallback(
+    (key: string, params?: Record<string, string | number>): string => {
+      const fullKey = `businessDashboard.dashboard.tableManager.${key}`;
+      const result = getTranslation(fullKey, locale, params);
+      return typeof result === "string" ? result : key;
+    },
+    [locale],
+  );
+  const tz = resolveBusinessTimeZone(businessTimezone);
+  const billText = table.active_bill
+    ? formatCurrency(
+        table.active_bill.total,
+        currency,
+        undefined,
+        intlLocaleFor(locale),
+      ) +
+      (table.active_bill.physical_item_quantity > 0
+        ? ` (${formatPreparedUnits(
+            table.active_bill.physical_item_quantity,
+            tString,
+            "billItems",
+          )})`
+        : "")
+    : "";
+  const reservationAt = table.next_reservation?.reservation_time;
+
+  return {
+    locale,
+    tz,
+    tString,
+    statusLabel: tString(`tableStatus.${table.status}`),
+    billText,
+    openBillHref: table.active_bill
+      ? `?tab=bills&billId=${table.active_bill.id}`
+      : null,
+    reservationTimeLabel: reservationAt
+      ? formatBusinessTime(
+          reservationAt,
+          locale,
+          tz,
+          // The booking can be days away: a bare time reads as today.
+          isBusinessLocalToday(reservationAt, tz) ? TIME_SHORT : DATE_TIME_SHORT,
+        )
+      : null,
+    // The seat dialog names the upcoming booking, which can be days away, so
+    // it needs the date as well as the clock time.
+    nextReservationLabel: reservationAt
+      ? formatBusinessTime(reservationAt, locale, tz, DATE_TIME_SHORT)
+      : null,
+  };
+}
+
 export default function TableRow({
   table,
   onSelect,
@@ -147,18 +207,17 @@ export default function TableRow({
   hostTargets = [],
   onHostActionComplete,
 }: TableRowProps) {
-  const { locale } = useSimpleLocale();
-  const tString = useCallback(
-    (key: string, params?: Record<string, string | number>): string => {
-      const fullKey = `businessDashboard.dashboard.tableManager.${key}`;
-      const result = getTranslation(fullKey, locale, params);
-      return typeof result === "string" ? result : key;
-    },
-    [locale],
-  );
-  const statusLabel = tString(`tableStatus.${table.status}`);
+  const {
+    locale,
+    tz,
+    tString,
+    statusLabel,
+    billText,
+    openBillHref,
+    reservationTimeLabel,
+    nextReservationLabel,
+  } = useTableRowLabels(table, currency, businessTimezone);
   const [downloading, setDownloading] = useState(false);
-  const tz = resolveBusinessTimeZone(businessTimezone);
 
   const handleDownload = async (e: React.MouseEvent) => {
     // Row's onClick opens the drawer — stop that so the operator can
@@ -182,52 +241,10 @@ export default function TableRow({
   };
 
   const previewUrl = `/t/${table.table_code}`;
-  const billText = table.active_bill
-    ? formatCurrency(
-        table.active_bill.total,
-        currency,
-        undefined,
-        intlLocaleFor(locale),
-      ) +
-      (table.active_bill.physical_item_quantity > 0
-        ? ` (${formatPreparedUnits(
-            table.active_bill.physical_item_quantity,
-            tString,
-            "billItems",
-          )})`
-        : "")
-    : "";
-  const openBillHref = table.active_bill
-    ? `?tab=bills&billId=${table.active_bill.id}`
-    : null;
-
   const covers =
     table.next_reservation?.party_size && table.next_reservation.party_size > 0
       ? table.next_reservation.party_size
       : null;
-
-  const reservationTimeLabel = table.next_reservation
-    ? formatBusinessTime(
-        table.next_reservation.reservation_time,
-        locale,
-        tz,
-        // The booking can be days away: a bare time reads as today.
-        isBusinessLocalToday(table.next_reservation.reservation_time, tz)
-          ? TIME_SHORT
-          : DATE_TIME_SHORT,
-      )
-    : null;
-
-  // The seat dialog names the upcoming booking, which can be days away, so it
-  // needs the date as well as the clock time.
-  const nextReservationLabel = table.next_reservation
-    ? formatBusinessTime(
-        table.next_reservation.reservation_time,
-        locale,
-        tz,
-        DATE_TIME_SHORT,
-      )
-    : null;
 
   const seatedIso = resolveSeatedIso({
     created_at: table.active_bill?.created_at,
@@ -267,24 +284,24 @@ export default function TableRow({
         table.is_active ? "" : " bg-warm-50/40 text-ink-500"
       }`}
     >
-      {/* Show the operator-facing table_code ("CORE-T01") instead of
-          the internal DB primary key. Long slug codes must not wrap and
-          steal width from the Name column (host Live View). */}
-      <td className="px-3 py-3 w-[9rem] max-w-[9rem]">
-        <span
-          className="block truncate font-mono text-xs uppercase tracking-wider text-ink-600"
-          title={table.table_code}
-        >
-          {table.table_code}
-        </span>
-      </td>
       <td
         className="px-3 py-3 min-w-[8rem] font-medium text-ink-900 whitespace-nowrap"
         data-testid="table-name"
       >
-        <span className="block max-w-[12rem] truncate" title={table.name}>
+        {/* The row click is a convenience; this button is the way in for the
+            keyboard and for screen readers. */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(table);
+          }}
+          title={table.name}
+          aria-label={tString("openDetailsAria", { name: table.name })}
+          className="block max-w-[12rem] truncate rounded text-left underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
           {table.name}
-        </span>
+        </button>
       </td>
       <td className="px-3 py-3 text-ink-700 tabular-nums">
         {table.capacity > 0 ? `${table.capacity}` : <span className="text-ink-400">—</span>}
@@ -378,6 +395,17 @@ export default function TableRow({
       >
         {timeAgo(table.last_seen, tString)}
       </td>
+      {/* Show the operator-facing table_code ("CORE-T01") instead of
+          the internal DB primary key. Long slug codes must not wrap and
+          steal width from the Name column (host Live View). */}
+      <td className="px-3 py-3 w-[9rem] max-w-[9rem]">
+        <span
+          className="block truncate font-mono text-xs uppercase tracking-wider text-ink-600"
+          title={table.table_code}
+        >
+          {table.table_code}
+        </span>
+      </td>
       <td className="px-3 py-3">
         <div className="flex items-center gap-1 justify-end">
           {businessId != null && onHostActionComplete ? (
@@ -396,7 +424,7 @@ export default function TableRow({
               onClick={(e) => e.stopPropagation()}
               aria-label={tString("openBillAria").replace("{name}", table.name)}
               title={tString("openBillTitle")}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className={`${touchIconBtn} inline-flex items-center justify-center rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
             >
               <Receipt className="w-4 h-4" />
             </Link>
@@ -407,7 +435,7 @@ export default function TableRow({
             disabled={downloading}
             aria-label={tString("downloadQrAria").replace("{name}", table.name)}
             title={tString("downloadQrTitle")}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className={`${touchIconBtn} inline-flex items-center justify-center rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <Download className="w-4 h-4" />
           </button>
@@ -418,7 +446,7 @@ export default function TableRow({
             onClick={(e) => e.stopPropagation()}
             aria-label={tString("openPreviewAria").replace("{name}", table.name)}
             title={tString("openPreviewTitle")}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className={`${touchIconBtn} inline-flex items-center justify-center rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
           >
             <ExternalLink className="w-4 h-4" />
           </a>

@@ -75,6 +75,77 @@ export function localizeKitchenOrderNote(
 }
 
 /**
+ * `menu.tableLabel` of every guest language, lower case. A fixed list, because
+ * a note with any other word may be something a cook has to read.
+ */
+const GUEST_TABLE_WORDS: ReadonlySet<string> = new Set([
+  "table",
+  "mesa",
+  "tisch",
+  "bord",
+  "tavolo",
+  "tafel",
+  "stolik",
+  "стол",
+  "masa",
+  "bàn",
+  "テーブル",
+  "테이블",
+  "桌号",
+  "โต๊ะ",
+  "टेबल",
+  "طاولة",
+]);
+
+/**
+ * True when the note is only what guest checkout writes by itself for a first
+ * order ("Table 1 - Initial Order") and names this order's own table. The table
+ * word is in the guest's language ("Mesa 1", "Tisch 1").
+ */
+function isAutomaticFirstOrderNote(
+  note: string,
+  tableName: string,
+  labels: KitchenNoteLabels,
+): boolean {
+  const name = tableName.trim();
+  const trimmed = note.trim();
+  if (!name || /[\r\n]/.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  const suffix = ["Initial Order", labels.initialOrder]
+    .map((text) => ` - ${text}`.toLowerCase())
+    .find((text) => lower.endsWith(text));
+  if (!suffix) return false;
+  const place = lower.slice(0, lower.length - suffix.length).trim();
+  const own = name.toLowerCase();
+  if (place === own) return true;
+  const seed = ENGLISH_SEED_PREFIX_RE.exec(name);
+  const ending = ` ${seed ? seed[2] : own}`;
+  return (
+    place.endsWith(ending) &&
+    GUEST_TABLE_WORDS.has(place.slice(0, place.length - ending.length))
+  );
+}
+
+/**
+ * The note to show on screen: empty when the headline already says everything
+ * the automatic note does. Pass the table's name only if the headline shows it.
+ */
+export function visibleKitchenOrderNote(
+  note: string | null | undefined,
+  labels: KitchenNoteLabels,
+  headlineTableName?: string | null,
+): string {
+  if (!note?.trim()) return "";
+  if (
+    headlineTableName &&
+    isAutomaticFirstOrderNote(note, headlineTableName, labels)
+  ) {
+    return "";
+  }
+  return localizeKitchenOrderNote(note, labels);
+}
+
+/**
  * "{count} items to prepare" with a proper singular form (#827). Operator
  * copy has no ICU plural engine; `countKey` picks `_one` vs `_other`.
  */

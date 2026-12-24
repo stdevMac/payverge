@@ -166,7 +166,7 @@ export function CategoryCard({
                         }}
                         disabled={!canMutate}
                         title={mutateBlockedTitle}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-brand px-3 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-8 items-center gap-1 rounded-xl bg-brand px-3 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}
@@ -246,7 +246,7 @@ export function CategoryCard({
                         }}
                         disabled={!canMutate}
                         title={mutateBlockedTitle}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-4 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-9 items-center gap-1.5 rounded-xl bg-brand px-4 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}

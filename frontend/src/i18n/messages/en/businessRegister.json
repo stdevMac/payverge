@@ -1,93 +1,47 @@
 {
-  "pageTitle": "Register your business",
   "metaTitle": "Register your restaurant — Payverge",
   "metaDescription": "Sign up your restaurant on Payverge to start accepting QR orders, payments, reservations, and AI-powered automations.",
   "trustMessages": [
-    "Guided setup with review before launch",
-    "Payverge charges no per-order commission — processor or network fees may apply",
-    "Join restaurants consolidating POS, kitchen, and payments"
+    "Takes about a minute. You can change everything later."
   ],
-  "header": {
-    "badge": "Business Registration",
-    "title": "Register Your",
-    "titleEmphasis": "Business",
-    "subtitle": "Menu, orders, kitchen, payments, and AI under one login for the floor and the office"
-  },
-  "steps": {
-    "business": {
-      "title": "Business Info",
-      "description": "Name, logo & contact details"
-    },
-    "auth": {
-      "title": "Create Your Account",
-      "description": "Sign in or create an account to continue"
-    }
-  },
-  "authStep": {
-    "title": "Create Your Account",
-    "description": "Sign in or create an account to continue with registration.",
-    "cta": "Continue to Sign In"
-  },
-  "progressAria": "Business registration progress",
   "businessInfo": {
-    "title": "Business Information",
-    "description": "Tell us about your business",
-    "sections": {
-      "identity": "Business Identity"
-    },
+    "title": "Tell us about your restaurant",
     "fields": {
       "name": {
-        "label": "Business Name",
-        "placeholder": "Enter your business name",
-        "required": "Business name is required"
+        "label": "Restaurant name",
+        "placeholder": "What guests call it",
+        "required": "Enter your restaurant's name."
       },
-      "ownerName": {
-        "label": "Business Owner Name",
-        "placeholder": "Enter business owner's full name"
-      },
-      "description": {
-        "label": "Business Description",
-        "placeholder": "Describe your business (optional)"
-      },
-      "phone": {
-        "label": "Phone Number",
-        "placeholder": "Enter phone number (optional)"
-      },
-      "email": {
-        "label": "Business Email",
-        "placeholder": "business@example.com"
-      },
-      "website": {
-        "label": "Website",
-        "placeholder": "Enter website URL (optional)"
-      },
-      "customUrl": {
-        "label": "Custom URL",
-        "placeholder": "Enter custom URL slug (optional)"
+      "businessType": {
+        "label": "What kind of place is it?",
+        "required": "Choose the closest one."
       },
       "country": {
         "label": "Country",
         "placeholder": "Select your country",
-        "required": "Select your country — it sets your currency and timezone."
+        "required": "Select your country. It sets your currency and time zone."
       },
       "city": {
         "label": "City (optional)",
-        "placeholder": "e.g. Buenos Aires — completes your business profile"
+        "placeholder": "Your city"
       },
-      "businessType": {
-        "label": "Business type",
-        "placeholder": "Select a type"
+      "ownerName": {
+        "label": "Your name",
+        "placeholder": "Enter your name",
+        "required": "Enter your name."
+      },
+      "email": {
+        "label": "Contact email",
+        "placeholder": "you@example.com",
+        "required": "Enter an email address."
       }
     },
-    "logo": {
-      "title": "Business Logo",
-      "description": "Upload your business logo for better brand recognition",
-      "upload": "Upload Logo",
-      "uploading": "Uploading...",
-      "change": "Change Logo",
-      "guidelines": "Recommended: Square image, PNG or JPG, max 5MB"
+    "contact": {
+      "title": "Contact details",
+      "edit": "Edit"
     },
-    "localeHint": "We'll set you up in {currency}, {timezone} time — change anytime in Settings.",
+    "localeHint": "Prices in {currency}, {city} time. Change it any time in Settings.",
+    "unsupportedCurrency": "We don't support {localCurrency} yet, so prices will be in US dollars.",
     "businessTypes": {
       "restaurant": "Restaurant",
       "cafe": "Café",
@@ -99,96 +53,19 @@
       "other": "Other"
     }
   },
-  "location": {
-    "title": "Location & Payment Setup",
-    "description": "Configure your business address and payout details",
-    "address": {
-      "title": "Business Address",
-      "street": {
-        "label": "Street Address",
-        "placeholder": "123 Main Street"
-      },
-      "city": {
-        "label": "City",
-        "placeholder": "New York"
-      },
-      "state": {
-        "label": "State/Province",
-        "placeholder": "NY"
-      },
-      "postalCode": {
-        "label": "Postal Code",
-        "placeholder": "10001"
-      },
-      "country": {
-        "label": "Country",
-        "placeholder": "United States"
-      }
-    },
-    "wallets": {
-      "title": "Payout Details",
-      "settlement": {
-        "label": "Payout Account",
-        "placeholder": "Enter your payout account",
-        "description": "Where payments will be sent",
-        "useConnected": "Use This Address"
-      },
-      "tipping": {
-        "label": "Tips Payout",
-        "placeholder": "Enter tips payout account (optional)",
-        "description": "Where tips will be sent"
-      }
-    }
-  },
-  "settings": {
-    "title": "Settings & Features",
-    "description": "Configure fees and enable features",
-    "fees": {
-      "title": "Fee Configuration",
-      "taxRate": {
-        "label": "Tax Rate (%)",
-        "placeholder": "8.25"
-      },
-      "serviceFee": {
-        "label": "Service Fee (%)",
-        "placeholder": "18.0"
-      },
-      "taxInclusive": "Tax inclusive pricing",
-      "serviceInclusive": "Service fee inclusive pricing"
-    },
-    "features": {
-      "title": "Business Features",
-      "businessPage": "Business Page",
-      "businessPageDescription": "Create a public page for your business",
-      "showReviews": "Customer Reviews",
-      "showReviewsDescription": "Display customer reviews on your page",
-      "googleReviews": "Google Reviews",
-      "googleReviewsDescription": "Integrate with Google Reviews",
-      "counter": "Order Counter",
-      "counterDescription": "Display order numbers for pickup"
-    }
-  },
   "navigation": {
-    "back": "Back",
-    "next": "Next Step",
-    "submit": "Create Business",
-    "cancel": "Cancel"
+    "submit": "Create my restaurant",
+    "createAccount": "Create your account",
+    "haveAccount": "I already have an account"
   },
   "errors": {
-    "connectWalletOrSignIn": "Please connect your wallet or sign in to register a business",
-    "registrationFailed": "Business registration failed",
-    "uploadFailed": "File upload failed",
-    "invalidEmail": "Please enter a valid email"
+    "invalidEmail": "Enter a valid email address."
   },
-  "validation": {},
   "messages": {
-    "authenticationRequired": "Authentication Required",
-    "authenticationMessage": "Please sign in to register your business on Payverge.",
-    "loading": "Loading...",
-    "backToDashboard": "Back to Home",
-    "stepProgress": "Step {current} of {total}",
-    "complete": "Complete",
-    "tryAgain": "Try Again"
+    "creating": "Creating {name}...",
+    "backToDashboard": "Back to dashboard",
+    "signedInAs": "You're signed in as {email}. Check your details and create your restaurant.",
+    "stepProgress": "Step {current} of {total}"
   },
-  "publishNotice": "Your public page goes live as soon as you create the business. You can turn it off in the Storefront tab of your dashboard; table QR codes stop working while it is off."
+  "publishNotice": "Your restaurant gets a public web page right away. You can hide it any time in Storefront."
 }

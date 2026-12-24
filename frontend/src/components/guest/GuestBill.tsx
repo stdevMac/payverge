@@ -30,6 +30,7 @@ import { requestAlternativePayment } from "@/api/alternativePayments";
 import { PaymentMethod, asMoneyString } from "@/types/alternativePayments";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
 import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
+import { BillItemOptions } from "./BillItemOptions";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
@@ -899,6 +900,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       locale={moneyLocale}
                   />
                     </p>
+                    <BillItemOptions
+                      options={item.options}
+                      defaultCurrency={defaultCurrency}
+                      displayCurrency={displayCurrency}
+                      locale={moneyLocale}
+                    />
                   </div>
                   <p className="flex-shrink-0 font-mono text-sm font-semibold tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1298,6 +1305,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                   itemTranslations,
                                 )}
                               </p>
+                              <BillItemOptions
+                                options={item.options}
+                                defaultCurrency={defaultCurrency}
+                                displayCurrency={displayCurrency}
+                                locale={moneyLocale}
+                              />
                               {item.special_requests && (
                                 <p className="mt-0.5 text-xs text-ink-500">
                                   {t("bill.specialRequests")}:{" "}

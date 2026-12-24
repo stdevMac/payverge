@@ -87,3 +87,25 @@ it("renders no location chip when the order has no bill preloaded", () => {
     screen.queryByText(/kitchenDisplay\.location\./),
   ).not.toBeInTheDocument();
 });
+
+it("leads with the table, then the order number, and hides the automatic note", () => {
+  renderKds([
+    {
+      ...baseOrder(5, { id: 8, table_id: 36, table: { name: "Window 1" } }),
+      notes: "Table Window 1 - Initial Order",
+    },
+  ]);
+  expect(screen.getByRole("heading", { level: 3, name: /Window 1/ })).toBeInTheDocument();
+  expect(screen.getByTestId("kds-ticket-identity")).toHaveTextContent(/^#/);
+  expect(screen.queryByTestId("kds-ticket-note")).not.toBeInTheDocument();
+});
+
+it("keeps a typed note under the table headline", () => {
+  renderKds([
+    {
+      ...baseOrder(6, { id: 9, table_id: 36, table: { name: "Window 1" } }),
+      notes: "No nuts",
+    },
+  ]);
+  expect(screen.getByTestId("kds-ticket-note")).toHaveTextContent("No nuts");
+});

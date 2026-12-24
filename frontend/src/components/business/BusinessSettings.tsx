@@ -51,6 +51,7 @@ import {
 } from "@/utils/businessUrl";
 import { useUrlState } from "@/hooks/useUrlState";
 import DashboardTabShell from "./shared/DashboardTabShell";
+import { btnSecondaryNextUI } from "@/components/ui/buttonStyles";
 import IconTile from "@/components/ui/IconTile";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
@@ -175,6 +176,9 @@ export default function BusinessSettings({
     business_type: "other",
   });
 
+  // Read-only here: it is edited in Localization and only labels the sample
+  // check.
+  const [currencyCode, setCurrencyCode] = useState("USD");
   const [isLoading, setIsLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -290,6 +294,7 @@ export default function BusinessSettings({
           business_type: business.business_type || "other",
         };
         setProfile(next);
+        setCurrencyCode(business.default_currency || "USD");
         setSavedProfile(next);
         markClean(next);
 
@@ -536,7 +541,10 @@ export default function BusinessSettings({
       setIsSaving(true);
       await currencyRef.current.save();
       // Localization dirty is owned by CurrencySettings via onDirtyChange;
-      // profile baseline is unchanged by a localization save.
+      // profile baseline is unchanged by a localization save. Only the currency
+      // is read back, so unsaved edits on the other tabs stay.
+      const saved = await businessApi.getBusiness(businessId).catch(() => null);
+      if (saved?.default_currency) setCurrencyCode(saved.default_currency);
     } finally {
       setIsSaving(false);
     }
@@ -648,6 +656,7 @@ export default function BusinessSettings({
               <PaymentSettingsTab
                 profile={profile}
                 handleInputChange={handleInputChange}
+                currencyCode={currencyCode}
                 walletFieldsDisabled={isStaffUser}
               />
             ))}
@@ -829,9 +838,9 @@ function BusinessProfileTab({
                 },
                 "contact",
               )}
-              size="sm"
+              radius="full"
               variant="bordered"
-              className="border-warm-300"
+              className={`min-h-11 ${btnSecondaryNextUI}`}
               data-testid="edit-contact-on-business-page"
             >
               {tString("profile.editContactOnBusinessPage")}
@@ -902,7 +911,7 @@ function BusinessProfileTab({
 
       {/* Reopen setup wizard */}
       <div className="border-t border-warm-200 pt-6 mt-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h4 className="text-sm font-semibold text-ink-950">
               {tString("reopenWizard")}
@@ -913,8 +922,8 @@ function BusinessProfileTab({
           </div>
           <Button
             variant="bordered"
-            size="sm"
-            className="rounded-xl border-warm-300 font-semibold text-ink-800"
+            radius="full"
+            className={`min-h-11 shrink-0 ${btnSecondaryNextUI}`}
             onPress={() => {
               if (typeof window !== "undefined") {
                 window.sessionStorage.setItem(

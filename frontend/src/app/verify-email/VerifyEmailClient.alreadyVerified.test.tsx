@@ -17,6 +17,7 @@ jest.mock("@/api/auth", () => ({
   },
 }));
 
+jest.mock("@/api/business", () => ({ getMyBusinesses: jest.fn() }));
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ refreshSession: jest.fn().mockResolvedValue(undefined) }),
 }));

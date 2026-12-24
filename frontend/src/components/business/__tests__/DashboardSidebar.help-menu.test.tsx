@@ -64,6 +64,19 @@ jest.mock("@/hooks/useChatUnreadCount", () => ({
   useChatUnreadCount: jest.fn(() => 0),
 }));
 
+// Overrides on top of a stock install's links; empty unless a test fills it.
+const mockBrandLinks: Record<string, string> = {};
+jest.mock("@/config/brand", () => {
+  const actual = jest.requireActual("@/config/brand");
+  return {
+    ...actual,
+    brandLinks: new Proxy({} as Record<string, unknown>, {
+      get: (_target, key: string) =>
+        mockBrandLinks[key] ?? actual.brandLinks[key],
+    }),
+  };
+});
+
 const mockTierDefaults = {
   access: null,
   loading: false,
@@ -105,7 +118,7 @@ describe("DashboardSidebar — Help menu footer (#61)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("sends Request Help to the project support link and hides unset channels", async () => {
+  it("sends Request Help to the operator guide by default and hides unset channels", async () => {
     render(
       <DashboardSidebar
         business={{ id: 51, name: "AI Pro Lounge", custom_url: "ai-pro" } as any}
@@ -128,7 +141,7 @@ describe("DashboardSidebar — Help menu footer (#61)", () => {
     const requestHelp = await screen.findByText("Request Help");
     expect(requestHelp.closest("a")).toHaveAttribute(
       "href",
-      "https://github.com/stdevMac/payverge/issues",
+      "https://github.com/stdevMac/payverge/blob/main/docs/self-hosting/README.md",
     );
     // A stock install ships no phone, chat handle or booking calendar.
     expect(screen.queryByText("Urgent Support")).not.toBeInTheDocument();
@@ -136,6 +149,34 @@ describe("DashboardSidebar — Help menu footer (#61)", () => {
     expect(document.body.innerHTML).not.toMatch(
       /wa\.me|calendar\.app\.google|t\.me\/payverge_io/,
     );
+  });
+
+  it.each([
+    [{ contactEmail: "help@cafe.test" }, "mailto:help@cafe.test"],
+    [{ supportUrl: "https://cafe.test/help" }, "https://cafe.test/help"],
+  ])("sends Request Help to the configured contact %j", async (links, href) => {
+    Object.assign(mockBrandLinks, links);
+    try {
+      render(
+        <DashboardSidebar
+          business={{ id: 51, name: "AI Pro Lounge" } as any}
+          activeTab="overview"
+          setActiveTab={jest.fn()}
+          sidebarOpen
+          setSidebarOpen={jest.fn()}
+        />,
+      );
+      const help = screen.getByTestId("sidebar-help-menu");
+      await act(async () => {
+        fireEvent.pointerDown(help, { button: 0, pointerType: "mouse" });
+        fireEvent.pointerUp(help, { button: 0, pointerType: "mouse" });
+        fireEvent.click(help);
+      });
+      const item = await screen.findByText("Request Help");
+      expect(item.closest("a")).toHaveAttribute("href", href);
+    } finally {
+      Object.keys(links).forEach((key) => delete mockBrandLinks[key]);
+    }
   });
 
   it("shows Globe + a visible locale code on the footer language switcher (#593)", () => {

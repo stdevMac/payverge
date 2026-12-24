@@ -23,6 +23,8 @@ interface ReceiptItem {
   name: string;
   quantity: number;
   subtotal: number;
+  /** Chosen extras with their price per dish, in dollars. */
+  options?: { name: string; price_change: number }[] | null;
 }
 
 interface ReceiptData {
@@ -330,6 +332,14 @@ export default function ReceiptGenerator({
                 <div className="text-xs text-gray-600">
                   {t("receipt.qty")}: {item.quantity}
                 </div>
+                {item.options?.map((option, optionIndex) => (
+                  <div key={optionIndex} className="text-xs text-gray-600">
+                    {option.name}
+                    {option.price_change
+                      ? ` ${option.price_change > 0 ? "+" : "-"}${fmtCurrency(Math.abs(option.price_change), currency)}`
+                      : ""}
+                  </div>
+                ))}
               </div>
               <div className="font-medium text-sm">
                 {fmtCurrency(item.subtotal, currency)}

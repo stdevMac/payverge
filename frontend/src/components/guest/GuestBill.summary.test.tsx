@@ -115,6 +115,43 @@ describe("GuestBill summary", () => {
     ).toBe("40");
   });
 
+  it("lists paid extras under the dish, without changing its amounts", async () => {
+    render(
+      <GuestBill
+        bill={{
+          ...taxedBill,
+          items: [
+            {
+              id: "line-1",
+              menu_item_id: "bruschetta",
+              name: "Bruschetta",
+              price: asDollars(12.5),
+              quantity: 1,
+              subtotal: asDollars(14.5),
+              options: [
+                { id: "o1", name: "Extra cheese", price_change: asDollars(2), is_required: false },
+                { id: "o2", name: "No salt", price_change: asDollars(0), is_required: false },
+              ],
+            },
+          ],
+        }}
+        business={{ id: 42, name: "Cafe" } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+
+    const line = (await screen.findByText("Bruschetta")).closest("li")!;
+    expect(within(line).getByText("Extra cheese")).toHaveTextContent(
+      "Extra cheese+2",
+    );
+    expect(within(line).getByText("No salt")).toHaveTextContent(/^No salt$/);
+    expect(
+      within(line).getAllByTestId("price").map((price) => price.textContent),
+    ).toEqual(["12.5", "2", "14.5"]);
+  });
+
   it("shows nothing remaining on a paid bill that was partly refunded", async () => {
     render(
       <GuestBill

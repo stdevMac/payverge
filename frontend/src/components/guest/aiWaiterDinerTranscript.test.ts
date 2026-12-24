@@ -71,6 +71,28 @@ const groundedAsk = (entities: ReturnType<typeof entity>[], content: string) =>
     status: "complete",
   });
 
+describe("allergen caution", () => {
+  const caution = "Please confirm with our staff before ordering.";
+  const withNotice = (content: string) => ({
+    ...groundedAsk([], content),
+    notices: [{ id: "n1", kind: "allergen", message: caution }],
+  });
+
+  it("is shown once when the answer already carries it", () => {
+    const { response } = forDinerTranscript(
+      withNotice(`I can't confirm that.\n\n${caution}`),
+      [],
+    );
+    expect(response.answer.content).toContain(caution);
+    expect(response.notices).toEqual([]);
+  });
+
+  it("stays as a notice when the answer does not", () => {
+    const { response } = forDinerTranscript(withNotice("It has nuts."), []);
+    expect(response.notices).toHaveLength(1);
+  });
+});
+
 describe("forDinerTranscript (#723)", () => {
   it("paints dish cards while the venue is closed for ordering", () => {
     const closedMenu = [

@@ -36,10 +36,12 @@
 //   reservations   → "reservationId" alert deep-link (F-cand-11)
 //                    "reservationsView" list | board (host Board persistence)
 //                    "sub" reservations|settings nested destination (#455)
+//   plugins        → "plugin" plugin name whose setup PluginManager opens
+//                    (setup guide's "Connect ..." button)
 //   inventory      → "sub" items|recipes|activity|settings (#455)
 //
 // Tabs with no deep-link params (overview, counter, cash-register,
-// schedule, kitchen, plugins) intentionally have no entry — they are not
+// schedule, kitchen) intentionally have no entry — they are not
 // addressable beyond `?tab=`. Business Page owns `section` so Settings →
 // Contact can land on `?tab=business-page&section=contact` (#225).
 export const TAB_PARAM_WHITELIST: Record<string, readonly string[]> = {
@@ -64,6 +66,7 @@ export const TAB_PARAM_WHITELIST: Record<string, readonly string[]> = {
   delivery: ["sub"],
   reservations: ["reservationId", "reservationsView", "sub"],
   inventory: ["sub"],
+  plugins: ["plugin"],
   "business-page": ["section"],
 };
 

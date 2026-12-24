@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 
@@ -309,4 +310,95 @@ func setupOnboardingHandlerTestDB(t *testing.T) {
 	database.SetTestDB(gormDB)
 	require.NoError(t, gormDB.AutoMigrate(&database.Business{}, &database.Staff{}))
 	InitializeRBAC(database.GetDBWrapper())
+}
+
+func getSetupStatusForTest(t *testing.T, businessID string) (setupStatusResponse, map[string]any) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: businessID}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Set("address", "0xowner")
+	GetSetupStatus(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var got setupStatusResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	raw := map[string]any{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	return got, raw
+}
+
+func TestGetSetupStatusFirstServiceFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupOnboardingHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(
+		&database.Table{}, &database.Menu{}, &database.Plugin{}, &database.BusinessPlugin{},
+		&database.Bill{}, &database.RestaurantSpace{}, &database.StaffInvitation{}, &database.Order{},
+	))
+	business := &database.Business{
+		BusinessId: "first-service", Name: "First Service", OwnerAddress: "0xowner",
+		DefaultCurrency: "USD", IsActive: true,
+	}
+	require.NoError(t, db.Create(business).Error)
+
+	got, raw := getSetupStatusForTest(t, business.BusinessId)
+	require.Equal(t, false, raw["has_first_order"], "a known 'no' must be sent, not omitted")
+	require.EqualValues(t, 0, raw["pending_invites"])
+	require.Equal(t, 1, got.RequiredCompleted)
+	require.Equal(t, 3, got.RequiredTotal)
+	require.False(t, got.Steps.Staff.Done)
+
+	require.NoError(t, db.Create(&database.Order{BusinessID: business.ID, BillID: 1, OrderNumber: "1"}).Error)
+	require.NoError(t, db.Create(&database.StaffInvitation{
+		BusinessID: business.ID, Email: "ana@example.com", Name: "Ana", Role: "server", Token: "t",
+		Status: database.InvitationStatusPending, InvitedBy: "0xowner", ExpiresAt: time.Now().Add(time.Hour),
+	}).Error)
+	got, _ = getSetupStatusForTest(t, business.BusinessId)
+	require.True(t, *got.HasFirstOrder)
+	require.False(t, got.HasFirstPaidBill, "an order is not a payment")
+	require.EqualValues(t, 1, *got.PendingInvites)
+	require.True(t, got.Steps.Staff.Done)
+	require.Zero(t, got.Steps.Staff.Count)
+}
+
+func TestGetSetupStatusOmitsUnknownFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupOnboardingHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(
+		&database.Table{}, &database.Menu{}, &database.Plugin{}, &database.BusinessPlugin{},
+		&database.Bill{}, &database.RestaurantSpace{},
+	))
+	require.NoError(t, db.Migrator().DropTable(&database.Order{}, &database.StaffInvitation{}))
+	business := &database.Business{
+		BusinessId: "unknown-fields", Name: "Unknown", OwnerAddress: "0xowner", IsActive: true,
+	}
+	require.NoError(t, db.Create(business).Error)
+
+	_, raw := getSetupStatusForTest(t, business.BusinessId)
+	require.NotContains(t, raw, "has_first_order")
+	require.NotContains(t, raw, "pending_invites")
+}
+
+// A failed paid-bill lookup reports "true". With a first order beside it, the
+// setup card would announce a first payment that never happened.
+func TestGetSetupStatusFailedPaidLookupOmitsFirstOrder(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupOnboardingHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(
+		&database.Table{}, &database.Menu{}, &database.Plugin{}, &database.BusinessPlugin{},
+		&database.RestaurantSpace{}, &database.StaffInvitation{}, &database.Order{},
+	))
+	require.NoError(t, db.Migrator().DropTable(&database.Bill{}))
+	business := &database.Business{
+		BusinessId: "paid-unknown", Name: "Paid Unknown", OwnerAddress: "0xowner", IsActive: true,
+	}
+	require.NoError(t, db.Create(business).Error)
+	require.NoError(t, db.Create(&database.Order{BusinessID: business.ID, BillID: 1, OrderNumber: "1"}).Error)
+
+	got, raw := getSetupStatusForTest(t, business.BusinessId)
+	require.True(t, got.HasFirstPaidBill)
+	require.NotContains(t, raw, "has_first_order")
 }

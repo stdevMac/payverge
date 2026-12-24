@@ -1,7 +1,6 @@
 {
   "navLabel": "Impresoras",
-  "navTitle": "Impresoras térmicas",
-  "subtitle": "Gestioná impresoras de tickets y la estación de impresión del navegador.",
+  "subtitle": "Imprimí recibos y comandas en tus propias impresoras.",
   "loading": "Cargando impresoras…",
   "loadError": "No se pudieron cargar las impresoras: {error}",
   "actionError": "No se pudo completar la acción en la impresora: {error}",
@@ -10,41 +9,29 @@
   "businessNotFound": "Negocio no encontrado",
   "businessNotFoundDetail": "No pudimos encontrar este negocio. Verificá la URL o volvé al panel.",
   "backToDashboard": "Volver al panel",
-  "empty": "Todavía no hay impresoras.",
+  "empty": "Todavía no hay impresoras",
   "addPrinter": "Agregar impresora",
   "addAPrinter": "Agregar una impresora",
-  "testPrint": "Impresión de prueba",
-  "stationTitle": "Estación de impresión de este navegador",
-  "stationHint": "Elegí una impresora de navegador abajo. Los trabajos quedan en cola hasta que asignes este navegador, evitando impresiones inesperadas desde otra pestaña.",
-  "useOnThisBrowser": "Usar en este navegador",
-  "activeOnThisBrowser": "En uso en este navegador",
-  "stopStation": "Detener estación",
+  "stationHint": "Los tickets esperan hasta que un dispositivo los imprima. Abrí esta página en el dispositivo que está junto a la impresora y tocá \"Imprimir desde este dispositivo\".",
+  "stopStation": "Dejar de imprimir acá",
   "disable": "Deshabilitar",
   "wizard": {
-    "title": "Agregar impresora",
     "nameLabel": "Nombre de la impresora",
-    "roleLabel": "Rol",
-    "roleBillReceipt": "Cuenta / recibo",
-    "transportLabel": "Transporte",
-    "transportBrowser": "Navegador (cualquier impresora del sistema)",
-    "transportCloudprnt": "CloudPRNT (Star / Epson en la nube) — próximamente",
     "paperWidthLabel": "Ancho del papel",
     "paper80": "80 mm",
     "paper58": "58 mm",
     "cancel": "Cancelar",
-    "save": "Guardar"
+    "nameRequired": "Ponele un nombre a la impresora",
+    "deviceHint": "Elegilo si la impresora está conectada a este dispositivo. Si no, hacelo después desde el dispositivo que la tenga.",
+    "deviceOn": "Mantené el panel abierto y a la vista en este dispositivo. Desde una pestaña oculta no se imprime."
   },
   "agent": {
-    "stationOnline": "Estación de impresión en línea",
-    "stationOffline": "Estación de impresión fuera de línea",
-    "leader": "Líder",
-    "follower": "En espera",
     "pendingCount": "{count} pendientes",
     "currentJob": "Trabajo #{id} ({kind})",
     "lastError": "Error: {error}",
     "dismissError": "Descartar error",
     "reconnect": "Reconectar ahora",
-    "setupHint": "Dejá esta pestaña del navegador abierta y a la vista: en segundo plano no imprime. Los diálogos de impresión requieren confirmar Impreso / Reintentar / Cancelar — nunca se marcan impresos solos.",
+    "setupHint": "Dejá esta pestaña abierta y a la vista, o los tickets no se imprimen. Después de cada ticket, confirmá que se imprimió.",
     "idle": "Inactivo",
     "confirmTitle": "Confirmar impresión",
     "confirmBody": "¿Se imprimió el recibo correctamente? Confirmá solo después de ver la copia física.",
@@ -58,11 +45,12 @@
     "confirmError": "No se pudo confirmar la impresión",
     "retryError": "No se pudo reintentar el trabajo",
     "cancelError": "No se pudo cancelar el trabajo",
-    "chooseStationTitle": "Elegí la impresora de este navegador",
-    "chooseStationBody": "Seleccioná la estación física que va a atender este navegador. Nunca va a tomar trabajos de otra impresora.",
+    "chooseStationBody": "Elegí la impresora conectada acá. Este dispositivo no va a imprimir los tickets de las demás.",
     "stationLoadError": "No se pudieron cargar las estaciones de impresión.",
     "noBrowserStations": "Todavía no hay impresoras de navegador activas.",
-    "stopConfirmBody": "Los tickets de esta impresora van a esperar en la cola hasta que se vuelva a iniciar una estación."
+    "stopConfirmBody": "Los tickets de esta impresora van a esperar hasta que un dispositivo vuelva a imprimirlos.",
+    "stationStopped": "La impresión está detenida acá. Los tickets nuevos quedan en espera.",
+    "stopConfirmTitle": "¿Dejar de imprimir acá?"
   },
   "edit": {
     "enabledHint": "Las impresoras deshabilitadas se quedan en la lista pero no reciben trabajos nuevos. Podés reactivarlas cuando quieras."
@@ -78,7 +66,8 @@
     "rerouteSuccess": "Impresora asignada",
     "rerouteFailed": "No se pudo asignar una impresora",
     "cancelSuccess": "Trabajo cancelado",
-    "stalledQueued": "Atascado — revisá la estación de impresión",
-    "stationOfflineBanner": "Hay trabajos en cola esperando a {printers}, pero ninguna estación de impresión está activa en este navegador. Abrí la estación arriba y elegí “Usar en este navegador”, o mantené abierta la pestaña del dispositivo que imprime."
-  }
+    "stalledQueued": "Sigue en espera. Revisá el dispositivo que imprime",
+    "stationOfflineBanner": "Hay tickets esperando a {printers}. Tocá \"Imprimir desde este dispositivo\" arriba, o abrí el panel en el dispositivo que imprime y dejá su pestaña a la vista."
+  },
+  "emptyBody": "Podés trabajar sin impresora. Los recibos se imprimen desde el navegador."
 }

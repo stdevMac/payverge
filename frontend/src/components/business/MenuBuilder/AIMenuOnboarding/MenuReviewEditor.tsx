@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
     Button,
@@ -9,27 +9,29 @@ import {
     Input,
     Textarea,
     Chip,
-    Accordion,
-    AccordionItem,
     Image,
     Tooltip,
     Modal,
     ModalContent,
     ModalHeader,
-    ModalBody,
     ModalFooter,
     useDisclosure,
 } from "@nextui-org/react";
-import { Trash2, Plus, X, Sparkles, ImageIcon, Save, AlertCircle } from "lucide-react";
+import { ChevronDown, Info, Trash2, Plus, X, Sparkles, ImageIcon, Save, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ExtractedMenu, MenuCategory, MenuItem, MenuSanitizeReport, importExtractedMenu, regenerateMenuItemImage } from "@/api/business";
 import { asDollars } from "@/types/money";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { useInstance } from "@/hooks/useInstance";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
+import { PriceSuggestion, isNameTaken } from "../../modals/moneyField";
 import { deriveCurrencyPrefix } from "../../delivery/currencyPrefix";
 import { mapExtractedMenu, unreadPriceTexts } from "./MenuReviewEditor.transform";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
-import { errMessage } from "@/utils/apiError";
+import { DIETARY_TAGS } from "@/constants/menu-tags";
+import { getApiErrorStatus, isApiNetworkError, isOfflineError } from "@/utils/apiError";
+import { surfaceBackendError } from "@/utils/localizedError";
 import { allergenDisplayName } from "@/utils/allergenLabel";
 import MenuSanitizationReview from "./MenuSanitizationReview";
 
@@ -39,7 +41,10 @@ interface MenuReviewEditorProps {
     /** Currency the venue charges in; prices are read and saved in it. */
     currency: string;
     onImport: () => void;
-    onCancel: () => void;
+    /** `edited` is true once the operator changed anything here. */
+    onCancel: (edited: boolean) => void;
+    /** Categories the menu has already; this import is added to them. */
+    currentCategories?: { name: string }[];
     /** L3-3: parent AI modal must not dismiss while this is true. */
     onSanitizationBlockingChange?: (blocking: boolean) => void;
 }
@@ -50,6 +55,7 @@ export default function MenuReviewEditor({
     currency,
     onImport,
     onCancel,
+    currentCategories = [],
     onSanitizationBlockingChange,
 }: MenuReviewEditorProps) {
     const { locale } = useSimpleLocale();
@@ -61,6 +67,15 @@ export default function MenuReviewEditor({
         const value = getTranslation(key, locale);
         return Array.isArray(value) ? value[0] ?? key : value;
     };
+    const dashboardT = (key: string, params?: Record<string, string | number>): string => {
+        const full = `businessDashboard.dashboard.menuBuilder.${key}`;
+        const value = getTranslation(full, locale, params);
+        return Array.isArray(value) ? value[0] ?? full : value;
+    };
+    const dietaryLabel = (tag: string): string =>
+        DIETARY_TAGS.some(({ id }) => id === tag)
+            ? dashboardT(`items.dietaryTagNames.${tag}`)
+            : tag;
     const fieldIdentity = (
         name: string,
         fallbackKey: "unnamedItem" | "unnamedCategory",
@@ -78,7 +93,43 @@ export default function MenuReviewEditor({
         return text !== undefined && readPrice(text) === null;
     };
 
-    const [_editingItem, _setEditingItem] = useState<{ catIndex: number; itemIndex: number } | null>(null);
+    const priceMissing = (item: MenuItem) => !priceUnread(item) && !(item.price > 0);
+    // An add-on may cost nothing, so only a price that cannot be read counts.
+    const addOnUnread = (id?: string) => {
+        const text = id ? priceTexts[id] : undefined;
+        return text !== undefined && readPrice(text) === null;
+    };
+    const needsAttention = (item: MenuItem) =>
+        priceMissing(item) ||
+        priceUnread(item) ||
+        Boolean(item.options?.some(({ id }) => addOnUnread(id)));
+
+    const aiOff = useInstance().isOff("ai");
+    const opened = useRef({ categories, priceTexts });
+    const isEdited =
+        opened.current.categories !== categories || opened.current.priceTexts !== priceTexts;
+
+    const [skipExisting, setSkipExisting] = useState(false);
+    const isOnMenu = (category: MenuCategory) => isNameTaken(category.name, currentCategories);
+    const repeated = categories.filter(isOnMenu);
+    const isSkipped = (category: MenuCategory) => skipExisting && isOnMenu(category);
+    const toImport = categories.filter((category) => !isSkipped(category));
+
+    // Everything starts open; a price that needs work opens its category again.
+    const [expanded, setExpanded] = useState(
+        () => new Set(categories.map((_, index) => String(index))),
+    );
+    const fieldId = (id?: string) => `menu-review-price-${id ?? ""}`;
+    const showField = (catIndex: number, id?: string) => {
+        setExpanded((keys) => new Set(keys).add(String(catIndex)));
+        // After the category has had time to open.
+        setTimeout(() => {
+            const field = document.getElementById(fieldId(id));
+            field?.scrollIntoView?.({ block: "center" });
+            field?.focus({ preventScroll: true });
+        }, 50);
+    };
+
     const [isImporting, setIsImporting] = useState(false);
     const [regeneratingImage, setRegeneratingImage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -97,6 +148,10 @@ export default function MenuReviewEditor({
         categories.reduce((sum, cat) => sum + cat.items.length, 0),
         [categories]
     );
+
+    const countOf = (count: number, key: "categoryCount" | "itemCount" | "missingPrices") =>
+        t(count === 1 ? `${key}One` : key, { count });
+    const missingCount = toImport.flatMap((cat) => cat.items).filter(needsAttention).length;
 
     const handleCategoryNameChange = (catIndex: number, name: string) => {
         setCategories((prev) => {
@@ -131,6 +186,12 @@ export default function MenuReviewEditor({
 
         if (deleteTarget.type === 'category') {
             setCategories((prev) => prev.filter((_, i) => i !== deleteTarget.catIndex));
+            // The rows after it move up by one.
+            setExpanded((keys) => new Set(
+                Array.from(keys, Number)
+                    .filter((key) => key !== deleteTarget.catIndex)
+                    .map((key) => String(key > deleteTarget.catIndex ? key - 1 : key)),
+            ));
         } else if (deleteTarget.itemIndex !== undefined) {
             setCategories((prev) => {
                 const updated = [...prev];
@@ -142,6 +203,25 @@ export default function MenuReviewEditor({
             });
         }
         onDeleteClose();
+    };
+
+    const handleOptionPrice = (
+        catIndex: number,
+        itemIndex: number,
+        optionId: string,
+        text: string,
+    ) => {
+        setPriceTexts((prev) => ({ ...prev, [optionId]: text }));
+        handleItemChange(
+            catIndex,
+            itemIndex,
+            "options",
+            categories[catIndex].items[itemIndex].options?.map((option) =>
+                option.id === optionId
+                    ? { ...option, price_change: asDollars(readPrice(text) ?? 0) }
+                    : option,
+            ),
+        );
     };
 
     const handleAddItem = (catIndex: number) => {
@@ -166,6 +246,7 @@ export default function MenuReviewEditor({
     };
 
     const handleAddCategory = () => {
+        setExpanded((keys) => new Set(keys).add(String(categories.length)));
         setCategories((prev) => [
             ...prev,
             { name: t("newCategory") as string, description: "", items: [] },
@@ -198,18 +279,30 @@ export default function MenuReviewEditor({
                 })),
             );
         } catch (err: unknown) {
-            setError(errMessage(err) || (t("errors.generateImage") as string));
+            setError(surfaceBackendError(err, locale, t("errors.generateImage")));
         } finally {
             setRegeneratingImage(null);
         }
     };
 
     const handleImport = async (confirmSanitization = false) => {
-        const unread = categories.flatMap((cat) => cat.items).find(priceUnread);
-        if (unread) {
-            setError(t("errors.invalidPrice", {
-                name: fieldIdentity(unread.name, "unnamedItem"),
-            }));
+        if (toImport.length === 0) {
+            setError(t("errors.nothingToImport"));
+            return;
+        }
+        const stopped = toImport.flatMap((cat) => cat.items).find(needsAttention);
+        if (stopped) {
+            const catIndex = categories.findIndex((cat) => cat.items.includes(stopped));
+            const addOn = stopped.options?.find(({ id }) => addOnUnread(id));
+            const isDishPrice = priceMissing(stopped) || priceUnread(stopped);
+            setError(
+                t(priceMissing(stopped) ? "errors.priceMissing" : "errors.invalidPrice", {
+                    name: isDishPrice
+                        ? fieldIdentity(stopped.name, "unnamedItem")
+                        : addOn?.name ?? "",
+                }),
+            );
+            showField(catIndex, isDishPrice ? stopped.id : addOn?.id);
             return;
         }
         setIsImporting(true);
@@ -218,7 +311,7 @@ export default function MenuReviewEditor({
         try {
             const response = await importExtractedMenu(
                 businessId,
-                categories,
+                toImport,
                 extractedMenu.currency,
                 confirmSanitization,
             );
@@ -229,7 +322,18 @@ export default function MenuReviewEditor({
             setSanitizationReview(null);
             onImport();
         } catch (err: unknown) {
-            setError(errMessage(err) || (t("errors.importMenu") as string));
+            // Importing twice adds every dish twice, so do not invite a retry
+            // when the server may have finished without an answer reaching us.
+            const mayHaveWorked =
+                !isOfflineError(err) &&
+                (isApiNetworkError(err) || [502, 504].includes(getApiErrorStatus(err) ?? 0));
+            setError(
+                mayHaveWorked
+                    ? t("errors.importUnknown")
+                    : (getApiErrorStatus(err) ?? 500) >= 500
+                      ? t("errors.importMenu")
+                      : surfaceBackendError(err, locale, t("errors.importMenu")),
+            );
         } finally {
             setIsImporting(false);
         }
@@ -248,13 +352,17 @@ export default function MenuReviewEditor({
                         {t("title")}
                     </h2>
                     <p className="text-sm font-medium text-ink-600">
-                        {extractedMenu.restaurant_name} • {categories.length} {t("categories")} • {totalItems} {t("items")}
+                        {[
+                            extractedMenu.restaurant_name,
+                            countOf(categories.length, "categoryCount"),
+                            countOf(totalItems, "itemCount"),
+                        ].filter(Boolean).join(" • ")}
                     </p>
                 </div>
                 <div className="flex gap-3 w-full sm:w-auto">
                     <Button
                         variant="flat"
-                        onPress={onCancel}
+                        onPress={() => onCancel(isEdited)}
                         className="flex-1 sm:flex-none h-11 rounded-xl"
                     >
                         {t("cancel")}
@@ -272,6 +380,39 @@ export default function MenuReviewEditor({
                 </div>
             </motion.div>
 
+            {currentCategories.length > 0 && (
+                <div className="flex gap-3 rounded-2xl border border-brand/15 bg-brand/5 p-4 text-sm text-ink-700">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
+                    <div>
+                        <p>{t("addsToMenu")}</p>
+                        {repeated.length > 0 && (
+                            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+                                <input
+                                    type="checkbox"
+                                    checked={skipExisting}
+                                    onChange={(e) => setSkipExisting(e.target.checked)}
+                                    className="h-5 w-5 shrink-0 accent-brand"
+                                />
+                                {t("skipExisting", {
+                                    names: repeated.map(({ name }) => name).join(", "),
+                                })}
+                            </label>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            <p
+                role="status"
+                className={
+                    missingCount > 0
+                        ? "rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+                        : "sr-only"
+                }
+            >
+                {missingCount > 0 ? countOf(missingCount, "missingPrices") : ""}
+            </p>
+
             {/* Error */}
             <AnimatePresence>
                 {error && (
@@ -279,6 +420,7 @@ export default function MenuReviewEditor({
                         initial={{ opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
+                        role="alert"
                     >
                         <Card className="border-rose-200 bg-rose-50 shadow-sm">
                             <CardBody className="p-4 flex flex-row items-center gap-3">
@@ -321,57 +463,71 @@ export default function MenuReviewEditor({
                 )}
 
             {/* Categories */}
-            <Accordion
-                selectionMode="multiple"
-                defaultExpandedKeys={categories.map((_, i) => i.toString())}
-                variant="splitted"
-                className="px-0"
-                itemClasses={{
-                    base: "mb-4 border border-warm-200/90 bg-white shadow-sm shadow-warm-900/5 backdrop-blur-xl",
-                    title: "font-bold text-lg text-ink-950",
-                    trigger: "py-4",
-                    content: "pb-6 px-4"
-                }}
-            >
-                {categories.map((category, catIndex) => (
-                    <AccordionItem
+            <div className="space-y-4">
+                {categories.map((category, catIndex) => {
+                    const isExpanded = expanded.has(String(catIndex));
+                    const categoryName = fieldIdentity(category.name, "unnamedCategory");
+                    return (
+                    <section
                         key={catIndex}
                         aria-label={category.name}
-                        title={
-                            <div className="flex items-center justify-between w-full pr-4 gap-4">
-                                <div className="flex items-center gap-4 flex-1">
-                                    <Input
-                                        value={category.name}
-                                        size="sm"
-                                        variant="underlined"
-                                        className="max-w-[250px] font-bold text-lg"
-                                        aria-label={t("categoryNameAria", {
-                                            name: fieldIdentity(category.name, "unnamedCategory"),
-                                        })}
-                                        onPointerDown={(e) => e.stopPropagation()}
-                                        onChange={(e) => handleCategoryNameChange(catIndex, e.target.value)}
-                                        classNames={{
-                                            input: "font-bold"
-                                        }}
-                                    />
-                                    <Chip size="sm" variant="flat" className="bg-brand/10 font-bold text-brand">
-                                        {category.items.length} {t("items")}
-                                    </Chip>
-                                </div>
-                                <Button
-                                    isIconOnly
-                                    size="sm"
-                                    variant="light"
-                                    color="danger"
-                                    aria-label={t("deleteCategory")}
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onPress={() => handleDeleteCategory(catIndex)}
-                                >
-                                    <Trash2 className="w-4 h-4" />
-                                </Button>
-                            </div>
-                        }
+                        className={`rounded-2xl border border-warm-200/90 bg-white shadow-sm shadow-warm-900/5 ${
+                            isSkipped(category) ? "opacity-60" : ""
+                        }`}
                     >
+                        <div className="flex items-center gap-2 px-4 py-3">
+                            <Input
+                                value={category.name}
+                                size="sm"
+                                variant="underlined"
+                                className="min-w-0 flex-1 sm:max-w-[250px]"
+                                aria-label={t("categoryNameAria", { name: categoryName })}
+                                onChange={(e) => handleCategoryNameChange(catIndex, e.target.value)}
+                                classNames={{ input: "text-lg font-bold" }}
+                            />
+                            <Chip size="sm" variant="flat" className="mr-auto shrink-0 bg-brand/10 font-bold text-brand-dark">
+                                {isSkipped(category)
+                                    ? t("skipped")
+                                    : countOf(category.items.length, "itemCount")}
+                            </Chip>
+                            <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                color="danger"
+                                className={touchIconBtn}
+                                aria-label={t("deleteCategory")}
+                                onPress={() => handleDeleteCategory(catIndex)}
+                            >
+                                <Trash2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                className={touchIconBtn}
+                                aria-expanded={isExpanded}
+                                aria-label={`${dashboardT(
+                                    isExpanded ? "categories.collapse" : "categories.expand",
+                                )}: ${categoryName}`}
+                                onPress={() =>
+                                    setExpanded((keys) => {
+                                        const next = new Set(keys);
+                                        if (!next.delete(String(catIndex))) next.add(String(catIndex));
+                                        return next;
+                                    })
+                                }
+                            >
+                                <ChevronDown
+                                    className={`h-4 w-4 transition-transform motion-reduce:transition-none ${
+                                        isExpanded ? "rotate-180" : ""
+                                    }`}
+                                    aria-hidden
+                                />
+                            </Button>
+                        </div>
+                        {isExpanded ? (
+                        <div className="px-4 pb-5">
                         <div className="space-y-4">
                             <AnimatePresence mode="popLayout">
                                 {category.items.map((item, itemIndex) => (
@@ -382,11 +538,16 @@ export default function MenuReviewEditor({
                                         exit={{ opacity: 0, scale: 0.95 }}
                                         transition={{ duration: 0.2, delay: itemIndex * 0.05 }}
                                     >
-                                        <Card className="border border-warm-200/90 bg-white/75 shadow-none transition-colors duration-300 hover:border-brand/30 hover:bg-brand/5">
+                                        <Card className={`border bg-white/75 shadow-none ${
+                                            needsAttention(item) && !isSkipped(category)
+                                                ? "border-amber-400"
+                                                : "border-warm-200/90"
+                                        }`}>
                                             <CardBody className="p-4 sm:p-5">
                                                 <div className="flex flex-col sm:flex-row gap-6">
-                                                    {/* Image Section */}
-                                                    <div className="relative w-full sm:w-28 sm:h-28 aspect-square flex-shrink-0 group">
+                                                    {/* Without AI there is no photo to show or make here. */}
+                                                    {item.image || !aiOff ? (
+                                                    <div className="relative h-20 w-20 sm:h-28 sm:w-28 flex-shrink-0 group">
                                                         {item.image ? (
                                                             <div className="relative overflow-hidden rounded-2xl w-full h-full shadow-md">
                                                                 <Image
@@ -402,6 +563,7 @@ export default function MenuReviewEditor({
                                                             </div>
                                                         )}
 
+                                                        {aiOff ? null : (
                                                         <Tooltip content={t("generateAiImageFor", { name: fieldIdentity(item.name, "unnamedItem") })}>
                                                             <Button
                                                                 isIconOnly
@@ -418,7 +580,9 @@ export default function MenuReviewEditor({
                                                                 <Sparkles className="w-4 h-4" />
                                                             </Button>
                                                         </Tooltip>
+                                                        )}
                                                     </div>
+                                                    ) : null}
 
                                                     {/* Details Section */}
                                                     <div className="flex-1 space-y-4">
@@ -435,11 +599,14 @@ export default function MenuReviewEditor({
                                                                     input: "font-bold text-lg"
                                                                 }}
                                                             />
+                                                            <div className="flex flex-col items-start gap-1">
                                                             <DecimalInput
-                                                                value={priceTexts[item.id ?? ""] ?? String(item.price ?? "")}
+                                                                id={fieldId(item.id)}
+                                                                value={priceTexts[item.id ?? ""] ?? (item.price > 0 ? String(item.price) : "")}
                                                                 min={0}
                                                                 currency={currency}
-                                                                isInvalid={priceUnread(item)}
+                                                                isInvalid={priceUnread(item) || priceMissing(item)}
+                                                                errorMessage={priceMissing(item) ? t("needsPrice") : undefined}
                                                                 aria-label={t("itemPriceAria", {
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
@@ -462,6 +629,16 @@ export default function MenuReviewEditor({
                                                                     );
                                                                 }}
                                                             />
+                                                            <PriceSuggestion
+                                                                value={priceTexts[item.id ?? ""] ?? ""}
+                                                                currency={currency}
+                                                                tString={dashboardT}
+                                                                onAccept={(text) => {
+                                                                    setPriceTexts((prev) => ({ ...prev, [item.id ?? ""]: text }));
+                                                                    handleItemChange(catIndex, itemIndex, "price", asDollars(readPrice(text) ?? 0));
+                                                                }}
+                                                            />
+                                                            </div>
                                                         </div>
 
                                                         <div className="relative">
@@ -508,7 +685,54 @@ export default function MenuReviewEditor({
                                                                     </motion.div>
                                                                 ))}
                                                             </AnimatePresence>
+                                                            {item.dietary_tags?.map((tag) => (
+                                                                <Chip
+                                                                    key={tag}
+                                                                    size="sm"
+                                                                    variant="flat"
+                                                                    onClose={() =>
+                                                                        handleItemChange(
+                                                                            catIndex,
+                                                                            itemIndex,
+                                                                            "dietary_tags",
+                                                                            item.dietary_tags?.filter((other) => other !== tag),
+                                                                        )
+                                                                    }
+                                                                    className="bg-emerald-50 font-medium text-emerald-800"
+                                                                >
+                                                                    {dietaryLabel(tag)}
+                                                                </Chip>
+                                                            ))}
                                                         </div>
+
+                                                        {item.options?.length ? (
+                                                            <ul aria-label={t("addOns")} className="space-y-2">
+                                                                {item.options.map((option) => (
+                                                                    <li key={option.id ?? option.name} className="flex items-center gap-3">
+                                                                        <span className="min-w-0 flex-1 text-sm text-ink-700">{option.name}</span>
+                                                                        <DecimalInput
+                                                                            id={fieldId(option.id)}
+                                                                            aria-label={t("itemPriceAria", { name: option.name })}
+                                                                            value={priceTexts[option.id ?? ""] ?? String(option.price_change ?? 0)}
+                                                                            currency={currency}
+                                                                            isInvalid={addOnUnread(option.id)}
+                                                                            errorMessage={addOnUnread(option.id) ? t("needsPrice") : undefined}
+                                                                            variant="bordered"
+                                                                            size="sm"
+                                                                            className="w-32"
+                                                                            startContent={
+                                                                                <span className="text-sm text-ink-500">
+                                                                                    {deriveCurrencyPrefix(currency, "symbol")}
+                                                                                </span>
+                                                                            }
+                                                                            onValueChange={(text) =>
+                                                                                option.id && handleOptionPrice(catIndex, itemIndex, option.id, text)
+                                                                            }
+                                                                        />
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        ) : null}
                                                     </div>
 
                                                     {/* Row Actions */}
@@ -520,7 +744,7 @@ export default function MenuReviewEditor({
                                                             color="danger"
                                                             aria-label={t("deleteItem")}
                                                             onPress={() => handleDeleteItem(catIndex, itemIndex)}
-                                                            className="rounded-xl hover:bg-rose-50"
+                                                            className={`${touchIconBtn} rounded-xl hover:bg-rose-50`}
                                                         >
                                                             <Trash2 className="w-5 h-5" />
                                                         </Button>
@@ -544,9 +768,12 @@ export default function MenuReviewEditor({
                                 </Button>
                             </motion.div>
                         </div>
-                    </AccordionItem>
-                ))}
-            </Accordion>
+                        </div>
+                        ) : null}
+                    </section>
+                    );
+                })}
+            </div>
 
             {/* Add Category */}
             <motion.div
@@ -575,17 +802,16 @@ export default function MenuReviewEditor({
                 }}
             >
                 <ModalContent>
-                    <ModalHeader className="text-2xl font-bold">{t("confirmDelete")}</ModalHeader>
-                    <ModalBody className="text-lg text-ink-600">
-                        {t("confirmDeleteMessage", {
-                            type: deleteTarget?.type
-                                ? t(`deleteTypes.${deleteTarget.type}`)
-                                : "",
-                        })}
-                    </ModalBody>
+                    <ModalHeader className="text-lg font-semibold">
+                        {t(
+                            deleteTarget?.type === "category"
+                                ? "confirmDeleteCategory"
+                                : "confirmDeleteItem",
+                        )}
+                    </ModalHeader>
                     <ModalFooter className="gap-3">
                         <Button variant="flat" onPress={onDeleteClose} className="h-12 rounded-xl px-6 font-bold">
-                            {t("cancel")}
+                            {t("keep")}
                         </Button>
                         <Button color="danger" onPress={confirmDelete} className="h-12 rounded-xl px-6 font-bold shadow-lg shadow-rose-500/20">
                             {t("deleteButton")}

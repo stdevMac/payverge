@@ -62,6 +62,7 @@
     "resetChat": "Сбросить чат",
     "retrySend": "Повторить",
     "sendMessage": "Отправить сообщение",
+    "vegetarianList": "Эти блюда отмечены как вегетарианские: {dishes}.",
     "starterQuestions": [
       "Что сегодня хорошее?",
       "Вегетарианские варианты?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {блюдо} few {блюда} other {блюд}}} в корзине",
     "loadingMenuAria": "Загрузка меню",
     "menuComingSoon": "Меню скоро появится",
-    "menuComingSoonDescription": "Меню этого ресторана находится в разработке.",
+    "menuComingSoonDescription": "Меню готовится. Пожалуйста, обратитесь к нашим сотрудникам.",
     "minimumOrder": "Минимальный заказ: {amount}",
     "moreItems": "+{count} ещё",
     "noImage": "Нет изображения",
@@ -1430,7 +1431,7 @@
     "recommended": "Рекомендуется",
     "stripeDescription": "Оплата кредитными/дебетовыми картами",
     "methodsLoadError": "Не удалось загрузить способы оплаты. Попробуйте ещё раз.",
-    "noTenderAvailable": "Заведение сейчас не может принять оплату. Попросите персонал открыть кассу или включить приём карт.",
+    "noTenderAvailable": "Готовы оплатить? Оплатите официанту или на стойке.",
     "sublabel": {
       "cryptoWallet": "Крипто-кошелёк",
       "noAccount": "Без учётной записи",

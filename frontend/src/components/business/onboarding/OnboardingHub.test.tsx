@@ -1,10 +1,12 @@
 /** @jest-environment jsdom */
+import React from "react";
 import {
   act,
   render,
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 import { getSetupStatus, completeOnboarding } from "@/api/onboarding";
@@ -105,7 +107,7 @@ it("restores the checklist when an initial status retry succeeds", async () => {
   );
 
   expect(
-    await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/),
+    await screen.findByText(/setupProgress\.incomplete\.stepsLeft/),
   ).toBeInTheDocument();
   expect(getSetupStatus).toHaveBeenCalledTimes(2);
 });
@@ -115,7 +117,7 @@ it("keeps last-known progress visible when a refresh fails", async () => {
     .mockResolvedValueOnce(incompleteStatus)
     .mockRejectedValueOnce(new Error("offline"));
   const { rerender } = render(<OnboardingHub {...baseProps} refreshKey={0} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
 
   rerender(<OnboardingHub {...baseProps} refreshKey={1} />);
 
@@ -123,7 +125,7 @@ it("keeps last-known progress visible when a refresh fails", async () => {
     await screen.findByText(/setupProgress\.recovery\.refreshError/),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/setupProgress\.incomplete\.welcomeSubtitle/),
+    screen.getByText(/setupProgress\.incomplete\.stepsLeft/),
   ).toBeInTheDocument();
 });
 
@@ -168,7 +170,7 @@ it("retries with bounded backoff and offers support after repeated failure", asy
 it("hydrates the last-known-good checklist while a new request is pending", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   const first = render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
   first.unmount();
 
   (getSetupStatus as jest.Mock).mockReset();
@@ -176,7 +178,7 @@ it("hydrates the last-known-good checklist while a new request is pending", asyn
   render(<OnboardingHub {...baseProps} />);
 
   expect(
-    screen.getByText(/setupProgress\.incomplete\.welcomeSubtitle/),
+    screen.getByText(/setupProgress\.incomplete\.stepsLeft/),
   ).toBeInTheDocument();
 });
 
@@ -199,33 +201,36 @@ it("keeps a hide preference after an error and successful recovery", async () =>
   await waitFor(() => expect(container.firstChild).toBeNull());
 });
 
-it("renders State A welcome hero + chips when setup is incomplete", async () => {
+it("lists only the required steps, with a spoken state, next step first", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   render(<OnboardingHub {...baseProps} />);
-  await waitFor(() =>
-    screen.getByText(/setupProgress\.incomplete\.welcomeSubtitle/),
+  const heading = await screen.findByText(
+    /setupProgress\.incomplete\.stepsLeft_other/,
   );
+  const guide = heading.closest("section")!;
+  const [required, optional] = within(guide).getAllByRole("list");
   expect(
-    screen.getByText(/setupProgress\.incomplete\.welcomeSubtitle/),
-  ).toBeInTheDocument();
+    within(required)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual([
+    "businessDashboard.setupProgress.steps.menubusinessDashboard.setupProgress.states.todo",
+    "businessDashboard.setupProgress.steps.tablesbusinessDashboard.setupProgress.states.todo",
+    "businessDashboard.setupProgress.steps.business_profilebusinessDashboard.setupProgress.states.done",
+  ]);
   expect(
-    screen.getByText(/setupProgress\.incomplete\.progress/),
+    within(optional).getByText(/setupProgress\.steps\.payment/),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", {
-      name: /setupProgress\.incomplete\.continueSetup/,
-    }),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/setupProgress\.optional\.title/)).toBeVisible();
 });
 
-it("navigates to first incomplete tab when Continue setup is clicked", async () => {
+it("the main button names the next step and opens it", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   render(<OnboardingHub {...baseProps} />);
-  const cta = await screen.findByRole("button", {
-    name: /setupProgress\.incomplete\.continueSetup/,
-  });
-  fireEvent.click(cta);
-  // Continue-setup follows backend FirstMissingRequiredStep ranking (menu first).
+  const main = await screen.findByTestId("setup-guide-next");
+  expect(main).toHaveTextContent(/setupProgress\.steps\.menu/);
+  fireEvent.click(main);
+  // Same order as the backend's MissingRequiredSteps (menu first).
   expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("menu");
 });
 
@@ -243,11 +248,7 @@ it("tracks the visible next step and its click without using operator data", asy
     ),
   );
 
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: /setupProgress\.incomplete\.continueSetup/,
-    }),
-  );
+  fireEvent.click(screen.getByTestId("setup-guide-next"));
   expect(mockTrackOptionalActivationEvent).toHaveBeenCalledWith(
     "onboarding_step_clicked",
     expect.objectContaining({
@@ -261,14 +262,13 @@ it("tracks the visible next step and its click without using operator data", asy
   );
 });
 
-it("navigates to a step's tab when an incomplete chip is clicked", async () => {
+it("navigates to a step's tab when its row is clicked", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   render(<OnboardingHub {...baseProps} />);
-  const chip = await screen.findByRole("button", {
-    name: /setupProgress\.steps\.menu/,
-  });
-  fireEvent.click(chip);
-  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("menu");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /setupProgress\.steps\.tables/ }),
+  );
+  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("tables");
 });
 
 it("shows optional layout step only after tables exist and deep-links to Spaces", async () => {
@@ -294,79 +294,126 @@ it("shows optional layout step only after tables exist and deep-links to Spaces"
 it("hides layout step when tables are not done yet", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   render(<OnboardingHub {...baseProps} />);
-  await waitFor(() =>
-    screen.getByText(/setupProgress\.incomplete\.welcomeSubtitle/),
-  );
+  await waitFor(() => screen.getByText(/setupProgress\.incomplete\.stepsLeft/));
   expect(screen.queryByTestId("onboarding-layout-step")).toBeNull();
 });
 
-it("payment chip opens the payment chooser instead of navigating away", async () => {
-  (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
-  render(<OnboardingHub {...baseProps} />);
-  const chip = await screen.findByRole("button", {
-    name: /setupProgress\.steps\.payment/,
-  });
-  fireEvent.click(chip);
-  // No direct navigation — the chooser renders inline.
-  expect(baseProps.onNavigateToTab).not.toHaveBeenCalledWith("plugins");
-  expect(
-    screen.getByText(/setupProgress\.paymentChooser\.cashTitle/),
-  ).toBeInTheDocument();
-
-  // (a) cash today → Bills
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: /setupProgress\.paymentChooser\.cashCta/,
-    }),
-  );
-  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("bills");
-
-  // (b) Stripe keys → Plugins
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: /setupProgress\.paymentChooser\.stripeCta/,
-    }),
-  );
-  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("plugins");
-
-  // (c) payout wallet → Settings
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: /setupProgress\.paymentChooser\.walletCta/,
-    }),
-  );
-  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("settings");
-});
-
-it("payment chooser shows the payout wallet as already added when the API says so", async () => {
+async function openPaymentChooser(
+  props: Partial<React.ComponentProps<typeof OnboardingHub>> = {},
+  payment: Record<string, unknown> = {},
+) {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce({
     ...incompleteStatus,
     steps: {
       ...incompleteStatus.steps,
-      payment: { done: false, count: 0, has_settlement_address: true },
+      payment: { done: false, count: 0, ...payment },
     },
   });
-  render(<OnboardingHub {...baseProps} />);
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: /setupProgress\.steps\.payment/,
-    }),
-  );
+  render(<OnboardingHub {...baseProps} {...props} />);
+  const row = await screen.findByRole("button", {
+    name: /setupProgress\.steps\.payment/,
+  });
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(row);
+  expect(row).toHaveAttribute("aria-expanded", "true");
+}
+const chooser = (key: string) =>
+  new RegExp(`setupProgress\\.paymentChooser\\.${key}$`);
+
+it("the payment row opens the chooser in place, cash first", async () => {
+  await openPaymentChooser({
+    cardProviders: [
+      { name: "paypal", label: "PayPal" },
+      { name: "stripe", label: "Stripe" },
+    ],
+    country: "US",
+  });
+  expect(baseProps.onNavigateToTab).not.toHaveBeenCalled();
+  const cash = screen.getByText(chooser("cashTitle"));
+  const cards = screen.getByText(chooser("providerTitle"));
   expect(
-    screen.getByText(/setupProgress\.paymentChooser\.walletDone/),
+    cash.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: chooser("cashCta") }));
+  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("bills");
+  fireEvent.click(screen.getByRole("button", { name: chooser("providerCta") }));
+  expect(baseProps.onNavigateToTab).toHaveBeenLastCalledWith(
+    "plugins?plugin=stripe",
+  );
+  expect(screen.queryByText(chooser("moreOptions"))).toBeNull();
+});
+
+it("says so when the server offers no card provider", async () => {
+  await openPaymentChooser({ cardProviders: [] });
+  expect(screen.getByText(chooser("cardsOff"))).toBeInTheDocument();
+  expect(
+    screen.getByText(/setupProgress\.optional\.paymentHintCashOnly$/),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", {
-      name: /setupProgress\.paymentChooser\.walletCta/,
-    }),
-  ).not.toBeInTheDocument();
-  // USDC also needs its plugin enabled, so the card names the next step.
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: /setupProgress\.paymentChooser\.walletEnableCta/,
-    }),
+    screen.queryByRole("button", { name: chooser("cardsCta") }),
+  ).toBeNull();
+});
+
+it("does not claim cards are off while the catalog is unknown", async () => {
+  await openPaymentChooser({ cardProviders: null });
+  expect(screen.queryByText(chooser("cardsOff"))).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: chooser("cardsCta") }));
+  expect(baseProps.onNavigateToTab).toHaveBeenLastCalledWith("plugins");
+});
+
+it.each([
+  [false, "walletCta", "settings?section=payments"],
+  [true, "walletEnableCta", "plugins?plugin=usdc_payment"],
+])(
+  "keeps USDC behind More options (wallet added: %s)",
+  async (has_settlement_address, cta, target) => {
+    await openPaymentChooser(
+      { cardProviders: [], cryptoAvailable: true },
+      { has_settlement_address },
+    );
+    expect(screen.queryByText(chooser("walletTitle"))).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: chooser("moreOptions") }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: chooser(cta) }));
+    expect(baseProps.onNavigateToTab).toHaveBeenLastCalledWith(target);
+  },
+);
+
+it("shows a pending staff invitation as sent", async () => {
+  (getSetupStatus as jest.Mock).mockResolvedValueOnce({
+    ...incompleteStatus,
+    pending_invites: 1,
+    steps: { ...incompleteStatus.steps, staff: { done: true, count: 0 } },
+  });
+  render(<OnboardingHub {...baseProps} />);
+  expect(
+    await screen.findByText(/setupProgress\.optional\.inviteSent/),
+  ).toBeInTheDocument();
+});
+
+it("a manager sees only the steps they may do and never completes setup", async () => {
+  (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
+  const { unmount } = render(
+    <OnboardingHub {...baseProps} managerTabs={["overview", "tables"]} />,
   );
-  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("plugins");
+  expect(await screen.findByTestId("setup-guide-next")).toHaveTextContent(
+    /steps\.tables/,
+  );
+  expect(screen.queryByText(/steps\.menu/)).toBeNull();
+  expect(screen.queryByText(/steps\.payment/)).toBeNull();
+  unmount();
+
+  sessionStorage.clear();
+  (getSetupStatus as jest.Mock).mockResolvedValueOnce(doneStatus);
+  const { container } = render(
+    <OnboardingHub {...baseProps} managerTabs={["overview", "tables"]} />,
+  );
+  await waitFor(() => expect(getSetupStatus).toHaveBeenCalledTimes(2));
+  await act(async () => {});
+  expect(container.firstChild).toBeNull();
+  expect(completeOnboarding).not.toHaveBeenCalled();
 });
 
 it("renders done chips as static (not buttons)", async () => {
@@ -402,7 +449,7 @@ it("renders State A when hidden_until has expired", async () => {
     String(Date.now() - 60 * 60 * 1000),
   );
   render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
 });
 
 it("writes hidden_until ≈ now+24h when Hide for today is clicked", async () => {
@@ -427,14 +474,14 @@ it("renders State A even when hidden if force_show flag is set", async () => {
   );
   sessionStorage.setItem("payverge_hub_force_show_42", "1");
   render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
 });
 
 it("consumes the force_show flag on mount so it is a one-shot override", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   sessionStorage.setItem("payverge_hub_force_show_42", "1");
   render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
   expect(sessionStorage.getItem("payverge_hub_force_show_42")).toBeNull();
 });
 
@@ -453,7 +500,7 @@ it("ignores a corrupt (non-numeric) hidden_until and renders State A", async () 
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   localStorage.setItem("payverge_hub_hidden_until_42", "not-a-number");
   render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
 });
 
 const doneStatus = {
@@ -483,9 +530,9 @@ it("renders State B celebration when all_done and completed_at is set within 24h
   expect(
     screen.getByText(/setupProgress\.celebration\.subtitle/),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: /setupProgress\.celebration\.cta/ }),
-  ).toBeInTheDocument();
+  expect(screen.getByTestId("setup-guide-next")).toHaveTextContent(
+    /setupProgress\.celebration\.printCta/,
+  );
   expect(completeOnboarding).not.toHaveBeenCalled();
 });
 
@@ -531,14 +578,11 @@ it("retries a failed completion without issuing duplicate in-flight requests", a
   errSpy.mockRestore();
 });
 
-it("navigates to tables tab when celebration CTA is clicked", async () => {
+it("the first service starts with the QR sheet", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(doneStatus);
   const fiveHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
   render(<OnboardingHub {...baseProps} onboardingCompletedAt={fiveHoursAgo} />);
-  const cta = await screen.findByRole("button", {
-    name: /setupProgress\.celebration\.cta/,
-  });
-  fireEvent.click(cta);
+  fireEvent.click(await screen.findByTestId("setup-guide-next"));
   expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("tables");
 });
 
@@ -627,47 +671,43 @@ it("fires completeOnboarding when required_done flips true with null completed_a
   await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
 });
 
-it("calls onVisibilityChange(true) when rendering State A", async () => {
+it("calls onViewChange with setup when rendering State A", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
-  const onVisibilityChange = jest.fn();
-  render(
-    <OnboardingHub {...baseProps} onVisibilityChange={onVisibilityChange} />,
-  );
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
-  expect(onVisibilityChange).toHaveBeenLastCalledWith(true);
+  const onViewChange = jest.fn();
+  render(<OnboardingHub {...baseProps} onViewChange={onViewChange} />);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
+  expect(onViewChange).toHaveBeenLastCalledWith("setup");
 });
 
-it("calls onVisibilityChange(false) when rendering null (dormant)", async () => {
+it("calls onViewChange with hidden when rendering null (dormant)", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(doneStatus);
   const thirtyHoursAgo = new Date(
     Date.now() - 30 * 60 * 60 * 1000,
   ).toISOString();
-  const onVisibilityChange = jest.fn();
+  const onViewChange = jest.fn();
   render(
     <OnboardingHub
       {...baseProps}
       onboardingCompletedAt={thirtyHoursAgo}
-      onVisibilityChange={onVisibilityChange}
+      onViewChange={onViewChange}
     />,
   );
-  await waitFor(() =>
-    expect(onVisibilityChange).toHaveBeenLastCalledWith(false),
-  );
+  await waitFor(() => expect(onViewChange).toHaveBeenLastCalledWith("hidden"));
 });
 
-it("calls onVisibilityChange(true) when rendering celebration", async () => {
+it("calls onViewChange with service when rendering celebration", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(doneStatus);
   const fiveHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
-  const onVisibilityChange = jest.fn();
+  const onViewChange = jest.fn();
   render(
     <OnboardingHub
       {...baseProps}
       onboardingCompletedAt={fiveHoursAgo}
-      onVisibilityChange={onVisibilityChange}
+      onViewChange={onViewChange}
     />,
   );
   await screen.findByText(/setupProgress\.celebration\.title/);
-  expect(onVisibilityChange).toHaveBeenLastCalledWith(true);
+  expect(onViewChange).toHaveBeenLastCalledWith("service");
 });
 
 it("re-fetches setup status when refreshKey changes", async () => {
@@ -703,14 +743,6 @@ const completeStatus = {
   all_done: false,
 };
 
-it("chip display order is unchanged (profile chip still renders first)", async () => {
-  (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
-  render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
-  const chips = screen.getAllByText(/setupProgress\.steps\./);
-  expect(chips[0]).toHaveTextContent("setupProgress.steps.business_profile");
-});
-
 it("celebration: print CTA sets the one-shot flag and navigates to Tables", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(completeStatus);
   render(
@@ -729,7 +761,63 @@ it("celebration: print CTA sets the one-shot flag and navigates to Tables", asyn
   expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("tables");
 });
 
-it("celebration renders the test-order guidance line", async () => {
+it("walks through the first service: order, approve, take the payment", async () => {
+  const step = async (
+    flags: Record<string, unknown>,
+    waiting: number | null = 0,
+  ) => {
+    sessionStorage.clear();
+    (getSetupStatus as jest.Mock).mockResolvedValueOnce({
+      ...completeStatus,
+      qr_previewed: true,
+      has_first_order: false,
+      has_first_paid_bill: false,
+      ...flags,
+    });
+    const view = render(
+      <OnboardingHub
+        {...baseProps}
+        onboardingCompletedAt="2020-01-01T00:00:00Z"
+        firstTableCode="T 1"
+        ordersAwaitingApproval={waiting}
+        firstPaymentAmount="$12.00"
+      />,
+    );
+    await act(async () => {});
+    return view;
+  };
+
+  // Not cut off after a day, and the QR codes were already seen.
+  let view = await step({});
+  expect(screen.getByTestId("setup-guide-next")).toHaveAttribute(
+    "href",
+    "/t/T%201",
+  );
+  view.unmount();
+
+  view = await step({ has_first_order: true }, 1);
+  fireEvent.click(screen.getByTestId("setup-guide-next"));
+  expect(baseProps.onNavigateToTab).toHaveBeenLastCalledWith("kitchen");
+  view.unmount();
+
+  view = await step({ has_first_order: true }, 0);
+  fireEvent.click(screen.getByTestId("setup-guide-next"));
+  expect(baseProps.onNavigateToTab).toHaveBeenLastCalledWith("bills");
+  view.unmount();
+
+  view = await step({ has_first_order: true, has_first_paid_bill: true });
+  expect(
+    screen.getByText(/setupProgress\.paid\.titleAmount/),
+  ).toBeInTheDocument();
+  view.unmount();
+
+  // Opened again days later, today's only bill is not the first payment.
+  localStorage.setItem("payverge_hub_unpaid_day_42", "Mon Jan 06 2020");
+  await step({ has_first_order: true, has_first_paid_bill: true });
+  expect(screen.getByText(/setupProgress\.paid\.title$/)).toBeInTheDocument();
+});
+
+it("gives an unknown service step no Done or To do", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(completeStatus);
   render(
     <OnboardingHub
@@ -737,9 +825,61 @@ it("celebration renders the test-order guidance line", async () => {
       onboardingCompletedAt={new Date().toISOString()}
     />,
   );
-  expect(
-    await screen.findByText(/setupProgress\.celebration\.testOrderHint/),
-  ).toBeInTheDocument();
+  await screen.findByText(/setupProgress\.service\.title/);
+  expect(screen.queryByText(/setupProgress\.states\./)).toBeNull();
+});
+
+it("shows the dashboard address with a copy button", async () => {
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  (getSetupStatus as jest.Mock).mockResolvedValueOnce(completeStatus);
+  render(
+    <OnboardingHub
+      {...baseProps}
+      onboardingCompletedAt={new Date().toISOString()}
+      dashboardUrl="https://cafe.test/business/42/dashboard"
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /setupProgress\.service\.copyAddress/,
+    }),
+  );
+  expect(writeText).toHaveBeenCalledWith(
+    "https://cafe.test/business/42/dashboard",
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(/service\.copied/),
+  );
+});
+
+it("reports an unavailable status, and stays silent for a finished venue", async () => {
+  jest.useFakeTimers();
+  (getSetupStatus as jest.Mock).mockRejectedValue(new Error("offline"));
+  const onViewChange = jest.fn();
+  try {
+    const { container } = render(
+      <OnboardingHub
+        {...baseProps}
+        onboardingCompletedAt="2020-01-01T00:00:00Z"
+        onViewChange={onViewChange}
+      />,
+    );
+    expect(onViewChange).toHaveBeenLastCalledWith("loading");
+    for (const ms of [0, 500, 1_000]) {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+        await Promise.resolve();
+      });
+    }
+    expect(onViewChange).toHaveBeenLastCalledWith("unavailable");
+    expect(container.firstChild).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("celebration renders a dismiss (X) button", async () => {
@@ -790,30 +930,28 @@ it("does not show the celebration when the dismissed flag is already set", async
   expect(screen.queryByText(/setupProgress\.celebration\.title/)).toBeNull();
 });
 
-it("reports onVisibilityChange(false) after the celebration is dismissed", async () => {
+it("reports onViewChange with hidden after the celebration is dismissed", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(completeStatus);
-  const onVisibilityChange = jest.fn();
+  const onViewChange = jest.fn();
   render(
     <OnboardingHub
       {...baseProps}
       onboardingCompletedAt={new Date().toISOString()}
-      onVisibilityChange={onVisibilityChange}
+      onViewChange={onViewChange}
     />,
   );
   const dismiss = await screen.findByRole("button", {
     name: /setupProgress\.celebration\.dismiss/,
   });
   fireEvent.click(dismiss);
-  await waitFor(() =>
-    expect(onVisibilityChange).toHaveBeenLastCalledWith(false),
-  );
+  await waitFor(() => expect(onViewChange).toHaveBeenLastCalledWith("hidden"));
 });
 
 it("celebration dismissal does not affect the incomplete-checklist mode", async () => {
   (getSetupStatus as jest.Mock).mockResolvedValueOnce(incompleteStatus);
   localStorage.setItem("payverge_hub_celebration_dismissed_42", "1");
   render(<OnboardingHub {...baseProps} />);
-  await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
+  await screen.findByText(/setupProgress\.incomplete\.stepsLeft/);
 });
 
 it.each([null, new Date().toISOString(), "2020-01-01T00:00:00Z"])(
@@ -826,12 +964,10 @@ it.each([null, new Date().toISOString(), "2020-01-01T00:00:00Z"])(
     );
     fireEvent.click(
       await screen.findByRole("button", {
-        name: /setupProgress\.incomplete\.hideForToday/,
+        name: /setupProgress\.complete\.close/,
       }),
     );
-    expect(
-      screen.queryByText(/setupProgress\.incomplete\.welcomeSubtitle/),
-    ).toBeNull();
+    expect(screen.queryByText(/setupProgress\.complete\.title/)).toBeNull();
     if (completedAt === "2020-01-01T00:00:00Z") {
       expect(container.firstChild).toBeNull();
     }

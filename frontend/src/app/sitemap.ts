@@ -11,6 +11,7 @@ import { getServerApiUrl } from '@/lib/serverApiUrl';
 import { getSiteUrl } from '@/config/publicConfig';
 import { isSeoIndexingEnabled } from '@/config/serverConfig';
 import { getServerHome } from '@/lib/instance/serverHome';
+import { getServerInstanceInfo } from '@/lib/instance/serverInstance';
 
 // Rendered per request: URLs derive from the runtime PUBLIC_URL, so one image
 // serves any origin. Without `force-dynamic` Next would prerender the sitemap
@@ -120,9 +121,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  const publicEntries = LOCALIZED_PUBLIC_ROUTES.flatMap((route) =>
-    localizedEntries(SITE_URL, route, buildLastModified),
-  );
+  // The sign-up page is only worth finding where anyone can sign up.
+  const mode = (await getServerInstanceInfo())?.registration_mode;
+  const signUpRefused = mode === 'invite' || mode === 'closed';
+  const publicEntries = signUpRefused
+    ? []
+    : LOCALIZED_PUBLIC_ROUTES.flatMap((route) =>
+        localizedEntries(SITE_URL, route, buildLastModified),
+      );
 
   const storefrontSlugs = await fetchStorefrontSlugs();
   // hreflang cluster mirrors /b/[customUrl] generateMetadata: path prefixes

@@ -351,26 +351,34 @@ describe("MercadoPagoConfig webhook URL", () => {
 
 describe("MercadoPagoConfig webhook secret", () => {
   it("needs the new secret when both keys are replaced", () => {
-    renderConfig({
-      access_token: "••••••••",
-      public_key: "APP_USR-old-public-1234567890",
-      webhook_secret: "••••••••",
-      base_url: "https://pay.example.com",
-    });
+    const onSave = jest.fn();
+    renderConfig(
+      {
+        access_token: "••••••••",
+        public_key: "APP_USR-old-public-1234567890",
+        webhook_secret: "••••••••",
+        base_url: "https://pay.example.com",
+      },
+      { onSave },
+    );
     const save = screen.getByRole("button", { name: /^save$/i });
     const type = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
     type("accessToken", "APP_USR-new-token-1234567890");
     expect(screen.queryByText("webhookSecretAccountChanged")).toBeNull();
-    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
 
     type("publicKey", "APP_USR-new-public-1234567890");
     expect(screen.getByText("webhookSecretAccountChanged")).toBeInTheDocument();
-    expect(save).toBeDisabled();
+    // Save stays pressable, but it points at the field instead of saving.
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
 
     type("webhookSecret", "new-secret");
     expect(screen.queryByText("webhookSecretAccountChanged")).toBeNull();
-    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(2);
   });
 });

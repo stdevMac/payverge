@@ -70,7 +70,7 @@ export function mapExtractedMenu(
   }));
 }
 
-/** The printed text of each price that could not be read, by item id. */
+/** The printed text of each price that could not be read, by dish or add-on id. */
 export function unreadPriceTexts(
   extractedMenu: ExtractedMenu,
   categories: MenuCategory[],
@@ -83,6 +83,12 @@ export function unreadPriceTexts(
       if (id && parseExtractedPrice(item.price, currency) === null) {
         texts[id] = item.price;
       }
+      item.add_ons?.forEach((addon, a) => {
+        const addonId = categories[c].items[i].options?.[a]?.id;
+        if (addonId && parseExtractedPriceChange(addon.price, currency) === null) {
+          texts[addonId] = addon.price;
+        }
+      });
     }),
   );
   return texts;

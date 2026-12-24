@@ -25,12 +25,14 @@ import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useTapGuard } from "@/hooks/useTapGuard";
 import { sameOrderPlace } from "@/utils/ordersMapEquals";
-import { getBillLocationLabel } from "@/lib/tableLabel";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
 import { useOptionalOperationalAlerts } from "./operational-alerts/useOperationalAlerts";
 import { formatKdsFireTime, kdsElapsedMinutes } from "@/utils/kdsTicketTime";
-import { KITCHEN_TICKET_IDENTITY_SEP } from "./kitchenTicketIdentity";
+import {
+  KITCHEN_TICKET_IDENTITY_SEP,
+  orderLocationLabel,
+} from "./kitchenTicketIdentity";
 import {
   humanizeDurationMinutes,
   elapsedUrgency,
@@ -38,7 +40,7 @@ import {
 import { KitchenAllergenChips } from "./KitchenAllergenChips";
 import {
   kitchenNoteLabels,
-  localizeKitchenOrderNote,
+  visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
 
 function sameOrderItems(a: Order["items"], b: Order["items"]): boolean {
@@ -101,32 +103,40 @@ const OrderCard = React.memo<KDSOrderCardProps>(
     allergensByItemId,
   }) {
     const items = toFulfillmentLines(order.items);
-    const noteText = order.notes
-      ? localizeKitchenOrderNote(order.notes, kitchenNoteLabels(locale))
-      : "";
-    // Location-aware label: a named table wins, then counter, then delivery.
-    // Replaces the old raw "T-{table_id}" literal, which leaked the internal
-    // DB id and rendered nothing for counter/delivery bills.
-    const locationLabel = order.bill
-      ? getBillLocationLabel(order.bill, {
-          table: t("location.table"),
-          counter: t("location.counter"),
-          delivery: t("location.delivery"),
-        })
-      : null;
+    const noteText = visibleKitchenOrderNote(
+      order.notes,
+      kitchenNoteLabels(locale),
+      order.bill?.table?.name || order.bill?.table_name,
+    );
+    const locationLabel = orderLocationLabel(order, {
+      table: t("location.table"),
+      counter: t("location.counter"),
+      delivery: t("location.delivery"),
+    });
 
     return (
       <article className="mb-3 w-full overflow-hidden rounded-2xl border border-warm-200/80 bg-white/95 shadow-[0_16px_38px_rgba(46,42,37,0.10)]">
         <div className="h-1 bg-[linear-gradient(90deg,rgba(26,107,106,0.82),rgba(26,107,106,0.14))]" />
         <header className="flex items-start justify-between gap-3 px-3.5 pb-2 pt-3">
-          <div>
+          <div className="min-w-0">
+            {locationLabel ? (
+              <h3 className="break-words text-xl font-bold text-ink-950">
+                {locationLabel}
+              </h3>
+            ) : null}
             <div
               className="flex flex-wrap items-center"
               data-testid="kds-ticket-identity"
             >
-              <h3 className="text-lg font-bold tabular-nums text-ink-950">
-                #{order.order_number}
-              </h3>
+              {locationLabel ? (
+                <span className="text-sm font-medium tabular-nums text-ink-600">
+                  #{order.order_number}
+                </span>
+              ) : (
+                <h3 className="text-lg font-bold tabular-nums text-ink-950">
+                  #{order.order_number}
+                </h3>
+              )}
               <span aria-hidden="true">{KITCHEN_TICKET_IDENTITY_SEP}</span>
               <span className="rounded-full bg-warm-100 px-2 py-0.5 text-xs font-medium text-ink-600">
                 {t("billPrefix").replace("{billId}", String(order.bill_id))}
@@ -146,11 +156,6 @@ const OrderCard = React.memo<KDSOrderCardProps>(
               </span>
             </div>
           </div>
-          {locationLabel && (
-            <Chip size="sm" variant="flat" color="primary">
-              {locationLabel}
-            </Chip>
-          )}
         </header>
         <div className="px-3.5 pb-3 pt-0">
           {noteText && (

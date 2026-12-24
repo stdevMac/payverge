@@ -62,6 +62,7 @@
     "resetChat": "Đặt lại cuộc trò chuyện",
     "retrySend": "Thử lại",
     "sendMessage": "Gửi tin nhắn",
+    "vegetarianList": "Các món được ghi là món chay: {dishes}.",
     "starterQuestions": [
       "Hôm nay có món gì ngon?",
       "Có món chay không?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {món} other {món}}} trong giỏ",
     "loadingMenuAria": "Đang tải thực đơn",
     "menuComingSoon": "Thực đơn sắp ra mắt",
-    "menuComingSoonDescription": "Thực đơn của nhà hàng này đang được chuẩn bị.",
+    "menuComingSoonDescription": "Thực đơn đang được chuẩn bị. Vui lòng hỏi nhân viên của chúng tôi.",
     "minimumOrder": "Đơn tối thiểu: {amount}",
     "moreItems": "+{count} món nữa",
     "noImage": "Không có hình",
@@ -1430,7 +1431,7 @@
     "recommended": "Khuyên dùng",
     "stripeDescription": "Thanh toán bằng thẻ tín dụng/ghi nợ",
     "methodsLoadError": "Không thể tải phương thức thanh toán. Vui lòng thử lại.",
-    "noTenderAvailable": "Quán hiện không nhận thanh toán. Hãy nhờ nhân viên mở két hoặc bật cổng thanh toán thẻ.",
+    "noTenderAvailable": "Bạn muốn thanh toán? Hãy trả cho nhân viên phục vụ hoặc tại quầy.",
     "sublabel": {
       "cryptoWallet": "Ví tiền điện tử",
       "noAccount": "Không cần tài khoản",

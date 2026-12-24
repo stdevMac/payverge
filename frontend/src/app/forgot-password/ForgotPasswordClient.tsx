@@ -20,7 +20,7 @@ export default function ForgotPasswordClient({
   redirectParam?: string;
 }) {
   const { locale } = useSimpleLocale();
-  // EMAIL_PROVIDER=log sends no email (the link reaches the server log only when EMAIL_LOG_CONTENT=true).
+  // EMAIL_PROVIDER=log sends no email, so a reset link would never arrive.
   const emailOff = useInstance().isOff("email");
   const [currentLocale, setCurrentLocale] = useState(locale);
 
@@ -69,6 +69,28 @@ export default function ForgotPasswordClient({
     }
   };
 
+  if (emailOff) {
+    return (
+      <div className="min-h-screen flex flex-col justify-center items-center bg-warm-50 px-6">
+        <div className="max-w-md w-full text-center">
+          <p className="text-label uppercase text-ink-500 mb-3">
+            {t("request.label")}
+          </p>
+          <h1 className="font-title text-4xl md:text-5xl text-ink-950 mb-4">
+            {t("request.headline")}
+          </h1>
+          <p className="text-body text-ink-600 mb-8">{t("emailOff.body")}</p>
+          <Link
+            href={loginHref}
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+          >
+            {t("success.returnToLogin")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (isSubmitted) {
     return (
       <div className="min-h-screen flex flex-col justify-center items-center bg-warm-50 px-6">
@@ -84,7 +106,7 @@ export default function ForgotPasswordClient({
             <strong>{email}</strong>
             {t("success.bodyAfterEmail")}
           </p>
-          <p className="text-sm text-ink-500 mb-8">{t(emailOff ? "success.noEmailHint" : "success.spamHint")}</p>
+          <p className="text-sm text-ink-500 mb-8">{t("success.spamHint")}</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link
               href={loginHref}

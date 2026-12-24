@@ -1303,12 +1303,14 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
         classNames={{
           base: "sm:max-w-3xl",
           wrapper: "items-end sm:items-center",
+          closeButton: "flex h-11 w-11 items-center justify-center",
         }}
       >
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex flex-col gap-1">
+              {/* pe-14 keeps the price clear of the close button. */}
+              <ModalHeader className="flex flex-col gap-1 pe-14">
                 <div className="flex items-center justify-between gap-3 w-full">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2 dir="auto" className="text-xl font-semibold text-ink-900 tracking-wide">

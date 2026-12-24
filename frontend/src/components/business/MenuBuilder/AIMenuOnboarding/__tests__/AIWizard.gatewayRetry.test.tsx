@@ -276,12 +276,11 @@ describe("AIWizard gateway-failure retry (#598)", () => {
       fireEvent.click(genBtn);
     });
 
-    // Existing behavior: errMessage-first copy (sanitized server text), with
-    // errors.generateRetry as the fallback when the message is empty.
+    // Our own translated copy, never the English text of the transport error.
     await waitFor(() =>
       expect(
         screen.getByText(
-          "Something went wrong on our end. Please try again later.",
+          "Generation failed. Tap Generate Menu to try again.",
         ),
       ).toBeInTheDocument(),
     );

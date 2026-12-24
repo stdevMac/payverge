@@ -62,6 +62,7 @@
     "resetChat": "チャットをリセット",
     "retrySend": "再試行",
     "sendMessage": "メッセージを送信",
+    "vegetarianList": "ベジタリアン表示のある料理：{dishes}。",
     "starterQuestions": [
       "今日のおすすめは？",
       "ベジタリアン向けは？",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "カートに{count}{{count, plural, one {品} other {品}}}",
     "loadingMenuAria": "メニューを読み込み中",
     "menuComingSoon": "メニューはまもなく公開されます",
-    "menuComingSoonDescription": "このレストランのメニューは準備中です。",
+    "menuComingSoonDescription": "メニューは準備中です。スタッフにお尋ねください。",
     "minimumOrder": "最低注文金額：{amount}",
     "moreItems": "+{count} 件",
     "noImage": "画像なし",
@@ -1430,7 +1431,7 @@
     "recommended": "おすすめ",
     "stripeDescription": "クレジット/デビットカードで支払う",
     "methodsLoadError": "お支払い方法を読み込めませんでした。もう一度お試しください。",
-    "noTenderAvailable": "ただいまお支払いを受け付けられません。スタッフにレジを開くか、カード決済を有効にするようお伝えください。",
+    "noTenderAvailable": "お会計ですか？担当スタッフまたはカウンターでお支払いください。",
     "sublabel": {
       "cryptoWallet": "暗号資産ウォレット",
       "noAccount": "アカウント不要",

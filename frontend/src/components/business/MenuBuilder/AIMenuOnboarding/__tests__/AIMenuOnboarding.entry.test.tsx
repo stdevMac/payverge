@@ -9,7 +9,14 @@ const mockReview = jest.fn();
 
 jest.mock("../PDFDigitizer", () => ({
   __esModule: true,
-  default: () => <div data-testid="pdf-digitizer">PDF</div>,
+  default: ({ onExtracted }: { onExtracted: (menu: unknown) => void }) => (
+    <button
+      data-testid="pdf-digitizer"
+      onClick={() => onExtracted({ restaurant_name: "Scanned", currency: "$", categories: [] })}
+    >
+      PDF
+    </button>
+  ),
 }));
 jest.mock("../AIWizard", () => ({
   __esModule: true,
@@ -42,7 +49,7 @@ jest.mock("../MenuReviewEditor", () => ({
   __esModule: true,
   default: (props: { extractedMenu: ExtractedMenu; currency: string }) => {
     mockReview(props);
-    return null;
+    return <p>review of {props.extractedMenu.restaurant_name}</p>;
   },
 }));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -54,7 +61,30 @@ import AIMenuOnboarding from "../index";
 import type { ExtractedMenu } from "@/api/business";
 import { mapExtractedMenu } from "../MenuReviewEditor.transform";
 
+beforeEach(() => mockReview.mockClear());
+
 describe("L3-21 AI onboarding entry", () => {
+  it("lets a scan that ends in the background wait for the tool in use", () => {
+    render(
+      <AIMenuOnboarding businessId={1} currency="USD" onImportComplete={jest.fn()} />,
+    );
+    const scan = screen.getByTestId("pdf-digitizer");
+    fireEvent.click(screen.getByRole("button", { name: /tabs\.pasteList/ }));
+    const list = screen.getByRole("textbox");
+    fireEvent.change(list, { target: { value: "Soup 8" } });
+    fireEvent.click(scan);
+
+    expect(mockReview).not.toHaveBeenCalled();
+    expect(list).toHaveValue("Soup 8");
+    expect(list).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "aiMenuOnboarding.pdfDigitizer.success.title" }),
+    );
+    expect(screen.getByText("review of Scanned")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   it("opens on the PDF tab with no upsell", () => {
     render(
       <AIMenuOnboarding businessId={1} currency="USD" onImportComplete={jest.fn()} />,

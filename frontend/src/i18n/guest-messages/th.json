@@ -62,6 +62,7 @@
     "resetChat": "ล้างการสนทนา",
     "retrySend": "ลองใหม่",
     "sendMessage": "ส่งข้อความ",
+    "vegetarianList": "เมนูที่ระบุว่าเป็นมังสวิรัติ: {dishes}",
     "starterQuestions": [
       "วันนี้มีอะไรอร่อย?",
       "มีเมนูมังสวิรัติไหม?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} รายการในตะกร้า",
     "loadingMenuAria": "กำลังโหลดเมนู",
     "menuComingSoon": "เมนูเร็วๆ นี้",
-    "menuComingSoonDescription": "เมนูสำหรับร้านอาหารนี้กำลังเตรียมการ",
+    "menuComingSoonDescription": "กำลังเตรียมเมนูอยู่ กรุณาสอบถามพนักงานของเรา",
     "minimumOrder": "สั่งขั้นต่ำ: {amount}",
     "moreItems": "+{count} รายการ",
     "noImage": "ไม่มีรูปภาพ",
@@ -1430,7 +1431,7 @@
     "recommended": "แนะนำ",
     "stripeDescription": "ชำระด้วยบัตรเครดิต/เดบิต",
     "methodsLoadError": "ไม่สามารถโหลดวิธีการชำระเงินได้ โปรดลองอีกครั้ง",
-    "noTenderAvailable": "ร้านนี้ยังไม่สามารถรับชำระเงินได้ตอนนี้ ขอให้พนักงานเปิดลิ้นชักหรือเปิดใช้ตัวประมวลผลบัตร",
+    "noTenderAvailable": "พร้อมชำระเงินแล้วหรือยัง ชำระกับพนักงานที่ดูแลคุณหรือที่เคาน์เตอร์ได้เลย",
     "sublabel": {
       "cryptoWallet": "กระเป๋าคริปโต",
       "noAccount": "ไม่ต้องมีบัญชี",

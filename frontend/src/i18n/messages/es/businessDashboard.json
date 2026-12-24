@@ -1,7 +1,8 @@
 {
   "openMenuAria": "Abrir menú de navegación",
   "mobileNav": {
-    "label": "Hoy"
+    "label": "Secciones principales",
+    "more": "Más"
   },
   "unsavedChanges": {
     "title": "Cambios sin guardar",
@@ -854,19 +855,22 @@
     "askAssistant": "Preguntar al asistente"
   },
   "tutorial": {
-    "title": "Tutorial rápido del panel",
-    "subtitle": "Nos enfocaremos en una pestaña clave a la vez para que veas lo que puedes lograr allí.",
     "supportTitle": "¿Necesitas ayuda? Estamos aquí",
     "supportDescription": "Abre Ayuda al final de la barra lateral para preguntarle al asistente, repetir este recorrido o contactar con soporte.",
     "supportDescriptionNoAi": "Abre Ayuda al final de la barra lateral para repetir este recorrido o contactar con soporte.",
-    "stepHint": "Usa esta sección para completar tareas operativas clave rápidamente.",
     "stepOf": "Paso {{current}} de {{total}}",
-    "comingSoonImage": "Imagen próximamente",
     "back": "Atrás",
     "next": "Siguiente",
     "finish": "Finalizar",
     "skip": "Omitir",
-    "takeATour": "Hacer un recorrido"
+    "takeATour": "Hacer un recorrido",
+    "steps": {
+      "menu": "Agrega aquí tus platos y precios. Los clientes ven los cambios al instante.",
+      "tables": "Cada mesa tiene su propio código QR. Imprímelos y pon uno en cada mesa.",
+      "kitchen": "Aquí llegan los pedidos nuevos. Apruébalos y márcalos como listos.",
+      "bills": "Aquí está la cuenta de cada mesa. Cóbrala y ciérrala.",
+      "plugins": "Elige cómo pagan los clientes desde el teléfono. El efectivo ya funciona sin configurar nada."
+    }
   },
   "welcome": {
     "badge": "Configuración de Negocio Completa",
@@ -902,7 +906,7 @@
     "tables": "Mesas",
     "todaysRevenue": "Ingresos de Hoy",
     "todaySales": "Cobrado hoy",
-    "todayOrders": "Pedidos de hoy",
+    "todayOrders": "Ahora en cocina",
     "additionalMetrics": "Más métricas",
     "avgTicket": "Ticket promedio",
     "hintToday": "Hoy",
@@ -974,12 +978,14 @@
     },
     "welcome": {
       "badge": "Panel de Tu Negocio",
-      "title": "Bienvenido de vuelta a",
+      "title": "Hola de nuevo,",
       "subtitle": "Tu negocio está listo para aceptar pagos. Monitorea el rendimiento, gestiona tu menú y rastrea ganancias todo en un lugar.",
-      "subtitleNoPaymentRail": "Monitorea el rendimiento, gestiona tu menú y rastrea ganancias todo en un lugar. Configura un medio de pago en Pagos y apps para empezar a aceptar pagos.",
+      "subtitleNoPaymentRail": "Ya puedes cobrar en efectivo. Agrega tarjetas cuando quieras.",
       "todayOverview": "Resumen de Hoy",
       "sectionTodayTitle": "Un vistazo al día",
-      "refreshData": "Actualizar datos"
+      "refreshData": "Actualizar datos",
+      "titleSetup": "Te damos la bienvenida a",
+      "subtitleCashOnly": "Ya puedes cobrar en efectivo."
     },
     "roleSpecific": {
       "kitchen": {
@@ -1039,11 +1045,11 @@
       },
       "printQr": {
         "title": "Imprimir códigos QR de mesa",
-        "description": "Descarga los códigos QR para que los comensales escaneen, pidan y paguen desde su mesa."
+        "description": "Descarga los códigos QR para que los clientes escaneen, pidan y paguen desde su mesa."
       },
       "enableCardPayments": {
-        "title": "Habilitar pagos con tarjeta",
-        "description": "Conecta Stripe, PayPal o Mercado Pago para que los clientes paguen con tarjeta. Lo cripto queda opcional hasta que lo actives."
+        "title": "Agregar pagos con tarjeta",
+        "description": "Conecta un proveedor de tarjetas para que los clientes paguen desde su teléfono."
       },
       "enableUsdc": {
         "title": "Habilitar Pagos USDC",
@@ -1209,7 +1215,8 @@
       "tables": "Mesas"
     },
     "additionalMetricsHide": "Ver menos",
-    "thisWeek": "Esta semana"
+    "thisWeek": "Esta semana",
+    "beforeFirstOrder": "Tus ventas aparecerán aquí después del primer pedido."
   },
   "tabs": {
     "overview": "Resumen",
@@ -1234,7 +1241,7 @@
     "billsDesc": "Gestión de cuentas de clientes",
     "cashRegister": "Caja",
     "cashRegisterDesc": "Caja registradora y conciliación de efectivo",
-    "staff": "Personal",
+    "staff": "Equipo",
     "staffDesc": "Personas, roles y comunicación",
     "schedule": "Horario",
     "scheduleDesc": "Crea y publica los turnos semanales del equipo",
@@ -1690,19 +1697,19 @@
       }
     },
     "menuBuilder": {
-      "title": "Constructor de Menú",
-      "subtitle": "Crea y gestiona tu menú digital",
+      "title": "Menú",
+      "subtitle": "Tus categorías, platos y precios.",
       "versionConflict": "Otra persona cambió el menú, así que se volvió a cargar. Revísalo e inténtalo de nuevo.",
       "sanitization": {
         "title": "Revisar cambios del menú",
         "description": "Se eliminarán algunos valores no compatibles. Revisa cada cambio antes de guardar.",
         "dropped": "Eliminados",
-        "normalized": "Conservados tras normalizar",
+        "normalized": "Corregimos esto por ti",
         "fields": {
           "allergens": "Alérgeno",
           "dietary_tags": "Etiqueta dietética",
-          "price": "Artículo",
-          "name": "Nombre del artículo"
+          "price": "Plato",
+          "name": "Nombre del plato"
         },
         "reasons": {
           "unknown_enum_value": "Valor no compatible",
@@ -1717,12 +1724,12 @@
         "invalidResponse": "No se pudo cargar la revisión del menú. Intenta guardar de nuevo."
       },
       "tabs": {
-        "ariaLabel": "Opciones del Constructor de Menú",
-        "menu": "Constructor de Menú",
-        "offers": "Ofertas Especiales",
+        "ariaLabel": "Secciones del menú",
+        "menu": "Menú",
+        "offers": "Ofertas especiales",
         "bundles": "Combos",
         "engineering": "Ingeniería de menú",
-        "aiCreator": "Creador de Menú con IA"
+        "aiCreator": "Creador de menú con IA"
       },
       "menuEngineering": {
         "subtitle": "Cómo rinden los platos por margen y popularidad",
@@ -1789,30 +1796,33 @@
       "loadFailedHint": "Es un problema de conexión, no un menú vacío.",
       "loadFailedStale": "No se pudo actualizar el menú. Se muestra el último catálogo cargado.",
       "retryLoad": "Reintentar",
-      "noCategories": "Aún no hay categorías",
-      "noItems": "Aún no hay elementos en esta categoría",
-      "reorderItemsHint": "Cambia a la vista de lista para arrastrar y reordenar elementos.",
+      "noCategories": "Agreguemos tu menú",
+      "noItems": "Aún no hay platos en esta categoría",
+      "reorderItemsHint": "Cambia a la vista de lista para arrastrar y reordenar platos.",
       "noDescription": "Sin descripción",
       "viewMode": {
         "grid": "Vista en cuadrícula",
-        "list": "Vista en lista"
+        "list": "Vista en lista",
+        "label": "Cómo se muestra el menú"
       },
       "add": {
-        "label": "Añadir categoría",
-        "ariaLabel": "Añadir categoría",
-        "manually": "Añadir categoría",
-        "manuallyDescription": "Crea una categoría vacía para rellenarla.",
+        "label": "Agregar categoría",
+        "ariaLabel": "Agregar categoría",
+        "manually": "Agregar categoría",
+        "manuallyDescription": "Crea una categoría vacía para completarla.",
         "withAI": "Generar con IA",
         "withAIDescription": "Describe tu restaurante y deja que la IA prepare un borrador.",
-        "fromPdf": "Importar desde PDF",
-        "fromPdfDescription": "Sube un PDF o foto de un menú existente.",
+        "fromPdf": "Escanear un menú",
+        "fromPdfDescription": "Fotos o un PDF del menú que tienes.",
         "importLabel": "Importar",
-        "importAriaLabel": "Importar un menú desde PDF o IA"
+        "importAriaLabel": "Importar un menú desde PDF o IA",
+        "fromList": "Pegar una lista",
+        "fromListDescription": "Un plato por línea, con su precio."
       },
       "header": {
         "eyebrow": "Atelier de menú",
-        "items": "Elementos",
-        "item": "Elemento",
+        "items": "Platos",
+        "item": "Plato",
         "categories": "Categorías",
         "category": "Categoría",
         "languages": "Idiomas",
@@ -1832,42 +1842,43 @@
         "currentlyEditing": "Editando ahora"
       },
       "aiOnboarding": {
-        "drawerTitle": "Generar o importar un menú",
-        "drawerSubtitle": "Elige por dónde empezar — nosotros nos encargamos del resto.",
+        "drawerTitle": "Agrega tu menú",
+        "drawerSubtitle": "Revisas todo antes de que llegue a tu menú.",
         "discardTitle": "¿Descartar este menú?",
         "discardBody": "El menú aún no está guardado. Si cierras ahora, se perderá junto con tus cambios.",
         "discardConfirm": "Descartar",
-        "discardKeep": "Seguir trabajando"
+        "discardKeep": "Seguir trabajando",
+        "discardBack": "Aún no está guardado. Si vuelves ahora, se perderá junto con tus cambios."
       },
       "search": {
-        "placeholder": "Buscar elementos del menú...",
+        "placeholder": "Buscar platos del menú...",
         "filterByAvailability": "Filtrar por disponibilidad",
         "filters": {
-          "all": "Todos los Elementos",
+          "all": "Todos los platos",
           "available": "Disponibles",
-          "unavailable": "No Disponibles"
+          "unavailable": "No disponibles"
         },
         "active": "Búsqueda activa",
         "noResults": "No se encontraron resultados",
-        "noResultsDescription": "Ningún elemento del menú coincide con tus criterios de búsqueda. Intenta ajustar tus términos de búsqueda o filtros.",
+        "noResultsDescription": "Ningún plato del menú coincide con tus criterios de búsqueda. Intenta ajustar tus términos de búsqueda o filtros.",
         "results": {
           "found": "Se encontraron",
-          "itemsIn": "elementos en",
+          "itemsIn": "platos en",
           "categories": "categorías",
           "matching": "que coinciden con"
         }
       },
       "languages": {
-        "title": "Idiomas del Menú",
+        "title": "Idiomas del menú",
         "subtitle": "Gestiona traducciones del menú y configuración de idiomas",
-        "currentView": "Vista Actual",
-        "supportedLanguages": "Idiomas Soportados",
+        "currentView": "Vista actual",
+        "supportedLanguages": "Idiomas soportados",
         "selectLanguages": "Selecciona idiomas a soportar",
         "selectLanguage": "Selecciona el idioma de tu menú",
-        "defaultLanguage": "Idioma Predeterminado",
+        "defaultLanguage": "Idioma predeterminado",
         "setAsDefault": "Establecer como predeterminado",
-        "saveLanguages": "Guardar Configuración de Idiomas",
-        "translateMenu": "Traducir Menú",
+        "saveLanguages": "Guardar configuración de idiomas",
+        "translateMenu": "Traducir menú",
         "translating": "Traduciendo menú...",
         "syncTranslations": "Sincronizar traducciones",
         "syncTranslationsAria": "Traducir el menú a todos los demás idiomas",
@@ -1917,29 +1928,34 @@
             },
             "image": {
               "title": "Generación de imágenes",
-              "description": "Genera imágenes de platos desde el editor de elementos individuales.",
+              "description": "Genera imágenes de platos desde el editor de platos individuales.",
               "cta": "Cómo usarlo"
             }
           },
-          "imageHint": "Abre cualquier elemento del menú y usa \"Generar Imagen de Menú\" en el editor del elemento."
+          "imageHint": "Abre cualquier plato del menú y usa \"Generar imagen de menú\" en su editor."
         },
         "emptyState": {
           "wizard": {
             "title": "Descríbelo a la IA",
-            "description": "Cuéntanos sobre tu restaurante y la IA creará tu menú."
+            "description": "Cuéntanos sobre tu restaurante y la IA prepara un borrador para que lo revises."
           },
           "pdf": {
             "title": "Escanea tu menú",
-            "description": "Fotografía o sube tu menú actual — la IA lo prepara para que lo revises antes de publicar."
+            "description": "Toma una foto o sube tu menú actual. La IA lo prepara para que lo revises antes de publicar."
           },
           "manual": {
             "title": "Créalo a mano",
-            "description": "Agrega categorías y elementos tú mismo."
+            "description": "Agrega categorías y platos tú mismo."
           },
           "badges": {
             "ai": "Con IA",
             "manual": "Manual"
-          }
+          },
+          "paste": {
+            "title": "Pega o escribe una lista",
+            "description": "Un plato por línea, con su precio."
+          },
+          "off": "Quien administra este servidor puede activar el escaneo de menús."
         },
         "imageGeneration": {
           "error": "No se pudo generar la imagen con IA. Inténtalo de nuevo."
@@ -1951,7 +1967,7 @@
       "offersManager": {
         "title": "Ofertas",
         "subtitle": "Gestiona tus ofertas y descuentos especiales.",
-        "createButton": "Crear Oferta",
+        "createButton": "Crear oferta",
         "editOfferAria": "Editar oferta",
         "deleteOfferAria": "Eliminar oferta",
         "loading": "Cargando ofertas...",
@@ -1969,15 +1985,15 @@
           "fixed": "{{amount}} de descuento"
         },
         "modal": {
-          "createTitle": "Crear Nueva Oferta",
-          "editTitle": "Editar Oferta"
+          "createTitle": "Crear nueva oferta",
+          "editTitle": "Editar oferta"
         },
         "form": {
-          "nameLabel": "Nombre de la Oferta",
+          "nameLabel": "Nombre de la oferta",
           "namePlaceholder": "ej. Especial de Verano",
           "descriptionLabel": "Descripción",
           "descriptionPlaceholder": "Describe los detalles de la oferta...",
-          "discountTypeLabel": "Tipo de Descuento",
+          "discountTypeLabel": "Tipo de descuento",
           "discountTypePercentage": "Porcentaje (%)",
           "discountTypeFixed": "Monto fijo ($)",
           "valueLabel": "Valor",
@@ -1996,7 +2012,7 @@
           "imageDefaultName": "Oferta especial",
           "imageDefaultDescription": "Visual promocional para una oferta especial del restaurante.",
           "generateImage": "Generar imagen con IA",
-          "codeLabel": "Código Promocional",
+          "codeLabel": "Código promocional",
           "codePlaceholder": "ej. VERANO20",
           "codeHelp": "Si se establece, los clientes deben ingresar este código para obtener el descuento."
         },
@@ -2020,8 +2036,8 @@
         "targetMissing": "Destino no encontrado",
         "buttons": {
           "cancel": "Cancelar",
-          "create": "Crear Oferta",
-          "update": "Actualizar Oferta",
+          "create": "Crear oferta",
+          "update": "Actualizar oferta",
           "delete": "Eliminar"
         },
         "always": "Siempre",
@@ -2031,9 +2047,9 @@
         "endsToday": "Termina hoy",
         "ended": "Finalizada",
         "scope": {
-          "all": "Todos los elementos",
+          "all": "Todos los platos",
           "category": "Categoría",
-          "item": "Elemento del menú",
+          "item": "Plato del menú",
           "bundle": "Combo"
         },
         "messages": {
@@ -2056,13 +2072,13 @@
       },
       "bundlesManager": {
         "title": "Combos",
-        "subtitle": "Crea ofertas combinadas para elementos de tu menú.",
-        "createButton": "Crear Combo",
+        "subtitle": "Crea ofertas combinadas para platos de tu menú.",
+        "createButton": "Crear combo",
         "loading": "Cargando combos...",
         "confirmDelete": "¿Estás seguro de que quieres eliminar este combo?",
         "empty": {
           "title": "Aún no hay combos",
-          "subtitle": "Combina elementos para aumentar tus ventas."
+          "subtitle": "Combina platos para aumentar tus ventas."
         },
         "status": {
           "active": "Activo",
@@ -2070,19 +2086,19 @@
         },
         "price": "$ {{value}}",
         "modal": {
-          "createTitle": "Crear Nuevo Combo",
-          "editTitle": "Editar Combo"
+          "createTitle": "Crear nuevo combo",
+          "editTitle": "Editar combo"
         },
         "form": {
-          "nameLabel": "Nombre del Combo",
+          "nameLabel": "Nombre del combo",
           "namePlaceholder": "ej. Fiesta Familiar",
           "descriptionLabel": "Descripción",
           "descriptionPlaceholder": "Describe qué incluye...",
           "priceLabel": "Precio",
-          "itemSelectionPlaceholder": "Elige elementos del menú y cantidades para crear este combo.",
+          "itemSelectionPlaceholder": "Elige platos del menú y cantidades para crear este combo.",
           "currencyLabel": "Moneda",
-          "addItemLabel": "Agregar elemento al combo",
-          "addButton": "Agregar elemento",
+          "addItemLabel": "Agregar plato al combo",
+          "addButton": "Agregar plato",
           "eachPrice": "{{value}} cada uno",
           "activeToggle": "El combo está activo",
           "imageLabel": "Imagen del combo",
@@ -2094,8 +2110,8 @@
         },
         "buttons": {
           "cancel": "Cancelar",
-          "create": "Crear Combo",
-          "update": "Actualizar Combo",
+          "create": "Crear combo",
+          "update": "Actualizar combo",
           "delete": "Eliminar"
         },
         "aria": {
@@ -2105,18 +2121,18 @@
           "increaseQuantity": "Aumentar cantidad de {name}"
         },
         "messages": {
-          "validationError": "Agrega un nombre, un precio mayor que 0 y al menos un elemento antes de guardar.",
+          "validationError": "Agrega un nombre, un precio mayor que 0 y al menos un plato antes de guardar.",
           "saveSuccess": "Combo guardado",
           "saveError": "No se pudo guardar el combo. Inténtalo de nuevo.",
           "deleteSuccess": "Combo eliminado",
           "deleteError": "No se pudo eliminar el combo. Inténtalo de nuevo.",
           "fetchError": "No se pudieron cargar los combos. Actualiza la página.",
           "generateImageError": "No se pudo generar la imagen del combo. Inténtalo de nuevo.",
-          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Baja el precio o agrega elementos para guardar.",
+          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Baja el precio o agrega platos para guardar.",
           "itemUnavailable": "{{name}} ya no está en el menú. Quítalo del combo y guarda de nuevo.",
-          "itemUnavailableGeneric": "Un elemento de este combo ya no está en el menú. Quítalo y guarda de nuevo."
+          "itemUnavailableGeneric": "Un plato de este combo ya no está en el menú. Quítalo y guarda de nuevo."
         },
-        "itemsCount": "{{count}} elementos",
+        "itemsCount": "{{count}} platos",
         "summary": {
           "regularTotal": "Total regular",
           "bundlePrice": "Precio del combo",
@@ -2125,14 +2141,14 @@
       },
       "categories": {
         "title": "Categorías",
-        "addCategory": "Agregar Categoría",
-        "editCategory": "Editar Categoría",
-        "deleteCategory": "Eliminar Categoría",
-        "categoryName": "Nombre de Categoría",
-        "categoryDescription": "Descripción de Categoría",
+        "addCategory": "Agregar categoría",
+        "editCategory": "Editar categoría",
+        "deleteCategory": "Eliminar categoría",
+        "categoryName": "Nombre de categoría",
+        "categoryDescription": "Descripción de categoría",
         "categoryNamePlaceholder": "Ingresa nombre de categoría",
         "categoryDescriptionPlaceholder": "Ingresa descripción de categoría (opcional)",
-        "confirmDelete": "¿Estás seguro de que quieres eliminar esta categoría y todos sus elementos?",
+        "confirmDelete": "¿Eliminar esta categoría y todos sus platos?",
         "deleteSuccess": "Categoría eliminada exitosamente",
         "createSuccess": "Categoría creada exitosamente",
         "updateSuccess": "Categoría actualizada exitosamente",
@@ -2140,26 +2156,27 @@
         "updateError": "No se pudo actualizar la categoría",
         "gone": "Esta categoría ya no está en el menú. No se guardó nada.",
         "deleteError": "No se pudo eliminar la categoría",
-        "createFirstDescription": "Crea tu primera categoría de menú para comenzar a construir tu menú de restaurante.",
-        "itemSingular": "elemento",
-        "itemPlural": "elementos",
+        "createFirstDescription": "Empieza con una sección como Entradas y luego agrega platos.",
+        "itemSingular": "plato",
+        "itemPlural": "platos",
         "collapse": "Contraer",
-        "expand": "Expandir"
+        "expand": "Expandir",
+        "duplicateName": "Ya tienes una categoría con este nombre."
       },
       "items": {
-        "title": "Elementos del Menú",
-        "addItem": "Agregar Elemento",
-        "editItem": "Editar Elemento",
-        "deleteItem": "Eliminar Elemento",
-        "addError": "No se pudo agregar el elemento",
-        "updateError": "No se pudo actualizar el elemento",
-        "gone": "Este elemento ya no está en el menú. No se guardó nada.",
-        "deleteError": "No se pudo eliminar el elemento",
-        "itemName": "Nombre del Elemento",
-        "itemDescription": "Descripción del Elemento",
+        "title": "Platos del menú",
+        "addItem": "Agregar plato",
+        "editItem": "Editar plato",
+        "deleteItem": "Eliminar plato",
+        "addError": "No se pudo agregar el plato",
+        "updateError": "No se pudo actualizar el plato",
+        "gone": "Este plato ya no está en el menú. No se guardó nada.",
+        "deleteError": "No se pudo eliminar el plato",
+        "itemName": "Nombre del plato",
+        "itemDescription": "Descripción del plato",
         "itemPrice": "Precio",
-        "itemImage": "Imagen del Elemento",
-        "aiToolsTitle": "Herramientas de Imagen con IA",
+        "itemImage": "Imagen del plato",
+        "aiToolsTitle": "Herramientas de imagen con IA",
         "aiToolsDescription": "Elige cómo quieres que la IA cree las imágenes de tus platos.",
         "aiImageTools": {
           "title": "Imágenes con IA",
@@ -2214,14 +2231,14 @@
             "contact": "¿Necesitas más hoy? Escríbenos y lo ampliamos."
           }
         },
-        "aiGenerationTitle": "Fotografía de Comida con IA",
+        "aiGenerationTitle": "Fotografía de comida con IA",
         "aiGenerationGenerating": "Generando...",
         "aiGenerationDescription": "Genera un diagrama profesional de 'vista explosionada' de tu plato basado en su descripción e ingredientes.",
-        "aiGenerationButton": "Generar Imagen de Menú",
-        "aiEnhanceButton": "Mejorar Imagen",
-        "itemImages": "Imágenes Adicionales",
+        "aiGenerationButton": "Generar imagen de menú",
+        "aiEnhanceButton": "Mejorar imagen",
+        "itemImages": "Imágenes adicionales",
         "available": "Disponible",
-        "unavailable": "No Disponible",
+        "unavailable": "No disponible",
         "allergens": "Alérgenos",
         "allergensHelp": "Marca todos los alérgenos que contiene este plato. Los clientes ven advertencias y pueden filtrar por ellos.",
         "dietaryTags": "Etiquetas Dietéticas",
@@ -2260,28 +2277,28 @@
           "mild": "Nivel de picante bajo",
           "low-sodium": "Nivel de sodio reducido"
         },
-        "options": "Opciones del Elemento",
-        "optionsHelp": "Agrega opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omítelo si este elemento no tiene.",
+        "options": "Opciones del plato",
+        "optionsHelp": "Agrega opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omítelo si este plato no tiene.",
         "optionsLabel": "Opciones:",
-        "itemNamePlaceholder": "Ingresa nombre del elemento",
-        "itemDescriptionPlaceholder": "Ingresa descripción del elemento",
+        "itemNamePlaceholder": "Ingresa nombre del plato",
+        "itemDescriptionPlaceholder": "Ingresa descripción del plato",
         "itemPricePlaceholder": "Ingresa precio",
-        "addAllergen": "Agregar Alérgeno",
-        "addDietaryTag": "Agregar Etiqueta Dietética",
-        "addOption": "Agregar Opción",
+        "addAllergen": "Agregar alérgeno",
+        "addDietaryTag": "Agregar etiqueta dietética",
+        "addOption": "Agregar opción",
         "addOptionShort": "Agregar",
-        "optionName": "Nombre de Opción",
-        "optionPrice": "Precio de Opción",
+        "optionName": "Nombre de opción",
+        "optionPrice": "Precio de opción",
         "optionNamePlaceholder": "Ingresa nombre de opción",
         "optionUnfinished": "Completa este extra con nombre y precio, o vacía los dos campos.",
         "optionPricePlaceholder": "Ingresa precio adicional",
         "currency": "Moneda",
         "imagesSection": "Imágenes",
-        "confirmDelete": "¿Estás seguro de que quieres eliminar este elemento?",
-        "deleteSuccess": "Elemento eliminado exitosamente",
-        "createSuccess": "Elemento creado exitosamente",
-        "updateSuccess": "Elemento actualizado exitosamente",
-        "noImage": "Sin Imagen",
+        "confirmDelete": "¿Eliminar este plato?",
+        "deleteSuccess": "Plato eliminado exitosamente",
+        "createSuccess": "Plato creado exitosamente",
+        "updateSuccess": "Plato actualizado exitosamente",
+        "noImage": "Sin imagen",
         "noImageHint": "Haz clic para añadir foto",
         "itemCogs": "Costo de comida (por plato)",
         "itemCogsPlaceholder": "0,00",
@@ -2289,7 +2306,11 @@
         "editSectionBasics": "Básicos",
         "editSectionDetails": "Fotos y etiquetas",
         "moreAllergens": "Ver {count} alérgenos más",
-        "hiddenAllergens": "Alérgenos ocultos: {list}"
+        "hiddenAllergens": "Alérgenos ocultos: {list}",
+        "moreDetails": "Más detalles",
+        "addedNext": "{name} ya está en el menú. ¿Otro plato?",
+        "didYouMean": "¿Quisiste decir {amount}?",
+        "duplicateName": "Ya tienes un plato con este nombre."
       },
       "buttons": {
         "cancel": "Cancelar",
@@ -2302,43 +2323,46 @@
         "remove": "Quitar",
         "edit": "Editar",
         "close": "Cerrar",
-        "addCategory": "Agregar Categoría",
-        "addItem": "Agregar Elemento",
-        "createCategory": "Crear Categoría",
-        "updateCategory": "Actualizar Categoría",
-        "createItem": "Crear Elemento",
-        "updateItem": "Actualizar Elemento",
+        "addCategory": "Agregar categoría",
+        "addItem": "Agregar plato",
+        "createCategory": "Crear categoría",
+        "updateCategory": "Actualizar categoría",
+        "createItem": "Crear plato",
+        "updateItem": "Actualizar plato",
         "clear": "Limpiar",
         "reorder": "Arrastra para reordenar",
         "reorderCategory": "Arrastra para reordenar la categoría",
         "saving": "Guardando…",
-        "uploadingPhoto": "Subiendo foto…"
+        "uploadingPhoto": "Subiendo foto…",
+        "saveAndAddAnother": "Guardar y agregar otro"
       },
       "validation": {
         "categoryNameRequired": "El nombre de categoría es requerido",
-        "itemNameRequired": "El nombre del elemento es requerido",
-        "itemPriceRequired": "El precio del elemento es requerido",
+        "itemNameRequired": "El nombre del plato es requerido",
+        "itemPriceRequired": "El precio del plato es requerido",
         "invalidPrice": "Ingresa un precio válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
-        "priceAboveZero": "Ingresa un precio mayor que 0."
+        "priceAboveZero": "Ingresa un precio mayor que 0.",
+        "nameRequired": "Escribe un nombre.",
+        "priceRequired": "Falta el precio"
       },
       "status": {
         "available": "Disponible",
-        "unavailable": "No Disponible"
+        "unavailable": "No disponible"
       },
       "eightySix": {
-        "mark": "Marcar 86",
+        "mark": "Marcar agotado",
         "restore": "Volver a poner",
-        "badge": "86",
-        "markAria": "Marcar {name} como 86",
-        "markInventoryOut": "Sin stock · seguir 86",
-        "markInventoryOutAria": "{name} está sin stock y ya salió del menú. Márcalo 86 para que siga fuera después de reponer.",
+        "badge": "Agotado",
+        "markAria": "Marcar {name} como agotado",
+        "markInventoryOut": "Sin stock · dejar fuera",
+        "markInventoryOutAria": "{name} está sin stock y ya salió del menú. Márcalo como agotado para que siga fuera después de reponer.",
         "restoreAria": "Volver a poner {name} en el menú",
-        "markSuccess": "{name} marcado como 86",
+        "markSuccess": "{name} marcado como agotado",
         "restoreSuccess": "{name} vuelve a estar en el menú",
         "error": "No se pudo actualizar la disponibilidad: {message}"
       },
       "currency": {
-        "defaultCurrency": "Moneda Predeterminada"
+        "defaultCurrency": "Moneda predeterminada"
       },
       "inventoryStatus": {
         "outBadge": "No disponible · inventario",
@@ -2633,6 +2657,32 @@
         "dropped": "Se soltó {id}",
         "droppedOn": "{id} se soltó sobre {over}",
         "cancelled": "Se canceló el arrastre. Se soltó {id}."
+      },
+      "emptyWithAi": "Escanea el que ya tienes, describe tu comida o escríbelo.",
+      "emptyNoAi": "Pega la lista que tienes, o empieza con una sección como Entradas y agrega platos.",
+      "discard": {
+        "dish": "¿Descartar este plato?",
+        "category": "¿Descartar esta categoría?",
+        "changes": "¿Descartar los cambios?",
+        "typedLost": "Se perderá lo que escribiste.",
+        "changesLost": "Se perderá lo que cambiaste.",
+        "keep": "Seguir editando",
+        "confirm": "Descartar"
+      },
+      "starterCategories": {
+        "label": "Categorías comunes",
+        "starters": "Entradas",
+        "mains": "Platos principales",
+        "drinks": "Bebidas",
+        "desserts": "Postres"
+      },
+      "firstValue": {
+        "ready": "{name} está listo. Ahora, tu menú.",
+        "oneDish": "Tu menú tiene 1 plato. Ahora, tus mesas.",
+        "dishes": "Tu menú tiene {count} platos. Ahora, tus mesas.",
+        "setUpTables": "Configurar mesas",
+        "seeAsGuest": "Ver como cliente",
+        "livePage": "Esta es tu página real. Los pedidos que hagas aquí son reales; puedes cancelarlos."
       }
     },
     "counterManager": {
@@ -2759,8 +2809,8 @@
     },
     "staffManagement": {
       "positions": {
-        "title": "Puestos y roles",
-        "subtitle": "Los roles sobre los que armas los turnos — cada turno necesita uno.",
+        "title": "Puestos",
+        "subtitle": "Los trabajos que asignas en los turnos, como mesero o parrillero. No cambian lo que la persona puede ver; eso lo define su rol.",
         "addButton": "Agregar puesto",
         "namePlaceholder": "Nombre del puesto (ej. Mesero)",
         "departmentPlaceholder": "Área (opcional)",
@@ -2835,14 +2885,14 @@
         "invitationSent": "¡Invitación de personal enviada exitosamente!",
         "invitationSentBody": "{email} recibirá un enlace para crear su cuenta — expira en 7 días.",
         "staffRemoved": "Miembro del personal removido exitosamente",
-        "invitationResent": "¡Invitación reenviada exitosamente!",
+        "invitationResent": "Invitación enviada de nuevo",
         "roleUpdated": "¡Rol del personal actualizado exitosamente!",
         "invitationRevoked": "Invitación revocada"
       },
       "confirmRemove": "¿Estás seguro de que quieres remover a {name} de tu personal?",
-      "confirmResend": "¿Reenviar invitación a {name}? Esto generará un nuevo enlace de invitación y extenderá la fecha de vencimiento.",
+      "confirmResend": "{name} tendrá un enlace nuevo que funciona 7 días.",
       "buttons": {
-        "inviteStaff": "Invitar Personal",
+        "inviteStaff": "Invitar a alguien",
         "clear": "Limpiar",
         "cancel": "Cancelar",
         "updateRole": "Actualizar Rol",
@@ -2855,10 +2905,10 @@
         "description": "Esto remueve en forma suave al miembro del personal de este negocio: pierde acceso de inmediato, pero sus datos e historial se conservan. Puedes invitarlo de nuevo más tarde."
       },
       "resendModal": {
-        "title": "Reenviar Invitación",
+        "title": "¿Renovar esta invitación?",
         "subtitle": "Enviar un nuevo enlace de invitación",
-        "description": "Se generará un nuevo enlace de invitación y se extenderá la fecha de vencimiento para este miembro del personal.",
-        "confirmButton": "Reenviar Invitación"
+        "description": "El enlace anterior deja de funcionar.",
+        "confirmButton": "Renovar invitación"
       },
       "search": {
         "title": "Buscar y Filtrar",
@@ -2909,9 +2959,9 @@
         "setPinNamed": "Crear o restablecer el PIN de {name}"
       },
       "invitations": {
-        "title": "Invitaciones",
-        "subtitle": "Sigue las invitaciones enviadas al personal",
-        "expiryHint": "Las invitaciones expiran a los 7 días — reenviarlas extiende el plazo.",
+        "title": "Pendientes de unirse",
+        "subtitle": "Personas invitadas que todavía no se unieron",
+        "expiryHint": "Los enlaces de invitación funcionan 7 días. Renueva uno para obtener otro.",
         "inviteAgain": "Invitar de nuevo",
         "tableAria": "Tabla de invitaciones pendientes",
         "noPending": "No hay invitaciones pendientes",
@@ -2919,7 +2969,7 @@
         "noFound": "No se encontraron invitaciones",
         "adjustSearch": "Intenta ajustar tus criterios de búsqueda o filtros",
         "cannotResendExpired": "No se puede reenviar invitación expirada",
-        "resendTooltip": "Reenviar invitación",
+        "resendTooltip": "Renovar invitación",
         "status": {
           "pending": "Pendiente",
           "expired": "Expirada"
@@ -2939,18 +2989,18 @@
       },
       "modals": {
         "invite": {
-          "title": "Invitar Miembro del Personal",
-          "fullName": "Nombre Completo",
-          "fullNamePlaceholder": "Ingresa el nombre completo del miembro del personal",
-          "email": "Dirección de Email",
-          "emailPlaceholder": "Ingresa el email del miembro del personal",
+          "title": "Invita a alguien a tu equipo",
+          "fullName": "Nombre",
+          "fullNamePlaceholder": "Por ejemplo, Ana López",
+          "email": "Correo",
+          "emailPlaceholder": "nombre@ejemplo.com",
           "role": "Rol",
           "rolePlaceholder": "Selecciona un rol",
-          "noteTitle": "Nota:",
-          "noteDescription": "El miembro del personal recibirá una invitación por email con instrucciones para crear su cuenta. Podrá iniciar sesión usando códigos de email sin necesidad de una billetera cripto.",
-          "noteDescriptionNoEmail": "El envío de correos está desactivado en este servidor, así que no se envía ningún email de invitación. Después de enviar la invitación vas a obtener un enlace para copiar y compartir con el miembro del personal para que cree su cuenta.",
+          "noteDescription": "Le enviaremos un enlace por correo para unirse. Funciona durante 7 días.",
+          "noteDescriptionNoEmail": "Este sitio no envía correos. Te daremos un enlace para que se lo compartas.",
           "cancel": "Cancelar",
-          "sendInvitation": "Enviar Invitación"
+          "sendInvitation": "Enviar invitación",
+          "createLink": "Crear enlace de invitación"
         },
         "updateRole": {
           "title": "Actualizar Rol del Personal",
@@ -3189,22 +3239,25 @@
         "confirmTitle": "¿Crear un enlace de acceso?",
         "confirmDescription": "Se creará un enlace de un solo uso para que {name} inicie sesión. Cualquier enlace de acceso anterior dejará de funcionar.",
         "confirmButton": "Crear enlace",
-        "title": "Compartir el enlace de acceso",
-        "description": "Envía este enlace directamente a {email}. Permite iniciar sesión una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta.",
+        "title": "Comparte este enlace de acceso con {name}",
+        "description": "Permite que {name} entre una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta, así que envíalo solo a esa persona.",
         "linkLabel": "Enlace de acceso",
         "copy": "Copiar enlace",
         "copied": "Enlace de acceso copiado",
-        "copyFailed": "No se pudo copiar — selecciona el enlace y cópialo manualmente",
-        "done": "Listo"
+        "copyFailed": "No se pudo copiar. Selecciona el enlace y cópialo a mano.",
+        "done": "Listo",
+        "share": "Compartir"
       },
       "inviteFallback": {
-        "title": "Compartir el enlace de invitación",
-        "description": "La invitación se creó pero el correo a {email} no se pudo enviar. Copia este enlace y envíaselo directamente — vence en 7 días.",
+        "title": "Comparte este enlace con {name}",
+        "description": "No pudimos enviar el correo a {email}. Comparte tú este enlace; funciona durante 7 días.",
         "linkLabel": "Enlace de invitación",
         "copy": "Copiar enlace",
         "copied": "Enlace de invitación copiado",
-        "copyFailed": "No se pudo copiar — selecciona el enlace y cópialo manualmente",
-        "done": "Listo"
+        "copyFailed": "No se pudo copiar. Selecciona el enlace y cópialo a mano.",
+        "done": "Listo",
+        "descriptionNoEmail": "Al abrirlo se unen a tu equipo. Funciona durante 7 días y puedes copiarlo otra vez desde la lista de invitaciones.",
+        "share": "Compartir"
       },
       "confirmRevoke": "¿Revocar la invitación de {name}? El enlace actual dejará de funcionar de inmediato.",
       "revokeModal": {
@@ -3228,9 +3281,7 @@
       "loading": "Cargando pedidos de cocina...",
       "disabled": {
         "title": "Cocina y pedidos no habilitados",
-        "contactOwner": "La cocina y los pedidos no están habilitados para este negocio. Pide al propietario o gerente que los active en Configuración.",
-        "ownerBody": "La pantalla de cocina está apagada. Actívala en Ajustes → Cocina.",
-        "openSettings": "Abrir ajustes"
+        "contactOwner": "Los pedidos de cocina están desactivados en este negocio. Pide al propietario o gerente que los active."
       },
       "needsApproval": {
         "title": "Requiere aprobación",
@@ -3252,14 +3303,14 @@
         "staleData": "Las actualizaciones del panel siguen fallando. Los datos mostrados pueden estar desactualizados: verifica tu conexión o actualiza la página."
       },
       "orders": {
-        "title": "Pedidos de Cocina",
+        "title": "Pedidos de cocina",
         "subtitle": "Rastrea y gestiona todos los pedidos entrantes"
       },
       "tabs": {
         "approved": "Aprobados",
-        "inKitchen": "En Cocina",
+        "inKitchen": "En cocina",
         "ready": "Listos",
-        "allOrders": "Todos los Pedidos"
+        "allOrders": "Todos los pedidos"
       },
       "emptyState": {
         "title": "No hay pedidos para preparar",
@@ -3270,16 +3321,16 @@
         "itemsToPrepare_other": "{count} artículos para preparar",
         "moreItems_one": "+{count} artículo más",
         "moreItems_other": "+{count} artículos más",
-        "notes": "Notas del Pedido",
+        "notes": "Notas del pedido",
         "billPrefix": "Cuenta n.º {billId}",
         "viewBillAria": "Ver cuenta #{billId}",
         "viewOrderAria": "Ver pedido #{orderNumber}"
       },
       "buttons": {
         "refresh": "Actualizar",
-        "startCooking": "Comenzar a Cocinar",
-        "markReady": "Marcar Listo",
-        "markDelivered": "Marcar Entregado"
+        "startCooking": "Comenzar a cocinar",
+        "markReady": "Marcar listo",
+        "markDelivered": "Marcar entregado"
       },
       "time": {
         "minutesAgo": "hace {minutes}m",
@@ -3288,20 +3339,20 @@
       },
       "modal": {
         "orderNumber": "Pedido #{orderNumber}",
-        "billId": "ID de Cuenta",
+        "billId": "ID de cuenta",
         "created": "Creado",
-        "orderNotes": "Notas del Pedido:",
-        "itemsToPrepare": "Artículos para Preparar:",
+        "orderNotes": "Notas del pedido:",
+        "itemsToPrepare": "Artículos para preparar:",
         "special": "Especial:",
         "close": "Cerrar",
-        "startCooking": "Comenzar a Cocinar",
-        "markReady": "Marcar Listo",
-        "markDelivered": "Marcar Entregado"
+        "startCooking": "Comenzar a cocinar",
+        "markReady": "Marcar listo",
+        "markDelivered": "Marcar entregado"
       },
       "emptyStates": {
         "approved": {
-          "title": "No hay pedidos aprobados",
-          "description": "Los nuevos pedidos aparecerán aquí cuando sean aprobados para cocinar"
+          "title": "Todavía no hay nada para cocinar",
+          "description": "Los pedidos nuevos necesitan tu aprobación primero. Aparecen arriba y pasan aquí al aprobarlos."
         },
         "in_kitchen": {
           "title": "No hay pedidos en cocina",
@@ -3325,37 +3376,37 @@
       },
       "failedToUpdateStatus": "No se pudo actualizar el estado del pedido: {message}",
       "failedToCancelOrder": "No se pudo cancelar el pedido: {message}",
-      "cancelOrder": "Cancelar Pedido",
-      "cancelReason": "Razón de Cancelación",
+      "cancelOrder": "Cancelar pedido",
+      "cancelReason": "Razón de cancelación",
       "cancelReasonPlaceholder": "¿Por qué se cancela este pedido?",
-      "cancelConfirm": "Cancelar Pedido",
-      "keepOrder": "Mantener Pedido",
+      "cancelConfirm": "Cancelar pedido",
+      "keepOrder": "Mantener pedido",
       "orderCancelled": "Cancelado",
       "cancelWarning": "Esto anulará los artículos asociados en la cuenta",
       "orderStatuses": {
-        "pending": "Pendiente de Aprobación",
+        "pending": "Pendiente de aprobación",
         "approved": "Aprobado",
-        "in_kitchen": "En Cocina",
+        "in_kitchen": "En cocina",
         "ready": "Listo",
         "delivered": "Entregado",
         "cancelled": "Cancelado",
         "unknown": "Desconocido"
       },
       "eightySix": {
-        "action": "Marcar 86",
+        "action": "Marcar agotado",
         "alreadyOut": "Agotado",
-        "restoreAction": "Volver a poner",
-        "confirmTitle": "¿Marcar {name} como 86?",
+        "restoreAction": "Volver al menú",
+        "confirmTitle": "¿Marcar {name} como agotado?",
         "confirmDescription": "Los clientes ya no podrán pedir este plato. Puedes volver a ponerlo desde Cocina o el editor de menú.",
-        "confirmLabel": "Marcar 86",
+        "confirmLabel": "Marcar agotado",
         "cancelLabel": "Mantener disponible",
-        "restoreConfirmTitle": "¿Volver a poner {name}?",
+        "restoreConfirmTitle": "¿Volver a poner {name} en el menú?",
         "restoreConfirmDescription": "Los clientes podrán pedir este plato otra vez (salvo que el inventario siga en cero).",
-        "restoreConfirmLabel": "Volver a poner",
-        "restoreCancelLabel": "Mantener 86",
-        "success": "{name} marcado como 86",
+        "restoreConfirmLabel": "Volver al menú",
+        "restoreCancelLabel": "Mantener agotado",
+        "success": "{name} marcado como agotado",
         "restoreSuccess": "{name} vuelve a estar en el menú",
-        "error": "No se pudo marcar el plato: {message}"
+        "error": "No se pudo marcar el plato como agotado: {message}"
       }
     },
     "tableManager": {
@@ -3363,7 +3414,7 @@
       "subtitle": "Crea y gestiona las mesas de tu restaurante",
       "preparedUnits": "{count} ítems",
       "loading": "Cargando mesas...",
-      "createTable": "Crear Mesa",
+      "createTable": "Agregar mesa",
       "hero": {
         "eyebrow": "Control del salón",
         "total": "Mesas",
@@ -3384,7 +3435,7 @@
       },
       "buttons": {
         "close": "Cerrar",
-        "clear": "Limpiar Búsqueda",
+        "clear": "Limpiar búsqueda",
         "edit": "Editar",
         "delete": "Eliminar",
         "refreshAria": "Actualizar mesas"
@@ -3402,12 +3453,18 @@
         "active": "Búsqueda activa"
       },
       "emptyState": {
-        "title": "Aún no se han creado mesas",
-        "description": "Crea tu primera mesa para comenzar a gestionar asientos de clientes y órdenes.",
-        "createButton": "Crear Tu Primera Mesa",
-        "stepCreate": "Crear mesa",
-        "stepQr": "Imprimir QR",
-        "stepSeat": "Sentar clientes"
+        "title": "¿Cuántas mesas tienes?",
+        "description": "Cada una tendrá 4 asientos y su propio código QR. Puedes cambiar los nombres y los asientos después.",
+        "countLabel": "Cantidad de mesas",
+        "decrease": "Una mesa menos",
+        "increase": "Una mesa más",
+        "create_one": "Crear 1 mesa",
+        "create_other": "Crear {{count}} mesas",
+        "created_one": "1 mesa lista",
+        "created_other": "{{count}} mesas listas",
+        "createFailed": "No pudimos crear tus mesas. Inténtalo de nuevo; no se creará nada dos veces.",
+        "readOnlyTitle": "Todavía no hay mesas",
+        "readOnlyBody": "Pide a un dueño o gerente que las agregue."
       },
       "status": {
         "active": "Activa",
@@ -3442,7 +3499,7 @@
         "all": "Todos los estados"
       },
       "detailModal": {
-        "openPreview": "Abrir vista en vivo",
+        "openPreview": "Ver como cliente",
         "seats": "Asientos",
         "activeBill": "Cuenta activa",
         "noOpenBill": "Sin cuenta abierta",
@@ -3454,7 +3511,7 @@
         "listedForGuests": "Visible para los clientes",
         "hiddenFromGuests": "Oculta para los clientes",
         "tableName": "Nombre de la mesa",
-        "blurToCommit": "Se guarda al salir del campo.",
+        "blurToCommit": "Presiona Enter para guardar.",
         "nameRequired": "Escribe un nombre — solo espacios no se guardan.",
         "decreaseSeats": "Disminuir asientos",
         "increaseSeats": "Aumentar asientos",
@@ -3480,21 +3537,23 @@
         "qrCodeAria": "Código QR",
         "saving": "Guardando…",
         "preparedUnitsOne": "{count} ítem",
-        "preparedUnitsOther": "{count} ítems"
+        "preparedUnitsOther": "{count} ítems",
+        "saved": "Guardado",
+        "addressLabel": "Dirección"
       },
       "qrCustomizeSaveError": "No se pudo guardar la personalización del QR",
       "qrCustomizePartialError": "No se pudieron actualizar {count} mesa(s). Quedaron sin cambios; inténtalo de nuevo.",
       "downloadQrTitle": "Descargar QR",
       "downloadQrAria": "Descargar QR de {name}",
-      "openPreviewTitle": "Abrir vista en vivo",
-      "openPreviewAria": "Abrir la vista del cliente en vivo para {name} en una pestaña nueva",
+      "openPreviewTitle": "Ver como cliente",
+      "openPreviewAria": "Ver como cliente: {name}, en una pestaña nueva",
       "qrDownloadError": "No se pudo generar el QR. Prueba con el panel de personalización.",
       "table": {
         "tableId": "ID de Mesa"
       },
       "qrCode": {
         "title": "Acceso por Código QR",
-        "subtitle": "Punto de acceso para huéspedes",
+        "subtitle": "Punto de acceso para clientes",
         "tableUrl": "URL de Mesa",
         "download": "Descargar QR",
         "preview": "Vista Previa",
@@ -3541,14 +3600,13 @@
       },
       "modals": {
         "create": {
-          "title": "Crear Nueva Mesa",
-          "tableName": "Nombre de Mesa",
-          "placeholder": "ej., Mesa 1, Patio A, etc.",
-          "capacity": "Capacidad de Asientos",
-          "seat": "asiento",
-          "seats": "asientos",
+          "title": "Agregar una mesa",
+          "tableName": "Nombre de la mesa",
+          "placeholder": "Por ejemplo, Mesa 1 o Patio A",
+          "capacity": "Asientos",
           "cancel": "Cancelar",
-          "create": "Crear Mesa"
+          "create": "Agregar mesa",
+          "nameRequired": "Escribe un nombre para la mesa."
         }
       },
       "gridView": {
@@ -3556,7 +3614,7 @@
         "order": "Orden",
         "reservations": "Reservaciones",
         "reservation": "Reservación",
-        "readyForGuests": "Lista para huéspedes",
+        "readyForGuests": "Lista para clientes",
         "viewDetails": "Ver Detalles",
         "tableDetails": "Detalles de Mesa",
         "status": "Estado",
@@ -3570,7 +3628,7 @@
         "createdAt": "Creada",
         "upcomingReservations": "Próximas Reservaciones",
         "partySize": "Tamaño del Grupo",
-        "guests": "huéspedes",
+        "guests": "clientes",
         "reservationTime": "Hora",
         "customerName": "Cliente",
         "close": "Cerrar",
@@ -3596,13 +3654,16 @@
         "button": "Imprimir todos los códigos QR",
         "error": "No se pudo preparar la hoja de códigos QR. Inténtalo de nuevo.",
         "sheetScanCaption": "Escanea para ver el menú y pedir",
-        "sheetTitle": "{{businessName}} — códigos QR de mesas"
+        "sheetTitle": "{{businessName}} — códigos QR de mesas",
+        "privateTitle": "Es posible que tus clientes no puedan abrir estos códigos",
+        "privateBody": "Los teléfonos no pueden abrir esta dirección ({{host}}). Pide a quien administra el servidor que configure la dirección pública antes de imprimir.",
+        "privateConfirm": "Imprimir de todos modos"
       },
       "noOrdersBanner": {
         "title": "Aún no hay pedidos",
-        "body": "Imprime tu hoja de códigos QR y pon un código en cada mesa. Escanea uno tú mismo y pide un café — míralo aparecer en Cuentas.",
+        "body": "Imprime tu hoja de códigos QR y pon un código en cada mesa. Luego escanea uno y pide un café: aparecerá en Cocina.",
         "printCta": "Imprimir hoja de QR",
-        "previewCta": "Ver como invitado"
+        "previewCta": "Ver como cliente"
       },
       "serviceCalls": {
         "title": "Llamadas de servicio abiertas",
@@ -3611,7 +3672,7 @@
         "assignTo": "Asignar a un camarero",
         "assignMe": "La tomo yo",
         "claimedBy": "Reclamada por {name}",
-        "ackVsResolveHint": "Reconocer toma la llamada. Marca atendida cuando el invitado ya está servido.",
+        "ackVsResolveHint": "Reconocer toma la llamada. Marca atendida cuando el cliente ya está servido.",
         "needsAttention": "Necesita atención",
         "markHandled": "Marcar atendida",
         "openTable": "Abrir mesa",
@@ -3690,6 +3751,25 @@
           "noTargets": "No hay otras mesas activas disponibles ahora.",
           "reservationTooEarly": "Es demasiado pronto para sentar esta reserva. Sienta a clientes sin reserva o prueba más cerca de la hora."
         }
+      },
+      "newTableName": "Mesa {{n}}",
+      "firstOrderBanner": {
+        "title": "Llegó tu primer pedido.",
+        "body": "Ahora cóbralo.",
+        "cta": "Abrir la cuenta"
+      },
+      "guestLiveNotice": "Esta es tu página real. Los pedidos que hagas aquí son reales; puedes cancelarlos.",
+      "card": {
+        "showQr": "Ver QR",
+        "showQrAria": "Ver el QR de {{name}}",
+        "seeAsGuest": "Ver como cliente",
+        "seats_one": "{{count}} asiento",
+        "seats_other": "{{count}} asientos"
+      },
+      "openDetailsAria": "Abrir {{name}}",
+      "duplicateName": {
+        "warning": "Ya tienes una {{name}}.",
+        "use": "¿Usar {{suggestion}}?"
       }
     },
     "kitchen": {
@@ -3823,17 +3903,17 @@
       }
     },
     "pluginManager": {
-      "title": "Plugins",
-      "subtitle": "Extiende tu negocio con integraciones y funciones poderosas",
+      "title": "Pagos y apps",
+      "subtitle": "Elige cómo pagan tus clientes y conecta las herramientas que usas.",
       "discardConfig": {
         "title": "¿Descartar los cambios de configuración?",
-        "description": "Tienes cambios sin guardar en la configuración del plugin. Si cierras ahora, se descartarán.",
+        "description": "Tienes cambios sin guardar. Si cierras ahora, se perderán.",
         "confirm": "Descartar",
         "cancel": "Seguir editando"
       },
-      "loading": "Cargando plugins...",
-      "plugin": "plugin",
-      "plugins": "plugins",
+      "loading": "Cargando...",
+      "plugin": "app",
+      "plugins": "apps",
       "shell": {
         "badge": "Comando de integraciones",
         "enabledSummary": "{enabled} de {total} habilitados",
@@ -3862,14 +3942,12 @@
         "error": "Revisar",
         "configured": "Configurado",
         "ready": "Listo para habilitar",
-        "waitlist": "Roadmap"
+        "waitlist": "En planes"
       },
       "cardRailCallout": {
-        "title": "Ningún procesador de tarjetas habilitado",
-        "description": "Los clientes pueden pagar en caja cuando el cajón está abierto. Habilita Mercado Pago para cobrar con tarjeta — no lo activamos hasta que conectes tu cuenta.",
+        "description": "Ya puedes cobrar en efectivo. Activa {name} para cobrar con tarjeta.",
         "action": "Habilitar {name}"
       },
-      "categorySubtitle": "Revisa capacidades, credenciales y preparación de lanzamiento.",
       "showing": "Mostrando {visible} de {total}",
       "featureCount": "{count} capacidades",
       "comingSoon": "Próximamente",
@@ -3883,24 +3961,24 @@
         "grid": "Cuadrícula",
         "list": "Lista"
       },
-      "searchPlaceholder": "Buscar plugins, características...",
-      "noPlugins": "No hay plugins disponibles",
-      "noPluginsDescription": "Todos los plugins pueden estar ya habilitados para tu negocio, o vuelve más tarde para nuevas integraciones.",
-      "noSearchResults": "No se encontraron plugins para \"{searchQuery}\"",
-      "noSearchResultsDescription": "Intenta buscar con palabras clave diferentes, ¡o déjanos saber lo que estás buscando!",
+      "searchPlaceholder": "Buscar pagos y apps",
+      "noPlugins": "No hay apps disponibles",
+      "noPluginsDescription": "Este servidor todavía no ofrece apps.",
+      "noSearchResults": "No encontramos nada para \"{searchQuery}\"",
+      "noSearchResultsDescription": "Prueba con otra palabra.",
       "clearSearch": "Limpiar búsqueda",
       "categories": {
-        "payment": "Procesamiento de Pagos",
-        "analytics": "Análisis y Reportes",
-        "integration": "Integración de Terceros",
-        "reporting": "Impuestos y Cumplimiento",
-        "marketing": "Marketing y CRM"
+        "payment": "Pagos",
+        "analytics": "Análisis y reportes",
+        "integration": "Servicios conectados",
+        "reporting": "Impuestos y cumplimiento",
+        "marketing": "Marketing"
       },
       "customPlugin": {
         "badge": "Estudio de integraciones",
-        "title": "¿Necesitas un Plugin Personalizado?",
-        "description": "¿No ves la integración que necesitas? Nuestro equipo puede construir plugins personalizados adaptados a los requisitos de tu negocio.",
-        "bookCall": "Reservar una Llamada de Descubrimiento",
+        "title": "¿Necesitas algo más?",
+        "description": "¿No ves la integración que necesitas? Nuestro equipo puede crearla para ti.",
+        "bookCall": "Reservar una llamada",
         "benefits": "Consulta gratuita de 15 minutos • Desarrollo personalizado disponible • Soluciones empresariales",
         "chips": {
           "scope": "Mapeo de flujo",
@@ -3909,14 +3987,11 @@
         }
       },
       "modal": {
-        "title": "Habilitar Plugin",
-        "description": "Este plugin será habilitado para tu negocio. Puedes configurarlo más tarde en la configuración de plugins.",
-        "cancel": "Cancelar",
-        "enable": "Habilitar Plugin"
+        "title": "Configurar"
       },
       "config": {
-        "noConfigRequired": "Este plugin no requiere configuración adicional.",
-        "disabledInBuild": "Este plugin no está disponible en esta versión.",
+        "noConfigRequired": "No hay nada que configurar.",
+        "disabledInBuild": "Esto no está disponible en esta versión.",
         "close": "Cerrar",
         "walletRequired": "Se requiere billetera de liquidación",
         "walletRequiredDesc": "Para habilitar los pagos en cripto, primero debes configurar una dirección de billetera de liquidación.",
@@ -3925,15 +4000,15 @@
         "addressSaveFailed": "No se pudo guardar la dirección",
         "invalidAddress": "Ingresa una dirección de billetera válida (0x seguido de 40 caracteres hexadecimales)",
         "cancel": "Cancelar",
-        "enable": "Habilitar Plugin",
-        "save": "Guardar Configuración",
+        "enable": "Habilitar",
+        "save": "Guardar",
         "configure": "Configurar",
         "reconfigure": "Reconfigurar",
         "connected": "Conectado",
-        "notConnected": "No Conectado",
+        "notConnected": "Sin conectar",
         "active": "Activo",
         "inactive": "Inactivo",
-        "connectionStatus": "Estado de Conexión",
+        "connectionStatus": "Conexión",
         "loading": "Cargando...",
         "testConnection": "Probar Conexión",
         "viewDocs": "Ver Documentación",
@@ -3945,57 +4020,45 @@
         "common": {
           "required": "Requerido",
           "optional": "Opcional",
-          "testMode": "Modo de Prueba",
-          "liveMode": "Modo en Vivo",
+          "testMode": "Modo de prueba",
+          "liveMode": "Modo real",
           "enabled": "Habilitado",
           "disabled": "Deshabilitado"
         },
         "stripe": {
-          "title": "Configurar Integración de Stripe",
-          "description": "Conecta tu cuenta de Stripe para aceptar pagos con tarjeta de crédito mundialmente",
-          "secretKey": "Clave Secreta",
-          "publishableKey": "Clave Pública",
-          "webhookEndpoint": "Endpoint de Webhook",
+          "title": "Configurar Stripe",
+          "description": "Cobra con tarjeta con tu propia cuenta de Stripe.",
+          "secretKey": "Clave secreta",
+          "publishableKey": "Clave pública",
           "secretKeyPlaceholder": "sk_test_... o sk_live_...",
           "publishableKeyPlaceholder": "pk_test_... o pk_live_...",
-          "webhookPlaceholder": "https://tu-dominio.com/webhook/stripe",
-          "keysConfigured": "Claves de Stripe configuradas exitosamente",
           "credentialsConfigured": "Credenciales de Stripe configuradas exitosamente",
           "mode": "Modo",
-          "testMode": "Modo de Prueba",
-          "liveMode": "Modo en Vivo",
+          "testMode": "Modo de prueba",
+          "liveMode": "Modo real",
           "secureConnection": "Conexión segura con la API de Stripe",
-          "connectAccountMessage": "Conecta tu cuenta de Stripe para comenzar a aceptar pagos mundialmente",
-          "getCredentials": "Obtener Credenciales de Stripe",
-          "apiConfiguration": "Configuración de API de Stripe",
-          "publishableKeyDescription": "Tu clave pública de Stripe (comienza con pk_)",
-          "secretKeyDescription": "Tu clave secreta de Stripe (comienza con sk_ - manténla segura)",
-          "setupInstructions": "Obtén tus claves API desde tu Panel de Stripe",
-          "setupInstructionsHeading": "Instrucciones de configuración:",
+          "connectAccountMessage": "Inicia sesión en Stripe y nosotros hacemos el resto.",
+          "apiConfiguration": "Tus claves de Stripe",
           "hideSecretKey": "Ocultar clave secreta",
           "showSecretKey": "Mostrar clave secreta",
           "testModeNote": "Modo de prueba usa claves de prueba (sk_test_*, pk_test_*)",
           "liveModeNote": "Modo en vivo usa claves reales (sk_live_*, pk_live_*)",
-          "enterKeysStep": "Ingresa tu Clave Secreta y Clave Pública abajo",
-          "configureWebhookStep": "Configura el endpoint de webhook (opcional)",
-          "testConnectionStep": "Prueba la conexión",
           "environment": "Entorno",
           "validKeyFormat": "Formato de clave válido",
-          "webhookNotificationInfo": "Usado para notificaciones de pago en tiempo real",
           "liveKeyWarningTitle": "Clave live detectada.",
           "liveKeyWarningBeforeMode": "Activa",
           "liveKeyWarningAfterMode": "abajo para confirmar que esta clave aceptará pagos reales de clientes.",
-          "webhookSecret": "Secreto de firma del webhook",
+          "webhookSecret": "Secreto de firma",
           "webhookSecretPlaceholder": "whsec_...",
-          "webhookSecretDescription": "Secreto de firma del webhook de Stripe (empieza con whsec_). Disponible en el panel de Stripe: Developers → Webhooks → endpoint → Signing secret.",
-          "webhookSecretInvalid": "El secreto de firma debe empezar con whsec_",
+          "webhookSecretDescription": "Stripe lo muestra después de agregar el webhook, y empieza con whsec_.",
+          "webhookSecretInvalid": "El secreto de firma empieza con whsec_.",
           "secretSavedHint": "Guardado. Dejar vacío para conservar el valor almacenado.",
           "connectWithStripe": "Conectar con Stripe",
-          "manualAdvanced": "Configuración manual (avanzado)",
-          "manualAdvancedHint": "Pega tus propias claves de API de Stripe si prefieres no usar Connect.",
+          "manualAdvanced": "Usar tus propias claves",
+          "manualAdvancedHint": "Solo si prefieres no usar Connect.",
           "oauthConnectSuccess": "Stripe conectado correctamente",
           "oauthConnectError": "No se pudo completar la conexión con Stripe. Intenta de nuevo.",
-          "oauthStartError": "No se pudo iniciar la conexión con Stripe. Intenta de nuevo o usa la configuración manual.",
+          "oauthStartError": "No se pudo iniciar la conexión con Stripe. Intenta de nuevo o usa tus claves aquí abajo.",
           "businessMissing": "Falta el contexto del negocio. Recarga la página e intenta de nuevo.",
           "connectedChip": "Conectado",
           "reauthRequired": "Reconexión requerida",
@@ -4009,15 +4072,22 @@
           "disconnectConfirm": "¿Desconectar Stripe de este negocio? Los comensales no podrán pagar con tarjeta hasta que reconectes o ingreses las claves manualmente.",
           "oauthConnectedHint": "Este negocio usa Stripe Connect. Los webhooks de la plataforma manejan los eventos de pago. Opcionalmente puedes agregar un secreto de firma de webhook por cuenta abajo.",
           "webhookSecretMissing": "No hay un secreto de firma guardado. Si el administrador no configuró uno para todo el servidor, Payverge no recibirá avisos de Stripe sobre pagos, reembolsos y disputas.",
-          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresa también el secreto de firma de la cuenta nueva: el guardado se borra al guardar."
+          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresa también el secreto de firma de la cuenta nueva: el guardado se borra al guardar.",
+          "keysStep": "1. En Stripe, abre Desarrolladores, Claves de API. Copia las dos claves aquí.",
+          "openKeysPage": "Abrir las claves de Stripe",
+          "webhookStep": "2. Agrega un webhook para que Stripe nos avise de pagos, reembolsos y disputas.",
+          "openWebhooksPage": "Abrir los webhooks de Stripe",
+          "webhookAddressHint": "Pega esta dirección como URL del endpoint y selecciona los eventos de abajo.",
+          "secretKeyIsPublishable": "Parece tu clave pública. La clave secreta empieza con sk_ o rk_.",
+          "secretKeyInvalid": "La clave secreta empieza con sk_ o rk_.",
+          "publishableKeyIsSecret": "Parece tu clave secreta. La clave pública empieza con pk_.",
+          "publishableKeyInvalid": "La clave pública empieza con pk_."
         },
         "paypal": {
-          "title": "Configurar Integración de PayPal",
-          "description": "Conecta tu cuenta de PayPal para aceptar pagos mundialmente",
-          "setupGuideToast": "Termina los pasos de configuración y pega tus credenciales aquí.",
-          "credentialsRequiredError": "Ingresa primero el ID y el Secreto de Cliente.",
-          "clientId": "ID de Cliente",
-          "clientSecret": "Secreto de Cliente",
+          "title": "Configurar PayPal",
+          "description": "Cobra con PayPal con tu propia cuenta de empresa.",
+          "clientId": "ID de cliente",
+          "clientSecret": "Secreto de cliente",
           "environment": "Entorno",
           "sandbox": "Sandbox (Pruebas)",
           "sandboxTesting": "Sandbox (Pruebas)",
@@ -4025,65 +4095,38 @@
           "liveProduction": "En Vivo (Producción)",
           "clientIdPlaceholder": "Tu ID de Cliente de PayPal",
           "clientSecretPlaceholder": "Tu Secreto de Cliente de PayPal",
-          "clientIdDescription": "Tu ID de Cliente de aplicación PayPal",
-          "clientSecretDescription": "Tu Secreto de Cliente de aplicación PayPal (manténlo seguro)",
+          "clientIdDescription": "Parece demasiado corto. Copia el Client ID completo de tu app de PayPal.",
+          "clientSecretDescription": "Parece demasiado corto. Copia el secreto completo de tu app de PayPal.",
           "environmentDescription": "En Vivo cobra pagos reales. Sandbox es solo para un servidor de pruebas; un servidor de producción lo rechaza.",
           "credentialsConfigured": "Credenciales de PayPal configuradas exitosamente",
           "secureConnection": "Conexión segura con la API de PayPal",
-          "connectAccountMessage": "Conecta tu cuenta de PayPal para configurar y probar los pagos con PayPal",
-          "connectWithPayPal": "Conectar con PayPal",
-          "manualSetup": "Configuración Manual",
-          "setupInstructions": "Elige \"Conectar con PayPal\" para configuración guiada o \"Configuración Manual\" para configurar credenciales tú mismo",
-          "apiConfiguration": "Configuración de API de PayPal",
-          "apiCredentials": "Credenciales de API",
-          "testConnection": "Probar Conexión",
-          "sandboxNote": "Usa sandbox para probar pagos",
-          "productionNote": "Usa producción para pagos reales",
-          "webhookId": "ID de Webhook",
-          "webhookIdPlaceholder": "Tu ID de Webhook de PayPal",
-          "webhookIdDescription": "Usa el ID de Webhook alfanumérico de tu app de PayPal",
-          "brandName": "Nombre de Marca",
-          "brandNamePlaceholder": "Nombre de Tu Negocio",
-          "credentialsHelpTitle": "Cómo obtener tus credenciales de PayPal:",
-          "credentialsHelpGoTo": "Ir a",
-          "credentialsHelpLogin": "Iniciá sesión con tu cuenta de PayPal",
-          "credentialsHelpCreateApp": "Crea una nueva aplicación o selecciona una existente",
-          "credentialsHelpCopyKeys": "Copia tu \"Client ID\" y \"Client Secret\"",
-          "credentialsHelpSandbox": "Usa credenciales sandbox solo en un servidor de pruebas",
-          "advancedSettings": "Configuración Avanzada",
-          "required": "Requerido",
-          "advancedFeaturesInfo": "Características Avanzadas:",
-          "webhookInfo": "El ID de Webhook habilita notificaciones de pago en tiempo real. En PayPal, suscribe el webhook a \"Checkout order\", \"Payment capture\" y \"Customer dispute created\"",
-          "brandNameInfo": "El nombre de marca personaliza la experiencia de checkout",
-          "setupGuideTitle": "Guía de configuración de PayPal",
-          "setupGuideDescription": "Abre el panel de desarrolladores de PayPal en una nueva pestaña, crea una app y pega las credenciales generadas en este formulario.",
-          "setupGuideStep1": "Ir al panel de PayPal Developer.",
-          "setupGuideStep2": "Crear una nueva aplicación para este negocio.",
-          "setupGuideStep3": "Copiar el Client ID y Client Secret de la app.",
-          "setupGuideStep4": "Volver aquí y pegarlos en el formulario de configuración.",
-          "setupGuideStep5": "Seleccionar el entorno correcto y guardar la configuración.",
-          "environmentStatus": "Entorno",
-          "sandboxLabel": "Sandbox",
-          "liveLabel": "Producción",
-          "checkFormat": "Verificar formato",
-          "formatLooksValid": "El formato de las credenciales parece válido. Guardar para verificar las claves con PayPal.",
-          "formatInvalid": "Las credenciales no parecen correctas. Revisar el formato e intentar de nuevo.",
+          "connectAccountMessage": "Sigue los pasos de abajo. Lleva unos cinco minutos.",
+          "apiConfiguration": "Tus datos de PayPal",
+          "webhookId": "ID del webhook",
+          "webhookIdPlaceholder": "Por ejemplo 5GP028458E2496506",
+          "webhookIdDescription": "El ID del webhook tiene solo letras y números.",
+          "brandName": "Nombre que ven los clientes",
+          "brandNamePlaceholder": "El nombre de tu restaurante",
+          "credentialsHelpTitle": "1. Consigue tus claves",
+          "credentialsHelpGoTo": "Inicia sesión en",
+          "credentialsHelpCreateApp": "Crea una app o abre una que ya tengas. Elige Live para cobrar pagos reales.",
+          "credentialsHelpCopyKeys": "Copia su Client ID y su secreto en los campos de abajo.",
+          "webhookInfo": "2. En la misma app, agrega un webhook con esta dirección y los eventos de abajo. PayPal te muestra entonces el ID del webhook.",
+          "brandNameInfo": "Los clientes lo ven en la página de PayPal.",
           "validFormat": "Formato válido",
-          "secretSavedHint": "Guardado. Dejar vacío para conservar el valor almacenado.",
-          "openPayPalDashboard": "Abrir el panel de PayPal"
+          "secretSavedHint": "Guardado. Dejar vacío para conservar el valor almacenado."
         },
         "mercadopago": {
-          "title": "Configurar Integración de MercadoPago",
-          "description": "Acepta pagos en toda América Latina con MercadoPago",
-          "accessToken": "Token de Acceso",
-          "publicKey": "Clave Pública",
-          "webhookSecret": "Secreto de Webhook",
+          "title": "Configurar Mercado Pago",
+          "description": "Cobra con tarjeta y QR con tu propia cuenta de Mercado Pago.",
+          "accessToken": "Token de acceso",
+          "publicKey": "Clave pública",
+          "webhookSecret": "Secreto del webhook",
           "country": "País",
           "accessTokenPlaceholder": "APP_USR-… Token de Acceso de producción",
           "publicKeyPlaceholder": "APP_USR-… Clave Pública de producción",
           "webhookSecretPlaceholder": "Secreto de Webhooks de MercadoPago",
           "webhookSecretDescription": "Requerido para verificar notificaciones de pago de MercadoPago",
-          "webhookUrl": "URL del webhook",
           "webhookUrlHint": "En tu aplicación de Mercado Pago, abre Webhooks, agrega esta URL en modo producción y activa los eventos Order (Point y QR) y Contracargos. Sin ella, los pagos con Point y QR tardan más en aparecer en la cuenta, y sus devoluciones y contracargos no aparecen.",
           "externalPosId": "Caja para cobros con QR (opcional)",
           "externalPosIdHint": "ID externo de una caja que ya tienes en Mercado Pago. Si lo dejas vacío, Payverge crea una en la dirección de tu negocio con el primer cobro con QR.",
@@ -4092,13 +4135,12 @@
           "mode": "Modo",
           "testMode": "Modo de Prueba",
           "productionMode": "Modo de Producción",
-          "connectAccountMessage": "Conecta tu cuenta de Mercado Pago para comenzar a aceptar pagos en toda América Latina",
+          "connectAccountMessage": "Inicia sesión en Mercado Pago y nosotros hacemos el resto.",
           "connectWithMercadoPago": "Conectar con Mercado Pago",
-          "getCredentials": "Obtener Credenciales de MercadoPago",
-          "apiCredentials": "Credenciales de API",
-          "apiConfiguration": "Configuración de API de MercadoPago",
-          "selectOperatingCountry": "Selecciona tu país de operación de MercadoPago",
-          "maximumInstallments": "Cuotas Máximas",
+          "apiCredentials": "Tus claves de Mercado Pago",
+          "apiConfiguration": "Opciones de pago",
+          "selectOperatingCountry": "El país de tu cuenta de Mercado Pago.",
+          "maximumInstallments": "Cuotas máximas",
           "installmentsDescription": "Permitir a los clientes pagar hasta en",
           "installments": "cuotas",
           "howToGetCredentials": "Cómo obtener tus credenciales",
@@ -4106,9 +4148,8 @@
           "navigateToCredentials": "Navega a \"Tus integraciones\" → \"Credenciales\"",
           "copyCredentials": "Copia tu \"Token de acceso\" y \"Clave pública\"",
           "useTestCredentials": "Usa credenciales de producción (APP_USR-). Los tokens TEST- solo funcionan en desarrollo local y se rechazan en producción.",
-          "setupInstructions": "Obtén tus credenciales desde el Panel de Desarrollador de MercadoPago",
-          "manualAdvanced": "Configuración manual (avanzado)",
-          "manualAdvancedHint": "Prefiere Conectar con Mercado Pago arriba. Usa esto solo si gestionas las credenciales de API tú mismo.",
+          "manualAdvanced": "Usar tus propias claves",
+          "manualAdvancedHint": "Solo si prefieres no usar el botón de arriba.",
           "connectedChip": "Conectada",
           "accountId": "ID de usuario de Mercado Pago",
           "reconnect": "Volver a conectar",
@@ -4139,10 +4180,11 @@
           "invalidPublicKeyFormat": "La Public Key debe empezar con APP_USR- (las claves TEST- no se aceptan aquí)",
           "validFormat": "Formato válido",
           "secretSavedHint": "Guardado. Dejar sin cambios para conservar el valor almacenado.",
-          "baseUrl": "URL base pública de la API",
+          "baseUrl": "Dirección pública de este servidor",
           "baseUrlPlaceholder": "https://api.tudominio.com",
-          "baseUrlDescription": "URL pública del backend de Payverge, usada para construir el callback del webhook de MercadoPago.",
-          "baseUrlInvalid": "Ingresar una URL válida (que empiece con https://)."
+          "baseUrlDescription": "Mercado Pago envía sus avisos aquí. Normalmente puedes dejarla como está.",
+          "baseUrlInvalid": "Ingresar una URL válida (que empiece con https://).",
+          "notInYourCountry": "Mercado Pago solo funciona en Argentina, Brasil, Chile, Colombia, México, Perú y Uruguay."
         },
         "trustpilot": {
           "title": "Configurar Reseñas de Trustpilot",
@@ -4333,18 +4375,29 @@
         "youWillReceive": "Recibirás tu reporte semanal cada",
         "at": "a las",
         "youWillReceiveDaily": "Recibirás tu reporte diario todos los días a las",
-        "saveConfiguration": "Guardar Configuración"
+        "saveConfiguration": "Guardar Configuración",
+        "missing": "Falta: {field}",
+        "checkField": "Revisa: {field}",
+        "connectUnavailable": "La conexión con un clic no está configurada en este servidor. Usa tus claves aquí abajo.",
+        "webhookAddress": {
+          "label": "Dirección del webhook",
+          "copy": "Copiar",
+          "copyLabel": "Copiar la dirección del webhook",
+          "copied": "Dirección del webhook copiada",
+          "copyFailed": "No se pudo copiar. Selecciona la dirección y cópiala a mano.",
+          "events": "Eventos que hay que seleccionar"
+        }
       },
       "toasts": {
-        "configUpdated": "¡Configuración de {name} actualizada con éxito!",
-        "enabled": "¡{name} habilitado con éxito!",
-        "disabled": "¡{name} deshabilitado con éxito!",
-        "failedToDisable": "No se pudo deshabilitar {name}",
+        "configUpdated": "Configuración de {name} guardada",
+        "enabled": "{name} está activado",
+        "disabled": "{name} está desactivado",
+        "failedToDisable": "No se pudo desactivar {name}",
         "failedToSaveConfig": "No se pudo guardar la configuración de {name}",
         "telegramEnabled": "Telegram habilitado. Conecta tu cuenta de Telegram para finalizar la configuración."
       },
       "healthErrorBadge": "Error de webhook",
-      "healthErrorTooltip": "El último webhook de este proveedor falló. Revisa las credenciales del plugin y la configuración del webhook.",
+      "healthErrorTooltip": "El último aviso de este proveedor falló. Revisa sus claves y la configuración del webhook.",
       "loadError": {
         "title": "No se pudieron cargar las integraciones",
         "description": "Ocurrió un error al cargar tus integraciones.",
@@ -4366,7 +4419,8 @@
         "ok": "Conexión exitosa.",
         "fail": "No se pudo conectar. Revisa tus credenciales.",
         "error": "No se pudo conectar con el proveedor de pagos. Inténtalo de nuevo."
-      }
+      },
+      "cardsNotOffered": "Los pagos con tarjeta no están activados en este servidor. Puedes cobrar en efectivo."
     }
   },
   "inventoryManager": {
@@ -5580,9 +5634,9 @@
     "offersManager": {
       "always": "Siempre",
       "scope": {
-        "all": "Todos los elementos",
+        "all": "Todos los platos",
         "category": "Categoría",
-        "item": "Elemento del menú",
+        "item": "Plato del menú",
         "bundle": "Combo"
       },
       "form": {
@@ -5598,20 +5652,20 @@
         "imageDefaultName": "Oferta especial",
         "imageDefaultDescription": "Visual promocional para una oferta especial del restaurante.",
         "generateImage": "Generar imagen con IA",
-        "codeLabel": "Código Promocional",
+        "codeLabel": "Código promocional",
         "codePlaceholder": "ej. VERANO20",
         "codeHelp": "Si se establece, los clientes deben ingresar este código para obtener el descuento."
       },
       "codeChip": "Código: {{code}}"
     },
     "bundlesManager": {
-      "itemsCount": "{{count}} elementos",
+      "itemsCount": "{{count}} platos",
       "form": {
         "currencyLabel": "Moneda",
-        "addItemLabel": "Agregar elemento al combo",
-        "addButton": "Agregar elemento",
+        "addItemLabel": "Agregar plato al combo",
+        "addButton": "Agregar plato",
         "eachPrice": "{{value}} cada uno",
-        "itemSelectionPlaceholder": "Elige elementos del menú y cantidades para crear este combo.",
+        "itemSelectionPlaceholder": "Elige platos del menú y cantidades para crear este combo.",
         "activeToggle": "El combo está activo",
         "imageLabel": "Imagen del combo",
         "imageDescription": "Sube o genera una imagen para representar este combo.",
@@ -5645,50 +5699,76 @@
       "retry": "Intentar de nuevo",
       "refreshError": "No pudimos actualizar esta lista. Seguimos mostrando tu último progreso guardado.",
       "support": "Contactar a soporte",
-      "savingCompletion": "Guardando tu progreso de configuración…",
       "completionError": "Tu configuración está lista, pero no pudimos guardar la finalización.",
       "retryCompletion": "Volver a guardar la finalización"
     },
     "incomplete": {
-      "welcomeTitle": "Bienvenido a {{businessName}}",
-      "welcomeSubtitle": "Cinco pasos rápidos y estarás listo para recibir pedidos.",
-      "progress": "{{done}}/{{total}} listos",
-      "continueSetup": "Continuar configuración",
-      "hideForToday": "Ocultar por hoy",
-      "done": "Listo",
-      "optional": "opcional"
+      "stepsLeft_one": "Te falta {{count}} paso para recibir pedidos",
+      "stepsLeft_other": "Te faltan {{count}} pasos para recibir pedidos",
+      "hideForToday": "Ocultar por hoy"
     },
     "celebration": {
-      "title": "¡Estás en vivo!",
-      "subtitle": "{{businessName}} está listo para recibir pedidos.",
-      "body": "Imprime tus códigos QR y colócalos en las mesas — es la forma más rápida de que un cliente haga su primer pedido.",
+      "title": "Ya puedes recibir pedidos",
+      "subtitle": "{{businessName}} está listo para atender.",
       "cta": "Ver tus códigos QR",
-      "previewCta": "Mira lo que ven tus invitados",
-      "printCta": "Imprimir tu hoja de códigos QR",
-      "testOrderHint": "Consejo: escanea un código tú mismo y pide un café — míralo aparecer en Cuentas. Así compruebas todo el flujo de tus invitados.",
+      "previewCta": "Mira lo que ven tus clientes",
+      "printCta": "Imprimir tus códigos QR",
       "dismiss": "Descartar"
     },
     "steps": {
-      "business_profile": "Perfil del negocio",
-      "tables": "Mesas",
-      "menu": "Trae tu menú",
-      "staff": "Personal",
+      "business_profile": "Agregar los datos de tu restaurante",
+      "tables": "Crear tus mesas",
+      "menu": "Agregar tu menú",
+      "staff": "Invitar a tu equipo",
       "payment": "Pagos"
     },
     "paymentChooser": {
-      "title": "¿Cómo quieres cobrar?",
-      "cashTitle": "Registra pagos en efectivo — funciona hoy",
-      "cashBody": "Abre la caja al inicio del turno y registra los pagos en efectivo desde la pestaña Cuentas. Los totales y reportes se mantienen al día.",
+      "cashTitle": "Efectivo. Funciona hoy",
+      "cashBody": "Abre la caja al inicio del turno y registra cada pago en efectivo en Cuentas.",
       "cashCta": "Ir a Cuentas",
-      "stripeTitle": "Cobra con tarjeta en línea",
-      "stripeBody": "Conecta tus propias claves de Stripe en Pagos y apps para que los clientes paguen desde su teléfono.",
-      "stripeCta": "Conectar Stripe",
-      "walletTitle": "Recibe pagos en USDC",
+      "providerTitle": "Tarjetas con {{provider}}",
+      "providerBody": "Conecta tu propia cuenta de {{provider}} para que los clientes paguen desde su teléfono.",
+      "providerCta": "Conectar {{provider}}",
+      "cardsTitle": "Tarjetas",
+      "cardsCta": "Ver opciones de tarjeta",
+      "cardsOff": "Los pagos con tarjeta no están activados en este servidor.",
+      "moreOptions": "Más opciones",
+      "walletTitle": "USDC",
       "walletBody": "Dos pasos: agrega una billetera de cobro en Configuración y activa USDC en Pagos y apps.",
-      "walletDone": "Billetera de cobro agregada",
       "walletCta": "Agregar billetera de cobro",
-      "walletEnable": "Ahora activa USDC para que los clientes puedan pagar con él.",
+      "walletEnable": "Tu billetera de cobro está lista. Activa USDC para que los clientes paguen con él.",
       "walletEnableCta": "Activar USDC"
+    },
+    "states": {
+      "done": "Listo",
+      "todo": "Pendiente"
+    },
+    "optional": {
+      "title": "Cuando quieras",
+      "paymentHint": "Ya puedes cobrar en efectivo. Agrega tarjetas cuando quieras.",
+      "paymentHintCashOnly": "Ya puedes cobrar en efectivo.",
+      "staffHint": "Da a meseros y cocina su propio acceso.",
+      "inviteSent": "Invitación enviada"
+    },
+    "service": {
+      "title": "Tu primer servicio",
+      "order": "Haz un pedido de prueba",
+      "orderHint": "Escanea el código de una mesa y pide un café.",
+      "approve": "Apruébalo en Cocina",
+      "pay": "Cóbralo en Cuentas",
+      "dashboardAddress": "La dirección de tu panel: {{url}}",
+      "copy": "Copiar",
+      "copyAddress": "Copiar la dirección de tu panel",
+      "copied": "Copiada"
+    },
+    "paid": {
+      "title": "Primer pago recibido",
+      "titleAmount": "Primer pago recibido: {{amount}}",
+      "body": "Tu restaurante ya está en marcha."
+    },
+    "complete": {
+      "title": "Tu configuración está completa",
+      "close": "Cerrar"
     }
   },
   "help": {

@@ -1,5 +1,6 @@
 /* eslint-disable no-restricted-syntax -- Canvas 2D API and QRCode library require hex color strings; not Tailwind classes */
 import QRCode from "qrcode";
+import { guestTableUrl } from "./tables/guestAddress";
 
 /** The saved QR style of a table, or the venue's default style. */
 export interface SavedQrStyle {
@@ -62,7 +63,7 @@ function qrDataUrl(
   style: QrLook,
   width: number,
 ): Promise<string> {
-  return QRCode.toDataURL(`${window.location.origin}/t/${tableCode}`, {
+  return QRCode.toDataURL(guestTableUrl(tableCode), {
     width,
     // Scanners need four modules of empty space around the code.
     margin: 4,

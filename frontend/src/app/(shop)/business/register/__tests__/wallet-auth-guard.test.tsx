@@ -66,22 +66,18 @@ beforeEach(() => {
   } catch {}
 });
 
-describe("business/register — wallet connect does not skip the auth step", () => {
-  it("mounting at ?step=auth with a bare wallet keeps the auth step (no auto-skip)", async () => {
-    mockSearchParamsValue = new URLSearchParams(
-      "step=auth",
-    );
+describe("business/register — a connected wallet is not a session", () => {
+  it("still asks for an account, also from an old ?step=auth link", async () => {
+    mockSearchParamsValue = new URLSearchParams("step=auth");
     await act(async () => {
       render(<BusinessRegisterPage />);
     });
 
-    // The auth step renders (getTranslation passthrough → raw keys).
+    expect(screen.getByTestId("register-primary-cta")).toHaveTextContent(
+      "businessRegister.navigation.createAccount",
+    );
     expect(
-      screen.getByText("businessRegister.authStep.title"),
-    ).toBeInTheDocument();
-    // A bare wallet connection must not auto-skip the auth step.
-    expect(
-      mockReplace.mock.calls.map((c) => String(c[0])),
-    ).not.toContainEqual(expect.stringContaining("step=business"));
+      screen.queryByText("businessRegister.businessInfo.contact.title"),
+    ).toBeNull();
   });
 });

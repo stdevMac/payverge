@@ -51,7 +51,7 @@ jest.mock("@/api/users/profile", () => ({
 }));
 
 jest.mock("../_stepValidation", () => ({
-  isBusinessStepComplete: () => true,
+  missingFields: () => [],
   isValidEmail: () => true,
 }));
 

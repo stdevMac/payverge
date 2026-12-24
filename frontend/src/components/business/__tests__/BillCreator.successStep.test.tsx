@@ -12,6 +12,12 @@ const mockGetBundles = jest.fn();
 const mockGetAvailableCounters = jest.fn();
 const mockGetSummary = jest.fn();
 
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/business/1/dashboard",
+}));
+
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: {
@@ -145,4 +151,28 @@ it("shows a success step with View bill after creating", async () => {
     screen.getByRole("button", { name: "billCreator.success.viewBill" }),
   );
   expect(onViewBill).toHaveBeenCalledWith(77);
+});
+
+it("says the order went to the kitchen and links there", async () => {
+  seedHappyPath();
+  const onClose = jest.fn();
+  render(
+    <BillCreator
+      isOpen
+      onClose={onClose}
+      businessId={1}
+      onBillCreated={jest.fn()}
+      initialTableId={1}
+    />,
+  );
+  fireEvent.click(await screen.findByText("Soup"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  expect(
+    await screen.findByText("billCreator.success.sentToKitchen"),
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "billCreator.success.viewInKitchen" }),
+  );
+  expect(onClose).toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=kitchen");
 });

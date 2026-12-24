@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { Button, Progress, Chip } from "@nextui-org/react";
-import { Upload, FileText, AlertCircle, CheckCircle2, FileUp, Cpu, Languages, Sparkles } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Button, Progress } from "@nextui-org/react";
+import { ArrowLeft, Camera, Upload, FileText, AlertCircle, CheckCircle2, FileUp, Cpu, Languages, Plus, Sparkles, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     startMenuExtraction,
@@ -13,12 +13,14 @@ import {
 } from "@/api/business";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { errMessage, getApiErrorStatus, uploadErrorMessage } from "@/utils/apiError";
+import { shrinkImage } from "@/lib/resizeImage";
+import { btnSecondary, touchIconBtn } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "../../premium";
 
 interface PDFDigitizerProps {
     businessId: number;
     onExtracted: (menu: ExtractedMenu) => void;
-    /** True while a file is being read by the AI. */
+    /** True while closing would lose something: files are chosen or being read. */
     onBusyChange?: (busy: boolean) => void;
 }
 
@@ -43,7 +45,7 @@ const JOB_ERROR_KEYS: Record<string, string> = {
 };
 
 const MAX_PDF_MB = 15;
-// An image is uploaded as it is, and the server takes 10 MB per page.
+// Photos are shrunk first; the server takes 10 MB per page.
 const MAX_IMAGE_MB = 10;
 const MENU_FILE_TYPES = new Set([
     "application/pdf",
@@ -51,13 +53,23 @@ const MENU_FILE_TYPES = new Set([
     "image/jpeg",
     "image/webp",
 ]);
-const MAX_PDF_PAGES = 12;
+const MAX_PAGES = 12;
 
 type SelectedMenuFile = {
+    id: number;
     name: string;
     type: string;
     size: number;
     bytes: ArrayBuffer | null;
+    isReading: boolean;
+    /** Object URL for the thumbnail of a photo. */
+    preview: string | null;
+};
+
+const createPreview = (blob: Blob): string | null =>
+    typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : null;
+const dropPreview = (file: SelectedMenuFile) => {
+    if (file.preview) URL.revokeObjectURL(file.preview);
 };
 
 function isBrowserFileReadError(err: unknown): boolean {
@@ -98,8 +110,16 @@ export default function PDFDigitizer({
     onExtracted,
     onBusyChange,
 }: PDFDigitizerProps) {
-    const [selected, setSelected] = useState<SelectedMenuFile | null>(null);
-    const [isReadingFile, setIsReadingFile] = useState(false);
+    // One PDF, or up to 12 photos in page order.
+    const [files, setFiles] = useState<SelectedMenuFile[]>([]);
+    const nextFileId = useRef(0);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const cameraInputRef = useRef<HTMLInputElement>(null);
+    const titleId = useId();
+    const hintId = useId();
+    const isReadingFile = files.some((file) => file.isReading);
+    const isReady = files.length > 0 && files.every((file) => file.bytes);
+    const hasPhotos = files.length > 0 && files[0].type !== "application/pdf";
     const [step, setStep] = useState<ProcessingStep>("idle");
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -113,7 +133,8 @@ export default function PDFDigitizer({
     const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const isMountedRef = useRef(false);
     const runGenerationRef = useRef(0);
-    const readGenerationRef = useRef(0);
+    const latestFiles = useRef(files);
+    latestFiles.current = files;
 
     const stopPolling = () => {
         if (pollIntervalRef.current) {
@@ -127,12 +148,12 @@ export default function PDFDigitizer({
         return () => {
             isMountedRef.current = false;
             runGenerationRef.current += 1;
-            readGenerationRef.current += 1;
             stopPolling();
+            latestFiles.current.forEach(dropPreview);
         };
     }, []);
 
-    const isBusy = !["idle", "complete", "error"].includes(step);
+    const isBusy = files.length > 0;
     useEffect(() => {
         onBusyChange?.(isBusy);
         return () => onBusyChange?.(false);
@@ -141,76 +162,120 @@ export default function PDFDigitizer({
     const isRunActive = (runGeneration: number) =>
         isMountedRef.current && runGenerationRef.current === runGeneration;
 
-    // F14: reject oversized files / over-long PDFs at selection time, before any
-    // canvas rendering or upload happens. Returns true when the file is OK.
-    const validateFile = (candidate: File): boolean => {
-        if (!MENU_FILE_TYPES.has(candidate.type)) {
-            setError(t("error.invalidFile") as string);
-            return false;
-        }
-        const max = candidate.type === "application/pdf" ? MAX_PDF_MB : MAX_IMAGE_MB;
-        if (candidate.size > max * 1024 * 1024) {
-            setError(t("error.fileTooLarge", { max }) as string);
-            return false;
-        }
-        return true;
+    const updateFile = (id: number, change: Partial<SelectedMenuFile>) =>
+        setFiles((current) =>
+            current.map((file) => (file.id === id ? { ...file, ...change } : file)),
+        );
+
+    const removeFile = (id: number) => {
+        setFiles((current) => {
+            current.filter((file) => file.id === id).forEach(dropPreview);
+            return current.filter((file) => file.id !== id);
+        });
+        setError(null);
     };
 
-    const snapshotSelectedFile = async (candidate: File) => {
-        if (!validateFile(candidate)) return;
-        const readGeneration = readGenerationRef.current + 1;
-        readGenerationRef.current = readGeneration;
-        setSelected({
-            name: candidate.name,
-            type: candidate.type,
-            size: candidate.size,
-            bytes: null,
+    const moveEarlier = (index: number) =>
+        setFiles((current) => {
+            const next = [...current];
+            [next[index - 1], next[index]] = [next[index], next[index - 1]];
+            return next;
         });
-        setIsReadingFile(true);
+
+    // F14: reject what the server would refuse at selection time, before any
+    // canvas rendering or upload happens.
+    const problemWith = (candidate: File): string | null => {
+        if (!MENU_FILE_TYPES.has(candidate.type)) return t("error.invalidFile") as string;
+        const max = candidate.type === "application/pdf" ? MAX_PDF_MB : MAX_IMAGE_MB;
+        return candidate.size > max * 1024 * 1024
+            ? (t("error.fileTooLarge", { max }) as string)
+            : null;
+    };
+
+    const readFile = async (candidate: File, id: number) => {
+        let problem: string | null = null;
+        try {
+            const ready = await shrinkImage(candidate, MAX_IMAGE_MB * 1024 * 1024);
+            if (!isMountedRef.current) return;
+            problem = problemWith(ready);
+            if (!problem) {
+                // Cloud-staged File handles can throw NotFoundError if we defer
+                // arrayBuffer() until Extract. Snapshot now, before marking ready.
+                const bytes = (await readBlobBytes(ready)).slice(0);
+                if (!isMountedRef.current || !latestFiles.current.some((f) => f.id === id)) return;
+                updateFile(id, {
+                    bytes,
+                    type: ready.type,
+                    isReading: false,
+                    preview: ready.type === "application/pdf" ? null : createPreview(ready),
+                });
+                return;
+            }
+        } catch {
+            if (!isMountedRef.current) return;
+        }
+        // An unreadable file keeps its name on screen, so it can be chosen again.
+        if (problem) removeFile(id);
+        else updateFile(id, { isReading: false });
+        setError(problem ?? (t("error.fileUnreadable") as string));
+    };
+
+    const addFiles = (chosen: File[]) => {
+        if (chosen.length === 0) return;
         setError(null);
         setStep("idle");
+        const usable = chosen.filter(
+            (file) => file.type === "application/pdf" || file.type.startsWith("image/"),
+        );
+        if (usable.length < chosen.length) setError(t("error.invalidFile") as string);
+        if (usable.length === 0) return;
 
-        try {
-            // Cloud-staged File handles can throw NotFoundError if we defer
-            // arrayBuffer() until Extract. Snapshot now, before marking ready.
-            const bytes = await readBlobBytes(candidate);
-            if (!isMountedRef.current || readGeneration !== readGenerationRef.current) return;
-            setSelected({
-                name: candidate.name,
-                type: candidate.type,
-                size: candidate.size,
-                bytes: bytes.slice(0),
-            });
-            setIsReadingFile(false);
-        } catch {
-            if (!isMountedRef.current || readGeneration !== readGenerationRef.current) return;
-            setSelected({
-                name: candidate.name,
-                type: candidate.type,
-                size: candidate.size,
-                bytes: null,
-            });
-            setIsReadingFile(false);
-            setError(t("error.fileUnreadable") as string);
+        // A PDF is a whole menu; photos are pages of one.
+        const pdf = usable.find((file) => file.type === "application/pdf");
+        if (pdf) {
+            const problem = problemWith(pdf);
+            if (problem) {
+                setError(problem);
+                return;
+            }
         }
+        const kept = pdf || !hasPhotos ? [] : files.filter((file) => file.bytes || file.isReading);
+        files.filter((file) => !kept.includes(file)).forEach(dropPreview);
+        const wanted = pdf ? [pdf] : usable;
+        const added = wanted.slice(0, MAX_PAGES - kept.length);
+        if (added.length < wanted.length) {
+            setError(t("error.tooManyPhotos", { max: MAX_PAGES }) as string);
+        }
+        const rows = added.map((file) => ({
+            id: (nextFileId.current += 1),
+            name: file.name,
+            type: file.type,
+            size: file.size,
+            bytes: null,
+            isReading: true,
+            preview: null,
+        }));
+        const next = [...kept, ...rows];
+        latestFiles.current = next;
+        setFiles(next);
+        // One at a time: decoding several phone photos at once can run a phone
+        // out of memory.
+        void (async () => {
+            for (let i = 0; i < added.length; i += 1) await readFile(added[i], rows[i].id);
+        })();
     };
 
     const handleDrop = (e: React.DragEvent) => {
         e.preventDefault();
         setIsDragging(false);
-        const droppedFile = e.dataTransfer.files[0];
-        if (droppedFile) {
-            void snapshotSelectedFile(droppedFile);
-        } else {
-            setError(t("error.invalidFile") as string);
-        }
+        const dropped = Array.from(e.dataTransfer.files);
+        if (dropped.length > 0) addFiles(dropped);
+        else setError(t("error.invalidFile") as string);
     };
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const selectedFile = e.target.files?.[0];
-        if (selectedFile) {
-            void snapshotSelectedFile(selectedFile);
-        }
+        // Copied first: clearing the input empties its own list.
+        addFiles(Array.from(e.target.files ?? []));
         e.target.value = "";
     };
 
@@ -230,8 +295,8 @@ export default function PDFDigitizer({
 
         // F14: refuse over-long PDFs before rendering any pages — a 30-100 page
         // menu would render dozens of full-resolution canvases and stall the tab.
-        if (pdf.numPages > MAX_PDF_PAGES) {
-            throw new Error(t("error.tooManyPages", { max: MAX_PDF_PAGES }) as string);
+        if (pdf.numPages > MAX_PAGES) {
+            throw new Error(t("error.tooManyPages", { max: MAX_PAGES }) as string);
         }
 
         const images: PageImage[] = [];
@@ -270,12 +335,10 @@ export default function PDFDigitizer({
     };
 
     const processFile = async () => {
-        if (!selected?.bytes) {
+        if (!isReady) {
             setError(t("error.fileUnreadable") as string);
             return;
         }
-        const snapshot = selected.bytes;
-        const mimeType = selected.type;
         const runGeneration = runGenerationRef.current + 1;
         runGenerationRef.current = runGeneration;
         stopPolling();
@@ -287,16 +350,15 @@ export default function PDFDigitizer({
 
             let pageImages: PageImage[];
 
-            if (mimeType === "application/pdf") {
-                setStep("loading-pdf");
-                pageImages = await convertPdfToImages(snapshot, runGeneration);
+            setStep("loading-pdf");
+            if (!hasPhotos) {
+                pageImages = await convertPdfToImages(files[0].bytes as ArrayBuffer, runGeneration);
             } else {
-                setStep("loading-pdf");
-                pageImages = [{
-                    pageNumber: 1,
-                    blob: new Blob([snapshot], { type: mimeType }),
-                    mimeType,
-                }];
+                pageImages = files.map(({ bytes, type }, index) => ({
+                    pageNumber: index + 1,
+                    blob: new Blob([bytes as ArrayBuffer], { type }),
+                    mimeType: type,
+                }));
                 setProgress(30);
             }
             if (!isRunActive(runGeneration)) return;
@@ -396,31 +458,32 @@ export default function PDFDigitizer({
         }
     };
 
-    const resetState = () => {
-        runGenerationRef.current += 1;
-        readGenerationRef.current += 1;
-        stopPolling();
-        setSelected(null);
-        setIsReadingFile(false);
-        setStep("idle");
-        setProgress(0);
-        setError(null);
-    };
-
     const returnToReady = () => {
         runGenerationRef.current += 1;
         stopPolling();
-        setIsReadingFile(false);
         setStep("idle");
         setProgress(0);
-        if (selected?.bytes) {
+        if (isReady) {
             setError(null);
         }
     };
 
 
+    const stageKey = (
+        {
+            "loading-pdf": "loadingPdf",
+            converting: "converting",
+            uploading: "uploading",
+            extracting: "extracting",
+        } as Record<string, string>
+    )[step];
+
     return (
         <div className="space-y-6">
+            {/* The stage only: the percentage would be read out every second. */}
+            <p role="status" className="sr-only">
+                {stageKey ? t(`processing.${stageKey}`) : ""}
+            </p>
             <AnimatePresence mode="wait">
                 {step === "idle" && (
                     <motion.div
@@ -432,29 +495,26 @@ export default function PDFDigitizer({
                     >
                         <div
                             className={`
-                                group relative rounded-3xl border-3 border-dashed p-10 text-center transition-all duration-300 sm:p-16
+                                group relative rounded-3xl border-3 border-dashed p-6 text-center transition-colors duration-300 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand sm:p-12
                                 ${isDragging
-                                    ? "border-brand bg-brand/5 scale-[1.01] shadow-2xl shadow-brand/10"
+                                    ? "border-brand bg-brand/5"
                                     : "border-warm-200 bg-white/70 hover:border-brand/50 hover:bg-brand/[0.02]"
                                 }
                             `}
-                            role="button"
-                            tabIndex={-1}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    (e.currentTarget.querySelector('input') as HTMLInputElement)?.click();
-                                }
-                            }}
-                            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-                            onDragLeave={() => setIsDragging(false)}
-                            onDrop={handleDrop}
                         >
                             <input
+                                ref={fileInputRef}
                                 type="file"
-                                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                                multiple
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif"
+                                aria-labelledby={titleId}
+                                aria-describedby={hintId}
                                 className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                                 onChange={handleFileSelect}
+                                // The field covers the whole area.
+                                onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                                onDragLeave={() => setIsDragging(false)}
+                                onDrop={handleDrop}
                             />
 
                             <motion.div
@@ -466,49 +526,117 @@ export default function PDFDigitizer({
                                     animate={isDragging ? { scale: 1.02 } : { scale: 1 }}
                                 >
                                     <div className={`mb-4 rounded-2xl p-4 transition-colors duration-300 ${isDragging ? "bg-brand/10 text-brand" : "bg-warm-100 text-ink-500"}`}>
-                                        <Upload className={`h-10 w-10 transition-transform duration-500 ${isDragging ? "scale-110 rotate-5" : ""}`} />
+                                        <Upload className={`h-10 w-10 `} />
                                     </div>
-                                    <p className="mb-2 font-title text-lg font-semibold tracking-0 text-ink-950">
+                                    <p id={titleId} className="mb-2 font-title text-lg font-semibold tracking-0 text-ink-950">
                                         {t("dropzone.title")}
                                     </p>
-                                    <p className="text-sm text-ink-600">
-                                        {t("dropzone.subtitle")}
+                                    <p id={hintId} className="text-sm text-ink-600">
+                                        {t("dropzone.subtitle", { max: MAX_PAGES })}
                                     </p>
                                 </motion.div>
                             </motion.div>
+                        </div>
 
-                            {selected && (
-                                <motion.div
-                                    initial={{ opacity: 0, scale: 0.9 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    className="mt-8 flex flex-col items-center justify-center gap-2"
-                                >
-                                    <Chip
-                                        color="primary"
-                                        variant="flat"
-                                        className="h-10 bg-brand/10 px-4 font-medium text-brand"
-                                        onClose={() => resetState()}
+                        {files.length > 0 && (
+                            <ul className="space-y-2">
+                                {files.map((file, index) => (
+                                    <li
+                                        key={file.id}
+                                        className="flex items-center gap-3 rounded-2xl border border-warm-200 bg-white p-2 pl-3"
                                     >
-                                        {selected.name}
-                                    </Chip>
-                                    {isReadingFile && (
-                                        <p className="text-sm text-ink-600">{t("readingFile")}</p>
-                                    )}
-                                </motion.div>
+                                        {file.preview ? (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img
+                                                src={file.preview}
+                                                alt=""
+                                                className="h-14 w-11 shrink-0 rounded-lg border border-warm-200 object-cover"
+                                            />
+                                        ) : (
+                                            <span className="flex h-14 w-11 shrink-0 items-center justify-center rounded-lg bg-warm-100 text-ink-500">
+                                                <FileText className="h-5 w-5" aria-hidden />
+                                            </span>
+                                        )}
+                                        <div className="min-w-0 flex-1 text-sm">
+                                            {hasPhotos && (
+                                                <p className="font-medium text-ink-900">
+                                                    {t("page", { number: index + 1 })}
+                                                </p>
+                                            )}
+                                            <p className="truncate text-ink-600">{file.name}</p>
+                                            {file.isReading && (
+                                                <p className="text-ink-500">{t("readingFile")}</p>
+                                            )}
+                                        </div>
+                                        {index > 0 && (
+                                            <Button
+                                                isIconOnly
+                                                size="sm"
+                                                variant="light"
+                                                className={`${touchIconBtn} rounded-full text-ink-600`}
+                                                aria-label={t("movePage", { number: index + 1 }) as string}
+                                                onPress={() => moveEarlier(index)}
+                                            >
+                                                <ArrowLeft className="h-4 w-4 rotate-90" aria-hidden />
+                                            </Button>
+                                        )}
+                                        <Button
+                                            isIconOnly
+                                            size="sm"
+                                            variant="light"
+                                            className={`${touchIconBtn} rounded-full text-ink-600`}
+                                            aria-label={t("removeFile", { name: file.name }) as string}
+                                            onPress={() => removeFile(file.id)}
+                                        >
+                                            <X className="h-4 w-4" aria-hidden />
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+
+                        <div className="flex flex-wrap justify-center gap-2 empty:hidden">
+                            {(files.length === 0 || (hasPhotos && files.length < MAX_PAGES)) && (
+                                <button
+                                    type="button"
+                                    className={`${btnSecondary} hidden [@media(pointer:coarse)]:inline-flex`}
+                                    onClick={() => cameraInputRef.current?.click()}
+                                >
+                                    <Camera className="h-4 w-4" aria-hidden />
+                                    {t("takePhoto")}
+                                </button>
+                            )}
+                            {hasPhotos && files.length < MAX_PAGES && (
+                                <button
+                                    type="button"
+                                    className={btnSecondary}
+                                    onClick={() => fileInputRef.current?.click()}
+                                >
+                                    <Plus className="h-4 w-4" aria-hidden />
+                                    {t("addPage")}
+                                </button>
                             )}
                         </div>
+                        <input
+                            ref={cameraInputRef}
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            hidden
+                            onChange={handleFileSelect}
+                        />
 
                         {/* Selection-time validation errors (invalid file, too large,
                             too many pages) stay on the dropzone — they never reach the
                             dedicated error step, so surface them here. */}
                         {error && (
-                            <div className="flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                            <div role="alert" className="flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
                                 <AlertCircle className="h-4 w-4 flex-shrink-0" />
                                 <span>{error}</span>
                             </div>
                         )}
 
-                        {selected?.bytes && !isReadingFile && (
+                        {isReady && !isReadingFile && (
                             <motion.div
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
@@ -539,7 +667,8 @@ export default function PDFDigitizer({
                             {/* Scanning beam effect during extraction */}
                             {step === "extracting" && (
                                 <motion.div
-                                    className="absolute inset-x-0 z-20 h-1 bg-brand/50"
+                                    aria-hidden
+                                    className="absolute inset-x-0 z-20 h-1 bg-brand/50 motion-reduce:hidden"
                                     animate={{ top: ["0%", "100%", "0%"] }}
                                     transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
                                 />
@@ -549,14 +678,14 @@ export default function PDFDigitizer({
                                 <div className="flex flex-col items-center gap-6 mb-8 text-center">
                                     <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-warm-200 bg-white text-brand shadow-xl">
                                         {step === "loading-pdf" && <FileText className="h-8 w-8 motion-safe:animate-pulse" />}
-                                        {step === "converting" && <Languages className="h-8 w-8 animate-bounce" />}
+                                        {step === "converting" && <Languages className="h-8 w-8 motion-safe:animate-bounce" />}
                                         {step === "uploading" && <FileUp className="h-8 w-8" />}
-                                        {step === "extracting" && <Cpu className="h-8 w-8 rotate-animation" />}
+                                        {step === "extracting" && <Cpu className="h-8 w-8 motion-safe:animate-spin [animation-duration:4s]" />}
                                     </div>
 
                                     <div>
                                         <p className="mb-2 font-title text-2xl font-semibold tracking-0 text-ink-950">
-                                            {t(`processing.${step === "loading-pdf" ? "loadingPdf" : step === "converting" ? "converting" : step === "uploading" ? "uploading" : "extracting"}`)}
+                                            {t(`processing.${stageKey}`)}
                                         </p>
                                         <p className="mx-auto max-w-sm leading-relaxed text-ink-600">
                                             {step === "extracting"
@@ -567,7 +696,7 @@ export default function PDFDigitizer({
                                 </div>
 
                                 <div className="max-w-md mx-auto space-y-2">
-                                    <div className="flex justify-between text-sm font-bold text-brand mb-1">
+                                    <div className="flex justify-between text-sm font-semibold text-brand-dark mb-1">
                                         <span>{t("processing.progressLabel")}</span>
                                         <span>{Math.round(progress)}%</span>
                                     </div>
@@ -584,7 +713,7 @@ export default function PDFDigitizer({
                                         <Button
                                             size="sm"
                                             variant="light"
-                                            className="text-xs font-medium text-ink-600 hover:bg-brand/10 hover:text-brand"
+                                            className="min-h-11 text-sm font-medium text-ink-600 hover:bg-brand/10 hover:text-brand"
                                             onPress={returnToReady}
                                         >
                                             {t("processing.cancel") as string}
@@ -600,7 +729,8 @@ export default function PDFDigitizer({
                     <motion.div
                         key="error"
                         initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0, y: [0, -5, 5, -5, 0] }}
+                        animate={{ opacity: 1, x: 0 }}
+                        role="alert"
                         className="w-full"
                     >
                         <PremiumPanel tone="urgent" className="p-8" withTexture>
@@ -653,16 +783,6 @@ export default function PDFDigitizer({
                     </motion.div>
                 )}
             </AnimatePresence>
-
-            <style jsx>{`
-                @keyframes rotate-animation {
-                    from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
-                }
-                .rotate-animation {
-                    animation: rotate-animation 4s linear infinite;
-                }
-            `}</style>
         </div>
     );
 }

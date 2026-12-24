@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import Image from "next/image";
 import {
   Accordion,
@@ -30,7 +36,6 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { businessPluginAPI } from "@/api/plugins";
-import { getPublicConfig } from "@/config/publicConfig";
 import { PLUGIN } from "@/constants/plugins";
 import {
   buildMercadoPagoInitialConfig,
@@ -38,6 +43,26 @@ import {
   isMaskedSecret,
   isSecretSatisfied,
 } from "./configFields";
+import {
+  MERCADO_PAGO_COUNTRIES,
+  isMercadoPagoCountry,
+  mercadoPagoCountryCode,
+} from "@/utils/pluginMarketplaceOrder";
+import {
+  ConnectUnavailableNote,
+  ProviderFormFooter,
+  WebhookAddress,
+  focusField,
+  formBlockers,
+  isConnectNotConfigured,
+  providerWebhookUrl,
+} from "./ProviderSetup";
+
+const ACCESS_TOKEN_ID = "mp-access-token";
+const PUBLIC_KEY_ID = "mp-public-key";
+const WEBHOOK_SECRET_ID = "mp-webhook-secret";
+const BASE_URL_ID = "mp-base-url";
+const MANUAL_SECTION = "manual-advanced";
 
 function isValidHttpUrl(value: string): boolean {
   try {
@@ -48,11 +73,13 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-/** Where the venue's Mercado Pago application has to send its notifications. */
-function mercadoPagoWebhookUrl(): string {
-  const { apiUrl, publicUrl } = getPublicConfig();
-  const path = `${apiUrl}/webhooks/mercadopago`;
-  return /^https?:\/\//.test(apiUrl) ? path : `${publicUrl}${path}`;
+/** This server's own public address, which is what the field asks for. */
+function defaultBaseUrl(): string {
+  try {
+    return new URL(providerWebhookUrl("mercadopago")).origin;
+  } catch {
+    return "";
+  }
 }
 
 const COUNTRY_LABEL_KEYS: Record<string, string> = {
@@ -88,6 +115,10 @@ interface MercadoPagoConfigProps {
   /** The plugin was switched off; close the editor and reload the list. */
   onDisconnected?: () => void;
   businessId?: string;
+  /** The venue's ISO country, used until the form has one of its own. */
+  businessCountry?: string;
+  /** False when this server has no Mercado Pago app; undefined when unknown. */
+  connectAvailable?: boolean;
   /** Test seam for same-window OAuth redirect (defaults to location.assign). */
   navigateTo?: (url: string) => void;
 }
@@ -107,6 +138,8 @@ export default function MercadoPagoConfig({
   onCancel,
   onDisconnected,
   businessId,
+  businessCountry,
+  connectAvailable,
   navigateTo,
 }: MercadoPagoConfigProps) {
   const { locale } = useSimpleLocale();
@@ -134,9 +167,19 @@ export default function MercadoPagoConfig({
     [locale],
   );
 
-  const [formData, setFormData] = useState(() =>
-    buildMercadoPagoInitialConfig(config),
+  // Fill in what the server and the venue already tell us.
+  const initialForm = useCallback(
+    (saved: Record<string, any>) =>
+      buildMercadoPagoInitialConfig({
+        ...saved,
+        base_url: saved.base_url || defaultBaseUrl(),
+        country:
+          saved.country ||
+          mercadoPagoCountryCode(businessCountry),
+      }),
+    [businessCountry],
   );
+  const [formData, setFormData] = useState(() => initialForm(config));
   const [savedPublicKey] = useState(() => config.public_key || "");
   const [savedConnection] = useState(() => {
     const saved = buildMercadoPagoInitialConfig(config);
@@ -153,10 +196,29 @@ export default function MercadoPagoConfig({
   const [isTesting, setIsTesting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [testMessage, setTestMessage] = useState<string | null>(null);
+  const [connectRefused, setConnectRefused] = useState(false);
+  const canConnect = connectAvailable !== false && !connectRefused;
+  const [manualOpen, setManualOpen] = useState(false);
+  const fieldToFocus = useRef<string | null>(null);
+
+  // Once the address has been edited, an empty one stays empty.
+  const baseUrlEdited = useRef(false);
 
   useEffect(() => {
-    setFormData(buildMercadoPagoInitialConfig(config));
-  }, [config]);
+    const next = initialForm(config);
+    setFormData(
+      baseUrlEdited.current
+        ? { ...next, base_url: config.base_url ?? "" }
+        : next,
+    );
+  }, [config, initialForm]);
+
+  // The field only exists once its section has rendered open.
+  useEffect(() => {
+    if (!manualOpen || !fieldToFocus.current) return;
+    focusField(fieldToFocus.current);
+    fieldToFocus.current = null;
+  }, [manualOpen]);
 
   const connectionMode = String(formData.connection_mode || "").toLowerCase();
   const oauthStatus = String(formData.oauth_status || "").toLowerCase();
@@ -165,6 +227,7 @@ export default function MercadoPagoConfig({
     isOAuthConnected && oauthStatus === "reauth_required";
 
   const handleInputChange = (field: string, value: any) => {
+    if (field === "base_url") baseUrlEdited.current = true;
     const newFormData = { ...formData, [field]: value };
     if (
       field === "access_token" &&
@@ -237,12 +300,46 @@ export default function MercadoPagoConfig({
 
   // OAuth mode only needs a satisfied access token (masked or fresh). Manual
   // mode still requires the full credential set.
-  const canSave = isOAuthConnected
-    ? credentialsValid.accessToken
-    : credentialsValid.accessToken &&
-      credentialsValid.publicKey &&
-      credentialsValid.webhookSecret &&
-      credentialsValid.baseUrl;
+  const usesConnect = isOAuthConnected && !needsReauth;
+  const blockers = formBlockers([
+    {
+      id: ACCESS_TOKEN_ID,
+      label: t("accessToken"),
+      value: formData.access_token,
+      ok: credentialsValid.accessToken,
+    },
+    ...(isOAuthConnected
+      ? []
+      : [
+          {
+            id: PUBLIC_KEY_ID,
+            label: t("publicKey"),
+            value: formData.public_key,
+            ok: credentialsValid.publicKey,
+          },
+          {
+            id: WEBHOOK_SECRET_ID,
+            label: t("webhookSecret"),
+            value: formData.webhook_secret,
+            ok: credentialsValid.webhookSecret,
+          },
+          {
+            id: BASE_URL_ID,
+            label: t("baseUrl"),
+            value: formData.base_url,
+            ok: credentialsValid.baseUrl,
+          },
+        ]),
+  ]);
+
+  const goToField = (id: string) => {
+    if (manualOpen || !canConnect) {
+      focusField(id);
+      return;
+    }
+    fieldToFocus.current = id;
+    setManualOpen(true);
+  };
 
   const countryLabel = useMemo(() => {
     const code = String(formData.country || "AR").toUpperCase();
@@ -273,8 +370,12 @@ export default function MercadoPagoConfig({
           window.location.assign(url);
         });
       go(authorization_url);
-    } catch {
-      toast.error(t("oauthStartError"));
+    } catch (error) {
+      if (isConnectNotConfigured(error)) {
+        setConnectRefused(true);
+      } else {
+        toast.error(t("oauthStartError"));
+      }
       setIsConnecting(false);
     }
   };
@@ -327,6 +428,8 @@ export default function MercadoPagoConfig({
   const renderManualCredentialsForm = () => (
     <div className="space-y-4">
       <Input
+        id={ACCESS_TOKEN_ID}
+        autoComplete="off"
         type="password"
         label={
           <>
@@ -358,6 +461,8 @@ export default function MercadoPagoConfig({
       />
 
       <Input
+        id={PUBLIC_KEY_ID}
+        autoComplete="off"
         label={
           <>
             {t("publicKey")} <span className="text-rose-500">*</span>
@@ -407,7 +512,15 @@ export default function MercadoPagoConfig({
         </ol>
       </div>
 
+      <WebhookAddress
+        provider="mercadopago"
+        hint={t("webhookUrlHint")}
+        testId="mp-webhook-url"
+      />
+
       <Input
+        id={WEBHOOK_SECRET_ID}
+        autoComplete="off"
         type="password"
         label={
           <>
@@ -431,15 +544,9 @@ export default function MercadoPagoConfig({
         }
       />
 
-      <div className="rounded-2xl border border-warm-200 bg-warm-50/70 p-3 text-xs text-ink-700">
-        <p className="mb-1 font-medium">{t("webhookUrl")}</p>
-        <code className="break-all" data-testid="mp-webhook-url">
-          {mercadoPagoWebhookUrl()}
-        </code>
-        <p className="mt-1">{t("webhookUrlHint")}</p>
-      </div>
-
       <Input
+        id={BASE_URL_ID}
+        autoComplete="off"
         type="url"
         label={
           <>
@@ -477,6 +584,11 @@ export default function MercadoPagoConfig({
             {t("title")}
           </h3>
           <p className={mercadoCopyClass}>{t("description")}</p>
+          {businessCountry && !isMercadoPagoCountry(businessCountry) ? (
+            <p role="note" className="mt-1 text-sm leading-6 text-amber-800">
+              {t("notInYourCountry")}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -519,16 +631,19 @@ export default function MercadoPagoConfig({
               <p className="font-medium">{t("reauthBannerTitle")}</p>
               <p className="mt-1 text-amber-800/90">{t("reauthBannerBody")}</p>
             </div>
+            {canConnect ? null : <ConnectUnavailableNote />}
             <div className="flex flex-wrap gap-2">
-              <Button
-                color="primary"
-                className="bg-brand text-white"
-                onPress={() => void handleConnectOAuth()}
-                isLoading={isConnecting}
-                startContent={!isConnecting ? <Link2 size={16} /> : undefined}
-              >
-                {t("reconnect")}
-              </Button>
+              {canConnect ? (
+                <Button
+                  color="primary"
+                  className="min-h-11 bg-brand text-white"
+                  onPress={() => void handleConnectOAuth()}
+                  isLoading={isConnecting}
+                  startContent={!isConnecting ? <Link2 size={16} /> : undefined}
+                >
+                  {t("reconnect")}
+                </Button>
+              ) : null}
               <Button
                 variant="flat"
                 color="danger"
@@ -581,6 +696,8 @@ export default function MercadoPagoConfig({
               </Button>
             </div>
           </div>
+        ) : !canConnect ? (
+          <ConnectUnavailableNote />
         ) : (
           <div className="space-y-4">
             <p className={mercadoCopyClass}>{t("connectAccountMessage")}</p>
@@ -601,10 +718,24 @@ export default function MercadoPagoConfig({
       {/* Manual credentials — demoted to advanced accordion when not using OAuth
           as the primary connected path. Still available for connected OAuth
           operators who need to tweak installments below. */}
-      {!isOAuthConnected || needsReauth ? (
-        <Accordion variant="bordered" className="px-0">
+      {usesConnect ? null : !canConnect ? (
+        <div className={mercadoPanelClass}>
+          <h4 className={`${mercadoSectionTitleClass} mb-4`}>
+            {t("apiCredentials")}
+          </h4>
+          {renderManualCredentialsForm()}
+        </div>
+      ) : (
+        <Accordion
+          variant="bordered"
+          className="px-0"
+          selectedKeys={manualOpen ? [MANUAL_SECTION] : []}
+          onSelectionChange={(keys) =>
+            setManualOpen(keys === "all" || keys.has(MANUAL_SECTION))
+          }
+        >
           <AccordionItem
-            key="manual-advanced"
+            key={MANUAL_SECTION}
             aria-label={t("manualAdvanced")}
             title={
               <div className="flex items-center gap-2">
@@ -619,7 +750,7 @@ export default function MercadoPagoConfig({
             </div>
           </AccordionItem>
         </Accordion>
-      ) : null}
+      )}
 
       {/* MercadoPago Configuration (installments / country) */}
       <div className={mercadoPanelClass}>
@@ -645,19 +776,14 @@ export default function MercadoPagoConfig({
             labelPlacement="outside"
             description={t("selectOperatingCountry")}
           >
-            {[
-              { code: "AR", labelKey: "argentina" },
-              { code: "BR", labelKey: "brazil" },
-              { code: "CL", labelKey: "chile" },
-              { code: "CO", labelKey: "colombia" },
-              { code: "MX", labelKey: "mexico" },
-              { code: "PE", labelKey: "peru" },
-              { code: "UY", labelKey: "uruguay" },
-            ].map(({ code, labelKey }) => (
-              <SelectItem key={code} textValue={t(`countries.${labelKey}`)}>
-                {t(`countries.${labelKey}`)}
-              </SelectItem>
-            ))}
+            {MERCADO_PAGO_COUNTRIES.map((code) => {
+              const label = t(`countries.${COUNTRY_LABEL_KEYS[code]}`);
+              return (
+                <SelectItem key={code} textValue={label}>
+                  {label}
+                </SelectItem>
+              );
+            })}
           </LabelledSelect>
 
           <div className="space-y-2">
@@ -700,24 +826,13 @@ export default function MercadoPagoConfig({
 
       <div className="border-t border-warm-200/80" />
 
-      {/* Actions */}
-      <div className="flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-xl px-4 py-2 text-sm font-medium text-ink-600 transition hover:bg-brand/5 hover:text-brand-700"
-        >
-          {tCommon("cancel")}
-        </button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={!canSave}
-          className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {tCommon("save")}
-        </button>
-      </div>
+      <ProviderFormFooter
+        blockers={blockers}
+        quiet={canConnect && !formData.access_token && !formData.public_key}
+        onSave={onSave}
+        onCancel={onCancel}
+        onGoToField={goToField}
+      />
 
       <Modal isOpen={isDisconnectOpen} onClose={onDisconnectClose}>
         <ModalContent>

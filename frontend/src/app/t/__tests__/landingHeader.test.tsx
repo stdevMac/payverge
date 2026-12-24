@@ -178,7 +178,9 @@ function buildTableResponse(overrides: {
       hours: overrides.hours,
     },
     menu: { categories: "[]" },
-    categories: [],
+    categories: [
+      { name: "Mains", items: [{ id: "soup", name: "Soup", price: 9 }] },
+    ],
     offers: [],
     bundles: [],
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Card,
   CardBody,
@@ -24,6 +24,7 @@ import * as StaffAPI from "../../api/staff";
 import type { StaffInvitationPreviewResponse } from "../../api/staff";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { classifyInvitationError, type InvitationErrorKind } from "./invitationError";
+import { useInstance } from "@/hooks/useInstance";
 import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { getApiErrorCode } from "@/utils/apiError";
 import { getOperatorDashboardPath } from "@/utils/businessUrl";
@@ -58,7 +59,11 @@ export default function AcceptInvitation({
   const searchParams = useSearchParams();
   const token = (propToken || getSearchParam(searchParams, "token") || "").trim();
 
+  const emailOff = useInstance().isOff("email");
+
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [invitationData, setInvitationData] =
     useState<StaffInvitationPreviewResponse | null>(null);
@@ -122,11 +127,13 @@ export default function AcceptInvitation({
   // Get translated list items
   const getWhatHappensNextItems = useCallback((): string[] => {
     const items = getTranslation(
-      "staffInvitation.form.whatHappensNext.items",
+      emailOff
+        ? "staffInvitation.form.whatHappensNext.itemsNoEmail"
+        : "staffInvitation.form.whatHappensNext.items",
       locale,
     );
     return Array.isArray(items) ? items : [];
-  }, [locale]);
+  }, [emailOff, locale]);
 
   useEffect(() => {
     if (!token) {
@@ -170,9 +177,12 @@ export default function AcceptInvitation({
     };
   }, [token, tString, localizeError]);
 
-  const handleAcceptInvitation = async () => {
+  const handleAcceptInvitation = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading) return;
     if (!name.trim()) {
-      toast.error(tString("messages.nameRequired"));
+      setNameError(true);
+      nameRef.current?.focus();
       return;
     }
 
@@ -306,12 +316,6 @@ export default function AcceptInvitation({
                   {tString("success.continueButton")}
                 </Button>
               </div>
-
-              <div className="text-center">
-                <p className="text-sm text-gray-500">
-                  {tString("success.loginInfo")}
-                </p>
-              </div>
             </CardBody>
           </Card>
         </div>
@@ -438,7 +442,11 @@ export default function AcceptInvitation({
           </CardHeader>
 
           <CardBody className="pt-2">
-            <div className="space-y-6">
+            <form
+              noValidate
+              onSubmit={(event) => void handleAcceptInvitation(event)}
+              className="space-y-6"
+            >
               {/* Invitation Info */}
               <div className="bg-brand/10 p-4 rounded-xl space-y-3">
                 <div className="flex items-center space-x-2">
@@ -447,9 +455,6 @@ export default function AcceptInvitation({
                     {invitationData?.business_name || tString("form.invitationInfo.title")}
                   </span>
                 </div>
-                <p className="text-sm text-brand-dark">
-                  {tString("form.invitationInfo.description")}
-                </p>
                 {invitationData ? (
                   <div className="space-y-2 rounded-xl bg-white border border-ink-200 p-3 text-sm text-gray-700">
                     <div className="flex items-center justify-between gap-2">
@@ -474,11 +479,17 @@ export default function AcceptInvitation({
 
               {/* Name Input */}
               <Input
+                ref={nameRef}
                 type="text"
+                isInvalid={nameError}
+                errorMessage={tString("messages.nameRequired")}
                 label={tString("form.nameField.label")}
                 placeholder={tString("form.nameField.placeholder")}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onValueChange={(value) => {
+                  setName(value);
+                  setNameError(false);
+                }}
                 autoComplete="name"
                 startContent={<User className="w-4 h-4 text-gray-400" />}
                 variant="bordered"
@@ -488,11 +499,6 @@ export default function AcceptInvitation({
                   inputWrapper:
                     "border-gray-200 hover:border-gray-300 focus-within:border-brand",
                 }}
-                onKeyPress={(e) => {
-                  if (e.key === "Enter") {
-                    void handleAcceptInvitation();
-                  }
-                }}
               />
 
               {/* Accept Button */}
@@ -500,9 +506,8 @@ export default function AcceptInvitation({
                 color="primary"
                 size="lg"
                 className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                onPress={handleAcceptInvitation}
+                type="submit"
                 isLoading={loading}
-                isDisabled={!name.trim()}
               >
                 {loading
                   ? tString("form.buttons.accepting")
@@ -511,21 +516,21 @@ export default function AcceptInvitation({
 
               {/* Info */}
               <div className="bg-gray-50 p-4 rounded-xl">
-                <h4 className="font-medium text-gray-900 mb-2">
+                <h2 className="font-medium text-gray-900 mb-2">
                   {tString("form.whatHappensNext.title")}
-                </h4>
+                </h2>
                 <ul className="text-sm text-gray-600 space-y-1">
                   {getWhatHappensNextItems().map((item, index) => (
                     <li key={index}>• {item}</li>
                   ))}
                 </ul>
               </div>
-            </div>
+            </form>
 
             <Divider className="my-6" />
 
             <div className="text-center">
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-500">
                 {tString("footer.poweredBy")}
               </p>
             </div>

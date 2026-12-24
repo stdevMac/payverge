@@ -62,6 +62,7 @@
     "resetChat": "Chat resetten",
     "retrySend": "Opnieuw proberen",
     "sendMessage": "Bericht versturen",
+    "vegetarianList": "Deze gerechten zijn als vegetarisch gelabeld: {dishes}.",
     "starterQuestions": [
       "Wat is er vandaag lekker?",
       "Vegetarische opties?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {item} other {items}}} in winkelwagen",
     "loadingMenuAria": "Menu wordt geladen",
     "menuComingSoon": "Menu binnenkort beschikbaar",
-    "menuComingSoonDescription": "Het menu van dit restaurant wordt momenteel voorbereid.",
+    "menuComingSoonDescription": "Het menu wordt voorbereid. Vraag het aan ons personeel.",
     "minimumOrder": "Minimale bestelling: {amount}",
     "moreItems": "+{count} meer",
     "noImage": "Geen afbeelding",
@@ -1430,7 +1431,7 @@
     "recommended": "Aanbevolen",
     "stripeDescription": "Betaal met credit-/debetkaarten",
     "methodsLoadError": "Kan betaalmethoden niet laden. Probeer het opnieuw.",
-    "noTenderAvailable": "Deze zaak kan nu geen betaling aannemen. Vraag het personeel de kassa te openen of een kaartverwerker in te schakelen.",
+    "noTenderAvailable": "Klaar om te betalen? Betaal bij je bediening of aan de balie.",
     "sublabel": {
       "cryptoWallet": "Crypto-portemonnee",
       "noAccount": "Geen account nodig",

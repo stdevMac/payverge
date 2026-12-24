@@ -136,14 +136,13 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
       <div className="flex gap-4 p-4">
         {/* Compact Image — dimmed when unavailable; the text keeps full contrast */}
         <div className={`relative flex-shrink-0 ${itemOrderable ? "" : "opacity-60"}`}>
-          <div className="w-24 h-24 rounded-xl overflow-hidden bg-warm-100 shadow-sm">
-            <ImageCarousel
-              key={`carousel-${item.id || item.name}`}
-              images={getItemImages(item)}
-              itemName={item.name}
-              size="sm"
-            />
-          </div>
+          <ImageCarousel
+            key={`carousel-${item.id || item.name}`}
+            images={getItemImages(item)}
+            itemName={item.name}
+            size="fill"
+            className="h-24 w-24"
+          />
           {getItemImages(item).length > 1 && (
             <div className="absolute bottom-1.5 right-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
               {getItemImages(item).length}
@@ -291,7 +290,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                 size="md"
                 color={isAdded ? "success" : "default"}
                 variant={isAdded ? "flat" : "solid"}
-                className={`min-w-[80px] h-9 font-semibold shadow-sm ${isAdded
+                className={`min-w-[80px] h-11 font-semibold shadow-sm ${isAdded
                   ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                   : "bg-brand text-white hover:bg-brand-dark"
                   }`}

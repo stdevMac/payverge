@@ -34,7 +34,8 @@ const mockSetError = jest.fn();
 // useMenuData returns a populated `error` (as if a mutation just failed).
 jest.mock("../hooks/useMenuData", () => ({
   useMenuData: () => ({
-    menu: [],
+    // The other tabs only show once there is a menu.
+    menu: [{ name: "Mains", description: "", items: [] }],
     setMenu: jest.fn(),
     menuVersion: 1,
     setMenuVersion: jest.fn(),

@@ -1,5 +1,5 @@
 {
-  "title": "Business Settings",
+  "title": "Settings",
   "description": "Manage your business profile, customize your brand, and configure payment settings.",
   "shell": {
     "badge": "Configuration command",
@@ -17,7 +17,7 @@
     "ariaLabel": "Business settings tabs",
     "profile": "Profile & Contact",
     "design": "Design & Branding",
-    "businessPage": "Business Page",
+    "businessPage": "Storefront",
     "payments": "Payments & Taxes",
     "localization": "Currency & Languages",
     "delivery": "Delivery Settings"
@@ -49,8 +49,8 @@
     "basicInfo": "Basic information",
     "basicInfoDescription": "Name and type for your business profile",
     "contactReadOnlyTitle": "Contact details",
-    "contactReadOnlyDescription": "Phone, website, and address are edited on the Business Page → Contact tab so Settings and the public page never overwrite each other.",
-    "editContactOnBusinessPage": "Edit on Business Page",
+    "contactReadOnlyDescription": "Phone, website, and address are edited in Storefront → Contact.",
+    "editContactOnBusinessPage": "Edit in Storefront",
     "contactEmpty": "Not set",
     "guestOrderingTitle": "Guest ordering",
     "guestOrderingDescription": "Turns off guest self-ordering and stops sending bills to the kitchen display. Confirm before you change this — it is a service switch, not a profile field.",
@@ -118,7 +118,7 @@
       "message": "Your business page will be available at:"
     },
     "qrModal": {
-      "title": "QR Code for Your Business Page",
+      "title": "QR code for your public page",
       "description": "Scan this QR code to visit your business page",
       "close": "Close",
       "download": "Download PNG"
@@ -275,29 +275,29 @@
     "contactDescription": "Phone, website, address, and social links shown on your public page.",
     "showOnPublicPageHint": "Edits here always save; this switch only controls whether the section appears on your public page.",
     "activationCard": {
-      "title": "Premium Business Page",
-      "description": "Establish your digital presence with a professional business page. Showcase your gallery, hours, and features to attract more customers.",
+      "title": "Your public web page is hidden",
+      "description": "Publish it so people can find your menu, hours, and photos online. Table QR codes work either way.",
       "features": {
         "showcase": {
-          "title": "Visual Showcase",
-          "description": "Gallery, banner, and brand identity"
+          "title": "Your look",
+          "description": "Photos, banner, and colors"
         },
         "seo": {
-          "title": "Search Optimized",
-          "description": "Custom URL and Google integration"
+          "title": "Easy to find",
+          "description": "Your own link to share anywhere"
         }
       },
       "buttons": {
-        "activate": "Activate Business Page"
+        "activate": "Publish page"
       },
-      "footnote": "You can turn your business page off anytime from settings."
+      "footnote": "You can hide it again at any time."
     },
     "dangerZone": {
-      "title": "Unpublish this page",
-      "description": "Takes the public page offline. Table QR codes that open this page will stop working until you publish again."
+      "title": "Disable your public page",
+      "description": "Hides your public web page. Table QR codes keep working."
     },
     "button": {
-      "disable": "Disable Page",
+      "disable": "Disable page",
       "preview": "Preview page",
       "save": "Save Changes",
       "setUrl": "Set your page URL",
@@ -306,22 +306,19 @@
       "previewDraftTooltip": "This page is still a draft. Publish it to open the public URL, or open the design tab for a live preview."
     },
     "disableModal": {
-      "title": "Disable Business Page?",
-      "description": "Your business page will no longer be publicly accessible. Customers won't be able to view your hours, gallery, or specials.",
-      "qrConsequence": "Table QR codes that open this page will stop working for guests until you publish again.",
-      "typeConfirmLabel": "Type DISABLE to confirm",
-      "confirmation": "Are you sure you want to disable it?",
+      "title": "Disable your public page?",
+      "description": "People won't be able to open your public web page or order delivery from it. Table QR codes keep working, and you can publish again at any time.",
       "buttons": {
         "cancel": "Cancel",
-        "confirm": "Disable Page"
+        "confirm": "Disable page"
       }
     },
     "enableModal": {
-      "title": "Enable Business Page?",
-      "description": "This will promote your page to the public. You can customize the content before sharing the URL.",
+      "title": "Publish your page?",
+      "description": "Anyone with the link will be able to open it. You can keep editing after you publish.",
       "buttons": {
         "cancel": "Cancel",
-        "confirm": "Activate Page"
+        "confirm": "Publish page"
       }
     },
     "toasts": {
@@ -348,8 +345,8 @@
       },
       "publishSuccess": {
         "title": "Success",
-        "enabled": "Business page published",
-        "disabled": "Business page disabled"
+        "enabled": "Your page is live",
+        "disabled": "Your page is hidden"
       },
       "statusError": {
         "title": "Error",
@@ -357,9 +354,9 @@
       },
       "loadFailedSaveBlocked": "The page data failed to load, so saving is disabled to protect your existing content. Retry loading first."
     },
-    "title": "Business Page",
-    "enableTitle": "Enable Business Page",
-    "enableDescription": "Create a public page for your business at /b/your-slug",
+    "title": "Storefront",
+    "enableTitle": "Publish your page",
+    "enableDescription": "Your public web page, where people find your menu, hours, and contact details.",
     "needsUrlDescription": "Published, but guests cannot reach it until you save a Custom URL Slug.",
     "publishedDescriptionWithUrl": "Your public page is live at /b/{slug}. Manage content, hours, and reviews shown to guests.",
     "customUrlLabel": "Custom URL Slug",
@@ -394,10 +391,10 @@
     "reviewProviders": {
       "google": "Google",
       "trustpilot": "Trustpilot",
-      "trustpilotConnected": "Connected via the Trustpilot plugin.",
-      "trustpilotEnabled": "Trustpilot plugin is enabled for this business.",
+      "trustpilotConnected": "Connected to Trustpilot.",
+      "trustpilotEnabled": "Trustpilot is on for this business.",
       "viewTrustpilot": "View Trustpilot profile",
-      "configureInPlugins": "Finish configuration under Plugins → Trustpilot."
+      "configureInPlugins": "Finish setting it up in Payments & apps → Trustpilot."
     },
     "googleReviewsTitle": "Google Reviews Integration",
     "googleReviewsDescription": "Automatically sync and display Google Reviews (Coming Soon)",
@@ -441,7 +438,7 @@
     "cryptoAddressesTitle": "Optional crypto payout wallets",
     "feesAndTaxesTitle": "Fees & taxes",
     "feesAndTaxesDescription": "How service fees and taxes apply to each order",
-    "checkoutRailsNotice": "Guest card and checkout methods (like Mercado Pago) are set up under Plugins. This page is for fees, taxes, and optional crypto wallets only.",
+    "checkoutRailsNotice": "Card payments are set up in Payments & apps. This page is for fees, taxes, and optional crypto wallets.",
     "settlementAddressLabel": "Sales settlement wallet",
     "settlementAddressPlaceholder": "0x1234...abcd",
     "settlementAddressDescription": "Optional wallet where crypto sales settle. Not required for Mercado Pago or card checkout.",
@@ -486,30 +483,24 @@
     "serviceFeeRateLabel": "Service fee (%)",
     "serviceFeeRatePlaceholder": "0.00",
     "serviceFeeRateDescription": "Applied on top of subtotal",
-    "taxRateLabel": "Tax Rate (%)",
+    "taxRateLabel": "Tax rate (%)",
     "taxRatePlaceholder": "0.00",
     "taxRateDescription": "Local tax rate as a percent",
     "percentagePlaceholder": "0.00",
-    "taxInclusiveTitle": "Tax Inclusive Pricing",
-    "taxInclusiveDescription": "Include tax in displayed prices",
-    "serviceFeeInclusiveTitle": "Service Fee Inclusive",
-    "serviceFeeInclusiveDescription": "Include service fee in displayed prices",
-    "feeSummaryTitle": "Fee Summary",
-    "serviceFeeRate": "Service Fee Rate",
-    "taxRate": "Tax Rate",
-    "taxInclusive": "Tax Inclusive",
-    "serviceInclusive": "Service Inclusive",
+    "taxInclusiveTitle": "Prices include tax",
+    "serviceFeeInclusiveTitle": "Prices include the service fee",
     "sampleCheckTitle": "Sample check preview",
     "sampleCheckDescription": "Live preview for a {{amount}} subtotal using the rates above — what a new bill would charge after you save.",
     "sampleCheckSubtotal": "Subtotal",
     "sampleCheckTax": "Tax",
     "sampleCheckServiceFee": "Service fee",
     "sampleCheckTotal": "Guest total",
-    "sampleCheckInclusiveNote": "Inclusive toggles change how menu prices are labeled. Bill math still applies tax and service fee to the subtotal, as shown above.",
     "effectiveDateLabel": "Effective date",
     "effectiveDateValue": "On save · {{date}}",
     "effectiveDateDescription": "These rates apply to new bills as soon as you save. Scheduling a future rate change is not available yet.",
-    "effectiveDateOpenBillsNote": "Open bills already on the floor keep their current totals; only new checks use the saved rates."
+    "effectiveDateOpenBillsNote": "Open bills already on the floor keep their current totals; only new checks use the saved rates.",
+    "taxInclusiveNote": "Tax is still added to the bill. If your prices already include tax, set the rate to 0.",
+    "serviceFeeInclusiveNote": "The service fee is still added to the bill. If your prices already include it, set the fee to 0."
   },
   "design": {
     "title": "Design & Branding",

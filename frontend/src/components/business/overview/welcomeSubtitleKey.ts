@@ -1,10 +1,9 @@
 // Issue #795: the owner Overview greeted every venue with "Your business is
-// ready to accept payments" — including a demo venue where every payment
-// plugin is disabled and Payments & apps itself says "No card processor
-// enabled". The readiness claim needs positive backend evidence: the plugin
-// flags have loaded AND at least one payment rail is enabled. While flags are
-// unknown (loading, fetch error, a locked or role-restricted view that never
-// fetches) or all rails are off, the neutral subtitle is used instead.
+// ready to accept payments", even with every payment plugin disabled. The claim
+// needs positive evidence: the plugin flags have loaded AND at least one rail is
+// enabled. Cash always works, so a venue without a rail is told what it can do
+// today, never that it cannot take payments. While the flags are unknown the
+// header says nothing about payments.
 
 const STAFF_SUBTITLE_KEYS: Record<string, string> = {
   kitchen: "roleSpecific.kitchen.welcome.subtitle",
@@ -16,23 +15,31 @@ const STAFF_SUBTITLE_KEYS: Record<string, string> = {
 export interface WelcomeSubtitleFlags {
   isStaffUser: boolean;
   staffRole?: string;
+  /** The setup guide is on screen and speaks about payments itself. */
+  guideVisible?: boolean;
   /** True once the plugin flags actually arrived from the backend. */
   paymentRailsKnown: boolean;
   /** True when at least one payment rail (card or crypto) is enabled. */
   anyPaymentRailEnabled: boolean;
+  /** This server has a card provider the venue could connect. */
+  cardsOffered?: boolean;
 }
 
+/** Null means: no subtitle. */
 export function welcomeSubtitleKey({
   isStaffUser,
   staffRole,
+  guideVisible = false,
   paymentRailsKnown,
   anyPaymentRailEnabled,
-}: WelcomeSubtitleFlags): string {
+  cardsOffered = false,
+}: WelcomeSubtitleFlags): string | null {
   if (isStaffUser) {
     return STAFF_SUBTITLE_KEYS[staffRole ?? ""] ?? "welcome.subtitle";
   }
-  if (paymentRailsKnown && anyPaymentRailEnabled) {
-    return "welcome.subtitle";
-  }
-  return "welcome.subtitleNoPaymentRail";
+  if (guideVisible || !paymentRailsKnown) return null;
+  if (anyPaymentRailEnabled) return "welcome.subtitle";
+  return cardsOffered
+    ? "welcome.subtitleNoPaymentRail"
+    : "welcome.subtitleCashOnly";
 }

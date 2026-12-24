@@ -211,6 +211,35 @@ describe("StaffManagement cold start", () => {
   });
 });
 
+describe("StaffManagement before anyone has joined", () => {
+  it("shows who was invited, not an empty staff table, and positions as the next step", async () => {
+    mockedStaff.getBusinessStaff.mockResolvedValue({
+      staff: [],
+      pending_invitations: [
+        {
+          id: 9,
+          email: "new@example.com",
+          name: "New Hire",
+          role: "server",
+          business_id: 42,
+          expires_at: "2099-01-01T00:00:00Z",
+          created_at: "2026-04-10T00:00:00Z",
+          status: "pending",
+        },
+      ],
+    });
+    renderTeam();
+    expect(await screen.findByText("New Hire")).toBeInTheDocument();
+    expect(screen.queryByText(/table\.noStaffYet/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "dashboardSetup.positionsAction" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardSetup.inviteAction" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("StaffManagement sign-in link", () => {
   it("creates the link only after confirmation and shows it for sharing", async () => {
     mockedStaff.getBusinessStaff.mockResolvedValue({

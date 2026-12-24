@@ -40,10 +40,14 @@ describe("guest menu cart pointer layering", () => {
     "utf8",
   );
 
-  it("passes pointer events through the waiter-call gutter while keeping its controls interactive", () => {
-    expect(menuSource).toMatch(
-      /Raise a hand[\s\S]*?<div className="pointer-events-none relative z-40[^"]*"[\s\S]*?<CallWaiterButton/,
+  it("keeps the waiter call below the cart bar and above the last scroll position", () => {
+    const waiterCall = menuSource.slice(menuSource.indexOf("Raise a hand"));
+    // In the page flow: a z-index here painted it over the cart button.
+    expect(waiterCall.slice(0, waiterCall.indexOf("<CallWaiterButton"))).not.toMatch(
+      /\bz-/,
     );
+    // The page ends above the bar, so its last control can be reached.
+    expect(waiterCall).toMatch(/env\(safe-area-inset-bottom\)\+5rem\)\]/);
     expect(callWaiterSource).toMatch(
       /className="pointer-events-auto group relative z-10/,
     );
@@ -70,9 +74,9 @@ describe("guest menu cart pointer layering", () => {
     expect(menuSource).toMatch(
       /pb-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)/,
     );
-    // Cart FAB + quote alert sit above the dock via the same token
+    // The cart bar (with its quote alert) joins the dock via the same token
     expect(menuSource).toMatch(
-      /var\(--guest-nav-height,\s*5\.5rem\)\s*\+\s*var\(--cookie-banner-height,\s*0px\)\s*\+\s*env\(safe-area-inset-bottom\)/,
+      /data-testid="guest-cart-bar"\s+className="fixed inset-x-0 bottom-0[^"]*pb-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)\)\]/,
     );
     // No legacy magic 9rem/12rem dock pads on these shells
     expect(landingSource).not.toMatch(
@@ -90,10 +94,8 @@ describe("guest menu cart pointer layering", () => {
     expect(aiWaiterSource).toMatch(
       /bottom-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)\+0\.75rem\)\]/,
     );
-    // Lift further when the cart pill is visible so FAB/nudge don't cover Place Order.
-    expect(aiWaiterSource).toMatch(
-      /bottom-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)\+5\.5rem\)\]/,
-    );
+    // On the menu it lives in the header: floating, it covered "Add".
+    expect(menuSource).toContain("triggerSlot={assistantSlot}");
     expect(aiWaiterSource).not.toMatch(
       /bottom-\[calc\(env\(safe-area-inset-bottom\)\+96px\)\]/,
     );

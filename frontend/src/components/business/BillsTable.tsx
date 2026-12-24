@@ -10,6 +10,11 @@ import {
   TableCell,
   Button,
 } from "@nextui-org/react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
 import {
   Eye,
   DollarSign,
@@ -103,6 +108,9 @@ export const BillsTable = React.memo(function BillsTable({
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   // Owners always; staff need print:bill (no feature flags).
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
+  const canViewTables = !isStaffUser || hasPerm(staffPermissions, "tables:read");
+  const router = useRouter();
+  const pathname = usePathname();
 
   const renderPendingBadge = (billId: number) =>
     pendingPaymentBillIds.has(billId) ? (
@@ -260,14 +268,28 @@ export const BillsTable = React.memo(function BillsTable({
         }
         action={
           isActive ? (
-            canCreateBill ? (
-            <Button
-              onPress={onCreateBill}
-              radius="full"
-              className="bg-brand px-6 font-medium text-white shadow-[0_18px_34px_rgba(26,107,106,0.22)] hover:bg-brand-dark"
-            >
-              {tString("buttons.createBill")}
-            </Button>
+            canCreateBill || canViewTables ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {canCreateBill ? (
+                  <Button
+                    onPress={onCreateBill}
+                    radius="full"
+                    className={`min-h-11 px-6 ${btnPrimaryNextUI}`}
+                  >
+                    {tString("buttons.createBill")}
+                  </Button>
+                ) : null}
+                {canViewTables ? (
+                  <Button
+                    onPress={() => router.push(`${pathname}?tab=tables`)}
+                    radius="full"
+                    variant="bordered"
+                    className={`min-h-11 px-6 ${btnSecondaryNextUI}`}
+                  >
+                    {tString("empty.previewTablesAction")}
+                  </Button>
+                ) : null}
+              </div>
             ) : undefined
           ) : (
             <Button

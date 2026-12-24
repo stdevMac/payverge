@@ -29,19 +29,21 @@ async function submit(): Promise<void> {
   });
 }
 
-describe("ForgotPasswordClient success hint follows features.email", () => {
-  it("tells the user to ask their administrator when EMAIL_PROVIDER=log", async () => {
+describe("ForgotPasswordClient follows features.email", () => {
+  it("says who can help instead of promising a link when the site sends no email", () => {
     setInstanceForTests(
       parseInstanceInfo({
         registration_mode: "invite",
         features: { email: false },
       }),
     );
-    await submit();
+    render(<ForgotPasswordClient />);
+    expect(screen.getByText("forgotPassword.emailOff.body")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("forgotPassword.success.headline")).toBeNull();
     expect(
-      await screen.findByText("forgotPassword.success.noEmailHint"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("forgotPassword.success.spamHint")).toBeNull();
+      screen.getByRole("link", { name: "forgotPassword.success.returnToLogin" }),
+    ).toHaveAttribute("href", "/dashboard");
   });
 
   it("keeps the spam-folder hint when email is on", async () => {

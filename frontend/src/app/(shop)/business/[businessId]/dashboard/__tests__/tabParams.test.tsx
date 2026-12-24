@@ -408,4 +408,14 @@ describe("F-10 tabParams round-trip contract (Session P / L9-12)", () => {
       ).get("tableId"),
     ).toBe("8");
   });
+
+  it("plugins: the setup guide's provider survives, and only there", () => {
+    const next = nextTabSearchParams(
+      new URLSearchParams("tab=overview"),
+      "plugins",
+      "plugin=stripe",
+    );
+    expect(next.get("plugin")).toBe("stripe");
+    expect(nextTabSearchParams(next, "bills").get("plugin")).toBeNull();
+  });
 });

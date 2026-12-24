@@ -12,15 +12,15 @@
     "unreachable": "Couldn't reach Payverge. Check your connection and try again."
   },
   "authentication": {
-    "title": "Authentication Required",
+    "title": "Sign in to run your restaurant",
     "subtitle": "Sign in with Google or your email to open your Payverge dashboard.",
     "subtitleEmail": "Sign in with your email to open your Payverge dashboard.",
     "welcomeBack": "Welcome back, {email}",
-    "signInSignUp": "Sign In / Sign Up",
-    "signInOnly": "Sign In",
+    "signInSignUp": "Sign in or create an account",
+    "signInOnly": "Sign in",
     "connectMessage": "Sign in with Google or your email to access the business dashboard.",
     "signMessage": "Complete sign-in to authenticate.",
-    "tryAgain": "Try Again",
+    "tryAgain": "Try again",
     "backToHome": "Back to Home",
     "retryLoadingUser": "Retry Loading User",
     "valueProp": {
@@ -38,7 +38,7 @@
         },
         {
           "title": "Payments go straight to you",
-          "description": "Guests pay on the rails you connect; nothing sits in between."
+          "description": "Guests pay straight into your account; nothing sits in between."
         }
       ],
       "imageAlt": "Payverge analytics dashboard with sales, tips, and payment mix"
@@ -46,9 +46,9 @@
   },
   "businesses": {
     "title": "Businesses",
-    "noneTitle": "No businesses yet",
-    "noneDescription": "Create your first business to start taking orders, payments, and reservations from one dashboard.",
-    "createFirst": "Create Your First Business",
+    "noneTitle": "Let's set up your restaurant",
+    "noneDescription": "It takes about a minute. Then you add your menu and your tables.",
+    "createFirst": "Create my restaurant",
     "create": "Create Business",
     "createNew": "Create New Business",
     "createNewDescription": "Set up another venue — POS, KDS, reservations, and delivery in minutes.",

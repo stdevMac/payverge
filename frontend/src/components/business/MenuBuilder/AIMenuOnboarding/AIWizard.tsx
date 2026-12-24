@@ -30,11 +30,11 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import {
-  errMessage,
   getApiErrorCode,
   getApiErrorStatus,
   isApiNetworkError,
 } from "@/utils/apiError";
+import { surfaceBackendError } from "@/utils/localizedError";
 
 // #598: wizard replies routinely take ~150s, so they can outlive proxy hops
 // (Caddy/Cloudflare 502s without CORS headers surface as network errors in the
@@ -95,7 +95,9 @@ export default function AIWizard({
     getTranslation(`aiMenuOnboarding.wizard.${key}`, locale, params);
 
   const isBusy =
-    step === "generating" || messages.some(({ role }) => role === "user");
+    step === "generating" ||
+    input.trim() !== "" ||
+    messages.some(({ role }) => role === "user");
   useEffect(() => {
     onBusyChange?.(isBusy);
     return () => onBusyChange?.(false);
@@ -136,6 +138,14 @@ export default function AIWizard({
     return () => clearInterval(id);
   }, [step]);
 
+  // The server's reason when it has one for this person, else our own words.
+  const explain = (err: unknown, key: string): string => {
+    const own = t(`errors.${key}`) as string;
+    return isGatewayOrNetworkFailure(err)
+      ? own
+      : surfaceBackendError(err, locale, own);
+  };
+
   const startSession = async () => {
     try {
       setIsLoading(true);
@@ -151,7 +161,7 @@ export default function AIWizard({
       ]);
       setStep("chatting");
     } catch (err: unknown) {
-      setError(errMessage(err) || (t("errors.startSession") as string));
+      setError(explain(err, "startSession"));
     } finally {
       setIsLoading(false);
     }
@@ -228,7 +238,7 @@ export default function AIWizard({
         setRetryPending(true);
         setError(t("errors.replyDelayed") as string);
       } else {
-        setError(errMessage(err) || (t("errors.sendMessage") as string));
+        setError(explain(err, "sendMessage"));
       }
     } finally {
       setIsLoading(false);
@@ -256,7 +266,7 @@ export default function AIWizard({
       setError(
         getApiErrorCode(err) === "ai_menu_too_large"
           ? (t("errors.menuTooLarge") as string)
-          : errMessage(err) || (t("errors.generateRetry") as string),
+          : explain(err, "generateRetry"),
       );
       setStep("chatting");
     }
@@ -310,6 +320,11 @@ export default function AIWizard({
             >
               {t("startConversation")}
             </Button>
+            {error && (
+              <p role="alert" className="mt-4 text-sm text-rose-700">
+                {error}
+              </p>
+            )}
           </CardBody>
         </Card>
       </motion.div>
@@ -321,6 +336,10 @@ export default function AIWizard({
       {/* Chat Area */}
       <div
         ref={chatContainerRef}
+        role="log"
+        aria-live="polite"
+        aria-label={t("title") as string}
+        tabIndex={0}
         className="flex-1 overflow-y-auto px-4 py-6 space-y-6 scrollbar-thin scrollbar-thumb-warm-300"
       >
         <AnimatePresence mode="popLayout">
@@ -404,7 +423,7 @@ export default function AIWizard({
                               type="button"
                               size="sm"
                               variant="flat"
-                              className="h-auto min-h-8 whitespace-normal border border-brand/20 bg-white/80 py-1 text-brand-dark"
+                              className="h-auto min-h-11 whitespace-normal [@media(hover:hover)_and_(pointer:fine)]:min-h-8 border border-brand/20 bg-white/80 py-1 text-brand-dark"
                               onPress={() => {
                                 void handleSend(option);
                                 focusInput();
@@ -441,20 +460,19 @@ export default function AIWizard({
               className="bg-brand hidden sm:flex"
             />
             <div className="rounded-2xl rounded-tl-none border border-warm-200 bg-white px-5 py-4 shadow-sm shadow-warm-900/5">
-              <div className="flex gap-1.5 items-center h-4">
-                {[0, 1, 2].map((i) => (
-                  <motion.span
-                    key={i}
-                    className="w-1.5 h-1.5 bg-brand rounded-full"
-                    animate={{ y: [0, -6, 0] }}
-                    transition={{
-                      duration: 0.8,
-                      repeat: Infinity,
-                      delay: i * 0.15,
-                      ease: "easeInOut",
-                    }}
-                  />
-                ))}
+              <div className="flex items-center gap-3">
+                <span className="flex h-4 items-center gap-1.5" aria-hidden>
+                  {[0, 1, 2].map((i) => (
+                    <span
+                      key={i}
+                      className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-bounce"
+                      style={{ animationDelay: `${i * 150}ms` }}
+                    />
+                  ))}
+                </span>
+                <span role="status" className="text-sm text-ink-600">
+                  {t("writing")}
+                </span>
               </div>
             </div>
           </motion.div>
@@ -471,6 +489,7 @@ export default function AIWizard({
           <motion.div
             initial={{ opacity: 0, y: 10, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
+            role="alert"
             className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
           >
             <AlertCircle className="w-4 h-4" />
@@ -508,27 +527,20 @@ export default function AIWizard({
                 className="overflow-hidden rounded-2xl border border-brand/10 bg-brand/10 p-4"
               >
                 <div className="flex justify-between items-center mb-3">
-                  <span className="flex items-center gap-2 text-sm font-bold text-brand-dark">
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{
-                        duration: 4,
-                        repeat: Infinity,
-                        ease: "linear",
-                      }}
-                    >
-                      <Sparkles className="w-4 h-4" />
-                    </motion.div>
+                  <span
+                    role="status"
+                    className="flex items-center gap-2 text-sm font-bold text-brand-dark"
+                  >
+                    <Sparkles
+                      className="h-4 w-4 motion-safe:animate-pulse"
+                      aria-hidden
+                    />
                     {getTranslation(
                       "aiMenuOnboarding.wizard.generating.title",
                       locale,
                     )}
                   </span>
-                  <motion.span
-                    animate={{ opacity: [0.5, 1, 0.5] }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                    className="text-xs font-medium text-brand/70"
-                  >
+                  <span className="text-xs font-medium text-brand-dark">
                     {(() => {
                       const steps = [
                         "analyzing",
@@ -542,7 +554,7 @@ export default function AIWizard({
                         locale,
                       );
                     })()}
-                  </motion.span>
+                  </span>
                 </div>
                 <Progress
                   isIndeterminate

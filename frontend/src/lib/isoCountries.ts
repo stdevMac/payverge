@@ -1,7 +1,6 @@
 // Full ISO-3166-1 alpha-2 registry for the registration country picker.
-// Curated countries (frontend/src/lib/geoDefaults.ts COUNTRY_OPTIONS) get a
-// real currency/timezone seed; every other code submits as-is and the backend
-// geodefaults fallback seeds {USD, UTC} (backend/internal/geodefaults).
+// Every code has a currency and time zone in frontend/src/lib/geoDefaults.ts
+// and its mirror, backend/internal/geodefaults.
 // Display names come from Intl.DisplayNames so they localize for free.
 
 export const ISO_3166_ALPHA2_CODES: readonly string[] = [

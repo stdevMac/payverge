@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import {
   Modal,
   ModalContent,
@@ -11,6 +11,7 @@ import {
   Input,
   SelectItem,
 } from "@nextui-org/react";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { UserPlus } from "lucide-react";
 import * as StaffAPI from "../../api/staff";
@@ -52,10 +53,11 @@ export default function StaffInviteModal({
   tString,
   handleInviteStaff,
 }: StaffInviteModalProps) {
-  // With email off the invite is not mailed: the operator copies the link.
-  const noteKey = useInstance().isOff("email")
-    ? "modals.invite.noteDescriptionNoEmail"
-    : "modals.invite.noteDescription";
+  // With email off the invite is not mailed: the operator shares the link.
+  const emailOff = useInstance().isOff("email");
+  const formId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   // Single localized validation system (L5-16) — no native type=email bubbles
   // and no weak includes("@") check.
   const [errors, setErrors] = useState<{
@@ -78,11 +80,14 @@ export default function StaffInviteModal({
       next.role = tString("error.roleRequired");
     }
     setErrors(next);
+    if (next.name) nameRef.current?.focus();
+    else if (next.email) emailRef.current?.focus();
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = () => {
-    if (validateForm()) {
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!inviteLoading && validateForm()) {
       handleInviteStaff();
     }
   };
@@ -99,28 +104,40 @@ export default function StaffInviteModal({
       <ModalContent>
         <ModalHeader className="flex flex-col gap-1">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10">
-              <UserPlus className="w-5 h-5 text-primary" />
+            <div className="p-2 rounded-lg bg-brand/10">
+              <UserPlus className="w-5 h-5 text-brand" />
             </div>
             <div>
               <h3 className="text-xl font-semibold">
                 {tString("modals.invite.title")}
               </h3>
-              <p className="text-sm text-default-600 font-normal">
-                {tString(noteKey)}
+              <p className="text-sm font-normal text-ink-600">
+                {tString(
+                  emailOff
+                    ? "modals.invite.noteDescriptionNoEmail"
+                    : "modals.invite.noteDescription",
+                )}
               </p>
             </div>
           </div>
         </ModalHeader>
         <ModalBody>
-          <div className="space-y-4">
+          <form
+            id={formId}
+            noValidate
+            onSubmit={handleSubmit}
+            className="space-y-4"
+          >
             <Input
+              ref={nameRef}
+              autoFocus
               label={tString("modals.invite.fullName")}
               placeholder={tString("modals.invite.fullNamePlaceholder")}
               value={inviteForm.name}
-              onValueChange={(value) =>
-                setInviteForm((prev) => ({ ...prev, name: value }))
-              }
+              onValueChange={(value) => {
+                setInviteForm((prev) => ({ ...prev, name: value }));
+                setErrors((prev) => ({ ...prev, name: undefined }));
+              }}
               variant="bordered"
               size="lg"
               isRequired
@@ -130,14 +147,16 @@ export default function StaffInviteModal({
             />
 
             <Input
+              ref={emailRef}
               label={tString("modals.invite.email")}
               placeholder={tString("modals.invite.emailPlaceholder")}
               type="text"
               inputMode="email"
               value={inviteForm.email}
-              onValueChange={(value) =>
-                setInviteForm((prev) => ({ ...prev, email: value }))
-              }
+              onValueChange={(value) => {
+                setInviteForm((prev) => ({ ...prev, email: value }));
+                setErrors((prev) => ({ ...prev, email: undefined }));
+              }}
               variant="bordered"
               size="lg"
               isRequired
@@ -177,27 +196,24 @@ export default function StaffInviteModal({
                 </SelectItem>
               ))}
             </LabelledSelect>
-
-            <div className="bg-brand/10 p-4 rounded-lg">
-              <p className="text-sm text-brand-dark">
-                <strong>{tString("modals.invite.noteTitle")}</strong>{" "}
-                {tString(noteKey)}
-              </p>
-            </div>
-          </div>
+          </form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="light" onPress={onClose}>
+          <Button variant="light" radius="full" className="min-h-11" onPress={onClose}>
             {tString("modals.invite.cancel")}
           </Button>
           <Button
-            color="primary"
-            onPress={handleSubmit}
+            type="submit"
+            form={formId}
+            radius="full"
             isLoading={inviteLoading}
-            startContent={!inviteLoading && <UserPlus className="w-4 h-4" />}
-            className="bg-brand text-white hover:bg-brand-dark"
+            className={`min-h-11 ${btnPrimaryNextUI}`}
           >
-            {tString("modals.invite.sendInvitation")}
+            {tString(
+              emailOff
+                ? "modals.invite.createLink"
+                : "modals.invite.sendInvitation",
+            )}
           </Button>
         </ModalFooter>
       </ModalContent>

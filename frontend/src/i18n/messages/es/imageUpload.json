@@ -4,10 +4,10 @@
     "imageSizeLimit": "El tamaño de la imagen debe ser menor a {maxSize}MB",
     "businessIdRequired": "Se requiere el ID del negocio para subir archivos",
     "uploadFailed": "Error al subir la imagen",
-    "uploadFailedTitle": "Error al Subir"
+    "uploadFailedTitle": "Error al subir"
   },
   "success": {
-    "uploaded": "¡Imagen Subida!",
+    "uploaded": "¡Imagen subida!",
     "uploadedDescription": "{title} se ha subido exitosamente."
   },
   "labels": {
@@ -23,16 +23,17 @@
     "dragOrClick": "Arrastra y suelta o haz clic para subir. PNG, JPG, WebP hasta 5MB.",
     "primary": "Principal",
     "preview": "Vista previa",
-    "orDrop": "o suelta aquí"
+    "orDrop": "o suéltala aquí",
+    "takeOrChoose": "Toma una foto o elige una."
   },
   "buttons": {
-    "changeImage": "Cambiar Imagen",
+    "changeImage": "Cambiar imagen",
     "remove": "Eliminar",
-    "chooseFile": "Elegir Archivo",
+    "chooseFile": "Elegir archivo",
     "dismiss": "Descartar",
-    "addImage": "Añadir imagen",
-    "addFirstImage": "Añadir imagen",
-    "addAnother": "Añadir otra",
+    "addImage": "Agregar imagen",
+    "addFirstImage": "Agregar imagen",
+    "addAnother": "Agregar otra",
     "preview": "Vista previa",
     "close": "Cerrar"
   },

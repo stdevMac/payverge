@@ -36,6 +36,13 @@ export default defineConfig({
       },
     },
     {
+      // A real Android profile: "mobile-chrome" keeps a desktop user agent, and
+      // some tap code only runs when the browser says it is a phone.
+      name: "android-chrome",
+      testMatch: "**/guest-phone-tap.spec.ts",
+      use: { ...devices["Pixel 7"] },
+    },
+    {
       name: "iphone-webkit",
       use: { ...devices["iPhone 15"] },
     },

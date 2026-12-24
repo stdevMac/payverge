@@ -33,6 +33,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	mercadopago "github.com/stdevmac/payverge/backend/internal/plugins/mercadopago"
 	"github.com/stdevmac/payverge/backend/internal/plugins/paypal"
+	stripeplugin "github.com/stdevmac/payverge/backend/internal/plugins/stripe"
 	"github.com/stdevmac/payverge/backend/internal/security"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -953,7 +954,20 @@ func (ph *PluginHandlers) GetBusinessPlugins(c *gin.Context) {
 		"plugins":               plugins,
 		"enabled_payment_count": enabledPaymentCount,
 		"payments_ready":        enabledPaymentCount > 0,
+		"connect_available":     connectAvailability(),
 	})
+}
+
+// connectAvailability tells the dashboard which one-click connect flows this
+// server can run. It carries booleans only: the platform credentials behind
+// them must never reach a client.
+func connectAvailability() gin.H {
+	_, stripeErr := stripeplugin.NewOAuthClientFromEnv()
+	_, mercadoPagoErr := mercadopago.NewOAuthClientFromEnv()
+	return gin.H{
+		"stripe":      stripeErr == nil,
+		"mercadopago": mercadoPagoErr == nil,
+	}
 }
 
 // EnableBusinessPlugin enables a plugin for a business

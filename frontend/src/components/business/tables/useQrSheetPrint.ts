@@ -14,6 +14,7 @@ import {
   resolveQrStyle,
   type SavedQrStyle,
 } from "../qrRender";
+import { readableSiteAddress } from "./guestAddress";
 import { buildQrSheetHtml, type QrSheetCard } from "./qrSheetHtml";
 
 interface QrSheetTable extends SavedQrStyle {
@@ -28,6 +29,8 @@ interface UseQrSheetPrintArgs {
   defaults?: SavedQrStyle;
   strings: { scanCaption: string; documentTitle: string; poweredBy: string };
   onError?: (err: unknown) => void;
+  /** The sheet reached the print dialog. */
+  onPrinted?: () => void;
 }
 
 export function useQrSheetPrint({
@@ -36,6 +39,7 @@ export function useQrSheetPrint({
   defaults,
   strings,
   onError,
+  onPrinted,
 }: UseQrSheetPrintArgs) {
   const { print } = useIframePrint();
   const [printing, setPrinting] = useState(false);
@@ -71,7 +75,13 @@ export function useQrSheetPrint({
           };
         }),
       );
-      await print(buildQrSheetHtml(businessName, cards, strings));
+      await print(
+        buildQrSheetHtml(businessName, cards, {
+          ...strings,
+          siteAddress: readableSiteAddress(),
+        }),
+      );
+      onPrinted?.();
     } catch (err) {
       onError?.(err);
     } finally {
@@ -85,6 +95,7 @@ export function useQrSheetPrint({
     strings,
     print,
     onError,
+    onPrinted,
   ]);
 
   return { printAll, printing, activeTableCount };

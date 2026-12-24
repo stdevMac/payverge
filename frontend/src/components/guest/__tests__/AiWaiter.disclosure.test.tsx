@@ -2,6 +2,8 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { AiWaiter } from "@/components/guest/AiWaiter";
+import { axiosInstance } from "../../../api";
+import { getStarterQuestions } from "../aiWaiterCopy";
 
 jest.mock("../../../api", () => ({ axiosInstance: { get: jest.fn().mockResolvedValue({ data: [] }), post: jest.fn() } }));
 jest.mock("@/api/aiWaiter", () => ({
@@ -73,5 +75,29 @@ describe("AiWaiter AI disclosure", () => {
     expect(await screen.findByText("Menu helper")).toBeInTheDocument();
     // Basic mode answers from the menu snapshot and never adds to the cart.
     expect(screen.queryByText("Ask me to add items to your cart!")).not.toBeInTheDocument();
+  });
+  it("answers the vegetarian question from the labels, with one caution", async () => {
+    (getStarterQuestions as jest.Mock).mockResolvedValue(["Good?", "Vegetarian options?"]);
+    const menu = [{ name: "Mains", items: [
+      { name: "Risotto", dietary_tags: ["vegetarian"] },
+      { name: "Steak", dietary_tags: [] },
+    ] }];
+    render(<AiWaiter businessId={1} businessName="Cafe" menuData={menu} onAddToCart={jest.fn()} tableCode="T1" waiterMode="basic" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu helper" }));
+    expect(await screen.findByRole("button", { name: "Mains" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Good?" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Vegetarian options?" }));
+    expect(await screen.findByText(/labelled vegetarian: Risotto\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Steak/)).toBeNull();
+    expect(screen.getAllByText(/Allergen info may be incomplete/)).toHaveLength(1);
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+  });
+  it("sits in the given slot instead of floating over the menu", () => {
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    const { container } = render(<AiWaiter businessId={1} businessName="Cafe" menuData={[]} onAddToCart={jest.fn()} tableCode="T1" triggerSlot={slot} />);
+    expect(slot).toContainElement(screen.getByRole("button", { name: "Open AI assistant" }));
+    expect(container.querySelector(".fixed")).toBeNull();
+    slot.remove();
   });
 });

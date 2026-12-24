@@ -1,70 +1,80 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { brandLinks } from "@/config/brand";
 import {
   completeOnboarding,
   getSetupStatus,
   type SetupStatusResponse,
-  type SetupStatusSteps,
 } from "@/api/onboarding";
 import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { countKey } from "@/i18n/countForm";
 import {
   safeActivationToken,
   trackOptionalActivationEvent,
 } from "@/lib/analytics/activationEvents";
+import {
+  btnGhostIcon,
+  btnPrimary,
+  btnSecondary,
+} from "@/components/ui/buttonStyles";
+import GuideRow from "./GuideRow";
+import PaymentChooser, { type CardProvider } from "./PaymentChooser";
+import {
+  REQUIRED_STEPS,
+  missingRequiredSteps,
+  resolveGuideView,
+  resolveServiceProgress,
+  type GuideView,
+  type RequiredStepId,
+  type ServiceStepId,
+  type StepState,
+} from "./setupGuide";
+import { publishSetupStatus, readSetupStatus } from "./setupStatusCache";
 
-/** Required + optional hub chips (excludes layout, which is rendered separately). */
-type HubStepId = Exclude<keyof SetupStatusSteps, "layout">;
+type TrackedStep = RequiredStepId | "staff" | "payment" | "layout";
 
-const STEP_ORDER: HubStepId[] = [
-  "business_profile",
-  "tables",
-  "menu",
-  "staff",
-  "payment",
-];
-
-// Chip DISPLAY order stays STEP_ORDER (stable, matches the operator's mental
-// model of the card). The Continue-setup TARGET follows the backend's value
-// ranking instead — services/setup_status.go FirstMissingRequiredStep puts the
-// menu first because it is the single biggest blocker to a first order (the
-// setup-nudge email already walks this order; the hub CTA now agrees with it).
-const CTA_PRIORITY: HubStepId[] = [
-  "menu",
-  "tables",
-  "business_profile",
-  "staff",
-  "payment",
-];
-
-const TAB_MAP: Record<HubStepId, string> = {
-  business_profile: "settings",
-  tables: "tables",
+const TAB_MAP: Record<RequiredStepId, string> = {
   menu: "menu",
-  staff: "staff",
-  payment: "plugins",
+  tables: "tables",
+  business_profile: "settings",
 };
 
-const OPTIONAL_STEPS = new Set<HubStepId>(["staff", "payment"]);
-
 const HIDDEN_TTL_MS = 24 * 60 * 60 * 1000;
-const CELEBRATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_AUTOMATIC_RETRIES = 2;
 const RETRY_BASE_DELAY_MS = 500;
 
 const hiddenKey = (id: number) => `payverge_hub_hidden_until_${id}`;
 const forceShowKey = (id: number) => `payverge_hub_force_show_${id}`;
-const statusCacheKey = (id: number) => `payverge_hub_status_${id}`;
-// Permanent (no TTL) opt-out of the celebration card. Once set, the card never
-// re-enters "celebration" mode for that business.
+// Permanent (no TTL) opt-out of the "You're live" card.
 const dismissedKey = (id: number) => `payverge_hub_celebration_dismissed_${id}`;
+// This browser has guided the venue through its first service, so the first
+// payment is news here.
+const serviceSeenKey = (id: number) => `payverge_hub_service_seen_${id}`;
+// The day this browser last saw the venue unpaid.
+const unpaidDayKey = (id: number) => `payverge_hub_unpaid_day_${id}`;
+// The server records a printed sheet. Someone who opens it and does not print
+// moves on too, instead of being asked for it forever.
+const qrOpenedKey = (id: number) => `payverge_hub_qr_opened_${id}`;
+
+const linkButton =
+  "inline-flex min-h-11 items-center rounded-md px-1 text-sm font-medium text-ink-600 underline-offset-2 transition-colors hover:text-ink-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+const cardClass =
+  "rounded-2xl border border-warm-200 bg-white p-5 shadow-sm sm:p-6";
 
 type LoadState = "loading" | "ready" | "refreshing" | "error";
 type CompletionState = "idle" | "saving" | "error";
+type Translate = (
+  key: string,
+  params?: Record<string, string | number>,
+) => string;
+
+/** What the page around the guide needs to know to stay consistent with it. */
+export type GuideReport = GuideView | "loading" | "unavailable";
 
 function activationDeviceClass() {
   if (typeof window === "undefined") return "unknown" as const;
@@ -73,17 +83,18 @@ function activationDeviceClass() {
   return "desktop" as const;
 }
 
-function onboardingActivationDimensions(
+function trackStep(
+  event: "onboarding_step_viewed" | "onboarding_step_clicked",
   locale: string,
-  step: HubStepId | "layout",
+  step: TrackedStep,
   startedAtMs: number,
 ) {
-  return {
+  void trackOptionalActivationEvent(event, {
     locale: safeActivationToken(locale || "en", "en"),
     device_class: activationDeviceClass(),
     onboarding_step: safeActivationToken(step),
     elapsed_ms: Math.max(0, Date.now() - startedAtMs),
-  };
+  }).catch(() => undefined);
 }
 
 function OnboardingStepView({
@@ -92,28 +103,50 @@ function OnboardingStepView({
   startedAtMs,
 }: {
   locale: string;
-  step: HubStepId;
+  step: TrackedStep;
   startedAtMs: number;
 }) {
   useEffect(() => {
-    void trackOptionalActivationEvent(
-      "onboarding_step_viewed",
-      onboardingActivationDimensions(locale, step, startedAtMs),
-    ).catch(() => undefined);
+    trackStep("onboarding_step_viewed", locale, step, startedAtMs);
   }, [locale, step, startedAtMs]);
   return null;
 }
 
-function readCachedStatus(businessId: number): SetupStatusResponse | null {
-  if (typeof window === "undefined") return null;
-  const raw = window.sessionStorage.getItem(statusCacheKey(businessId));
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as SetupStatusResponse;
-  } catch {
-    window.sessionStorage.removeItem(statusCacheKey(businessId));
-    return null;
-  }
+function readFlag(key: string): boolean {
+  return (
+    typeof window !== "undefined" && window.localStorage.getItem(key) === "1"
+  );
+}
+
+function DashboardAddress({ url, t }: { url: string; t: Translate }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      // Clipboard blocked: the address is on screen to select by hand.
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 text-sm text-ink-600">
+      <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+        {t("service.dashboardAddress", { url })}
+      </span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={t("service.copyAddress")}
+        className={linkButton}
+      >
+        {t(copied ? "service.copied" : "service.copy")}
+      </button>
+      <span role="status" className="sr-only">
+        {copied ? t("service.copied") : ""}
+      </span>
+    </div>
+  );
 }
 
 export interface OnboardingHubProps {
@@ -121,381 +154,26 @@ export interface OnboardingHubProps {
   businessName: string;
   onboardingCompletedAt: string | null;
   refreshKey: number;
+  /** Accepts a tab key, optionally with its own query ("plugins?plugin=stripe"). */
   onNavigateToTab: (tab: string) => void;
-  onVisibilityChange?: (isVisible: boolean) => void;
-  /** table_code of the business's first table, used for the celebration
-   * card's "See what your guests see" link. Omitted/undefined hides the link. */
+  onViewChange?: (view: GuideReport) => void;
+  /** table_code of the venue's first table: the guest page the test order opens. */
   firstTableCode?: string | null;
-}
-
-function renderIncomplete({
-  status,
-  t,
-  tSpaces,
-  onNavigateToTab,
-  onHideForToday,
-  paymentChooserOpen,
-  onTogglePaymentChooser,
-  locale,
-  startedAtMs,
-}: {
-  status: SetupStatusResponse;
-  t: (key: string, params?: Record<string, string | number>) => string;
-  tSpaces: (key: string, params?: Record<string, string | number>) => string;
-  onNavigateToTab: (tab: string) => void;
-  onHideForToday: () => void;
-  paymentChooserOpen: boolean;
-  onTogglePaymentChooser: () => void;
-  locale: string;
-  startedAtMs: number;
-}) {
-  const firstIncompleteStep = (() => {
-    for (const stepId of CTA_PRIORITY) {
-      if (!status.steps[stepId].done) return stepId;
-    }
-    return "business_profile";
-  })();
-  const firstIncompleteTab = TAB_MAP[firstIncompleteStep];
-  const trackStepClick = (step: HubStepId | "layout") => {
-    void trackOptionalActivationEvent(
-      "onboarding_step_clicked",
-      onboardingActivationDimensions(locale, step, startedAtMs),
-    ).catch(() => undefined);
-  };
-
-  const progressPct =
-    status.total_count > 0
-      ? Math.round((status.completed_count / status.total_count) * 100)
-      : 0;
-
-  const hasSettlementAddress = Boolean(
-    status.steps.payment.has_settlement_address,
-  );
-
-  return (
-    <div className="bg-white border border-warm-200 rounded-2xl p-5 shadow-sm">
-      <OnboardingStepView
-        locale={locale}
-        step={firstIncompleteStep}
-        startedAtMs={startedAtMs}
-      />
-      {/* Compact: the page header already greets the operator, so this card
-          is just the checklist — one line, progress bar, steps, CTA. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-sm font-semibold text-ink-900">
-          {t("incomplete.welcomeSubtitle")}
-        </p>
-        <span className="text-xs font-medium text-ink-500">
-          {t("incomplete.progress", {
-            done: status.completed_count,
-            total: status.total_count,
-          })}{" "}
-          · {progressPct}%
-        </span>
-      </div>
-
-      <div
-        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-warm-100"
-        role="progressbar"
-        aria-valuenow={progressPct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={t("incomplete.progress", {
-          done: status.completed_count,
-          total: status.total_count,
-        })}
-      >
-        <div
-          className="h-full rounded-full bg-brand transition-all duration-300"
-          style={{ width: `${progressPct}%` }}
-          aria-hidden
-        />
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        {STEP_ORDER.map((stepId) => {
-          const isDone = status.steps[stepId].done;
-          const isOptional = OPTIONAL_STEPS.has(stepId);
-          const label = t(`steps.${stepId}`);
-
-          if (isDone) {
-            return (
-              <span
-                key={stepId}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand/10 text-brand-dark text-sm font-medium"
-              >
-                ✓ {label}
-              </span>
-            );
-          }
-
-          // The payment step opens an inline chooser (cash today / Stripe /
-          // payout wallet) instead of dead-ending on the Plugins tab.
-          const onChipClick =
-            stepId === "payment"
-              ? () => {
-                  trackStepClick(stepId);
-                  onTogglePaymentChooser();
-                }
-              : () => {
-                  trackStepClick(stepId);
-                  onNavigateToTab(TAB_MAP[stepId]);
-                };
-
-          return (
-            <button
-              key={stepId}
-              type="button"
-              onClick={onChipClick}
-              aria-expanded={
-                stepId === "payment" ? paymentChooserOpen : undefined
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-warm-200 text-ink-700 text-sm font-medium hover:border-brand hover:text-brand transition-colors"
-            >
-              ○ {label}
-              {isOptional && (
-                <span className="text-[10px] text-ink-500 ml-0.5">
-                  · {t("incomplete.optional")}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        {/* Optional layout step: only after tables exist. Never required for go-live. */}
-        {status.steps.tables.done &&
-          (status.steps.layout?.done ? (
-            <span
-              key="layout"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand/10 text-brand-dark text-sm font-medium"
-              title={tSpaces("onboarding.layoutStepHint")}
-            >
-              ✓ {tSpaces("onboarding.layoutStep")}
-            </span>
-          ) : (
-            <button
-              key="layout"
-              type="button"
-              onClick={() => {
-                trackStepClick("layout");
-                onNavigateToTab("tables?tablesView=spaces");
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-warm-200 text-ink-700 text-sm font-medium hover:border-brand hover:text-brand transition-colors"
-              title={tSpaces("onboarding.layoutStepHint")}
-              data-testid="onboarding-layout-step"
-            >
-              ○ {tSpaces("onboarding.layoutStep")}
-              <span className="text-[10px] text-ink-500 ml-0.5">
-                · {t("incomplete.optional")}
-              </span>
-            </button>
-          ))}
-      </div>
-
-      {paymentChooserOpen && !status.steps.payment.done && (
-        <div className="mt-4 rounded-xl border border-warm-200 bg-warm-50/60 p-4">
-          <p className="text-sm font-semibold text-ink-900">
-            {t("paymentChooser.title")}
-          </p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-warm-200 bg-white p-3">
-              <p className="text-sm font-medium text-ink-900">
-                {t("paymentChooser.cashTitle")}
-              </p>
-              <p className="mt-1 text-xs leading-5 text-ink-600">
-                {t("paymentChooser.cashBody")}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  trackStepClick("payment");
-                  onNavigateToTab("bills");
-                }}
-                className="mt-2 text-sm font-medium text-brand hover:text-brand-dark"
-              >
-                {t("paymentChooser.cashCta")} →
-              </button>
-            </div>
-            <div className="rounded-lg border border-warm-200 bg-white p-3">
-              <p className="text-sm font-medium text-ink-900">
-                {t("paymentChooser.stripeTitle")}
-              </p>
-              <p className="mt-1 text-xs leading-5 text-ink-600">
-                {t("paymentChooser.stripeBody")}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  trackStepClick("payment");
-                  onNavigateToTab("plugins");
-                }}
-                className="mt-2 text-sm font-medium text-brand hover:text-brand-dark"
-              >
-                {t("paymentChooser.stripeCta")} →
-              </button>
-            </div>
-            <div className="rounded-lg border border-warm-200 bg-white p-3">
-              <p className="text-sm font-medium text-ink-900">
-                {t("paymentChooser.walletTitle")}
-              </p>
-              <p className="mt-1 text-xs leading-5 text-ink-600">
-                {t("paymentChooser.walletBody")}
-              </p>
-              {hasSettlementAddress ? (
-                // The wallet alone is not enough: crypto rails are never
-                // enabled automatically, so point at the remaining step.
-                <>
-                  <p className="mt-2 text-sm font-medium text-brand-dark">
-                    ✓ {t("paymentChooser.walletDone")}
-                  </p>
-                  <p className="mt-1 text-xs leading-5 text-ink-600">
-                    {t("paymentChooser.walletEnable")}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      trackStepClick("payment");
-                      onNavigateToTab("plugins");
-                    }}
-                    className="mt-2 text-sm font-medium text-brand hover:text-brand-dark"
-                  >
-                    {t("paymentChooser.walletEnableCta")} →
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    trackStepClick("payment");
-                    onNavigateToTab("settings");
-                  }}
-                  className="mt-2 text-sm font-medium text-brand hover:text-brand-dark"
-                >
-                  {t("paymentChooser.walletCta")} →
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            trackStepClick(firstIncompleteStep);
-            onNavigateToTab(firstIncompleteTab);
-          }}
-          className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-        >
-          {t("incomplete.continueSetup")} →
-        </button>
-        <button
-          type="button"
-          onClick={onHideForToday}
-          className="text-sm text-ink-500 hover:text-ink-700 underline-offset-2 hover:underline"
-        >
-          {t("incomplete.hideForToday")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function renderCelebration({
-  t,
-  businessId,
-  businessName,
-  onNavigateToTab,
-  onDismiss,
-  firstTableCode,
-}: {
-  t: (key: string, params?: Record<string, string | number>) => string;
-  businessId: number;
-  businessName: string;
-  onNavigateToTab: (tab: string) => void;
-  onDismiss: () => void;
-  firstTableCode?: string | null;
-}) {
-  const handlePrintSheet = () => {
-    // One-shot hand-off: TableManager consumes this flag on mount and opens
-    // the print-all sheet once tables have loaded (P2-16).
-    if (typeof window !== "undefined") {
-      window.sessionStorage.setItem(
-        `payverge_print_qr_on_open_${businessId}`,
-        "1",
-      );
-    }
-    onNavigateToTab("tables");
-  };
-
-  return (
-    <div className="relative bg-white border border-warm-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-      {/* Permanent dismiss: absolutely positioned so the heading keeps the
-          card's left edge. The 10px inset + h-10/w-10 gives a ~40px hit area
-          without visually crowding the corner. */}
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label={t("celebration.dismiss")}
-        className="absolute right-2.5 top-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full text-lg leading-none text-ink-400 transition-colors hover:text-ink-700"
-      >
-        ×
-      </button>
-      <h2 className="text-xl font-semibold text-ink-900 leading-tight">
-        {t("celebration.title")}
-      </h2>
-      <p className="mt-2 text-base text-ink-600 leading-relaxed">
-        {t("celebration.subtitle", { businessName })}
-      </p>
-      <p className="mt-3 text-sm text-ink-500 leading-relaxed">
-        {t("celebration.body")}
-      </p>
-      <p className="mt-3 text-sm text-ink-500 leading-relaxed">
-        {t("celebration.testOrderHint")}
-      </p>
-      <div className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-        <button
-          type="button"
-          onClick={handlePrintSheet}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-dark w-full sm:w-auto"
-        >
-          {t("celebration.printCta")}
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigateToTab("tables")}
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-warm-200 px-5 py-2.5 text-sm font-medium text-ink-700 transition-colors hover:border-brand hover:text-brand w-full sm:w-auto"
-        >
-          {t("celebration.cta")}
-        </button>
-        {firstTableCode ? (
-          <a
-            href={`/t/${firstTableCode}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-sm font-medium text-brand transition-colors hover:text-brand-dark"
-          >
-            {t("celebration.previewCta")}
-          </a>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function VisibilityReporter({
-  isVisible,
-  onVisibilityChange,
-  children,
-}: {
-  isVisible: boolean;
-  onVisibilityChange?: (visible: boolean) => void;
-  children: React.ReactNode;
-}) {
-  useEffect(() => {
-    onVisibilityChange?.(isVisible);
-  }, [isVisible, onVisibilityChange]);
-  return <>{children}</>;
+  /** Full address of this dashboard, shown so the owner can find it again. */
+  dashboardUrl?: string;
+  /** Card providers this server offers; null while unknown. */
+  cardProviders?: CardProvider[] | null;
+  country?: string;
+  cryptoAvailable?: boolean;
+  /** Orders waiting in Kitchen; null while the live board is loading. */
+  ordersAwaitingApproval?: number | null;
+  /** Today's only paid bill, formatted. Shown when it must be the first ever. */
+  firstPaymentAmount?: string | null;
+  /**
+   * Set for a manager: only the setup steps on these tabs are shown, and
+   * nothing is saved on the owner's behalf.
+   */
+  managerTabs?: readonly string[];
 }
 
 export default function OnboardingHub({
@@ -504,17 +182,25 @@ export default function OnboardingHub({
   onboardingCompletedAt,
   refreshKey,
   onNavigateToTab,
-  onVisibilityChange,
+  onViewChange,
   firstTableCode,
+  dashboardUrl,
+  cardProviders = null,
+  country,
+  cryptoAvailable = false,
+  ordersAwaitingApproval = null,
+  firstPaymentAmount,
+  managerTabs,
 }: OnboardingHubProps) {
   const { locale } = useSimpleLocale();
+  const isManager = managerTabs !== undefined;
   const activationStartedAtRef = useRef(Date.now());
   const [status, setStatus] = useState<SetupStatusResponse | null>(() =>
-    readCachedStatus(businessId),
+    readSetupStatus(businessId),
   );
   const statusRef = useRef(status);
   const [loadState, setLoadState] = useState<LoadState>(() =>
-    readCachedStatus(businessId) ? "refreshing" : "loading",
+    readSetupStatus(businessId) ? "refreshing" : "loading",
   );
   const [loadFailures, setLoadFailures] = useState(0);
   const loadFailuresRef = useRef(0);
@@ -525,9 +211,8 @@ export default function OnboardingHub({
   const [completionState, setCompletionState] =
     useState<CompletionState>("idle");
   const completionInFlightRef = useRef(false);
-  const [, setHiddenTick] = useState(0);
+  const [, setStorageTick] = useState(0);
   const [forceShow, setForceShow] = useState(false);
-  // Inline payment-path chooser (cash today / Stripe keys / payout wallet).
   const [paymentChooserOpen, setPaymentChooserOpen] = useState(false);
 
   // Consume the one-shot force_show override (set by the Settings "Reopen
@@ -555,12 +240,7 @@ export default function OnboardingHub({
           setLoadState("ready");
           setLoadFailures(0);
           loadFailuresRef.current = 0;
-          if (typeof window !== "undefined") {
-            window.sessionStorage.setItem(
-              statusCacheKey(businessId),
-              JSON.stringify(resp),
-            );
-          }
+          publishSetupStatus(businessId, resp);
         }
       } catch {
         if (!cancelled) {
@@ -603,11 +283,12 @@ export default function OnboardingHub({
   // The endpoint is idempotent. This effect starts the first attempt; a failed
   // request remains visible and can be retried without overlapping calls.
   useEffect(() => {
-    if (!status?.required_done) return;
+    if (isManager || !status?.required_done) return;
     if ((optimisticCompletedAt ?? onboardingCompletedAt) !== null) return;
     if (completionState !== "idle") return;
     void saveCompletion();
   }, [
+    isManager,
     status,
     onboardingCompletedAt,
     optimisticCompletedAt,
@@ -643,113 +324,477 @@ export default function OnboardingHub({
       String(Date.now() + HIDDEN_TTL_MS),
     );
     setForceShow(false);
-    setHiddenTick((n) => n + 1);
+    setStorageTick((n) => n + 1);
   };
 
-  // Permanently dismiss the celebration for this business. The flag is read in
-  // the mode computation below, so the tick re-renders straight to dormant.
-  const handleDismissCelebration = () => {
+  // Close the "You're live" card for good on this device.
+  const handleDismiss = () => {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(dismissedKey(businessId), "1");
-    setHiddenTick((n) => n + 1);
+    setStorageTick((n) => n + 1);
   };
 
-  if (loadState === "loading" && status === null) {
-    return (
-      <VisibilityReporter isVisible onVisibilityChange={onVisibilityChange}>
+  const completedAt = optimisticCompletedAt ?? onboardingCompletedAt;
+  const missing = (status ? missingRequiredSteps(status) : []).filter(
+    (step) => !managerTabs || managerTabs.includes(TAB_MAP[step]),
+  );
+
+  let view: GuideView = "hidden";
+  if (status) {
+    // A corrupt (non-numeric) value is NaN and never compares as "later".
+    const hiddenUntil =
+      typeof window === "undefined"
+        ? 0
+        : Number(window.localStorage.getItem(hiddenKey(businessId)) ?? 0);
+    view = resolveGuideView({
+      status,
+      reopened: forceShow,
+      hiddenForToday: hiddenUntil > Date.now(),
+      dismissed: readFlag(dismissedKey(businessId)),
+      serviceSeen: readFlag(serviceSeenKey(businessId)),
+      completedAt,
+      now: Date.now(),
+    });
+    if (view === "setup" ? missing.length === 0 : isManager) view = "hidden";
+  }
+
+  const report: GuideReport = status
+    ? view
+    : loadState === "error"
+      ? "unavailable"
+      : "loading";
+  useEffect(() => {
+    onViewChange?.(report);
+  }, [report, onViewChange]);
+
+  const followsFirstPayment =
+    view === "service" && status?.has_first_paid_bill === false;
+  useEffect(() => {
+    if (!followsFirstPayment) return;
+    window.localStorage.setItem(serviceSeenKey(businessId), "1");
+    window.localStorage.setItem(
+      unpaidDayKey(businessId),
+      new Date().toDateString(),
+    );
+  }, [followsFirstPayment, businessId, status]);
+
+  if (status === null) {
+    // A manager, or a venue that finished setup, does not need the guide: no
+    // placeholder and no error for a card that may never appear.
+    if (isManager || onboardingCompletedAt) return null;
+    if (loadState !== "error") {
+      return (
         <div
           role="status"
           aria-busy="true"
           aria-label={t("recovery.loading")}
-          className="rounded-2xl border border-warm-200 bg-white p-5 shadow-sm"
+          className={cardClass}
         >
-          <div className="h-4 w-48 animate-pulse rounded bg-warm-200" />
-          <div className="mt-4 h-2 w-full animate-pulse rounded bg-warm-100" />
+          <div className="h-4 w-48 rounded bg-warm-200 motion-safe:animate-pulse" />
+          <div className="mt-4 h-2 w-full rounded bg-warm-100 motion-safe:animate-pulse" />
           <span className="sr-only">{t("recovery.loading")}</span>
         </div>
-      </VisibilityReporter>
+      );
+    }
+    return (
+      <div
+        role="alert"
+        className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm"
+      >
+        <p className="font-semibold text-ink-900">
+          {t("recovery.loadErrorTitle")}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setRetryKey((key) => key + 1)}
+            className={btnPrimary}
+          >
+            {t("recovery.retry")}
+          </button>
+          {loadFailures >= 2 && brandLinks.contactEmail ? (
+            <a
+              href={`mailto:${brandLinks.contactEmail}`}
+              className={linkButton}
+            >
+              {t("recovery.support")}
+            </a>
+          ) : null}
+        </div>
+      </div>
     );
   }
 
-  if (loadState === "error" && status === null) {
+  const stateLabel = (state: StepState) =>
+    state === "unknown" ? undefined : t(`states.${state}`);
+  const goToStep = (step: TrackedStep, tab: string) => {
+    trackStep(
+      "onboarding_step_clicked",
+      locale,
+      step,
+      activationStartedAtRef.current,
+    );
+    onNavigateToTab(tab);
+  };
+
+  const openPrintSheet = () => {
+    // One-shot hand-off: TableManager opens the print-all sheet once its
+    // tables have loaded.
+    window.sessionStorage.setItem(
+      `payverge_print_qr_on_open_${businessId}`,
+      "1",
+    );
+    window.localStorage.setItem(qrOpenedKey(businessId), "1");
+    onNavigateToTab("tables");
+  };
+
+  const guestPageHref = firstTableCode
+    ? `/t/${encodeURIComponent(firstTableCode)}`
+    : undefined;
+
+  const paymentRow = status.steps.payment.done ? null : (
+    <GuideRow
+      label={t("steps.payment")}
+      hint={t(
+        cardProviders?.length === 0
+          ? "optional.paymentHintCashOnly"
+          : "optional.paymentHint",
+      )}
+      state="todo"
+      expanded={paymentChooserOpen}
+      onSelect={() => {
+        trackStep(
+          "onboarding_step_clicked",
+          locale,
+          "payment",
+          activationStartedAtRef.current,
+        );
+        setPaymentChooserOpen((open) => !open);
+      }}
+    >
+      {paymentChooserOpen ? (
+        <PaymentChooser
+          cardProviders={cardProviders}
+          country={country}
+          cryptoAvailable={cryptoAvailable}
+          hasSettlementAddress={Boolean(
+            status.steps.payment.has_settlement_address,
+          )}
+          t={t}
+          onNavigateToTab={(tab) => goToStep("payment", tab)}
+        />
+      ) : null}
+    </GuideRow>
+  );
+
+  // Anything already done is left out: this list only offers.
+  const renderOptional = () => {
+    if (isManager) return null;
+    const inviteSent =
+      status.steps.staff.count === 0 && (status.pending_invites ?? 0) > 0;
+    const showStaff = inviteSent || !status.steps.staff.done;
+    const showLayout = status.steps.tables.done && !status.steps.layout?.done;
+    if (!paymentRow && !showStaff && !showLayout) return null;
     return (
-      <VisibilityReporter isVisible onVisibilityChange={onVisibilityChange}>
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm"
+      <div className="mt-5 border-t border-warm-200 pt-4">
+        <h3 className="px-2 text-sm font-semibold text-ink-700">
+          {t("optional.title")}
+        </h3>
+        <ul className="mt-1">
+          {paymentRow}
+          {showStaff ? (
+            <GuideRow
+              label={t("steps.staff")}
+              hint={t(
+                inviteSent ? "optional.inviteSent" : "optional.staffHint",
+              )}
+              state={inviteSent ? "unknown" : "todo"}
+              onSelect={() => goToStep("staff", "staff")}
+            />
+          ) : null}
+          {showLayout ? (
+            <GuideRow
+              label={tSpaces("onboarding.layoutStep")}
+              hint={tSpaces("onboarding.layoutStepHint")}
+              state="todo"
+              onSelect={() => goToStep("layout", "tables?tablesView=spaces")}
+              testId="onboarding-layout-step"
+            />
+          ) : null}
+        </ul>
+      </div>
+    );
+  };
+
+  const closeButton = (
+    <button
+      type="button"
+      onClick={handleDismiss}
+      aria-label={t("celebration.dismiss")}
+      className={`${btnGhostIcon} -mr-2 -mt-2 flex-shrink-0`}
+    >
+      <X className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+
+  const renderSetup = () => {
+    const nextStep = missing[0];
+    const steps = REQUIRED_STEPS.filter(
+      (step) => !managerTabs || managerTabs.includes(TAB_MAP[step]),
+    );
+    return (
+      <section aria-labelledby="setup-guide-title" className={cardClass}>
+        <OnboardingStepView
+          locale={locale}
+          step={nextStep}
+          startedAtMs={activationStartedAtRef.current}
+        />
+        <h2
+          id="setup-guide-title"
+          className="px-2 text-lg font-semibold leading-tight text-ink-950"
         >
-          <p className="font-semibold text-ink-900">
-            {t("recovery.loadErrorTitle")}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setRetryKey((key) => key + 1)}
-              className="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
+          {t(countKey("incomplete.stepsLeft", missing.length), {
+            count: missing.length,
+          })}
+        </h2>
+        <ul className="mt-3">
+          {steps.map((step) => {
+            const state = status.steps[step].done ? "done" : "todo";
+            return (
+              <GuideRow
+                key={step}
+                label={t(`steps.${step}`)}
+                state={state}
+                stateLabel={stateLabel(state)}
+                onSelect={() => goToStep(step, TAB_MAP[step])}
+              />
+            );
+          })}
+        </ul>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-2">
+          <button
+            type="button"
+            data-testid="setup-guide-next"
+            onClick={() => goToStep(nextStep, TAB_MAP[nextStep])}
+            className={btnPrimary}
+          >
+            {t(`steps.${nextStep}`)}
+          </button>
+          <button
+            type="button"
+            onClick={handleHideForToday}
+            className={linkButton}
+          >
+            {t("incomplete.hideForToday")}
+          </button>
+        </div>
+        {renderOptional()}
+      </section>
+    );
+  };
+
+  const renderService = () => {
+    const progress = resolveServiceProgress(status, {
+      qrOpened: readFlag(qrOpenedKey(businessId)),
+      ordersAwaitingApproval,
+    });
+    // No table code to open: the codes themselves are on the Tables tab.
+    const orderTarget = guestPageHref
+      ? { href: guestPageHref }
+      : { onSelect: () => onNavigateToTab("tables") };
+    const mainButton: Record<ServiceStepId, React.ReactNode> = {
+      print: (
+        <button
+          type="button"
+          data-testid="setup-guide-next"
+          onClick={openPrintSheet}
+          className={btnPrimary}
+        >
+          {t("celebration.printCta")}
+        </button>
+      ),
+      order: guestPageHref ? (
+        <a
+          href={guestPageHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="setup-guide-next"
+          className={btnPrimary}
+        >
+          {t("service.order")}
+        </a>
+      ) : (
+        <button
+          type="button"
+          data-testid="setup-guide-next"
+          onClick={() => onNavigateToTab("tables")}
+          className={btnPrimary}
+        >
+          {t("celebration.cta")}
+        </button>
+      ),
+      approve: (
+        <button
+          type="button"
+          data-testid="setup-guide-next"
+          onClick={() => onNavigateToTab("kitchen")}
+          className={btnPrimary}
+        >
+          {t("service.approve")}
+        </button>
+      ),
+      pay: (
+        <button
+          type="button"
+          data-testid="setup-guide-next"
+          onClick={() => onNavigateToTab("bills")}
+          className={btnPrimary}
+        >
+          {t("service.pay")}
+        </button>
+      ),
+    };
+    return (
+      <section aria-labelledby="setup-guide-title" className={cardClass}>
+        <div className="flex items-start justify-between gap-3 pl-2">
+          <div className="min-w-0">
+            <h2
+              id="setup-guide-title"
+              className="text-lg font-semibold leading-tight text-ink-950"
             >
-              {t("recovery.retry")}
-            </button>
-            {loadFailures >= 2 && brandLinks.contactEmail ? (
-              <a
-                href={`mailto:${brandLinks.contactEmail}`}
-                className="text-sm font-medium text-brand hover:text-brand-dark"
-              >
-                {t("recovery.support")}
-              </a>
+              {t("celebration.title")}
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-ink-600">
+              {t("celebration.subtitle", { businessName })}
+            </p>
+          </div>
+          {closeButton}
+        </div>
+        <h3 className="mt-4 px-2 text-sm font-semibold text-ink-700">
+          {t("service.title")}
+        </h3>
+        <ol className="mt-1">
+          <GuideRow
+            label={t("service.order")}
+            hint={
+              progress.order === "done" ? undefined : t("service.orderHint")
+            }
+            state={progress.order}
+            stateLabel={stateLabel(progress.order)}
+            {...orderTarget}
+          />
+          <GuideRow
+            label={t("service.approve")}
+            state={progress.approve}
+            stateLabel={stateLabel(progress.approve)}
+            onSelect={() => onNavigateToTab("kitchen")}
+          />
+          <GuideRow
+            label={t("service.pay")}
+            state={progress.pay}
+            stateLabel={stateLabel(progress.pay)}
+            onSelect={() => onNavigateToTab("bills")}
+          />
+        </ol>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-2">
+          {mainButton[progress.next]}
+          {guestPageHref && progress.next === "print" ? (
+            <a
+              href={guestPageHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={linkButton}
+            >
+              {t("celebration.previewCta")}
+            </a>
+          ) : null}
+        </div>
+        {paymentRow || dashboardUrl ? (
+          <div className="mt-5 border-t border-warm-200 pt-3">
+            {paymentRow ? <ul>{paymentRow}</ul> : null}
+            {dashboardUrl ? (
+              <div className="px-2">
+                <DashboardAddress url={dashboardUrl} t={t} />
+              </div>
             ) : null}
           </div>
-        </div>
-      </VisibilityReporter>
+        ) : null}
+      </section>
     );
-  }
+  };
 
-  if (status === null) return null;
+  // On a later day, "today's only bill" is not the first one.
+  const paidToday = () =>
+    window.localStorage.getItem(unpaidDayKey(businessId)) ===
+    new Date().toDateString();
 
-  // "Live" = the required steps are done (profile + tables + menu). Optional
-  // steps (staff, payment) do not gate the celebration, matching their label.
-  const effectiveCompletedAt = optimisticCompletedAt ?? onboardingCompletedAt;
-  const inCelebrationWindow =
-    status.required_done &&
-    effectiveCompletedAt !== null &&
-    Date.now() - new Date(effectiveCompletedAt).getTime() <
-      CELEBRATION_WINDOW_MS;
-  let mode: "incomplete" | "celebration" | "dormant" = "dormant";
-  if (forceShow) {
-    // "Reopen setup" shows the checklist, finished or not.
-    mode = "incomplete";
-  } else if (!status.required_done) {
-    const hiddenUntilRaw =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem(hiddenKey(businessId))
-        : null;
-    const parsedHiddenUntil = hiddenUntilRaw ? Number(hiddenUntilRaw) : 0;
-    // A corrupt (non-numeric) value parses to NaN, and `NaN <= now` is false,
-    // which would otherwise pin the hub dormant forever. Treat any non-finite
-    // value as "not hidden".
-    const hiddenUntil = Number.isFinite(parsedHiddenUntil)
-      ? parsedHiddenUntil
-      : 0;
-    if (hiddenUntil <= Date.now()) mode = "incomplete";
-  } else if (inCelebrationWindow) {
-    // A permanent dismissal wins over any celebration window — fall through to
-    // dormant rather than re-showing the card.
-    const dismissed =
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(dismissedKey(businessId)) === "1";
-    if (!dismissed) mode = "celebration";
-  }
+  const renderPaid = () => (
+    <section aria-labelledby="setup-guide-title" className={cardClass}>
+      <div className="flex items-start justify-between gap-3 pl-2">
+        <h2
+          id="setup-guide-title"
+          className="min-w-0 text-lg font-semibold leading-tight text-ink-950"
+        >
+          {firstPaymentAmount && paidToday()
+            ? t("paid.titleAmount", { amount: firstPaymentAmount })
+            : t("paid.title")}
+        </h2>
+        {closeButton}
+      </div>
+      <p className="mt-1 px-2 text-sm leading-6 text-ink-600">
+        {t("paid.body")}
+      </p>
+      {renderOptional()}
+    </section>
+  );
+
+  const renderComplete = () => (
+    <section aria-labelledby="setup-guide-title" className={cardClass}>
+      <h2
+        id="setup-guide-title"
+        className="px-2 text-lg font-semibold leading-tight text-ink-950"
+      >
+        {t("complete.title")}
+      </h2>
+      <ul className="mt-3">
+        {REQUIRED_STEPS.map((step) => (
+          <GuideRow
+            key={step}
+            label={t(`steps.${step}`)}
+            state="done"
+            stateLabel={stateLabel("done")}
+          />
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-2">
+        <button type="button" onClick={openPrintSheet} className={btnSecondary}>
+          {t("celebration.printCta")}
+        </button>
+        {guestPageHref ? (
+          <a
+            href={guestPageHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkButton}
+          >
+            {t("celebration.previewCta")}
+          </a>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setForceShow(false)}
+          className={linkButton}
+        >
+          {t("complete.close")}
+        </button>
+      </div>
+      {renderOptional()}
+    </section>
+  );
 
   return (
-    <VisibilityReporter
-      isVisible={
-        loadState === "error" ||
-        completionState === "saving" ||
-        completionState === "error" ||
-        mode !== "dormant"
-      }
-      onVisibilityChange={onVisibilityChange}
-    >
-      {loadState === "error" ? (
+    <>
+      {loadState === "error" && !isManager ? (
         <div
           role="alert"
           className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-ink-700"
@@ -758,58 +803,36 @@ export default function OnboardingHub({
           <button
             type="button"
             onClick={() => setRetryKey((key) => key + 1)}
-            className="font-medium text-brand underline-offset-2 hover:underline"
+            className={linkButton}
           >
             {t("recovery.retry")}
           </button>
         </div>
       ) : null}
-      {completionState === "saving" && effectiveCompletedAt === null ? (
-        <div
-          role="status"
-          aria-busy="true"
-          className="rounded-2xl border border-warm-200 bg-white p-5 shadow-sm"
-        >
-          {t("recovery.savingCompletion")}
-        </div>
-      ) : completionState === "error" ? (
+      {completionState === "error" ? (
         <div
           role="alert"
-          className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm"
+          className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-ink-700"
         >
-          <p className="font-semibold text-ink-900">
-            {t("recovery.completionError")}
-          </p>
+          {t("recovery.completionError")}{" "}
           <button
             type="button"
             onClick={() => void saveCompletion()}
-            className="mt-3 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
+            className={linkButton}
           >
             {t("recovery.retryCompletion")}
           </button>
         </div>
-      ) : mode === "incomplete" ? (
-        renderIncomplete({
-          status,
-          t,
-          tSpaces,
-          onNavigateToTab,
-          onHideForToday: handleHideForToday,
-          paymentChooserOpen,
-          onTogglePaymentChooser: () => setPaymentChooserOpen((v) => !v),
-          locale,
-          startedAtMs: activationStartedAtRef.current,
-        })
-      ) : mode === "celebration" ? (
-        renderCelebration({
-          t,
-          businessId,
-          businessName,
-          onNavigateToTab,
-          onDismiss: handleDismissCelebration,
-          firstTableCode,
-        })
       ) : null}
-    </VisibilityReporter>
+      {view === "setup"
+        ? renderSetup()
+        : view === "service"
+          ? renderService()
+          : view === "paid"
+            ? renderPaid()
+            : view === "complete"
+              ? renderComplete()
+              : null}
+    </>
   );
 }

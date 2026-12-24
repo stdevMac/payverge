@@ -1,43 +1,43 @@
 {
   "metaTitle": "Accept invitation — Payverge",
   "metaDescription": "Accept your Payverge staff invitation and finish setting up your account.",
-  "title": "Join the Team",
-  "subtitle": "You've been invited to join as a staff member",
+  "title": "Join the team",
+  "subtitle": "Check your name and you are in.",
   "loading": {
     "validating": "Validating invitation..."
   },
   "form": {
     "invitationInfo": {
       "title": "Restaurant Invitation",
-      "description": "You've been invited to join the staff team. Complete your registration below to get started.",
       "emailLabel": "Email"
     },
     "nameField": {
-      "label": "Full Name",
-      "placeholder": "Enter your full name"
+      "label": "Your name",
+      "placeholder": "Name and last name"
     },
     "whatHappensNext": {
-      "title": "What happens next?",
+      "title": "Good to know",
       "items": [
-        "Your staff account will be created",
-        "You'll be able to log in with your email address and login codes",
-        "Access will be based on your assigned role",
-        "No crypto wallet required"
+        "Next time, sign in with your email and the code we send you",
+        "Your role decides what you can open"
+      ],
+      "itemsNoEmail": [
+        "If you need to sign in again, ask the owner or your manager for a sign-in link",
+        "Your role decides what you can open"
       ]
     },
     "buttons": {
-      "accept": "Accept Invitation",
-      "accepting": "Creating Account..."
+      "accept": "Join the team",
+      "accepting": "Joining..."
     }
   },
   "success": {
-    "title": "Welcome to the Team!",
-    "subtitle": "Your staff account has been created successfully.",
+    "title": "You're on the team",
+    "subtitle": "Your account is ready.",
     "businessLabel": "Business:",
     "roleLabel": "Role:",
     "defaultBusiness": "Restaurant",
-    "continueButton": "Open Staff Dashboard",
-    "loginInfo": "Your staff session is ready. Continue to the dashboard to start working."
+    "continueButton": "Go to my dashboard"
   },
   "roles": {
     "manager": "Manager",
@@ -47,9 +47,9 @@
   },
   "messages": {
     "invalidLink": "Invalid invitation link",
-    "nameRequired": "Please enter your full name",
+    "nameRequired": "Enter your name",
     "invalidToken": "Invalid invitation token",
-    "accountCreated": "Account created successfully!",
+    "accountCreated": "Your account is ready",
     "acceptFailed": "Failed to accept invitation",
     "expiredTitle": "This invitation is no longer valid",
     "expiredHelp": "It may have expired or already been used. Ask your manager to send a new invitation.",
@@ -57,7 +57,7 @@
     "transientHelp": "Check your connection and try again — the invitation link is still good."
   },
   "actions": {
-    "backToLogin": "Go to Staff Login",
+    "backToLogin": "Go to staff sign-in",
     "tryAgain": "Try again"
   },
   "footer": {

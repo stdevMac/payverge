@@ -4,6 +4,7 @@ const strings = {
   scanCaption: "Scan to view the menu & order",
   documentTitle: "Trattoria — QR codes",
   poweredBy: "Powered by Payverge",
+  siteAddress: "trattoria.example",
 };
 
 const card = (n: number) => ({
@@ -24,6 +25,14 @@ describe("buildQrSheetHtml (P2-16 print-all sheet)", () => {
     expect(html).toContain("Scan to view the menu &amp; order");
     expect(html).toContain("Powered by Payverge");
     expect(html).toContain('class="powered"');
+  });
+
+  it("prints an address that a guest can type, and lets a long one wrap", () => {
+    const siteAddress = "pedidos.restaurante-la-buena-mesa-del-puerto.example.com:8443";
+    const html = buildQrSheetHtml("Biz", [card(1)], { ...strings, siteAddress });
+    expect(html).toContain(`<p class="code">${siteAddress}<wbr>/t/CODE1</p>`);
+    expect(html).toMatch(/\.code \{[^}]*overflow-wrap: anywhere/);
+    expect(html).toMatch(/\.card \{[^}]*min-width: 0/);
   });
 
   it("carries printer-friendly pagination CSS: no mid-card breaks, 6 cards per page", () => {

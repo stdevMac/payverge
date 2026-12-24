@@ -1,7 +1,8 @@
 {
   "openMenuAria": "Open navigation menu",
   "mobileNav": {
-    "label": "Today"
+    "label": "Main sections",
+    "more": "More"
   },
   "unsavedChanges": {
     "title": "Unsaved changes",
@@ -854,19 +855,22 @@
     "askAssistant": "Ask assistant"
   },
   "tutorial": {
-    "title": "Quick dashboard tutorial",
-    "subtitle": "We will focus one core tab at a time so you can see what you can achieve there.",
     "supportTitle": "Need a hand? We are here",
     "supportDescription": "Open Help at the bottom of your sidebar to ask the assistant, replay this tour, or reach support.",
     "supportDescriptionNoAi": "Open Help at the bottom of your sidebar to replay this tour or reach support.",
-    "stepHint": "Use this area to complete key operational tasks quickly.",
     "stepOf": "Step {{current}} of {{total}}",
-    "comingSoonImage": "Coming soon image",
     "back": "Back",
     "next": "Next",
     "finish": "Finish",
     "skip": "Skip",
-    "takeATour": "Take a tour"
+    "takeATour": "Take a tour",
+    "steps": {
+      "menu": "Add your dishes and prices here. Guests see changes right away.",
+      "tables": "Each table has its own QR code. Print them and put one on every table.",
+      "kitchen": "New orders arrive here. Approve them, then mark them ready.",
+      "bills": "Every table's bill is here. Take the payment and close it.",
+      "plugins": "Choose how guests pay by phone. Cash already works without any setup."
+    }
   },
   "welcome": {
     "badge": "Business Setup Complete",
@@ -902,7 +906,7 @@
     "tables": "Tables",
     "todaysRevenue": "Today's Revenue",
     "todaySales": "Collected today",
-    "todayOrders": "Today's orders",
+    "todayOrders": "In the kitchen now",
     "additionalMetrics": "More metrics",
     "avgTicket": "Avg Ticket",
     "hintToday": "Today",
@@ -976,10 +980,12 @@
       "badge": "Your Business Dashboard",
       "title": "Welcome back to",
       "subtitle": "Your business is ready to accept payments. Monitor performance, manage your menu, and track earnings all in one place.",
-      "subtitleNoPaymentRail": "Monitor performance, manage your menu, and track earnings all in one place. Connect a payment method in Payments & apps to start accepting payments.",
+      "subtitleNoPaymentRail": "You take cash today. Add cards when you're ready.",
       "todayOverview": "Today's Overview",
       "sectionTodayTitle": "Today at a glance",
-      "refreshData": "Refresh data"
+      "refreshData": "Refresh data",
+      "titleSetup": "Welcome to",
+      "subtitleCashOnly": "You take cash today."
     },
     "roleSpecific": {
       "kitchen": {
@@ -1042,8 +1048,8 @@
         "description": "Download QR codes so guests can scan, order, and pay from their table."
       },
       "enableCardPayments": {
-        "title": "Enable card payments",
-        "description": "Connect Stripe, PayPal or Mercado Pago so guests can pay with cards. Crypto stays optional until you choose it."
+        "title": "Add card payments",
+        "description": "Connect a card provider so guests can pay from their phones."
       },
       "enableUsdc": {
         "title": "Enable USDC Payments",
@@ -1209,7 +1215,8 @@
       "tables": "Tables"
     },
     "additionalMetricsHide": "Show less",
-    "thisWeek": "This week"
+    "thisWeek": "This week",
+    "beforeFirstOrder": "Your sales will show here after the first order."
   },
   "tabs": {
     "overview": "Overview",
@@ -1234,7 +1241,7 @@
     "billsDesc": "Customer bill management",
     "cashRegister": "Cash Register",
     "cashRegisterDesc": "Cash drawer and register reconciliation",
-    "staff": "Staff",
+    "staff": "Team",
     "staffDesc": "People, roles, and communication",
     "schedule": "Schedule",
     "scheduleDesc": "Build and publish the team's weekly shifts",
@@ -1690,14 +1697,14 @@
       }
     },
     "menuBuilder": {
-      "title": "Menu Builder",
-      "subtitle": "Create and manage your digital menu",
+      "title": "Menu",
+      "subtitle": "Your categories, dishes and prices.",
       "versionConflict": "Someone else changed the menu, so it was reloaded. Please check and try again.",
       "sanitization": {
         "title": "Review menu changes",
         "description": "Some unsupported values will be removed. Review every change before saving.",
         "dropped": "Removed",
-        "normalized": "Kept after normalization",
+        "normalized": "We corrected these for you",
         "fields": {
           "allergens": "Allergen",
           "dietary_tags": "Dietary tag",
@@ -1717,12 +1724,12 @@
         "invalidResponse": "The menu review could not be loaded. Try saving again."
       },
       "tabs": {
-        "ariaLabel": "Menu Builder Options",
-        "menu": "Menu Builder",
-        "offers": "Special Offers",
-        "bundles": "Bundle Deals",
-        "engineering": "Menu Engineering",
-        "aiCreator": "AI Menu Creator"
+        "ariaLabel": "Menu sections",
+        "menu": "Menu",
+        "offers": "Special offers",
+        "bundles": "Bundle deals",
+        "engineering": "Menu engineering",
+        "aiCreator": "AI menu creator"
       },
       "menuEngineering": {
         "subtitle": "How dishes perform by margin and popularity",
@@ -1789,13 +1796,14 @@
       "loadFailedHint": "This is a connection problem, not an empty menu.",
       "loadFailedStale": "Couldn't refresh the menu. Showing the last loaded catalog.",
       "retryLoad": "Try again",
-      "noCategories": "No categories yet",
-      "noItems": "No items in this category yet",
+      "noCategories": "Let's add your menu",
+      "noItems": "No dishes in this category yet",
       "reorderItemsHint": "Switch to list view to drag and reorder items.",
       "noDescription": "No description",
       "viewMode": {
         "grid": "Grid view",
-        "list": "List view"
+        "list": "List view",
+        "label": "How the menu is shown"
       },
       "add": {
         "label": "Add category",
@@ -1804,10 +1812,12 @@
         "manuallyDescription": "Create an empty category to fill in.",
         "withAI": "Generate with AI",
         "withAIDescription": "Describe your restaurant and let AI draft a menu.",
-        "fromPdf": "Import from PDF",
-        "fromPdfDescription": "Upload a PDF or photo of an existing menu.",
+        "fromPdf": "Scan a menu",
+        "fromPdfDescription": "Photos or a PDF of the menu you have.",
         "importLabel": "Import",
-        "importAriaLabel": "Import a menu from PDF or AI"
+        "importAriaLabel": "Import a menu from PDF or AI",
+        "fromList": "Paste a list",
+        "fromListDescription": "One dish per line, with its price."
       },
       "header": {
         "eyebrow": "Menu atelier",
@@ -1832,18 +1842,19 @@
         "currentlyEditing": "Currently editing"
       },
       "aiOnboarding": {
-        "drawerTitle": "Generate or import a menu",
-        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate.",
+        "drawerTitle": "Add your menu",
+        "drawerSubtitle": "You check everything before it goes on your menu.",
         "discardTitle": "Discard this menu?",
         "discardBody": "The menu is not saved yet. If you close now, it and your changes are lost.",
         "discardConfirm": "Discard",
-        "discardKeep": "Keep working"
+        "discardKeep": "Keep working",
+        "discardBack": "It is not saved yet. If you go back now, it and your changes are lost."
       },
       "search": {
         "placeholder": "Search menu items...",
         "filterByAvailability": "Filter by availability",
         "filters": {
-          "all": "All Items",
+          "all": "All items",
           "available": "Available",
           "unavailable": "Unavailable"
         },
@@ -1858,16 +1869,16 @@
         }
       },
       "languages": {
-        "title": "Menu Languages",
+        "title": "Menu languages",
         "subtitle": "Manage menu translations and language settings",
-        "currentView": "Current View",
-        "supportedLanguages": "Supported Languages",
+        "currentView": "Current view",
+        "supportedLanguages": "Supported languages",
         "selectLanguages": "Select languages to support",
         "selectLanguage": "Select your menu language",
-        "defaultLanguage": "Default Language",
+        "defaultLanguage": "Default language",
         "setAsDefault": "Set as default",
-        "saveLanguages": "Save Language Settings",
-        "translateMenu": "Translate Menu",
+        "saveLanguages": "Save language settings",
+        "translateMenu": "Translate menu",
         "translating": "Translating menu...",
         "syncTranslations": "Sync translations",
         "syncTranslationsAria": "Translate menu into all other languages",
@@ -1892,7 +1903,7 @@
       },
       "ai": {
         "quickActions": {
-          "title": "AI Features",
+          "title": "AI features",
           "subtitle": "Use AI to generate menus, digitize uploads, translate content, and speed up image workflows.",
           "hideButton": "Hide AI features",
           "showButton": "Show AI features",
@@ -1903,7 +1914,7 @@
             "wizard": {
               "title": "Menu generation",
               "description": "Describe your restaurant and generate a complete menu draft.",
-              "cta": "Open AI Wizard"
+              "cta": "Open AI wizard"
             },
             "pdf": {
               "title": "PDF to digital menu",
@@ -1921,25 +1932,30 @@
               "cta": "How to use it"
             }
           },
-          "imageHint": "Open any menu item and use \"Generate Menu Image\" in the item editor."
+          "imageHint": "Open any menu item and use \"Generate menu image\" in the item editor."
         },
         "emptyState": {
           "wizard": {
             "title": "Describe it to AI",
-            "description": "Tell us about your restaurant and AI will create your menu."
+            "description": "Tell us about your restaurant and AI drafts a menu for you to review."
           },
           "pdf": {
             "title": "Scan your menu",
-            "description": "Photograph or upload your current menu — AI prepares it for your review before publishing."
+            "description": "Take a photo or upload your current menu. AI prepares it for you to review before publishing."
           },
           "manual": {
-            "title": "Build by hand",
-            "description": "Add categories and items yourself."
+            "title": "Build it by hand",
+            "description": "Add categories and dishes yourself."
           },
           "badges": {
             "ai": "AI-assisted",
             "manual": "Manual"
-          }
+          },
+          "paste": {
+            "title": "Paste or type a list",
+            "description": "One dish per line, with its price."
+          },
+          "off": "Whoever runs this server can turn on menu scanning."
         },
         "imageGeneration": {
           "error": "Failed to generate AI image. Please try again."
@@ -2125,14 +2141,14 @@
       },
       "categories": {
         "title": "Categories",
-        "addCategory": "Add Category",
-        "editCategory": "Edit Category",
-        "deleteCategory": "Delete Category",
-        "categoryName": "Category Name",
-        "categoryDescription": "Category Description",
+        "addCategory": "Add category",
+        "editCategory": "Edit category",
+        "deleteCategory": "Delete category",
+        "categoryName": "Category name",
+        "categoryDescription": "Category description",
         "categoryNamePlaceholder": "Enter category name",
         "categoryDescriptionPlaceholder": "Enter category description (optional)",
-        "confirmDelete": "Are you sure you want to delete this category and all its items?",
+        "confirmDelete": "Delete this category and all its dishes?",
         "deleteSuccess": "Category deleted successfully",
         "createSuccess": "Category created successfully",
         "updateSuccess": "Category updated successfully",
@@ -2140,32 +2156,33 @@
         "updateError": "Failed to update category",
         "gone": "This category is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete category",
-        "createFirstDescription": "Create your first menu category to start building your restaurant menu.",
+        "createFirstDescription": "Start with a section like Starters, then add dishes.",
         "itemSingular": "item",
         "itemPlural": "items",
         "collapse": "Collapse",
-        "expand": "Expand"
+        "expand": "Expand",
+        "duplicateName": "You already have a category with this name."
       },
       "items": {
-        "title": "Menu Items",
-        "addItem": "Add Item",
-        "editItem": "Edit Item",
-        "deleteItem": "Delete Item",
+        "title": "Menu items",
+        "addItem": "Add item",
+        "editItem": "Edit item",
+        "deleteItem": "Delete item",
         "addError": "Failed to add item",
         "updateError": "Failed to update item",
         "gone": "This item is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete item",
-        "itemName": "Item Name",
-        "itemDescription": "Item Description",
+        "itemName": "Item name",
+        "itemDescription": "Item description",
         "itemPrice": "Price",
-        "itemImage": "Item Image",
-        "aiToolsTitle": "AI Image Tools",
+        "itemImage": "Item image",
+        "aiToolsTitle": "AI image tools",
         "aiToolsDescription": "Choose how you want AI to create your dish images.",
-        "aiGenerationTitle": "AI Food Photography",
+        "aiGenerationTitle": "AI food photography",
         "aiGenerationGenerating": "Generating...",
         "aiGenerationDescription": "Generate a professional 'exploded-view' diagram of your dish based on its description and ingredients.",
-        "aiGenerationButton": "Generate Menu Image",
-        "aiEnhanceButton": "Enhance Image",
+        "aiGenerationButton": "Generate menu image",
+        "aiEnhanceButton": "Enhance image",
         "aiImageTools": {
           "title": "AI image tools",
           "subtitle": "Skip the photoshoot — let AI handle the visuals.",
@@ -2219,7 +2236,7 @@
             "contact": "Need more today? Get in touch and we'll raise it."
           }
         },
-        "itemImages": "Additional Images",
+        "itemImages": "Additional images",
         "available": "Available",
         "unavailable": "Unavailable",
         "allergens": "Allergens",
@@ -2260,28 +2277,28 @@
           "mild": "Low spice level",
           "low-sodium": "Reduced sodium level"
         },
-        "options": "Item Options",
+        "options": "Item options",
         "optionsHelp": "Add choices that change the price — sizes, extras, add-ons (e.g. Large +$3). Skip if this item has none.",
         "optionsLabel": "Options:",
         "itemNamePlaceholder": "Enter item name",
         "itemDescriptionPlaceholder": "Enter item description",
         "itemPricePlaceholder": "Enter price",
-        "addAllergen": "Add Allergen",
-        "addDietaryTag": "Add Dietary Tag",
-        "addOption": "Add Option",
+        "addAllergen": "Add allergen",
+        "addDietaryTag": "Add dietary tag",
+        "addOption": "Add option",
         "addOptionShort": "Add",
-        "optionName": "Option Name",
-        "optionPrice": "Option Price",
+        "optionName": "Option name",
+        "optionPrice": "Option price",
         "optionNamePlaceholder": "Enter option name",
         "optionUnfinished": "Finish this add-on with a name and a price, or clear both fields.",
         "optionPricePlaceholder": "Enter additional price",
         "currency": "Currency",
         "imagesSection": "Images",
-        "confirmDelete": "Are you sure you want to delete this item?",
+        "confirmDelete": "Delete this item?",
         "deleteSuccess": "Item deleted successfully",
         "createSuccess": "Item created successfully",
         "updateSuccess": "Item updated successfully",
-        "noImage": "No Image",
+        "noImage": "No image",
         "noImageHint": "Click to add photo",
         "itemCogs": "Food cost (per plate)",
         "itemCogsPlaceholder": "0.00",
@@ -2289,7 +2306,11 @@
         "editSectionBasics": "Basics",
         "editSectionDetails": "Photos & tags",
         "moreAllergens": "Show {count} more allergens",
-        "hiddenAllergens": "Hidden allergens: {list}"
+        "hiddenAllergens": "Hidden allergens: {list}",
+        "moreDetails": "More details",
+        "addedNext": "{name} is on the menu. Next dish?",
+        "didYouMean": "Did you mean {amount}?",
+        "duplicateName": "You already have an item with this name."
       },
       "buttons": {
         "cancel": "Cancel",
@@ -2302,43 +2323,46 @@
         "remove": "Remove",
         "edit": "Edit",
         "close": "Close",
-        "addCategory": "Add Category",
-        "addItem": "Add Item",
-        "createCategory": "Create Category",
-        "updateCategory": "Update Category",
-        "createItem": "Create Item",
-        "updateItem": "Update Item",
+        "addCategory": "Add category",
+        "addItem": "Add item",
+        "createCategory": "Create category",
+        "updateCategory": "Update category",
+        "createItem": "Create item",
+        "updateItem": "Update item",
         "clear": "Clear",
         "reorder": "Drag to reorder",
         "reorderCategory": "Drag to reorder category",
         "saving": "Saving…",
-        "uploadingPhoto": "Uploading photo…"
+        "uploadingPhoto": "Uploading photo…",
+        "saveAndAddAnother": "Save and add another"
       },
       "validation": {
         "categoryNameRequired": "Category name is required",
         "itemNameRequired": "Item name is required",
         "itemPriceRequired": "Item price is required",
         "invalidPrice": "Enter a valid price. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
-        "priceAboveZero": "Enter a price above 0."
+        "priceAboveZero": "Enter a price above 0.",
+        "nameRequired": "Write a name.",
+        "priceRequired": "Needs a price"
       },
       "status": {
         "available": "Available",
         "unavailable": "Unavailable"
       },
       "eightySix": {
-        "mark": "Mark 86",
+        "mark": "Mark sold out",
         "restore": "Back on",
-        "badge": "86'd",
-        "markAria": "Mark {name} 86",
-        "markInventoryOut": "No stock · keep 86",
-        "markInventoryOutAria": "{name} is out of stock and already off the menu. Mark it 86 to keep it off after the restock.",
+        "badge": "Sold out",
+        "markAria": "Mark {name} sold out",
+        "markInventoryOut": "No stock · keep it off",
+        "markInventoryOutAria": "{name} is out of stock and already off the menu. Mark it sold out to keep it off after the restock.",
         "restoreAria": "Put {name} back on the menu",
-        "markSuccess": "{name} marked 86",
+        "markSuccess": "{name} marked sold out",
         "restoreSuccess": "{name} is back on the menu",
         "error": "Couldn't update availability: {message}"
       },
       "currency": {
-        "defaultCurrency": "Default Currency"
+        "defaultCurrency": "Default currency"
       },
       "inventoryStatus": {
         "outBadge": "Unavailable · inventory",
@@ -2633,6 +2657,32 @@
         "dropped": "{id} was dropped",
         "droppedOn": "{id} was dropped on {over}",
         "cancelled": "Dragging was cancelled. {id} was dropped."
+      },
+      "emptyWithAi": "Scan the one you already have, describe your food, or type it in.",
+      "emptyNoAi": "Paste the list you have, or start with a section like Starters and add dishes.",
+      "discard": {
+        "dish": "Discard this dish?",
+        "category": "Discard this category?",
+        "changes": "Discard your changes?",
+        "typedLost": "What you typed will be lost.",
+        "changesLost": "What you changed will be lost.",
+        "keep": "Keep editing",
+        "confirm": "Discard"
+      },
+      "starterCategories": {
+        "label": "Common categories",
+        "starters": "Starters",
+        "mains": "Mains",
+        "drinks": "Drinks",
+        "desserts": "Desserts"
+      },
+      "firstValue": {
+        "ready": "{name} is ready. Next: your menu.",
+        "oneDish": "Your menu has 1 dish. Next: your tables.",
+        "dishes": "Your menu has {count} dishes. Next: your tables.",
+        "setUpTables": "Set up tables",
+        "seeAsGuest": "See as a guest",
+        "livePage": "This is your live page. Orders you place here are real; you can cancel them."
       }
     },
     "counterManager": {
@@ -2759,8 +2809,8 @@
     },
     "staffManagement": {
       "positions": {
-        "title": "Positions & roles",
-        "subtitle": "The roles you schedule shifts around — every shift needs one.",
+        "title": "Positions",
+        "subtitle": "The jobs you schedule, like server or grill cook. They're for shifts and don't change what someone can open; that's their role.",
         "addButton": "Add position",
         "namePlaceholder": "Position name (e.g. Server)",
         "departmentPlaceholder": "Department (optional)",
@@ -2835,14 +2885,14 @@
         "invitationSent": "Staff invitation sent successfully!",
         "invitationSentBody": "{email} will get a link to create their account — it expires in 7 days.",
         "staffRemoved": "Staff member removed successfully",
-        "invitationResent": "Invitation resent successfully!",
+        "invitationResent": "Invitation sent again",
         "roleUpdated": "Staff role updated successfully!",
         "invitationRevoked": "Invitation revoked"
       },
       "confirmRemove": "Are you sure you want to remove {name} from your staff?",
-      "confirmResend": "Resend invitation to {name}? This will generate a new invitation link and extend the expiry date.",
+      "confirmResend": "{name} gets a new link that works for 7 days.",
       "buttons": {
-        "inviteStaff": "Invite Staff",
+        "inviteStaff": "Invite someone",
         "clear": "Clear",
         "cancel": "Cancel",
         "updateRole": "Update Role",
@@ -2855,10 +2905,10 @@
         "description": "This soft-removes the staff member from this business: they lose access immediately, but their data and activity history stay preserved. You can invite them again later."
       },
       "resendModal": {
-        "title": "Resend Invitation",
+        "title": "Renew this invitation?",
         "subtitle": "Send a fresh invitation link",
-        "description": "A new invitation link will be generated and the expiry date will be extended for this staff member.",
-        "confirmButton": "Resend Invitation"
+        "description": "The old link stops working.",
+        "confirmButton": "Renew invitation"
       },
       "search": {
         "title": "Search & Filter",
@@ -2909,9 +2959,9 @@
         "setPinNamed": "Set or reset the PIN for {name}"
       },
       "invitations": {
-        "title": "Invitations",
-        "subtitle": "Track sent staff invitations",
-        "expiryHint": "Invitations expire after 7 days — resending extends the deadline.",
+        "title": "Waiting to join",
+        "subtitle": "People you invited who haven't joined yet",
+        "expiryHint": "Invite links work for 7 days. Renew one to get a new link.",
         "inviteAgain": "Invite again",
         "tableAria": "Pending invitations table",
         "noPending": "No pending invitations",
@@ -2919,7 +2969,7 @@
         "noFound": "No invitations found",
         "adjustSearch": "Try adjusting your search or filter criteria",
         "cannotResendExpired": "Cannot resend expired invitation",
-        "resendTooltip": "Resend invitation",
+        "resendTooltip": "Renew invitation",
         "status": {
           "pending": "Pending",
           "expired": "Expired"
@@ -2939,18 +2989,18 @@
       },
       "modals": {
         "invite": {
-          "title": "Invite Staff Member",
-          "fullName": "Full Name",
-          "fullNamePlaceholder": "Enter staff member's full name",
-          "email": "Email Address",
-          "emailPlaceholder": "Enter staff member's email",
+          "title": "Invite someone to your team",
+          "fullName": "Name",
+          "fullNamePlaceholder": "For example, Ana López",
+          "email": "Email",
+          "emailPlaceholder": "name@example.com",
           "role": "Role",
           "rolePlaceholder": "Select a role",
-          "noteTitle": "Note:",
-          "noteDescription": "The staff member will receive an email invitation with instructions to create their account. They'll be able to log in using email codes without needing a crypto wallet.",
-          "noteDescriptionNoEmail": "Email is turned off on this server, so no invitation email is sent. After you send the invitation you will get a link to copy and share with the staff member so they can create their account.",
+          "noteDescription": "We'll email them a link to join. It works for 7 days.",
+          "noteDescriptionNoEmail": "This site doesn't send email, so you'll get a link to share with them yourself.",
           "cancel": "Cancel",
-          "sendInvitation": "Send Invitation"
+          "sendInvitation": "Send invitation",
+          "createLink": "Create invite link"
         },
         "updateRole": {
           "title": "Update Staff Role",
@@ -3189,22 +3239,25 @@
         "confirmTitle": "Create a sign-in link?",
         "confirmDescription": "This creates a one-time link that signs {name} in. Any earlier sign-in link for them stops working.",
         "confirmButton": "Create link",
-        "title": "Share the sign-in link",
-        "description": "Send this link to {email} directly. It signs them in once and expires in {minutes} minutes. Anyone who has it can sign in as them.",
+        "title": "Share this sign-in link with {name}",
+        "description": "It signs {name} in once and expires in {minutes} minutes. Anyone who has it can sign in as them, so send it only to them.",
         "linkLabel": "Sign-in link",
         "copy": "Copy link",
         "copied": "Sign-in link copied",
-        "copyFailed": "Could not copy — select the link and copy it manually",
-        "done": "Done"
+        "copyFailed": "Couldn't copy. Select the link and copy it yourself.",
+        "done": "Done",
+        "share": "Share"
       },
       "inviteFallback": {
-        "title": "Share the invite link",
-        "description": "The invitation was created but the email to {email} could not be sent. Copy this link and send it to them directly — it expires in 7 days.",
+        "title": "Share this link with {name}",
+        "description": "We couldn't email {email}, so share this link yourself. It works for 7 days.",
         "linkLabel": "Invitation link",
         "copy": "Copy link",
         "copied": "Invite link copied",
-        "copyFailed": "Could not copy — select the link and copy it manually",
-        "done": "Done"
+        "copyFailed": "Couldn't copy. Select the link and copy it yourself.",
+        "done": "Done",
+        "descriptionNoEmail": "They open it to join your team. It works for 7 days, and you can copy it again from the invitations list.",
+        "share": "Share"
       },
       "confirmRevoke": "Revoke the invitation for {name}? The existing link will stop working immediately.",
       "revokeModal": {
@@ -3228,9 +3281,7 @@
       "loading": "Loading kitchen orders...",
       "disabled": {
         "title": "Kitchen orders not enabled",
-        "contactOwner": "Kitchen orders are not enabled for this business. Ask the owner or manager to activate it from Settings.",
-        "ownerBody": "Kitchen display is off. Turn it on in Settings → Kitchen.",
-        "openSettings": "Open settings"
+        "contactOwner": "Kitchen orders are off for this business. Ask the owner or manager to turn them on."
       },
       "needsApproval": {
         "title": "Needs approval",
@@ -3252,14 +3303,14 @@
         "staleData": "Live board updates keep failing. The numbers shown may be out of date — check your connection or refresh."
       },
       "orders": {
-        "title": "Kitchen Orders",
+        "title": "Kitchen orders",
         "subtitle": "Track and manage all incoming orders"
       },
       "tabs": {
         "approved": "Approved",
-        "inKitchen": "In Kitchen",
+        "inKitchen": "In kitchen",
         "ready": "Ready",
-        "allOrders": "All Orders"
+        "allOrders": "All orders"
       },
       "emptyState": {
         "title": "No orders to prepare",
@@ -3270,16 +3321,16 @@
         "itemsToPrepare_other": "{count} items to prepare",
         "moreItems_one": "+{count} more item",
         "moreItems_other": "+{count} more items",
-        "notes": "Order Notes",
+        "notes": "Order notes",
         "billPrefix": "Bill #{billId}",
         "viewBillAria": "View bill #{billId}",
         "viewOrderAria": "View order #{orderNumber}"
       },
       "buttons": {
         "refresh": "Refresh",
-        "startCooking": "Start Cooking",
-        "markReady": "Mark Ready",
-        "markDelivered": "Mark Delivered"
+        "startCooking": "Start cooking",
+        "markReady": "Mark ready",
+        "markDelivered": "Mark delivered"
       },
       "time": {
         "minutesAgo": "{minutes}m ago",
@@ -3290,18 +3341,18 @@
         "orderNumber": "Order #{orderNumber}",
         "billId": "Bill ID",
         "created": "Created",
-        "orderNotes": "Order Notes:",
-        "itemsToPrepare": "Items to Prepare:",
+        "orderNotes": "Order notes:",
+        "itemsToPrepare": "Items to prepare:",
         "special": "Special:",
         "close": "Close",
-        "startCooking": "Start Cooking",
-        "markReady": "Mark Ready",
-        "markDelivered": "Mark Delivered"
+        "startCooking": "Start cooking",
+        "markReady": "Mark ready",
+        "markDelivered": "Mark delivered"
       },
       "emptyStates": {
         "approved": {
-          "title": "No approved orders",
-          "description": "New orders will appear here when they're approved for cooking"
+          "title": "Nothing to cook yet",
+          "description": "New orders need your approval first. They appear above, and move here once approved."
         },
         "in_kitchen": {
           "title": "No orders in kitchen",
@@ -3325,37 +3376,37 @@
       },
       "failedToUpdateStatus": "Failed to update order status: {message}",
       "failedToCancelOrder": "Failed to cancel order: {message}",
-      "cancelOrder": "Cancel Order",
-      "cancelReason": "Cancellation Reason",
+      "cancelOrder": "Cancel order",
+      "cancelReason": "Cancellation reason",
       "cancelReasonPlaceholder": "Why is this order being cancelled?",
-      "cancelConfirm": "Cancel Order",
-      "keepOrder": "Keep Order",
+      "cancelConfirm": "Cancel order",
+      "keepOrder": "Keep order",
       "orderCancelled": "Cancelled",
       "cancelWarning": "This will void the associated bill items",
       "orderStatuses": {
-        "pending": "Pending Approval",
+        "pending": "Pending approval",
         "approved": "Approved",
-        "in_kitchen": "In Kitchen",
+        "in_kitchen": "In kitchen",
         "ready": "Ready",
         "delivered": "Delivered",
         "cancelled": "Cancelled",
         "unknown": "Unknown"
       },
       "eightySix": {
-        "action": "Mark 86",
-        "alreadyOut": "86'd",
-        "restoreAction": "Back on",
-        "confirmTitle": "86 {name}?",
-        "confirmDescription": "Guests will no longer be able to order this item. You can put it back on from Kitchen or Menu Builder.",
-        "confirmLabel": "Mark 86",
+        "action": "Mark sold out",
+        "alreadyOut": "Sold out",
+        "restoreAction": "Back on the menu",
+        "confirmTitle": "Mark {name} as sold out?",
+        "confirmDescription": "Guests will no longer be able to order this item. You can bring it back from Kitchen or Menu Builder.",
+        "confirmLabel": "Mark sold out",
         "cancelLabel": "Keep available",
-        "restoreConfirmTitle": "Put {name} back on?",
+        "restoreConfirmTitle": "Put {name} back on the menu?",
         "restoreConfirmDescription": "Guests will be able to order this item again (unless inventory is still out).",
-        "restoreConfirmLabel": "Back on",
-        "restoreCancelLabel": "Keep 86'd",
-        "success": "{name} marked 86",
+        "restoreConfirmLabel": "Put back on the menu",
+        "restoreCancelLabel": "Keep sold out",
+        "success": "{name} marked as sold out",
         "restoreSuccess": "{name} is back on the menu",
-        "error": "Couldn't 86 the item: {message}"
+        "error": "Couldn't mark the item as sold out: {message}"
       }
     },
     "tableManager": {
@@ -3363,7 +3414,7 @@
       "subtitle": "Create and manage your restaurant tables",
       "preparedUnits": "{count} items",
       "loading": "Loading tables...",
-      "createTable": "Create Table",
+      "createTable": "Add table",
       "serviceCalls": {
         "title": "Open service calls",
         "acknowledge": "Acknowledge",
@@ -3406,7 +3457,7 @@
       },
       "buttons": {
         "close": "Dismiss",
-        "clear": "Clear Search",
+        "clear": "Clear search",
         "edit": "Edit",
         "delete": "Delete",
         "refreshAria": "Refresh tables"
@@ -3424,12 +3475,18 @@
         "active": "Search active"
       },
       "emptyState": {
-        "title": "No tables created yet",
-        "description": "Create your first table to start managing customer seating and orders.",
-        "createButton": "Create Your First Table",
-        "stepCreate": "Create table",
-        "stepQr": "Print QR",
-        "stepSeat": "Seat guests"
+        "title": "How many tables do you have?",
+        "description": "Each one gets 4 seats and its own QR code. You can change names and seats later.",
+        "countLabel": "Number of tables",
+        "decrease": "One fewer table",
+        "increase": "One more table",
+        "create_one": "Create 1 table",
+        "create_other": "Create {{count}} tables",
+        "created_one": "1 table is ready",
+        "created_other": "{{count}} tables are ready",
+        "createFailed": "We couldn't create your tables. Try again; nothing is created twice.",
+        "readOnlyTitle": "No tables yet",
+        "readOnlyBody": "Ask an owner or manager to add them."
       },
       "status": {
         "active": "Active",
@@ -3464,7 +3521,7 @@
         "all": "All statuses"
       },
       "detailModal": {
-        "openPreview": "Open live preview",
+        "openPreview": "See as guest",
         "seats": "Seats",
         "activeBill": "Active bill",
         "noOpenBill": "No open bill",
@@ -3476,7 +3533,7 @@
         "listedForGuests": "Listed for guests",
         "hiddenFromGuests": "Hidden from guests",
         "tableName": "Table name",
-        "blurToCommit": "Updates when you click outside the field.",
+        "blurToCommit": "Press Enter to save.",
         "nameRequired": "Enter a name — spaces alone are not saved.",
         "decreaseSeats": "Decrease seats",
         "increaseSeats": "Increase seats",
@@ -3502,14 +3559,16 @@
         "qrCodeAria": "QR code",
         "saving": "Saving…",
         "preparedUnitsOne": "{count} item",
-        "preparedUnitsOther": "{count} items"
+        "preparedUnitsOther": "{count} items",
+        "saved": "Saved",
+        "addressLabel": "Address"
       },
       "qrCustomizeSaveError": "Failed to save QR customization",
       "qrCustomizePartialError": "Couldn't update {count} table(s). They were left unchanged — please retry.",
       "downloadQrTitle": "Download QR",
       "downloadQrAria": "Download QR for {name}",
-      "openPreviewTitle": "Open live preview",
-      "openPreviewAria": "Open live guest view for {name} in a new tab",
+      "openPreviewTitle": "See as guest",
+      "openPreviewAria": "See as guest: {name}, in a new tab",
       "qrDownloadError": "Could not generate QR. Try the Customize panel instead.",
       "table": {
         "tableId": "Table ID"
@@ -3563,14 +3622,13 @@
       },
       "modals": {
         "create": {
-          "title": "Create New Table",
-          "tableName": "Table Name",
-          "placeholder": "e.g., Table 1, Patio A, etc.",
-          "capacity": "Seating Capacity",
-          "seat": "seat",
-          "seats": "seats",
+          "title": "Add a table",
+          "tableName": "Table name",
+          "placeholder": "For example, Table 1 or Patio A",
+          "capacity": "Seats",
           "cancel": "Cancel",
-          "create": "Create Table"
+          "create": "Add table",
+          "nameRequired": "Enter a name for the table."
         }
       },
       "gridView": {
@@ -3618,13 +3676,16 @@
         "button": "Print all QR codes",
         "error": "Could not prepare the QR sheet. Try again.",
         "sheetScanCaption": "Scan to view the menu & order",
-        "sheetTitle": "{{businessName}} — table QR codes"
+        "sheetTitle": "{{businessName}} — table QR codes",
+        "privateTitle": "Guests may not be able to open these codes",
+        "privateBody": "Phones can't open this address ({{host}}). Ask whoever runs your server to set the public address before you print.",
+        "privateConfirm": "Print anyway"
       },
       "noOrdersBanner": {
         "title": "No orders yet",
-        "body": "Print your QR sheet and put a code on every table. Scan one yourself and order a coffee — watch it appear in Bills.",
+        "body": "Print your QR sheet and put a code on every table. Then scan one yourself and order a coffee: it appears in Kitchen.",
         "printCta": "Print QR sheet",
-        "previewCta": "Preview guest view"
+        "previewCta": "See as guest"
       },
       "preparedUnitsOne": "{count} item",
       "preparedUnitsOther": "{count} items",
@@ -3690,6 +3751,25 @@
           "noTargets": "No other active tables are available right now.",
           "reservationTooEarly": "It's too early to seat this booking. Seat a walk-in or try again closer to the time."
         }
+      },
+      "newTableName": "Table {{n}}",
+      "firstOrderBanner": {
+        "title": "Your first order is in.",
+        "body": "Now take the payment.",
+        "cta": "Open the bill"
+      },
+      "guestLiveNotice": "This is your live page. Orders you place here are real; you can cancel them.",
+      "card": {
+        "showQr": "Show QR",
+        "showQrAria": "Show QR for {{name}}",
+        "seeAsGuest": "See as guest",
+        "seats_one": "{{count}} seat",
+        "seats_other": "{{count}} seats"
+      },
+      "openDetailsAria": "Open {{name}}",
+      "duplicateName": {
+        "warning": "You already have a {{name}}.",
+        "use": "Use {{suggestion}}?"
       }
     },
     "kitchen": {
@@ -3823,24 +3903,24 @@
       }
     },
     "pluginManager": {
-      "title": "Plugins",
-      "subtitle": "Extend your business with powerful integrations and features",
+      "title": "Payments & apps",
+      "subtitle": "Choose how guests pay, and connect the tools you use.",
       "discardConfig": {
         "title": "Discard configuration changes?",
-        "description": "You have unsaved plugin configuration edits. Closing now will discard them.",
+        "description": "You have unsaved changes. If you close now, they will be lost.",
         "confirm": "Discard",
         "cancel": "Keep editing"
       },
-      "loading": "Loading plugins...",
-      "plugin": "plugin",
-      "plugins": "plugins",
+      "loading": "Loading...",
+      "plugin": "app",
+      "plugins": "apps",
       "shell": {
         "badge": "Integration command",
         "enabledSummary": "{enabled} of {total} enabled",
         "signals": {
           "enabled": "Enabled",
           "available": "Available",
-          "comingSoon": "Coming Soon",
+          "comingSoon": "Coming soon",
           "payments": "Payment rails",
           "attention": "Attention"
         },
@@ -3857,50 +3937,48 @@
       },
       "status": {
         "available": "Available",
-        "comingSoon": "Coming Soon",
+        "comingSoon": "Coming soon",
         "enabled": "Enabled",
         "error": "Needs review",
         "configured": "Configured",
-        "ready": "Ready to enable",
-        "waitlist": "Roadmap"
+        "ready": "Ready to turn on",
+        "waitlist": "Planned"
       },
       "cardRailCallout": {
-        "title": "No card processor enabled",
-        "description": "Guests can pay at the counter once the cash drawer is open. Enable Mercado Pago to take cards — we will not turn it on until you connect your account.",
+        "description": "Cash works today. Turn on {name} to take cards.",
         "action": "Enable {name}"
       },
-      "categorySubtitle": "Review capabilities, credentials, and launch readiness.",
       "showing": "Showing {visible} of {total}",
       "featureCount": "{count} capabilities",
       "configure": "Configure",
       "configurePlugin": "Configure {name}",
       "enable": "Enable",
       "disable": "Disable",
-      "comingSoon": "Coming Soon",
-      "searchPlaceholder": "Search plugins, features...",
+      "comingSoon": "Coming soon",
+      "searchPlaceholder": "Search payments and apps",
       "features": "Features",
       "moreFeatures": "+{count} more",
       "viewMode": {
-        "grid": "Grid View",
-        "list": "List View"
+        "grid": "Grid view",
+        "list": "List view"
       },
-      "noPlugins": "No plugins available",
-      "noPluginsDescription": "All plugins may already be enabled for your business, or check back later for new integrations.",
-      "noSearchResults": "No plugins found for \"{searchQuery}\"",
-      "noSearchResultsDescription": "Try searching with different keywords, or let us know what you're looking for!",
+      "noPlugins": "No apps available",
+      "noPluginsDescription": "This server does not offer any apps yet.",
+      "noSearchResults": "Nothing found for \"{searchQuery}\"",
+      "noSearchResultsDescription": "Try another word.",
       "clearSearch": "Clear search",
       "categories": {
-        "payment": "Payment Processing",
-        "analytics": "Analytics & Reporting",
-        "integration": "Third-party Integration",
-        "reporting": "Tax & Compliance",
-        "marketing": "Marketing & CRM"
+        "payment": "Payments",
+        "analytics": "Analytics and reports",
+        "integration": "Connected services",
+        "reporting": "Tax and compliance",
+        "marketing": "Marketing"
       },
       "customPlugin": {
         "badge": "Integration studio",
-        "title": "Need a Custom Plugin?",
-        "description": "Don't see the integration you need? Our team can build custom plugins tailored to your business requirements.",
-        "bookCall": "Book a Discovery Call",
+        "title": "Need something else?",
+        "description": "Don't see the integration you need? Our team can build it for you.",
+        "bookCall": "Book a call",
         "benefits": "Free 15-minute consultation • Custom development available • Enterprise solutions",
         "chips": {
           "scope": "Workflow mapping",
@@ -3909,14 +3987,11 @@
         }
       },
       "modal": {
-        "title": "Enable Plugin",
-        "description": "This plugin will be enabled for your business. You can configure it later in your plugin settings.",
-        "cancel": "Cancel",
-        "enable": "Enable Plugin"
+        "title": "Set up"
       },
       "config": {
-        "noConfigRequired": "This plugin doesn't require additional configuration.",
-        "disabledInBuild": "This plugin is not available in this build.",
+        "noConfigRequired": "Nothing to set up here.",
+        "disabledInBuild": "This is not available in this version.",
         "close": "Close",
         "walletRequired": "Settlement Wallet Required",
         "walletRequiredDesc": "To enable crypto payments, you need to set up a settlement wallet address first.",
@@ -3925,15 +4000,15 @@
         "addressSaveFailed": "Failed to save the address",
         "invalidAddress": "Enter a valid wallet address (0x followed by 40 hex characters)",
         "cancel": "Cancel",
-        "enable": "Enable Plugin",
-        "save": "Save Configuration",
+        "enable": "Enable",
+        "save": "Save",
         "configure": "Configure",
         "reconfigure": "Reconfigure",
         "connected": "Connected",
-        "notConnected": "Not Connected",
+        "notConnected": "Not connected",
         "active": "Active",
         "inactive": "Inactive",
-        "connectionStatus": "Connection Status",
+        "connectionStatus": "Connection",
         "loading": "Loading...",
         "testConnection": "Test Connection",
         "viewDocs": "View Documentation",
@@ -3945,57 +4020,45 @@
         "common": {
           "required": "Required",
           "optional": "Optional",
-          "testMode": "Test Mode",
-          "liveMode": "Live Mode",
+          "testMode": "Test mode",
+          "liveMode": "Live mode",
           "enabled": "Enabled",
           "disabled": "Disabled"
         },
         "stripe": {
-          "title": "Configure Stripe Integration",
-          "description": "Connect your Stripe account to accept credit card payments worldwide",
-          "secretKey": "Secret Key",
-          "publishableKey": "Publishable Key",
-          "webhookEndpoint": "Webhook Endpoint",
+          "title": "Set up Stripe",
+          "description": "Take cards with your own Stripe account.",
+          "secretKey": "Secret key",
+          "publishableKey": "Publishable key",
           "secretKeyPlaceholder": "sk_test_... or sk_live_...",
           "publishableKeyPlaceholder": "pk_test_... or pk_live_...",
-          "webhookPlaceholder": "https://your-domain.com/webhook/stripe",
-          "keysConfigured": "Stripe keys configured successfully",
           "credentialsConfigured": "Stripe credentials configured successfully",
           "mode": "Mode",
-          "testMode": "Test Mode",
-          "liveMode": "Live Mode",
+          "testMode": "Test mode",
+          "liveMode": "Live mode",
           "secureConnection": "Secure connection with Stripe API",
-          "connectAccountMessage": "Connect your Stripe account to start accepting payments worldwide",
-          "getCredentials": "Get Stripe Credentials",
-          "apiConfiguration": "Stripe API Configuration",
-          "publishableKeyDescription": "Your Stripe publishable key (starts with pk_)",
-          "secretKeyDescription": "Your Stripe secret key (starts with sk_ - keep this secure)",
-          "setupInstructions": "Get your API keys from your Stripe Dashboard",
-          "setupInstructionsHeading": "Setup instructions:",
+          "connectAccountMessage": "Sign in to Stripe and we do the rest.",
+          "apiConfiguration": "Your Stripe keys",
           "hideSecretKey": "Hide secret key",
           "showSecretKey": "Show secret key",
           "testModeNote": "Test mode uses test keys (sk_test_*, pk_test_*)",
           "liveModeNote": "Live mode uses live keys (sk_live_*, pk_live_*)",
-          "enterKeysStep": "Enter your Secret Key and Publishable Key below",
-          "configureWebhookStep": "Configure webhook endpoint (optional)",
-          "testConnectionStep": "Test the connection",
           "environment": "Environment",
           "validKeyFormat": "Valid key format",
-          "webhookNotificationInfo": "Used for real-time payment notifications",
           "liveKeyWarningTitle": "Live key detected.",
           "liveKeyWarningBeforeMode": "Toggle",
           "liveKeyWarningAfterMode": "below to confirm this key will accept real customer payments.",
-          "webhookSecret": "Webhook Signing Secret",
+          "webhookSecret": "Signing secret",
           "webhookSecretPlaceholder": "whsec_...",
-          "webhookSecretDescription": "Stripe webhook signing secret (starts with whsec_). Find it in your Stripe Dashboard under Developers → Webhooks → your endpoint → Signing secret.",
-          "webhookSecretInvalid": "Webhook signing secret must start with whsec_",
+          "webhookSecretDescription": "Stripe shows it after you add the webhook. It starts with whsec_.",
+          "webhookSecretInvalid": "The signing secret starts with whsec_.",
           "secretSavedHint": "Saved — leave blank to keep the stored value.",
           "connectWithStripe": "Connect with Stripe",
-          "manualAdvanced": "Manual setup (advanced)",
-          "manualAdvancedHint": "Paste your own Stripe API keys if you prefer not to use Connect.",
+          "manualAdvanced": "Use your own keys",
+          "manualAdvancedHint": "Only if you prefer not to use Connect.",
           "oauthConnectSuccess": "Stripe connected successfully",
           "oauthConnectError": "Could not complete Stripe connection. Please try again.",
-          "oauthStartError": "Could not start Stripe connection. Try again or use manual setup.",
+          "oauthStartError": "Could not start the Stripe connection. Try again, or use your keys below.",
           "businessMissing": "Business context is missing. Reload the page and try again.",
           "connectedChip": "Connected",
           "reauthRequired": "Reconnect required",
@@ -4009,15 +4072,22 @@
           "disconnectConfirm": "Disconnect Stripe for this business? Guests will not be able to pay with card until you reconnect or enter keys manually.",
           "oauthConnectedHint": "This business uses Stripe Connect. Platform webhooks handle payment events. You can optionally add a per-account webhook signing secret below.",
           "webhookSecretMissing": "No signing secret saved. Unless your administrator set one for the whole server, Payverge will not hear from Stripe about payments, refunds and disputes.",
-          "webhookSecretAccountChanged": "You are changing both keys. Enter the signing secret of the new account too: the saved one is removed when you save."
+          "webhookSecretAccountChanged": "You are changing both keys. Enter the signing secret of the new account too: the saved one is removed when you save.",
+          "keysStep": "1. In Stripe, open Developers, API keys. Copy both keys here.",
+          "openKeysPage": "Open Stripe API keys",
+          "webhookStep": "2. Add a webhook so Stripe can tell us about payments, refunds and disputes.",
+          "openWebhooksPage": "Open Stripe webhooks",
+          "webhookAddressHint": "Paste this address as the endpoint URL and select the events below.",
+          "secretKeyIsPublishable": "This looks like your publishable key. The secret key starts with sk_ or rk_.",
+          "secretKeyInvalid": "The secret key starts with sk_ or rk_.",
+          "publishableKeyIsSecret": "This looks like your secret key. The publishable key starts with pk_.",
+          "publishableKeyInvalid": "The publishable key starts with pk_."
         },
         "paypal": {
-          "title": "Configure PayPal Integration",
-          "description": "Connect your PayPal account to accept payments worldwide",
-          "setupGuideToast": "Finish the setup steps, then paste your credentials here.",
-          "credentialsRequiredError": "Please enter both Client ID and Client Secret first.",
+          "title": "Set up PayPal",
+          "description": "Take PayPal payments with your own business account.",
           "clientId": "Client ID",
-          "clientSecret": "Client Secret",
+          "clientSecret": "Client secret",
           "environment": "Environment",
           "sandbox": "Sandbox (Testing)",
           "sandboxTesting": "Sandbox (Testing)",
@@ -4025,65 +4095,38 @@
           "liveProduction": "Live (Production)",
           "clientIdPlaceholder": "Your PayPal Client ID",
           "clientSecretPlaceholder": "Your PayPal Client Secret",
-          "clientIdDescription": "Your PayPal application Client ID",
-          "clientSecretDescription": "Your PayPal application Client Secret (keep this secure)",
+          "clientIdDescription": "This looks too short. Copy the whole Client ID from your PayPal app.",
+          "clientSecretDescription": "This looks too short. Copy the whole secret from your PayPal app.",
           "environmentDescription": "Live takes real payments. Sandbox is only for a test server; a production server refuses it.",
           "credentialsConfigured": "PayPal credentials configured successfully",
           "secureConnection": "Secure connection with PayPal API",
-          "connectAccountMessage": "Connect your PayPal account to configure and test PayPal payments",
-          "connectWithPayPal": "Connect with PayPal",
-          "manualSetup": "Manual Setup",
-          "setupInstructions": "Choose \"Connect with PayPal\" for guided setup or \"Manual Setup\" to configure credentials yourself",
-          "apiConfiguration": "PayPal API Configuration",
-          "apiCredentials": "API Credentials",
-          "testConnection": "Test Connection",
-          "sandboxNote": "Use sandbox for testing payments",
-          "productionNote": "Use production for live payments",
+          "connectAccountMessage": "Follow the steps below. It takes about five minutes.",
+          "apiConfiguration": "Your PayPal details",
           "webhookId": "Webhook ID",
-          "webhookIdPlaceholder": "Your PayPal Webhook ID",
-          "webhookIdDescription": "Use the alphanumeric Webhook ID from your PayPal app",
-          "brandName": "Brand Name",
-          "brandNamePlaceholder": "Your Business Name",
-          "credentialsHelpTitle": "How to get your PayPal credentials:",
-          "credentialsHelpGoTo": "Go to",
-          "credentialsHelpLogin": "Log in with your PayPal account",
-          "credentialsHelpCreateApp": "Create a new application or select existing one",
-          "credentialsHelpCopyKeys": "Copy your \"Client ID\" and \"Client Secret\"",
-          "credentialsHelpSandbox": "Use sandbox credentials only on a test server",
-          "advancedSettings": "Advanced Settings",
-          "required": "Required",
-          "advancedFeaturesInfo": "Advanced Features:",
-          "webhookInfo": "Webhook ID enables real-time payment notifications. In PayPal, subscribe the webhook to \"Checkout order\", \"Payment capture\" and \"Customer dispute created\"",
-          "brandNameInfo": "Brand name personalizes the checkout experience",
-          "setupGuideTitle": "PayPal Setup Guide",
-          "setupGuideDescription": "Open the PayPal developer dashboard in a new tab, create an app, then paste the generated credentials back into this form.",
-          "setupGuideStep1": "Go to PayPal Developer Dashboard.",
-          "setupGuideStep2": "Create a new application for this business.",
-          "setupGuideStep3": "Copy the Client ID and Client Secret from the app.",
-          "setupGuideStep4": "Return here and paste them into the configuration form.",
-          "setupGuideStep5": "Select the correct environment and save the configuration.",
-          "environmentStatus": "Environment",
-          "sandboxLabel": "Sandbox",
-          "liveLabel": "Live",
-          "checkFormat": "Check Format",
-          "formatLooksValid": "Credential format looks valid. Save to verify the keys with PayPal.",
-          "formatInvalid": "These credentials don't look right. Please check the format and try again.",
+          "webhookIdPlaceholder": "For example 5GP028458E2496506",
+          "webhookIdDescription": "The Webhook ID has only letters and numbers.",
+          "brandName": "Name shown to guests",
+          "brandNamePlaceholder": "Your restaurant name",
+          "credentialsHelpTitle": "1. Get your keys",
+          "credentialsHelpGoTo": "Sign in at",
+          "credentialsHelpCreateApp": "Create an app, or open one you already have. Choose Live to take real payments.",
+          "credentialsHelpCopyKeys": "Copy its Client ID and secret into the fields below.",
+          "webhookInfo": "2. In the same app, add a webhook with this address and the events below. PayPal then shows its Webhook ID.",
+          "brandNameInfo": "Guests see it on the PayPal page.",
           "validFormat": "Valid format",
-          "secretSavedHint": "Saved — leave blank to keep the stored value.",
-          "openPayPalDashboard": "Open PayPal Dashboard"
+          "secretSavedHint": "Saved — leave blank to keep the stored value."
         },
         "mercadopago": {
-          "title": "Configure MercadoPago Integration",
-          "description": "Accept payments across Latin America with MercadoPago",
-          "accessToken": "Access Token",
-          "publicKey": "Public Key",
-          "webhookSecret": "Webhook Secret",
+          "title": "Set up Mercado Pago",
+          "description": "Take cards and QR payments with your own Mercado Pago account.",
+          "accessToken": "Access token",
+          "publicKey": "Public key",
+          "webhookSecret": "Webhook secret",
           "country": "Country",
           "accessTokenPlaceholder": "APP_USR-… production Access Token",
           "publicKeyPlaceholder": "APP_USR-… production Public Key",
           "webhookSecretPlaceholder": "Secret from MercadoPago Webhooks",
           "webhookSecretDescription": "Required to verify MercadoPago payment notifications",
-          "webhookUrl": "Webhook URL",
           "webhookUrlHint": "In your Mercado Pago application, open Webhooks, add this URL in production mode and turn on the Order (Point and QR) and Chargebacks events. Without it, Point and QR payments take longer to appear on the bill, and their refunds and chargebacks do not appear at all.",
           "externalPosId": "Register for QR charges (optional)",
           "externalPosIdHint": "External ID of a register you already have in Mercado Pago. Leave it empty and Payverge creates one at your business address with the first QR charge.",
@@ -4092,13 +4135,12 @@
           "mode": "Mode",
           "testMode": "Test Mode",
           "productionMode": "Production Mode",
-          "connectAccountMessage": "Connect your Mercado Pago account to start accepting payments across Latin America",
+          "connectAccountMessage": "Sign in to Mercado Pago and we do the rest.",
           "connectWithMercadoPago": "Connect with Mercado Pago",
-          "getCredentials": "Get MercadoPago Credentials",
-          "apiCredentials": "API Credentials",
-          "apiConfiguration": "MercadoPago API Configuration",
-          "selectOperatingCountry": "Select your MercadoPago operating country",
-          "maximumInstallments": "Maximum Installments",
+          "apiCredentials": "Your Mercado Pago keys",
+          "apiConfiguration": "Payment options",
+          "selectOperatingCountry": "The country of your Mercado Pago account.",
+          "maximumInstallments": "Maximum installments",
           "installmentsDescription": "Allow customers to pay in up to",
           "installments": "installments",
           "howToGetCredentials": "How to get your credentials",
@@ -4106,9 +4148,8 @@
           "navigateToCredentials": "Navigate to \"Your integrations\" → \"Credentials\"",
           "copyCredentials": "Copy your \"Access token\" and \"Public key\"",
           "useTestCredentials": "Use production credentials (APP_USR-). TEST- tokens only work in local development and are rejected in production.",
-          "setupInstructions": "Get your credentials from MercadoPago Developer Panel",
-          "manualAdvanced": "Manual configuration (advanced)",
-          "manualAdvancedHint": "Prefer Connect with Mercado Pago above. Use this only if you manage API credentials yourself.",
+          "manualAdvanced": "Use your own keys",
+          "manualAdvancedHint": "Only if you prefer not to use the button above.",
           "connectedChip": "Connected",
           "accountId": "Mercado Pago user ID",
           "reconnect": "Reconnect",
@@ -4139,10 +4180,11 @@
           "invalidPublicKeyFormat": "Public Key must start with APP_USR- (TEST- keys are not accepted here)",
           "validFormat": "Valid format",
           "secretSavedHint": "Saved — leave unchanged to keep the stored value.",
-          "baseUrl": "Public API Base URL",
+          "baseUrl": "Public address of this server",
           "baseUrlPlaceholder": "https://api.yourdomain.com",
-          "baseUrlDescription": "Your Payverge backend's public URL, used to build the MercadoPago webhook callback.",
-          "baseUrlInvalid": "Enter a valid URL (starting with https://)."
+          "baseUrlDescription": "Mercado Pago sends its notifications here. Usually you can leave it as it is.",
+          "baseUrlInvalid": "Enter a valid URL (starting with https://).",
+          "notInYourCountry": "Mercado Pago only works in Argentina, Brazil, Chile, Colombia, Mexico, Peru and Uruguay."
         },
         "trustpilot": {
           "title": "Configure Trustpilot Reviews",
@@ -4333,18 +4375,29 @@
         "youWillReceive": "You will receive your weekly report every",
         "at": "at",
         "youWillReceiveDaily": "You will receive your daily report every day at",
-        "saveConfiguration": "Save Configuration"
+        "saveConfiguration": "Save Configuration",
+        "missing": "Missing: {field}",
+        "checkField": "Check: {field}",
+        "connectUnavailable": "One-click connect isn't set up on this server. Use your keys below.",
+        "webhookAddress": {
+          "label": "Webhook address",
+          "copy": "Copy",
+          "copyLabel": "Copy the webhook address",
+          "copied": "Webhook address copied",
+          "copyFailed": "Could not copy. Select the address and copy it by hand.",
+          "events": "Events to select"
+        }
       },
       "toasts": {
-        "configUpdated": "{name} configuration updated successfully!",
-        "enabled": "{name} enabled successfully!",
-        "disabled": "{name} disabled successfully!",
-        "failedToDisable": "Failed to disable {name}",
-        "failedToSaveConfig": "Failed to save {name} configuration",
+        "configUpdated": "{name} settings saved",
+        "enabled": "{name} is on",
+        "disabled": "{name} is off",
+        "failedToDisable": "Could not turn off {name}",
+        "failedToSaveConfig": "Could not save the {name} settings",
         "telegramEnabled": "Telegram enabled. Connect your Telegram account to finish setup."
       },
       "healthErrorBadge": "Webhook error",
-      "healthErrorTooltip": "The last webhook from this provider failed. Check the plugin credentials and webhook configuration.",
+      "healthErrorTooltip": "The last message from this provider failed. Check its keys and webhook settings.",
       "loadError": {
         "title": "Couldn't load integrations",
         "description": "Something went wrong loading your integrations.",
@@ -4366,7 +4419,8 @@
         "ok": "Connection successful.",
         "fail": "Connection failed. Please check your credentials.",
         "error": "Couldn't reach the payment provider. Please try again."
-      }
+      },
+      "cardsNotOffered": "Card payments are not switched on for this server. You can take cash."
     }
   },
   "inventoryManager": {
@@ -5645,50 +5699,76 @@
       "retry": "Try again",
       "refreshError": "We couldn't refresh this checklist. Your last saved progress is still shown.",
       "support": "Contact support",
-      "savingCompletion": "Saving your setup progress…",
       "completionError": "Your setup is ready, but we couldn't save completion.",
       "retryCompletion": "Save completion again"
     },
     "incomplete": {
-      "welcomeTitle": "Welcome to {{businessName}}",
-      "welcomeSubtitle": "Five quick steps and you're ready to take orders.",
-      "progress": "{{done}}/{{total}} done",
-      "continueSetup": "Continue setup",
-      "hideForToday": "Hide for today",
-      "done": "Done",
-      "optional": "optional"
+      "stepsLeft_one": "{{count}} step left before you can take orders",
+      "stepsLeft_other": "{{count}} steps left before you can take orders",
+      "hideForToday": "Hide for today"
     },
     "celebration": {
-      "title": "You're live.",
+      "title": "You're live",
       "subtitle": "{{businessName}} is ready to take orders.",
-      "body": "Print your QR codes and place them on tables — that's the fastest way to get your first guest to order.",
       "cta": "View your QR codes",
       "previewCta": "See what your guests see",
       "printCta": "Print your QR sheet",
-      "testOrderHint": "Tip: scan a code yourself and order a coffee — watch it appear in Bills. That's your whole guest flow, verified.",
       "dismiss": "Dismiss"
     },
     "steps": {
-      "business_profile": "Business profile",
-      "tables": "Tables",
-      "menu": "Bring in your menu",
-      "staff": "Staff",
+      "business_profile": "Add your restaurant's details",
+      "tables": "Set up your tables",
+      "menu": "Add your menu",
+      "staff": "Invite your team",
       "payment": "Payments"
     },
     "paymentChooser": {
-      "title": "How do you want to take payments?",
-      "cashTitle": "Record cash payments — works today",
-      "cashBody": "Open the cash register at the start of a shift, then record cash payments from the Bills tab. Totals and reports stay accurate.",
+      "cashTitle": "Cash. Works today",
+      "cashBody": "Open the cash drawer at the start of a shift, then record each cash payment in Bills.",
       "cashCta": "Go to Bills",
-      "stripeTitle": "Take card payments online",
-      "stripeBody": "Connect your own Stripe keys in Payments & apps so guests can pay from their phones.",
-      "stripeCta": "Connect Stripe",
-      "walletTitle": "Get paid in USDC",
+      "providerTitle": "Cards with {{provider}}",
+      "providerBody": "Connect your own {{provider}} account so guests can pay from their phones.",
+      "providerCta": "Connect {{provider}}",
+      "cardsTitle": "Cards",
+      "cardsCta": "See card options",
+      "cardsOff": "Card payments are not switched on for this server.",
+      "moreOptions": "More options",
+      "walletTitle": "USDC",
       "walletBody": "Two steps: add a payout wallet in Settings, then turn on USDC in Payments & apps.",
-      "walletDone": "Payout wallet added",
       "walletCta": "Add payout wallet",
-      "walletEnable": "Now turn on USDC so guests can pay with it.",
+      "walletEnable": "Your payout wallet is ready. Turn on USDC so guests can pay with it.",
       "walletEnableCta": "Turn on USDC"
+    },
+    "states": {
+      "done": "Done",
+      "todo": "To do"
+    },
+    "optional": {
+      "title": "When you're ready",
+      "paymentHint": "You take cash today. Add cards when you're ready.",
+      "paymentHintCashOnly": "You take cash today.",
+      "staffHint": "Give servers and kitchen their own sign-in.",
+      "inviteSent": "Invitation sent"
+    },
+    "service": {
+      "title": "Your first service",
+      "order": "Place a test order",
+      "orderHint": "Scan a table code with your phone and order a coffee.",
+      "approve": "Approve it in Kitchen",
+      "pay": "Take the payment in Bills",
+      "dashboardAddress": "Your dashboard address: {{url}}",
+      "copy": "Copy",
+      "copyAddress": "Copy your dashboard address",
+      "copied": "Copied"
+    },
+    "paid": {
+      "title": "First payment received",
+      "titleAmount": "First payment received: {{amount}}",
+      "body": "Your restaurant is up and running."
+    },
+    "complete": {
+      "title": "Your setup is complete",
+      "close": "Close"
     }
   },
   "help": {

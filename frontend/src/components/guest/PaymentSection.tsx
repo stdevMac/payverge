@@ -567,9 +567,9 @@ export default function PaymentSection({
     ...(mercadoPagoPlugin ? [PLUGIN.mercadopago] : []),
     ...paymentMethods.map((m) => m.id),
   ].join("|");
-  // The guest was told to ask staff to open the register: pick it up once they
-  // have. usePolling also checks when the page is shown again. Failures are
-  // silent and leave the message in place.
+  // No way to pay from the phone yet: offer it here as soon as there is one.
+  // usePolling also checks when the page is shown again. Failures are silent
+  // and leave the message in place.
   const noTender =
     pluginsReady &&
     !pluginsLoadError &&
@@ -711,16 +711,16 @@ export default function PaymentSection({
               transient API blip doesn't silently masquerade as "cash only". */}
           {noTender ? (
             <div
-              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-800"
               data-testid="guest-no-tender"
             >
               <span role="status">{t("payment.noTenderAvailable")}</span>
               <button
                 type="button"
                 onClick={() => void loadPlugins({ autoRetry: false })}
-                className="flex-shrink-0 rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:border-amber-950 active:translate-y-px"
+                className="min-h-11 flex-shrink-0 rounded-lg px-2 text-xs font-semibold text-brand transition-colors hover:text-brand-dark"
               >
-                {t("bill.retry")}
+                {t("paymentStatus.refreshStatus")}
               </button>
             </div>
           ) : null}
@@ -743,7 +743,9 @@ export default function PaymentSection({
         </div>
 
         {/* Tip Selection */}
-        {!hideTip && (selectedMethod !== "cashier" || !!splitShareId) && (
+        {!hideTip &&
+          !noTender &&
+          (selectedMethod !== "cashier" || !!splitShareId) && (
           <div>
             <h4 className="mb-3 text-label uppercase text-ink-500" id="guest-tip-label">
               {t("bill.addTip")}

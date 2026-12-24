@@ -17,6 +17,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useSimpleLocale,
@@ -30,7 +31,6 @@ import {
   Map as MapIcon,
   Plus,
   Printer,
-  QrCode,
   Radio,
   RefreshCw,
   Search,
@@ -54,12 +54,14 @@ import {
   TableWithStatus,
   UpdateTableRequest,
 } from "@/api/business";
-import { getSetupStatus } from "@/api/onboarding";
+import { getSetupStatus, markQRPreviewed } from "@/api/onboarding";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { spacesApi, parseLayoutDocument } from "@/api/spaces";
 import TableModals from "./TableModals";
 import QRCustomizationModal from "./QRCustomizationModal";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import TableRow, {
+  type TableRowProps,
   TableRowData,
   TableStatus,
 } from "./tables/TableRow";
@@ -69,13 +71,21 @@ import ServiceCallsQueue from "./tables/ServiceCallsQueue";
 import TablesLiveMap from "./tables/TablesLiveMap";
 import { matchesTableSearch } from "./tables/tableSearchFilter";
 import { useQrSheetPrint } from "./tables/useQrSheetPrint";
+import TableCard from "./tables/TableCard";
+import TablesQuickStart from "./tables/TablesQuickStart";
+import { unreachableHost } from "./tables/guestAddress";
+import { nextTableName } from "./tables/tableNames";
 import { TablesSkeleton } from "./TablesSkeleton";
 import { PremiumPanel } from "./premium";
 import DashboardTabShell from "./shared/DashboardTabShell";
-import ActivationPanel from "./shared/ActivationPanel";
 import Toolbar from "./shared/Toolbar";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { btnGhostIcon, btnSecondary } from "@/components/ui/buttonStyles";
+import {
+  btnGhostIcon,
+  btnPrimaryNextUI,
+  btnSecondary,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
 import { billingCurrency } from "@/utils/billingCurrency";
@@ -179,41 +189,28 @@ function toRowData(tws: TableWithStatus): TableRowData {
   };
 }
 
-function TableEmptyPanel({
-  mode,
-  tString,
-  onAction,
-}: {
-  mode: "firstRun" | "filtered";
-  tString: (key: string, params?: Record<string, string | number>) => string;
-  /** Omitted when the role cannot perform the action. */
-  onAction?: () => void;
-}) {
-  if (mode === "firstRun") {
-    return (
-      <ActivationPanel
-        icon={QrCode}
-        title={tString("emptyState.title")}
-        description={tString("emptyState.description")}
-        features={[
-          { title: tString("emptyState.stepCreate") },
-          { title: tString("emptyState.stepQr") },
-          { title: tString("emptyState.stepSeat") },
-        ]}
-        action={
-          onAction ? (
-            <button
-              onClick={onAction}
-              className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-            >
-              {tString("emptyState.createButton")}
-            </button>
-          ) : null
-        }
-      />
-    );
-  }
+/** Tables in the order they were added; the API gives no order. */
+const byAge = (a: TableWithStatus, b: TableWithStatus) =>
+  a.table.id - b.table.id;
 
+/** A table that was just created has no bills or reservations. */
+const freshTable = (table: Table): TableWithStatus => ({
+  table,
+  status: "available",
+  active_bills: [],
+  active_bills_count: 0,
+  active_bill_physical_item_quantity: 0,
+  reservations: [],
+  reservations_count: 0,
+});
+
+function NoSearchResults({
+  tString,
+  onClear,
+}: {
+  tString: (key: string, params?: Record<string, string | number>) => string;
+  onClear: () => void;
+}) {
   return (
     <EmptyState
       panel
@@ -222,12 +219,74 @@ function TableEmptyPanel({
       title={tString("search.noResults")}
       subtitle={tString("search.noResultsDescription")}
       action={
-        <button onClick={onAction} className={btnSecondary}>
+        <button type="button" onClick={onClear} className={btnSecondary}>
           <X className="h-4 w-4" />
           {tString("buttons.clear")}
         </button>
       }
     />
+  );
+}
+
+/** Leads a new venue from printed codes to its first payment. */
+function FirstServiceBanner({
+  ordered,
+  billId,
+  guestHref,
+  onPrint,
+  tString,
+}: {
+  /** Undefined when the server did not say: then there is nothing to show. */
+  ordered?: boolean;
+  billId?: number;
+  guestHref?: string;
+  onPrint: () => void;
+  tString: (key: string, params?: Record<string, string | number>) => string;
+}) {
+  if (ordered === undefined) return null;
+  const copy = ordered ? "firstOrderBanner" : "noOrdersBanner";
+  const link =
+    "inline-flex min-h-11 items-center rounded text-sm font-medium text-brand hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-xl border border-warm-200 bg-warm-50/60 px-4 py-3">
+      <div className="max-w-2xl text-sm text-ink-700">
+        <p>
+          <span className="font-medium text-ink-900">
+            {tString(`${copy}.title`)}
+          </span>{" "}
+          {tString(`${copy}.body`)}
+        </p>
+        {!ordered && guestHref ? (
+          <p className="mt-1 text-xs text-ink-500">{tString("guestLiveNotice")}</p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5">
+        {ordered ? (
+          <Link
+            href={billId ? `?tab=bills&billId=${billId}` : "?tab=bills"}
+            className={link}
+          >
+            {tString("firstOrderBanner.cta")}
+          </Link>
+        ) : (
+          <>
+            <button type="button" onClick={onPrint} className={link}>
+              {tString("noOrdersBanner.printCta")}
+            </button>
+            {guestHref ? (
+              <a
+                href={guestHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={link}
+              >
+                {tString("noOrdersBanner.previewCta")}
+              </a>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -369,26 +428,44 @@ export default function TableManager({
       }
     | undefined
   >(undefined);
+  // The venue's QR style has loaded, or failed to and will not come.
+  const [qrStyleSettled, setQrStyleSettled] = useState(false);
 
-  // P3: activation signal for the "no orders yet" banner. null = unknown
-  // (loading or fetch failed) → banner hidden; advisory only.
-  const [hasFirstPaidBill, setHasFirstPaidBill] = useState<boolean | null>(null);
+  // Where the venue is on the way to its first payment, for the banner. A
+  // missing value is unknown and shows nothing.
+  const [firstService, setFirstService] = useState<{
+    ordered?: boolean;
+    paid?: boolean;
+  }>({});
+  // Changes when an order opens a bill or a payment closes one.
+  const openBillsKey = tables
+    .flatMap((t) => t.active_bills?.map((bill) => bill.id) ?? [])
+    .join();
+  const hasBeenPaid = firstService.paid === true;
   useEffect(() => {
+    if (hasBeenPaid) return;
     let cancelled = false;
     getSetupStatus(businessId)
       .then((s) => {
-        if (!cancelled) setHasFirstPaidBill(s.has_first_paid_bill);
+        if (cancelled) return;
+        setFirstService({
+          ordered: s.has_first_order,
+          paid: s.has_first_paid_bill,
+        });
       })
       .catch(() => {
-        /* advisory banner only — stay hidden on error */
+        /* advisory banner only — keep what we knew */
       });
     return () => {
       cancelled = true;
     };
-  }, [businessId]);
+  }, [businessId, openBillsKey, hasBeenPaid]);
 
   // P2-16: one print-ready sheet for every active table.
   const resolvedBusinessName = businessName || businessNameProp;
+  const firstActiveTable = tables.find(
+    ({ table }) => table.is_active && table.table_code,
+  )?.table;
   const { printAll, printing: printingQr, activeTableCount } = useQrSheetPrint({
     businessName: resolvedBusinessName,
     tables: tables.map(({ table }) => ({
@@ -408,26 +485,37 @@ export default function TableManager({
       poweredBy: tString("qrCustomization.poweredBy"),
     },
     onError: () => setError(tString("printAll.error")),
+    // The setup guide counts the printed sheet as having seen the codes.
+    onPrinted: () => {
+      if (firstActiveTable) {
+        void markQRPreviewed(businessId, firstActiveTable.id).catch(() => {});
+      }
+    },
   });
+
+  // Phones cannot open a private address, so say so before paper is used.
+  const [privateHost, setPrivateHost] = useState<string | null>(null);
+  const requestPrint = useCallback(() => {
+    const host = unreachableHost();
+    if (host) setPrivateHost(host);
+    else void printAll();
+  }, [printAll]);
 
   // Celebration "Print your QR sheet" hand-off (OnboardingHub sets this
   // one-shot flag, then navigates here). Consume it once after tables load.
   const autoPrintFiredRef = useRef(false);
   useEffect(() => {
     if (autoPrintFiredRef.current || isLoading || activeTableCount === 0) return;
+    // Printing earlier would leave out the venue's logo and colours.
+    if (!qrStyleSettled) return;
     if (typeof window === "undefined") return;
     const key = `payverge_print_qr_on_open_${businessId}`;
     if (window.sessionStorage.getItem(key) === "1") {
       window.sessionStorage.removeItem(key);
       autoPrintFiredRef.current = true;
-      void printAll();
+      requestPrint();
     }
-  }, [isLoading, activeTableCount, businessId, printAll]);
-
-  const firstActiveTableCode = useMemo(() => {
-    const first = tables.find((tws) => tws.table.is_active && tws.table.table_code);
-    return first ? first.table.table_code : null;
-  }, [tables]);
+  }, [isLoading, activeTableCount, businessId, requestPrint, qrStyleSettled]);
 
   // List filters — tableSearch deep-link (AI Waiter) seeds the box once.
   // Spaces has no search control, so a leftover Live View query must not
@@ -561,7 +649,7 @@ export default function TableManager({
       // deactivated table; the board hides them from the default view but
       // exposes them under the "Inactive" filter.
       const response = await businessApi.getTablesWithStatus(businessId, true);
-      setTables(response.tables || []);
+      setTables([...(response.tables || [])].sort(byAge));
       setLoadFailed(false);
     } catch (err) {
       setLoadFailed(true);
@@ -614,6 +702,9 @@ export default function TableManager({
       })
       .catch(() => {
         /* keep defaults */
+      })
+      .finally(() => {
+        if (!cancelled) setQrStyleSettled(true);
       });
     return () => {
       cancelled = true;
@@ -668,6 +759,14 @@ export default function TableManager({
     setStatusFilter("all");
   };
 
+  const tableNames = useMemo(() => tables.map((t) => t.table.name), [tables]);
+
+  const openCreate = () => {
+    setTableName(nextTableName(tableNames, tString("newTableName", { n: 1 })));
+    setTableCapacity(4);
+    onCreateOpen();
+  };
+
   const handleCreateTable = async () => {
     if (!tableName.trim() || creatingTable) return;
     setCreatingTable(true);
@@ -676,20 +775,7 @@ export default function TableManager({
         name: tableName.trim(),
         capacity: tableCapacity,
       });
-      // Wrap the bare Table in a TableWithStatus shell — a freshly
-      // created table has no bills or reservations.
-      const wrapped: TableWithStatus = {
-        table: newTable,
-        status: "available",
-        active_bills: [],
-        active_bills_count: 0,
-        active_bill_physical_item_quantity: 0,
-        reservations: [],
-        reservations_count: 0,
-      };
-      setTables([...tables, wrapped]);
-      setTableName("");
-      setTableCapacity(4);
+      setTables([...tables, freshTable(newTable)]);
       onCreateOpenChange();
     } catch (err) {
       // A page banner would sit behind the open dialog.
@@ -699,6 +785,35 @@ export default function TableManager({
     } finally {
       setCreatingTable(false);
     }
+  };
+
+  // The empty tab turns into the list, which would drop the keyboard focus.
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusListRef = useRef(false);
+  useEffect(() => {
+    if (!focusListRef.current || tables.length === 0) return;
+    focusListRef.current = false;
+    listRef.current?.focus();
+  }, [tables.length]);
+
+  const handleCreateMany = async (names: string[]) => {
+    const { created, skipped } = await businessApi.createTablesBulk(businessId, {
+      names,
+      capacity: 4,
+    });
+    focusListRef.current = true;
+    if (skipped.length > 0) {
+      // A repeat of a request that had worked: show what is really there.
+      await loadTables();
+    } else {
+      setTables(created.map(freshTable));
+    }
+    toast.success(
+      tString(
+        names.length === 1 ? "emptyState.created_one" : "emptyState.created_other",
+        { count: names.length },
+      ),
+    );
   };
 
   // Modal → inline rename. Rethrows on failure so the detail modal can toast,
@@ -846,6 +961,30 @@ export default function TableManager({
     await runApplyToAll(customization);
   };
 
+  const isPhone = useMediaQuery("(max-width: 767px)");
+  const hostTargets = useMemo(
+    () =>
+      rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        is_active: row.is_active,
+        has_open_bill: !!row.active_bill,
+      })),
+    [rows],
+  );
+  const rowProps = (table: TableRowData): TableRowProps => ({
+    table,
+    currency: businessCurrency,
+    businessTimezone,
+    businessId,
+    hostTargets,
+    onHostActionComplete: loadTables,
+    qrFallback: qrDefaults,
+    businessName: resolvedBusinessName,
+    onSelect: (row) => setSelectedId(row.id),
+  });
+
   return (
     <DashboardTabShell
       loading={
@@ -885,7 +1024,7 @@ export default function TableManager({
               variant="bordered"
               radius="full"
               className="border-warm-200 bg-white text-ink-700 font-medium hover:border-brand/40"
-              onPress={() => void printAll()}
+              onPress={requestPrint}
               isDisabled={activeTableCount === 0}
               isLoading={printingQr}
               startContent={<Printer className="h-4 w-4" />}
@@ -894,9 +1033,13 @@ export default function TableManager({
             </Button>
             {tableCaps.canCreate && (
               <Button
-                className="bg-brand text-white font-medium hover:bg-brand-dark"
+                // While the tab is empty, its question is the main action.
+                variant={tables.length === 0 ? "bordered" : "solid"}
+                className={
+                  tables.length === 0 ? btnSecondaryNextUI : btnPrimaryNextUI
+                }
                 radius="full"
-                onPress={onCreateOpen}
+                onPress={openCreate}
                 startContent={<Plus className="h-4 w-4" />}
               >
                 {tString("createTable")}
@@ -1073,36 +1216,19 @@ export default function TableManager({
       {/* PV-LIVE-20260720-009: open service calls (table + reason + ack/handle) */}
       <ServiceCallsQueue businessId={businessId} />
 
-      {hasFirstPaidBill === false && rows.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-warm-200 bg-warm-50/60 px-4 py-3">
-          <p className="text-sm text-ink-700">
-            <span className="font-medium text-ink-900">
-              {tString("noOrdersBanner.title")}
-            </span>{" "}
-            — {tString("noOrdersBanner.body")}
-          </p>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => void printAll()}
-              className="text-sm font-medium text-brand hover:text-brand-dark"
-            >
-              {tString("noOrdersBanner.printCta")} →
-            </button>
-            {firstActiveTableCode && (
-              <a
-                href={`/t/${firstActiveTableCode}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm font-medium text-brand hover:text-brand-dark"
-              >
-                {tString("noOrdersBanner.previewCta")} →
-              </a>
-            )}
-          </div>
-        </div>
+      {rows.length > 0 && firstService.paid === false && (
+        <FirstServiceBanner
+          ordered={firstService.ordered}
+          billId={rows.find((row) => row.active_bill)?.active_bill?.id}
+          guestHref={
+            firstActiveTable ? `/t/${firstActiveTable.table_code}` : undefined
+          }
+          onPrint={requestPrint}
+          tString={tString}
+        />
       )}
 
+      <div ref={listRef} tabIndex={-1} className="outline-none">
       {liveMode !== "map" || !hasPublishedSpace ? (
         tables.length === 0 ? (
           loadFailed ? (
@@ -1124,14 +1250,19 @@ export default function TableManager({
               }
             />
           ) : (
-            <TableEmptyPanel
-              mode="firstRun"
-              tString={tString}
-              onAction={tableCaps.canCreate ? onCreateOpen : undefined}
+            <TablesQuickStart
+              t={tString}
+              onCreate={tableCaps.canCreate ? handleCreateMany : undefined}
             />
           )
         ) : filteredRows.length === 0 ? (
-          <TableEmptyPanel mode="filtered" tString={tString} onAction={clearSearch} />
+          <NoSearchResults tString={tString} onClear={clearSearch} />
+        ) : isPhone ? (
+          <ul className="space-y-3">
+            {filteredRows.map((t) => (
+              <TableCard key={t.id} {...rowProps(t)} />
+            ))}
+          </ul>
         ) : (
           <PremiumPanel className="overflow-x-auto" withTexture={false}>
             {/* Auto layout + min-width: table-fixed crushed NAME / CURRENT BILL
@@ -1142,7 +1273,6 @@ export default function TableManager({
             >
               <thead className="bg-warm-50 text-ink-500 text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2 text-left w-[9rem] whitespace-nowrap">{tString("columns.code")}</th>
                   <th className="px-3 py-2 text-left min-w-[8rem] whitespace-nowrap">{tString("columns.name")}</th>
                   <th className="px-3 py-2 text-left w-16 whitespace-nowrap">{tString("columns.seats")}</th>
                   <th className="px-3 py-2 text-left w-36 whitespace-nowrap">{tString("columns.status")}</th>
@@ -1151,6 +1281,7 @@ export default function TableManager({
                   <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.seated")}</th>
                   <th className="px-3 py-2 text-left min-w-[9rem] whitespace-nowrap">{tString("columns.currentBill")}</th>
                   <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.lastSeen")}</th>
+                  <th className="px-3 py-2 text-left w-[9rem] whitespace-nowrap">{tString("columns.code")}</th>
                   <th className="px-3 py-2 text-right w-40 whitespace-nowrap">
                     <span className="sr-only">{tString("columns.actions")}</span>
                   </th>
@@ -1158,30 +1289,14 @@ export default function TableManager({
               </thead>
               <tbody className="divide-y divide-warm-100">
                 {filteredRows.map((t) => (
-                  <TableRow
-                    key={t.id}
-                    table={t}
-                    currency={businessCurrency}
-                    businessTimezone={businessTimezone}
-                    businessId={businessId}
-                    hostTargets={rows.map((row) => ({
-                      id: row.id,
-                      name: row.name,
-                      status: row.status,
-                      is_active: row.is_active,
-                      has_open_bill: !!row.active_bill,
-                    }))}
-                    onHostActionComplete={loadTables}
-                    qrFallback={qrDefaults}
-                    businessName={resolvedBusinessName}
-                    onSelect={(row) => setSelectedId(row.id)}
-                  />
+                  <TableRow key={t.id} {...rowProps(t)} />
                 ))}
               </tbody>
             </table>
           </PremiumPanel>
         )
       ) : null}
+      </div>
 
       {selectedRow && (
         <TableDetailModal
@@ -1197,6 +1312,9 @@ export default function TableManager({
           onRename={handleRename}
           onCapacityChange={handleCapacityChange}
           onCustomizeQR={handleRequestCustomize}
+          otherNames={rows
+            .filter((row) => row.id !== selectedRow.id)
+            .map((row) => row.name)}
         />
       )}
 
@@ -1238,6 +1356,20 @@ export default function TableManager({
         </>
       )}
 
+      <ConfirmationModal
+        isOpen={privateHost !== null}
+        onOpenChange={() => setPrivateHost(null)}
+        title={tString("printAll.privateTitle")}
+        description={tString("printAll.privateBody", {
+          host: privateHost ?? "",
+        })}
+        cancelLabel={tString("modals.create.cancel")}
+        confirmLabel={tString("printAll.privateConfirm")}
+        onConfirm={() => {
+          void printAll();
+        }}
+      />
+
       {/* Create-only modal. Editing moved into the drawer's Settings/Detail
           tabs, so TableModals no longer carries edit props. */}
       <TableModals
@@ -1248,6 +1380,7 @@ export default function TableManager({
         tableCapacity={tableCapacity}
         setTableCapacity={setTableCapacity}
         handleCreateTable={handleCreateTable}
+        existingNames={tableNames}
         isCreating={creatingTable}
       />
     </DashboardTabShell>

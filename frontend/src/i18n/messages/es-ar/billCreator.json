@@ -1,51 +1,52 @@
 {
   "header": {
-    "subtitle": "Elegí una ubicación de servicio, agregá artículos y revisá la cuenta antes de enviarla a cocina."
+    "subtitle": "Elegí una mesa, agregá platos y enviá el pedido a la cocina."
   },
   "billSummary": {
     "tax": "Impuestos",
     "serviceFee": "Cargo por servicio",
     "tip": "Propina",
     "finalTotal": "Total",
-    "description": "Revisá el borrador antes de crear la cuenta activa.",
-    "locationPlaceholder": "Elegí una mesa o mostrador para continuar",
-    "locationHint": "Elegí una mesa o mostrador para que el pedido vaya al lugar correcto.",
-    "noItemsDescription": "Buscá en el menú o tocá un artículo a la izquierda para empezar a armar esta cuenta."
+    "description": "Revisá el pedido antes de crear la cuenta.",
+    "noItemsDescription": "Buscá en el menú o tocá un plato para empezar esta cuenta."
   },
   "menu": {
-    "description": "Buscá en el menú o saltá a una categoría para agregar artículos más rápido.",
-    "noItemsMatch": "Ningún elemento coincide con \"{query}\". Intentá un término de búsqueda diferente."
+    "description": "Buscá en el menú o saltá a una categoría para agregar platos más rápido.",
+    "noItemsMatch": "Ningún plato coincide con \"{query}\". Probá con otra búsqueda.",
+    "noItemsAvailable": "Agregá platos a tu menú para crear una cuenta."
   },
   "form": {
     "chooseTable": "Elegí una mesa",
     "allTablesHaveBills": "Todas las mesas activas actualmente tienen cuentas abiertas. Por favor cerrá las cuentas existentes o agregá más mesas.",
-    "allTablesOccupied": "Todas las mesas están ocupadas. Usá un mostrador abajo para pedidos para llevar.",
-    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes — en un servicio ajetreado algunas mesas ocupadas pueden ocultarse hasta actualizar.",
-    "chooseCounter": "Elegí un mostrador para servicio para llevar/rápido",
-    "enableCountersMessage": "Habilitá mostradores en la configuración del negocio para servicio para llevar",
-    "orderNotesPlaceholder": "Agregá instrucciones especiales, nombre del cliente o notas para cocina/personal..."
+    "allTablesOccupied": "Todas las mesas están ocupadas. Usá un mostrador para pedidos para llevar.",
+    "chooseCounter": "Elegí un mostrador para llevar",
+    "noTablesYet": "Todavía no tenés mesas"
   },
   "messages": {
     "locationOccupied": "Ese lugar ya tiene una cuenta abierta. Abriéndola ahora.",
     "loadingQuote": "Actualizando total",
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
-    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Eliminalo antes de crear la cuenta.",
+    "quoteBlocked": "Un plato de este pedido ya no está disponible. Quitalo antes de crear la cuenta.",
     "quoteInsufficientStock": "No hay stock suficiente para esta cantidad. Reducila antes de crear la cuenta.",
     "quoteInsufficientStockNamed": "{name}: No hay stock suficiente para esta cantidad. Reducila antes de crear la cuenta.",
     "orderCreateFailed": "La cuenta se guardó, pero la cocina no recibió el pedido. Envialo de nuevo.",
     "tableOccupied": "Esa mesa ya tiene una cuenta abierta. Cerrala primero o elegí otra mesa.",
     "loadError": "No se pudo cargar el menú. Comprobá tu conexión e intentá de nuevo.",
-    "orderAlreadyHandled": "Estos artículos ya están en un pedido de cocina o la cuenta cambió. Revisá la cuenta."
+    "orderAlreadyHandled": "Estos platos ya están en un pedido de cocina o la cuenta cambió. Revisá la cuenta."
   },
-  "discardOrderDescription": "Tenés artículos en este pedido. Si lo cerrás ahora, se eliminarán junto con sus personalizaciones. Esta acción no se puede deshacer.",
+  "discardOrderDescription": "Tenés platos en este pedido. Si lo cerrás ahora, se eliminarán junto con sus personalizaciones. Esta acción no se puede deshacer.",
   "validation": {
-    "selectLocation": "Seleccioná una mesa o mostrador primero",
-    "addItems": "Agregá al menos un ítem",
-    "quoteError": "Falló la cotización — ajustá los ítems e intentalo de nuevo",
-    "quoteInvalid": "La cotización está incompleta — revisá disponibilidad"
+    "selectLocation": "Elegí primero una mesa o un mostrador",
+    "addItems": "Agregá al menos un plato",
+    "quoteError": "No se pudo actualizar el total. Cambiá un plato para volver a intentarlo.",
+    "quoteInvalid": "Algunos platos no están disponibles. Revisalos antes de crear la cuenta.",
+    "selectTable": "Elegí primero una mesa"
   },
   "unsentOrder": {
-    "subtitle": "Los artículos ya están en la cuenta. Envialos de nuevo a la cocina; el pedido nunca se crea dos veces.",
-    "leaveDescription": "La cuenta queda abierta con estos artículos, pero la cocina no los va a preparar. Después no vas a poder enviar este pedido desde la cuenta."
+    "subtitle": "Los platos ya están en la cuenta. Envialos de nuevo a la cocina; el pedido nunca se crea dos veces.",
+    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los va a preparar. Después no vas a poder enviar este pedido desde la cuenta."
+  },
+  "success": {
+    "approveHint": "Cuenta creada para {location}. Aprobá el pedido en Cocina para empezar a prepararlo."
   }
 }

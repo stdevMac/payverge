@@ -16,8 +16,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Minus,
-  Plus,
   Settings2,
   Trash2,
   Users,
@@ -37,7 +35,11 @@ import { markQRPreviewed } from "@/api/onboarding";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 // L3-25: single source for the name cap — the same constant backs the BE
 // binding tag, so the input must not carry its own literal.
-import { TABLE_NAME_MAX_LENGTH } from "../tableNameLimits";
+import { MAX_TABLE_SEATS, TABLE_NAME_MAX_LENGTH } from "../tableNameLimits";
+import { useSiteUrl } from "@/hooks/useSiteUrl";
+import DuplicateNameHint from "./DuplicateNameHint";
+import NumberStepper from "./NumberStepper";
+import { unreachableHost } from "./guestAddress";
 
 interface TableDetailModalProps {
   table: TableRowData;
@@ -59,6 +61,8 @@ interface TableDetailModalProps {
   // commits the input on blur. Omitted = capacity is read-only.
   onCapacityChange?: (capacity: number) => void | Promise<void>;
   onCustomizeQR?: (tableId: number) => void;
+  /** Names of the venue's other tables, to warn about a repeated one. */
+  otherNames?: readonly string[];
 }
 
 export default function TableDetailModal({
@@ -74,15 +78,21 @@ export default function TableDetailModal({
   onRename,
   onCapacityChange,
   onCustomizeQR,
+  otherNames = [],
 }: TableDetailModalProps) {
   const { locale } = useSimpleLocale();
-  const tString = useCallback(
-    (key: string): string => {
-      const fullKey = `businessDashboard.dashboard.tableManager.detailModal.${key}`;
-      const result = getTranslation(fullKey, locale);
+  // Keys shared with the rest of the Tables tab.
+  const tTables = useCallback(
+    (key: string, params?: Record<string, string | number>): string => {
+      const fullKey = `businessDashboard.dashboard.tableManager.${key}`;
+      const result = getTranslation(fullKey, locale, params);
       return typeof result === "string" && result.length > 0 ? result : key;
     },
     [locale],
+  );
+  const tString = useCallback(
+    (key: string): string => tTables(`detailModal.${key}`),
+    [tTables],
   );
   // L3-29 / Root D: same branding key as QRCustomizationModal (required prop).
   const poweredByText = (() => {
@@ -94,7 +104,9 @@ export default function TableDetailModal({
       ? result
       : "Powered by Payverge";
   })();
-  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/t/${table.table_code}`;
+  const siteUrl = useSiteUrl();
+  const url = `${siteUrl}/t/${table.table_code}`;
+  const privateHost = unreachableHost(siteUrl);
   const [copied, setCopied] = useState(false);
   const [nameDraft, setNameDraft] = useState(table.name);
   const [capacityDraft, setCapacityDraft] = useState<number>(
@@ -103,6 +115,7 @@ export default function TableDetailModal({
   // Tracks an in-flight rename/capacity/activation write so we can show a
   // brief saving indicator and resync drafts to server truth on failure.
   const [saving, setSaving] = useState(false);
+  const [nameSaved, setNameSaved] = useState(false);
   // L3-25 residual: whitespace-only / empty rename needs visible feedback.
   const [renameError, setRenameError] = useState<string | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
@@ -143,8 +156,8 @@ export default function TableDetailModal({
     document.body.removeChild(link);
   }, [table.table_code]);
 
-  const handleRenameCommit = useCallback(async () => {
-    const next = nameDraft.trim();
+  const handleRenameCommit = useCallback(async (draft: string) => {
+    const next = draft.trim();
     // L3-25 residual: whitespace-only or no-op renames must not leave the
     // draft showing text the server never accepted. Resync + surface why.
     if (!next) {
@@ -154,7 +167,7 @@ export default function TableDetailModal({
     }
     if (next === table.name) {
       // Collapse pure whitespace / no-op edits back to server truth.
-      if (nameDraft !== table.name) setNameDraft(table.name);
+      setNameDraft(table.name);
       setRenameError(null);
       return;
     }
@@ -163,6 +176,7 @@ export default function TableDetailModal({
     setRenameError(null);
     try {
       await onRename(next);
+      setNameSaved(true);
     } catch {
       // Parent already toasted; resync the draft to server truth so the
       // field doesn't keep showing the failed edit.
@@ -170,12 +184,12 @@ export default function TableDetailModal({
     } finally {
       setSaving(false);
     }
-  }, [nameDraft, table.name, onRename, tString]);
+  }, [table.name, onRename, tString]);
 
   const commitCapacity = useCallback(
     async (next: number) => {
       if (!Number.isFinite(next)) return;
-      const bounded = Math.max(1, Math.min(99, Math.trunc(next)));
+      const bounded = Math.max(1, Math.min(MAX_TABLE_SEATS, Math.trunc(next)));
       setCapacityDraft(bounded);
       if (bounded === table.capacity || !onCapacityChange) return;
       setSaving(true);
@@ -271,10 +285,16 @@ export default function TableDetailModal({
                 />
               </div>
 
+              {privateHost ? (
+                <p className="text-sm text-amber-800">
+                  {tTables("printAll.privateBody", { host: privateHost })}
+                </p>
+              ) : null}
+
               {/* URL row + Copy */}
               <div className="flex items-center gap-2 rounded-xl border border-warm-100 bg-white px-3 py-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-500 shrink-0">
-                  URL
+                  {tString("addressLabel")}
                 </p>
                 <p className="text-sm text-ink-800 font-mono truncate flex-1">
                   {url}
@@ -323,6 +343,9 @@ export default function TableDetailModal({
                   {tString("openPreview")}
                 </Button>
               </div>
+              <p className="-mt-2 text-xs text-ink-500">
+                {tTables("guestLiveNotice")}
+              </p>
 
               {/* Quick details */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-warm-100 bg-warm-50/60 p-3">
@@ -377,8 +400,8 @@ export default function TableDetailModal({
                 </div>
               </div>
 
-              {/* Edit details: rename + seats stepper. Both commit on
-                  blur (or stepper click) so there's no separate Save
+              {/* Edit details: rename + seats stepper. Both commit on Enter
+                  or blur (or stepper click) so there's no separate Save
                   button to mind. */}
               {(onRename || onCapacityChange) && (
                 <div className="rounded-xl border border-warm-100 bg-white px-3 py-3 space-y-4">
@@ -390,9 +413,14 @@ export default function TableDetailModal({
                       value={nameDraft}
                       onValueChange={(v) => {
                         setNameDraft(v);
+                        setNameSaved(false);
                         if (renameError) setRenameError(null);
                       }}
-                      onBlur={handleRenameCommit}
+                      onBlur={() => void handleRenameCommit(nameDraft)}
+                      // Leaving the field is what saves, so Enter leaves it.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
                       maxLength={TABLE_NAME_MAX_LENGTH}
                       isInvalid={Boolean(renameError)}
                       errorMessage={renameError ?? undefined}
@@ -402,9 +430,22 @@ export default function TableDetailModal({
                       description={
                         saving
                           ? tString("saving")
-                          : `${nameDraft.length}/${TABLE_NAME_MAX_LENGTH} · ${tString("blurToCommit")}`
+                          : nameSaved
+                            ? tString("saved")
+                            : `${nameDraft.length}/${TABLE_NAME_MAX_LENGTH} · ${tString("blurToCommit")}`
                       }
                       data-testid="rename-table-name"
+                    />
+                  )}
+                  {onRename && (
+                    <DuplicateNameHint
+                      name={nameDraft}
+                      otherNames={otherNames}
+                      onUse={(name) => {
+                        setNameDraft(name);
+                        void handleRenameCommit(name);
+                      }}
+                      t={tTables}
                     />
                   )}
                   {onCapacityChange && (
@@ -415,41 +456,18 @@ export default function TableDetailModal({
                       >
                         {tString("seats")}
                       </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => commitCapacity(capacityDraft - 1)}
-                          disabled={capacityDraft <= 1}
-                          aria-label={tString("decreaseSeats")}
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-warm-200 text-ink-700 hover:bg-warm-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <input
+                      <div className="flex flex-wrap items-center gap-2">
+                        <NumberStepper
                           id="table-seats"
-                          type="number"
-                          min={1}
-                          max={99}
                           value={capacityDraft}
-                          onChange={(e) =>
-                            setCapacityDraft(parseInt(e.target.value, 10) || 1)
-                          }
-                          onBlur={(e) =>
-                            commitCapacity(parseInt(e.target.value, 10) || 1)
-                          }
-                          aria-label={tString("seatsAtTable")}
-                          className="w-16 text-center font-medium text-ink-900 tabular-nums border border-warm-200 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          onChange={setCapacityDraft}
+                          onCommit={(n) => void commitCapacity(n)}
+                          max={MAX_TABLE_SEATS}
+                          label={tString("seatsAtTable")}
+                          decreaseLabel={tString("decreaseSeats")}
+                          increaseLabel={tString("increaseSeats")}
                         />
-                        <button
-                          type="button"
-                          onClick={() => commitCapacity(capacityDraft + 1)}
-                          disabled={capacityDraft >= 99}
-                          aria-label={tString("increaseSeats")}
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-warm-200 text-ink-700 hover:bg-warm-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                        <p className="text-xs text-ink-500 ml-2">
+                        <p className="text-xs text-ink-500">
                           {tString("seatsHelp")}
                         </p>
                       </div>

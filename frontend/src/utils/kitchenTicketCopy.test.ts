@@ -6,6 +6,7 @@ import {
   kitchenItemsToPrepareLabel,
   kitchenNoteLabels,
   localizeKitchenOrderNote,
+  visibleKitchenOrderNote,
 } from "./kitchenTicketCopy";
 
 const LOCALES = ["en", "es", "es-AR"] as const;
@@ -134,10 +135,72 @@ describe("kitchen surfaces wire the shared helpers (#776)", () => {
       "utf8",
     );
     expect(kitchen).toMatch(/KitchenAllergenChips/);
-    expect(kitchen).toMatch(/localizeKitchenOrderNote/);
+    // Localizes through localizeKitchenOrderNote; its own cases are below.
+    expect(kitchen).toMatch(/visibleKitchenOrderNote/);
     expect(kds).toMatch(/KitchenAllergenChips/);
-    expect(kds).toMatch(/localizeKitchenOrderNote/);
+    expect(kds).toMatch(/visibleKitchenOrderNote/);
     expect(kitchen).not.toMatch(/uppercase tracking-wide/);
     expect(kds).not.toMatch(/uppercase tracking-wide/);
+  });
+});
+
+describe("visibleKitchenOrderNote", () => {
+  const en = kitchenNoteLabels("en");
+  const es = kitchenNoteLabels("es");
+
+  it.each([
+    ["Table 1 - Initial Order", "Table 1"],
+    ["Mesa 1 - Initial Order", "Table 1"],
+    ["Mesa 1 - Pedido inicial", "Mesa 1"],
+    ["Tisch Patio A - Initial Order", "Patio A"],
+    ["Patio A - Initial Order", "Patio A"],
+  ])("hides the automatic note %s under the headline %s", (note, table) => {
+    expect(visibleKitchenOrderNote(note, es, table)).toBe("");
+  });
+
+  it.each([
+    ["No onions, please", "Table 1"],
+    ["Peanut allergy 1 - Initial Order", "Table 1"],
+    ["Allergy 1 - Initial Order", "Table 1"],
+    ["Table 1 - Initial Order\nNo onions", "Table 1"],
+    ["No onions. Table 1 - Initial Order", "Table 1"],
+    ["Table 1 - Initial Order, no onions", "Table 1"],
+  ])("keeps what someone typed: %s", (note, table) => {
+    expect(visibleKitchenOrderNote(note, en, table)).toContain(
+      note.split(" - ")[0],
+    );
+  });
+
+  it("keeps a note that names another table, or when no table is shown", () => {
+    expect(visibleKitchenOrderNote("Table 2 - Initial Order", es, "Table 1")).toBe(
+      "Mesa 2 - Pedido inicial",
+    );
+    expect(visibleKitchenOrderNote("Table 1 - Initial Order", es, null)).toBe(
+      "Mesa 1 - Pedido inicial",
+    );
+  });
+
+  it("keeps the note of a later order, which says these are extra items", () => {
+    expect(
+      visibleKitchenOrderNote("Table 1 - Additional Items", en, "Table 1"),
+    ).toBe("Table 1 - Additional Items");
+  });
+
+  it("knows the word guest checkout writes in every guest language", () => {
+    const dir = path.join(process.cwd(), "src/i18n/guest-messages");
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+      const messages = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+      const word = messages.menu?.tableLabel;
+      if (!word) continue;
+      expect([
+        file,
+        visibleKitchenOrderNote(`${word} 4 - Initial Order`, en, "Table 4"),
+      ]).toEqual([file, ""]);
+    }
+  });
+
+  it("is empty without a note", () => {
+    expect(visibleKitchenOrderNote("  ", en, "Table 1")).toBe("");
+    expect(visibleKitchenOrderNote(undefined, en)).toBe("");
   });
 });

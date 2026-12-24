@@ -13,11 +13,13 @@ import {
   ModalHeader,
   ModalBody,
   ModalFooter,
-  Slider,
 } from "@nextui-org/react";
 // L3-25: single source for the name cap — the same constant backs the BE
 // binding tag, so the input must not carry its own literal.
-import { TABLE_NAME_MAX_LENGTH } from "./tableNameLimits";
+import { MAX_TABLE_SEATS, TABLE_NAME_MAX_LENGTH } from "./tableNameLimits";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import DuplicateNameHint from "./tables/DuplicateNameHint";
+import NumberStepper from "./tables/NumberStepper";
 
 // Create-only modal. Table editing (rename / capacity / activate / delete)
 // lives in the drawer's Settings + Detail tabs — the old Edit modal here was
@@ -31,6 +33,8 @@ interface TableModalsProps {
   tableCapacity: number;
   setTableCapacity: (capacity: number) => void;
   handleCreateTable: () => void;
+  /** Names already in use, to warn about a repeated one. */
+  existingNames?: readonly string[];
   /** True while the create request is in flight (guards double-submit). */
   isCreating?: boolean;
 }
@@ -43,6 +47,7 @@ export default function TableModals({
   tableCapacity,
   setTableCapacity,
   handleCreateTable,
+  existingNames = [],
   isCreating = false,
 }: TableModalsProps) {
   // Translation setup
@@ -55,84 +60,112 @@ export default function TableModals({
   }, [locale]);
 
   // Translation helper
-  const tString = (key: string): string => {
+  const tString = (
+    key: string,
+    params?: Record<string, string | number>,
+  ): string => {
     const fullKey = `businessDashboard.dashboard.tableManager.${key}`;
-    const result = getTranslation(fullKey, currentLocale);
+    const result = getTranslation(fullKey, currentLocale, params);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
 
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const [nameMissing, setNameMissing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (isCreateOpen) setNameMissing(false);
+  }, [isCreateOpen]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isCreating) return;
+    if (!tableName.trim()) {
+      setNameMissing(true);
+      nameRef.current?.focus();
+      return;
+    }
+    handleCreateTable();
+  };
+
+  const changeName = (name: string) => {
+    setTableName(name);
+    setNameMissing(false);
+  };
+
   return (
-    <>
-      {/* Create Table Modal */}
-      <Modal scrollBehavior="inside" isOpen={isCreateOpen} onOpenChange={onCreateOpenChange}>
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>{tString("modals.create.title")}</ModalHeader>
-              <ModalBody>
-                <Input
-                  label={tString("modals.create.tableName")}
-                  placeholder={tString("modals.create.placeholder")}
-                  value={tableName}
-                  onValueChange={setTableName}
-                  isRequired
-                  maxLength={TABLE_NAME_MAX_LENGTH}
-                  description={`${tableName.length}/${TABLE_NAME_MAX_LENGTH}`}
-                  data-testid="create-table-name"
+    <Modal
+      scrollBehavior="inside"
+      isOpen={isCreateOpen}
+      onOpenChange={onCreateOpenChange}
+    >
+      <ModalContent>
+        {(onClose) => (
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <ModalHeader>{tString("modals.create.title")}</ModalHeader>
+            <ModalBody>
+              <Input
+                ref={nameRef}
+                label={tString("modals.create.tableName")}
+                placeholder={tString("modals.create.placeholder")}
+                value={tableName}
+                onValueChange={changeName}
+                isRequired
+                isInvalid={nameMissing}
+                errorMessage={tString("modals.create.nameRequired")}
+                maxLength={TABLE_NAME_MAX_LENGTH}
+                description={`${tableName.length}/${TABLE_NAME_MAX_LENGTH}`}
+                data-testid="create-table-name"
+              />
+              <DuplicateNameHint
+                name={tableName}
+                otherNames={existingNames}
+                onUse={changeName}
+                t={tString}
+              />
+              <div className="space-y-2">
+                <label
+                  htmlFor="create-table-seats"
+                  className="block text-sm font-medium text-ink-900"
+                >
+                  {tString("modals.create.capacity")}
+                </label>
+                <NumberStepper
+                  id="create-table-seats"
+                  value={tableCapacity}
+                  onChange={setTableCapacity}
+                  max={MAX_TABLE_SEATS}
+                  label={tString("modals.create.capacity")}
+                  decreaseLabel={tString("detailModal.decreaseSeats")}
+                  increaseLabel={tString("detailModal.increaseSeats")}
                 />
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <label className="text-sm font-medium">
-                      {tString("modals.create.capacity")}
-                    </label>
-                    <span className="text-sm font-semibold text-primary">
-                      {tableCapacity}{" "}
-                      {tableCapacity === 1
-                        ? tString("modals.create.seat")
-                        : tString("modals.create.seats")}
-                    </span>
-                  </div>
-                  <Slider
-                    aria-label={tString("modals.create.capacity")}
-                    size="sm"
-                    step={1}
-                    minValue={1}
-                    maxValue={20}
-                    value={tableCapacity}
-                    onChange={(value) => setTableCapacity(value as number)}
-                    className="max-w-full"
-                    marks={[
-                      { value: 1, label: "1" },
-                      { value: 5, label: "5" },
-                      { value: 10, label: "10" },
-                      { value: 15, label: "15" },
-                      { value: 20, label: "20" },
-                    ]}
-                  />
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button
-                  color="danger"
-                  variant="light"
-                  onPress={onClose}
-                  isDisabled={isCreating}
-                >
-                  {tString("modals.create.cancel")}
-                </Button>
-                <Button
-                  color="primary"
-                  onPress={handleCreateTable}
-                  isLoading={isCreating}
-                  isDisabled={isCreating || !tableName.trim()}
-                >
-                  {tString("modals.create.create")}
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
-    </>
+              </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                variant="light"
+                radius="full"
+                onPress={onClose}
+                isDisabled={isCreating}
+              >
+                {tString("modals.create.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                radius="full"
+                className={btnPrimaryNextUI}
+                isLoading={isCreating}
+                isDisabled={isCreating}
+              >
+                {tString("modals.create.create")}
+              </Button>
+            </ModalFooter>
+          </form>
+        )}
+      </ModalContent>
+    </Modal>
   );
 }

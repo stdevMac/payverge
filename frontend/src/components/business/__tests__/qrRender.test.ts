@@ -156,8 +156,12 @@ const draw = async (change: Partial<QrStyle>, size = 300) => {
   return canvas;
 };
 
-const setOrigin = (origin: string) => {
-  (globalThis as { window?: unknown }).window = { location: { origin } };
+// The operator's own browser is somewhere else: codes hold the public address.
+const setPublicUrl = (url: string) => {
+  (globalThis as { window?: unknown }).window = {
+    location: { origin: "http://owner-laptop:3000" },
+    __PAYVERGE_ENV__: { PUBLIC_URL: url },
+  };
 };
 
 const HOSTS = [
@@ -177,10 +181,10 @@ afterAll(() => {
     delete (globalThis as Record<string, unknown>)[key];
   }
 });
-beforeEach(() => setOrigin(HOSTS[1]));
+beforeEach(() => setPublicUrl(HOSTS[1]));
 
 describe.each(HOSTS)("codes on %s", (host) => {
-  beforeEach(() => setOrigin(host));
+  beforeEach(() => setPublicUrl(host));
 
   // 30 is the most the old slider allowed; tables saved with it exist.
   it.each([240, 300, 512])("scan with any logo size at %i px", async (size) => {

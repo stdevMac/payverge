@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Input,
@@ -61,10 +61,15 @@ export default function EditPrinterModal({
     setError(null);
   }, [printer, open]);
 
+  const nameRef = useRef<HTMLInputElement>(null);
+
   async function handleSave() {
     if (!printer) return;
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (!trimmedName) {
+      nameRef.current?.focus();
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -89,10 +94,13 @@ export default function EditPrinterModal({
         <ModalHeader>{t("edit.title")}</ModalHeader>
         <ModalBody className="space-y-4">
           <Input
+            ref={nameRef}
             label={t("wizard.nameLabel")}
             value={name}
             onValueChange={setName}
             isRequired
+            isInvalid={!name.trim()}
+            errorMessage={t("wizard.nameRequired")}
           />
           <LabelledSelect
             label={t("wizard.paperWidthLabel")}
@@ -151,7 +159,6 @@ export default function EditPrinterModal({
             color="primary"
             onPress={() => void handleSave()}
             isLoading={submitting}
-            isDisabled={!name.trim()}
           >
             {t("edit.save")}
           </Button>

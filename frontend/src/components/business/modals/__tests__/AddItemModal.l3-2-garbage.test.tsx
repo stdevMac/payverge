@@ -4,7 +4,7 @@
  * for "abc" so priceValid was true and a $0.00 item saved).
  */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("../../MultipleImageUpload", () => ({
   __esModule: true,
@@ -68,20 +68,33 @@ function createButton() {
     .closest("button") as HTMLButtonElement;
 }
 
+// The button stays enabled: pressing it says what is missing, and saves nothing.
+function expectRefused() {
+  baseProps.onAddItem.mockClear();
+  fireEvent.click(createButton());
+  expect(baseProps.onAddItem).not.toHaveBeenCalled();
+}
+
+function expectSaved() {
+  baseProps.onAddItem.mockClear();
+  fireEvent.click(createButton());
+  expect(baseProps.onAddItem).toHaveBeenCalledTimes(1);
+}
+
 describe("L3-2 garbage price rejection", () => {
-  it("disables Create for alphabetic garbage (abc)", () => {
+  it("refuses to create for alphabetic garbage (abc)", () => {
     render(<AddItemModal {...baseProps} itemPrice="abc" />);
-    expect(createButton()).toBeDisabled();
+    expectRefused();
     expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
   });
 
-  it("disables Create for currency-code prefix garbage (USD12.50)", () => {
+  it("refuses to create for currency-code prefix garbage (USD12.50)", () => {
     render(<AddItemModal {...baseProps} itemPrice="USD12.50" />);
-    expect(createButton()).toBeDisabled();
+    expectRefused();
   });
 
-  it("enables Create for a real locale decimal", () => {
+  it("creates for a real locale decimal", () => {
     render(<AddItemModal {...baseProps} itemPrice="12,50" />);
-    expect(createButton()).not.toBeDisabled();
+    expectSaved();
   });
 });

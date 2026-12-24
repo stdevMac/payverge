@@ -62,6 +62,7 @@
     "resetChat": "Återställ chatten",
     "retrySend": "Försök igen",
     "sendMessage": "Skicka meddelande",
+    "vegetarianList": "De här rätterna är märkta som vegetariska: {dishes}.",
     "starterQuestions": [
       "Vad är gott idag?",
       "Vegetariska alternativ?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {vara} other {varor}}} i varukorgen",
     "loadingMenuAria": "Laddar meny",
     "menuComingSoon": "Meny kommer snart",
-    "menuComingSoonDescription": "Menyn för denna restaurang förbereds.",
+    "menuComingSoonDescription": "Menyn håller på att förberedas. Fråga gärna personalen.",
     "minimumOrder": "Minsta beställning: {amount}",
     "moreItems": "+{count} fler",
     "noImage": "Ingen bild",
@@ -1430,7 +1431,7 @@
     "recommended": "Rekommenderas",
     "stripeDescription": "Betala med kredit-/betalkort",
     "methodsLoadError": "Det gick inte att läsa in betalningsmetoder. Försök igen.",
-    "noTenderAvailable": "Det här stället kan inte ta betalt just nu. Be personalen öppna kassan eller aktivera en kortprocessor.",
+    "noTenderAvailable": "Redo att betala? Betala hos din servitör eller vid disken.",
     "sublabel": {
       "cryptoWallet": "Krypto-plånbok",
       "noAccount": "Inget konto krävs",

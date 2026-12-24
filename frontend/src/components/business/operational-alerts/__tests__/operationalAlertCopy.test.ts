@@ -420,3 +420,27 @@ describe("operationalAlertCopy — alerts without a setting of their own", () =>
     expect(reorg("refund")).toContain("Un reembolso cripto");
   });
 });
+
+describe("order_new names the table", () => {
+  const at = (metadata: Record<string, unknown>, locale: "en" | "es" | "es-AR") =>
+    localizeAlert(
+      {
+        alert_type: "order_new",
+        title: "New order #7",
+        body: "Order #7 needs review",
+        metadata,
+      } as unknown as Parameters<typeof localizeAlert>[0],
+      locale,
+    ).title;
+
+  it("localizes a seeded name and keeps a custom one", () => {
+    expect(at({ order_number: "7", table_name: "Table 1" }, "en")).toBe("New order, Table 1");
+    expect(at({ order_number: "7", table_name: "Table 1" }, "es")).toBe("Nuevo pedido, Mesa 1");
+    expect(at({ order_number: "7", table_name: "Patio" }, "es-AR")).toBe("Nuevo pedido, Mesa Patio");
+  });
+
+  it("falls back to the order number without a table", () => {
+    expect(at({ order_number: "7" }, "en")).toBe("New order #7");
+    expect(at({ order_number: "7" }, "es")).toBe("Nuevo pedido #7");
+  });
+});

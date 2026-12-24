@@ -47,6 +47,15 @@ describe("onboarding api", () => {
   });
 
   describe("getSetupStatus", () => {
+    it("leaves fields an older server does not send undefined, never false", async () => {
+      (axiosInstance.get as jest.Mock).mockResolvedValue({
+        data: { required_done: true },
+      });
+      const status = await getSetupStatus("biz-1");
+      expect(status.has_first_order).toBeUndefined();
+      expect(status.pending_invites).toBeUndefined();
+    });
+
     it("calls the correct endpoint and returns the response", async () => {
       const mockResponse = {
         steps: {

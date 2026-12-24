@@ -62,6 +62,7 @@
     "resetChat": "Reimposta chat",
     "retrySend": "Riprova",
     "sendMessage": "Invia messaggio",
+    "vegetarianList": "Questi piatti sono indicati come vegetariani: {dishes}.",
     "starterQuestions": [
       "Cosa c'è di buono oggi?",
       "Opzioni vegetariane?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {articolo} other {articoli}}} nel carrello",
     "loadingMenuAria": "Caricamento del menu",
     "menuComingSoon": "Menu in arrivo",
-    "menuComingSoonDescription": "Il menu di questo ristorante è in preparazione.",
+    "menuComingSoonDescription": "Il menù è in preparazione. Chiedi al nostro personale.",
     "minimumOrder": "Ordine minimo: {amount}",
     "moreItems": "+{count} altri",
     "noImage": "Nessuna immagine",
@@ -1430,7 +1431,7 @@
     "recommended": "Consigliato",
     "stripeDescription": "Paga con carte di credito/debito",
     "methodsLoadError": "Impossibile caricare i metodi di pagamento. Riprova.",
-    "noTenderAvailable": "Questo locale non può accettare pagamenti in questo momento. Chiedi allo staff di aprire il registratore o di attivare un processore di carte.",
+    "noTenderAvailable": "Pronto a pagare? Paga a chi ti serve o al banco.",
     "sublabel": {
       "cryptoWallet": "Portafoglio cripto",
       "noAccount": "Nessun account richiesto",

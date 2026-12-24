@@ -162,3 +162,22 @@ it("shows the whole menu for a search of only spaces", async () => {
   await search("  ");
   expect(screen.getByTestId("dishes").textContent).toBe("Burger,Jamón");
 });
+
+it("hides search and filters while the menu has no dishes", async () => {
+  const empty = [{ name: "Food", items: [] }];
+  (getTableByCode as jest.Mock).mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business,
+    menu: { categories: "[]" },
+    categories: empty,
+  });
+  (getMenuByTableCode as jest.Mock).mockResolvedValue({
+    categories: empty,
+    offers: [],
+    bundles: [],
+  });
+  render(<GuestMenuPage />);
+  expect(await screen.findByTestId("guest-menu-chrome")).toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "menu.filters.title" })).toBeNull();
+});

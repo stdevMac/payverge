@@ -134,7 +134,7 @@ describe("TableDetailModal", () => {
         businessId={1}
       />,
     );
-    const link = screen.getByRole("button", { name: /open live preview/i });
+    const link = screen.getByRole("button", { name: /see as guest/i });
     expect(link).toHaveAttribute("href", "/t/AI-T01");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));

@@ -6,7 +6,7 @@
 export interface QrSheetCard {
   /** Operator-facing table label, e.g. "Main Room 1". */
   tableName: string;
-  /** Public table code — printed under the QR as the short URL. */
+  /** Public table code — printed under the QR as part of the address. */
   tableCode: string;
   /** PNG data URL produced by the qrcode library's toDataURL. */
   qrDataUrl: string;
@@ -21,6 +21,8 @@ export interface QrSheetStrings {
   documentTitle: string;
   /** L3-29: same branding footer as canvas preview / PNG download. */
   poweredBy: string;
+  /** Public site address as a guest would type it, e.g. "venue.example". */
+  siteAddress: string;
 }
 
 export function escapeHtml(value: string): string {
@@ -52,7 +54,7 @@ export function buildQrSheetHtml(
   <img class="qr" src="${card.qrDataUrl}" alt="" />
   <p class="table">${escapeHtml(card.tableName)}</p>
   <p class="caption">${escapeHtml(strings.scanCaption)}</p>
-  <p class="code">/t/${escapeHtml(card.tableCode)}</p>
+  <p class="code">${escapeHtml(strings.siteAddress)}<wbr>/t/${escapeHtml(card.tableCode)}</p>
   <p class="powered">${escapeHtml(strings.poweredBy)}</p>
 </div>`,
     )
@@ -67,6 +69,7 @@ export function buildQrSheetHtml(
   .card {
     border: 1px dashed #d6d3d1; /* cut guide */
     border-radius: 4mm;
+    min-width: 0; /* a long address wraps instead of widening its column */
     padding: 6mm 4mm;
     text-align: center;
     break-inside: avoid;
@@ -78,7 +81,8 @@ export function buildQrSheetHtml(
   .qr { width: 52mm; height: 52mm; max-width: 100%; }
   .table { margin: 3mm 0 0; font-size: 18px; font-weight: 700; }
   .caption { margin: 1.5mm 0 0; font-size: 11px; color: #57534e; }
-  .code { margin: 1mm 0 0; font-size: 10px; color: #a8a29e; font-family: ui-monospace, monospace; }
+  /* People type this one, so it must be readable and never leave the card. */
+  .code { margin: 1mm 0 0; font-size: 11px; color: #44403c; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
   .powered { margin: 2mm 0 0; font-size: 10px; font-weight: 600; color: #57534e; }
 </style></head><body>
 <div class="sheet">

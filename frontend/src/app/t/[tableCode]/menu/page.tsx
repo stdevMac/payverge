@@ -522,6 +522,9 @@ function GuestMenuPageContent() {
   const [selectedLanguage, setSelectedLanguage] = useState<string>("");
   const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
   const [availableBundles, setAvailableBundles] = useState<Bundle[]>([]);
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [itemOrderability, setItemOrderability] = useState<
     Record<string, Orderability>
   >({});
@@ -2319,6 +2322,9 @@ function GuestMenuPageContent() {
   const safeCategories = Array.isArray(displayCategories)
     ? displayCategories
     : [];
+  const menuHasDishes = safeCategories.some(
+    (category) => (category.items?.length ?? 0) > 0,
+  );
 
   return (
     <div className="relative min-h-[100dvh] bg-warm-50">
@@ -2388,6 +2394,8 @@ function GuestMenuPageContent() {
             />
           )}
 
+          <div ref={setAssistantSlot} className="contents" />
+
           {isOrderingEnabled && (
             <button
               type="button"
@@ -2409,96 +2417,99 @@ function GuestMenuPageContent() {
           )}
         </div>
 
-        <div className="mx-auto w-full max-w-2xl px-4 pb-3 sm:px-6">
-          {/* RV-3: gap-3 (12px) between search and filters — SC 2.5.8 spacing;
-              do not bump input height (target is already h-10 / 40px). */}
-          <div className="flex items-center gap-3">
-            <div className="flex-1">
-              <GuestMenuSearchField
-                value={searchQuery}
-                onChange={setSearchQuery}
-                label={
-                  t("menu.search.placeholder") || "Search menu items..."
-                }
+        {/* Nothing to search or filter until there is a dish. */}
+        {menuHasDishes ? (
+          <div className="mx-auto w-full max-w-2xl px-4 pb-3 sm:px-6">
+            {/* RV-3: gap-3 (12px) between search and filters — SC 2.5.8 spacing;
+                do not bump input height (target is already h-10 / 40px). */}
+            <div className="flex items-center gap-3">
+              <div className="flex-1">
+                <GuestMenuSearchField
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  label={
+                    t("menu.search.placeholder") || "Search menu items..."
+                  }
+                />
+              </div>
+
+              <MenuViewRadiogroup
+                value={viewMode}
+                onChange={setViewMode}
+                label={t("menu.viewMode.label") || "Menu view"}
+                optionLabels={{
+                  detailed: t("menu.viewMode.detailed") || "Detailed list",
+                  compact: t("menu.viewMode.compact") || "Compact grid",
+                  grid: t("menu.viewMode.grid") || "Image grid",
+                  "category-tabs":
+                    t("menu.viewMode.categoryTabs") || "By category",
+                }}
               />
-            </div>
 
-            <MenuViewRadiogroup
-              value={viewMode}
-              onChange={setViewMode}
-              label={t("menu.viewMode.label") || "Menu view"}
-              optionLabels={{
-                detailed: t("menu.viewMode.detailed") || "Detailed list",
-                compact: t("menu.viewMode.compact") || "Compact grid",
-                grid: t("menu.viewMode.grid") || "Image grid",
-                "category-tabs":
-                  t("menu.viewMode.categoryTabs") || "By category",
-              }}
-            />
-
-            <Button
-              variant={showFilters ? "solid" : "bordered"}
-              size="sm"
-              aria-label={t("menu.filters.title") || "Filters"}
-              aria-expanded={showFilters}
-              aria-controls={GUEST_MENU_FILTERS_PANEL_ID}
-              title={t("menu.filters.title") || "Filters"}
-              onPress={() => setShowFilters(!showFilters)}
-              startContent={<Filter className="h-4 w-4" strokeWidth={1.75} />}
-              className={`h-10 ${
-                showFilters
-                  ? "bg-brand text-white border-brand"
-                  : "border-warm-200 text-ink-700 hover:border-ink-300 hover:text-ink-900"
-              }`}
-            >
-              <span className="hidden sm:inline">
-                {t("menu.filters.title") || "Filters"}
-              </span>
-            </Button>
-            {(searchQuery || selectedFilters.size > 0) && (
               <Button
-                variant="light"
+                variant={showFilters ? "solid" : "bordered"}
                 size="sm"
-                onPress={clearAllFilters}
-                startContent={<X className="h-4 w-4" strokeWidth={1.75} />}
-                className="h-10 text-ink-500 hover:text-ink-900"
-                aria-label={t("menu.filters.clear") || "Clear"}
+                aria-label={t("menu.filters.title") || "Filters"}
+                aria-expanded={showFilters}
+                aria-controls={GUEST_MENU_FILTERS_PANEL_ID}
+                title={t("menu.filters.title") || "Filters"}
+                onPress={() => setShowFilters(!showFilters)}
+                startContent={<Filter className="h-4 w-4" strokeWidth={1.75} />}
+                className={`h-10 ${
+                  showFilters
+                    ? "bg-brand text-white border-brand"
+                    : "border-warm-200 text-ink-700 hover:border-ink-300 hover:text-ink-900"
+                }`}
               >
                 <span className="hidden sm:inline">
-                  {t("menu.filters.clear") || "Clear"}
+                  {t("menu.filters.title") || "Filters"}
                 </span>
               </Button>
+              {(searchQuery || selectedFilters.size > 0) && (
+                <Button
+                  variant="light"
+                  size="sm"
+                  onPress={clearAllFilters}
+                  startContent={<X className="h-4 w-4" strokeWidth={1.75} />}
+                  className="h-10 text-ink-500 hover:text-ink-900"
+                  aria-label={t("menu.filters.clear") || "Clear"}
+                >
+                  <span className="hidden sm:inline">
+                    {t("menu.filters.clear") || "Clear"}
+                  </span>
+                </Button>
+              )}
+            </div>
+
+            {showFilters && (
+              <MenuFilterToggles
+                id={GUEST_MENU_FILTERS_PANEL_ID}
+                filters={availableFilters}
+                selected={selectedFilters}
+                getLabel={getFilterLabel}
+                onToggle={toggleFilter}
+                groupLabel={t("menu.filters.title") || "Filters"}
+              />
             )}
-          </div>
 
-          {showFilters && (
-            <MenuFilterToggles
-              id={GUEST_MENU_FILTERS_PANEL_ID}
-              filters={availableFilters}
-              selected={selectedFilters}
-              getLabel={getFilterLabel}
-              onToggle={toggleFilter}
-              groupLabel={t("menu.filters.title") || "Filters"}
+            {/* Category rail — same sticky shell, no second sticky position.
+                Buttons scroll to the matching category section AND sync the
+                URL hash so guests can deep-link / share a specific course. */}
+            <CategoryTabs
+              categories={menuDisplayCategories.map((category, index) => ({
+                slug: slugifyCategoryName(category.name, index),
+                name: category.name,
+              }))}
+              activeIndex={activeCategory}
+              getAnchorId={(_category, index) => `category-${index}`}
+              onSelect={(index) => {
+                if (viewMode === "category-tabs") {
+                  setActiveCategory(index);
+                }
+              }}
             />
-          )}
-
-          {/* Category rail — same sticky shell, no second sticky position.
-              Buttons scroll to the matching category section AND sync the
-              URL hash so guests can deep-link / share a specific course. */}
-          <CategoryTabs
-            categories={menuDisplayCategories.map((category, index) => ({
-              slug: slugifyCategoryName(category.name, index),
-              name: category.name,
-            }))}
-            activeIndex={activeCategory}
-            getAnchorId={(_category, index) => `category-${index}`}
-            onSelect={(index) => {
-              if (viewMode === "category-tabs") {
-                setActiveCategory(index);
-              }
-            }}
-          />
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Menu Content */}
@@ -2510,7 +2521,7 @@ function GuestMenuPageContent() {
       >
         {menuActionStatus}
       </div>
-      <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+6.5rem)] sm:px-6 sm:py-8">
+      <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Banner priority: kitchen off > hours closed. Persistent, non-dismissible. */}
         {!kitchenOrdersOn ? (
           <div
@@ -2763,59 +2774,60 @@ function GuestMenuPageContent() {
         />
       </div>
 
-      {/* Thumb-reach cart FAB — sits above bottom nav, mobile-first */}
+      {/* Cart bar: a solid strip joined to the bottom nav, so dishes scroll
+          under one edge and no floating pill sits on their "Add" button. */}
       {isOrderingEnabled && cartItemCount > 0 && (
         <>
-          {quoteError || quoteBlockedLines.length > 0 ? (
-            <p
-              role="alert"
-              className="fixed left-1/2 z-40 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800 shadow"
-              style={{
-                bottom:
-                  "calc(var(--guest-nav-height, 5.5rem) + var(--cookie-banner-height, 0px) + env(safe-area-inset-bottom) + 3.5rem)",
-              }}
-            >
-              {quoteBlockedLines.length > 0
-                ? quoteBlockedMessage
-                : t("errors.menuUnavailableDescription")}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowCart(true)}
-            className="fixed left-1/2 z-40 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-ink-900 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform active:translate-y-px"
-            style={{
-              bottom:
-                "calc(var(--guest-nav-height, 5.5rem) + var(--cookie-banner-height, 0px) + env(safe-area-inset-bottom) + 0.5rem)",
-            }}
+          <div
+            data-testid="guest-cart-bar"
+            className="fixed inset-x-0 bottom-0 z-40 border-t border-warm-200 bg-warm-50 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom))]"
           >
-            <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
-              {cartItemCount}
-            </span>
-            <span>{t("menu.viewCart") || "View cart"}</span>
-            <span className="font-mono text-sm tabular-nums opacity-80">·</span>
-            <span className="font-mono text-sm tabular-nums">
-              {quotePending ? (
-                <>
-                  {t("common.subtotal")}{" "}
-                  <CurrencyPrice
-                    amount={promotionPreview.baseSubtotal}
-                    fromCurrency={businessCurrencies.default_currency}
-                    displayCurrency={businessCurrencies.display_currency}
-                    locale={moneyLocale}
-                  />
-                </>
-              ) : (
-                <CurrencyPrice
-                  amount={promotionPreview.finalTotal}
-                  fromCurrency={businessCurrencies.default_currency}
-                  displayCurrency={businessCurrencies.display_currency}
-                  locale={moneyLocale}
-                />
-              )}
-            </span>
-            {quotePending && <Spinner size="sm" color="white" aria-hidden />}
-          </button>
+            <div className="mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6">
+              {quoteError || quoteBlockedLines.length > 0 ? (
+                <p
+                  role="alert"
+                  className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800"
+                >
+                  {quoteBlockedLines.length > 0
+                    ? quoteBlockedMessage
+                    : t("errors.menuUnavailableDescription")}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setShowCart(true)}
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-ink-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-ink-800"
+              >
+                <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
+                  {cartItemCount}
+                </span>
+                <span className="flex-1 truncate text-start">
+                  {t("menu.viewCart") || "View cart"}
+                </span>
+                <span className="whitespace-nowrap font-mono text-sm tabular-nums">
+                  {quotePending ? (
+                    <>
+                      {t("common.subtotal")}{" "}
+                      <CurrencyPrice
+                        amount={promotionPreview.baseSubtotal}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </>
+                  ) : (
+                    <CurrencyPrice
+                      amount={promotionPreview.finalTotal}
+                      fromCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
+                  )}
+                </span>
+                {quotePending && <Spinner size="sm" color="white" aria-hidden />}
+              </button>
+            </div>
+          </div>
           <GuestQuoteStatus
             pending={quotePending}
             error={Boolean(quoteError)}
@@ -2831,7 +2843,13 @@ function GuestMenuPageContent() {
       )}
 
       {/* Raise a hand — same affordance as the table landing page */}
-      <div className="pointer-events-none relative z-40 mx-auto w-full max-w-2xl px-4 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom))] sm:px-6">
+      <div
+        className={`mx-auto w-full max-w-2xl px-4 sm:px-6 ${
+          isOrderingEnabled && cartItemCount > 0
+            ? "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+5rem)]"
+            : "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1rem)]"
+        }`}
+      >
         <CallWaiterButton
           tableCode={tableCode}
           businessClosed={isBusinessClosed}
@@ -2920,9 +2938,7 @@ function GuestMenuPageContent() {
               })) || []
             }
             currency={businessCurrencies.default_currency}
-            // Lift the AI FAB above the cart pill when both share the bottom band
-            // so they can't collide in the thumb zone on notched phones (L7).
-            cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
+            triggerSlot={assistantSlot}
           />
         </OptionalWidget>
       )}

@@ -135,7 +135,15 @@ func (ls *LifecycleScheduler) checkGettingStartedEmails() {
 		if !ls.claimCampaign(context.Background(), business.ID, "getting_started_email_sent_at") {
 			continue
 		}
-		if err := ls.sendGettingStartedEmail(&business); err != nil {
+		// If the status cannot be read, send the full guide: it is one-shot, and
+		// a general guide beats none.
+		missingSteps := []string{"menu", "tables"}
+		if status, err := ComputeSetupStatus(business.ID); err != nil {
+			log.Printf("getting started status failed for business %d: %v", business.ID, err)
+		} else {
+			missingSteps = status.MissingRequiredSteps()
+		}
+		if err := ls.sendGettingStartedEmail(&business, missingSteps); err != nil {
 			log.Printf("Failed to send getting started email to business %d: %v", business.ID, err)
 			ls.releaseCampaign(business.ID, "getting_started_email_sent_at")
 		} else {
@@ -149,7 +157,7 @@ func (ls *LifecycleScheduler) checkGettingStartedEmails() {
 }
 
 // checkSetupNudgeEmails nudges businesses created 3–6 days ago that have NOT
-// finished their required go-live setup, segmented by the first missing step.
+// finished their required go-live setup, naming how many steps are left.
 // P1-8: window is 3 ticks wide (claim column owns dedup). Businesses whose
 // required setup is already complete are neither claimed nor emailed (so a later
 // lapse can't be spuriously nudged). One-shot claim + release-on-fail
@@ -160,7 +168,7 @@ func (ls *LifecycleScheduler) checkSetupNudgeEmails() {
 
 	var businesses []database.Business
 	if err := database.GetDB().
-		Select("id", "business_id", "name", "owner_name", "email", "default_language", "user_id").
+		Select("id", "business_id", "name", "owner_name", "email", "default_language", "user_id", "owner_address").
 		Where("created_at BETWEEN ? AND ?", windowStart, windowEnd).
 		Where("email != ?", "").
 		Where("is_demo = ?", false).
@@ -188,11 +196,13 @@ func (ls *LifecycleScheduler) checkSetupNudgeEmails() {
 		// the batch status computation and now — a stale nudge to a live
 		// business reads as "they don't know their own product". Keeping the
 		// consumed claim is correct: a finished business never needs this nudge.
-		fresh, err := ComputeSetupStatus(businesses[i].ID)
-		if err == nil && fresh.RequiredDone {
-			continue
+		if fresh, err := ComputeSetupStatus(businesses[i].ID); err == nil {
+			if fresh.RequiredDone {
+				continue
+			}
+			status = fresh
 		}
-		if err := ls.sendSetupNudgeEmail(&businesses[i], status.FirstMissingRequiredStep()); err != nil {
+		if err := ls.sendSetupNudgeEmail(&businesses[i], status.MissingRequiredSteps()); err != nil {
 			log.Printf("Failed to send setup nudge email to business %d: %v", businesses[i].ID, err)
 			releaseOneShotCampaign(businesses[i].ID, "setup_nudge_email_sent_at")
 		} else {
@@ -205,9 +215,10 @@ func (ls *LifecycleScheduler) checkSetupNudgeEmails() {
 	}
 }
 
-// sendSetupNudgeEmail renders the day-3 nudge for the first missing required step.
-func (ls *LifecycleScheduler) sendSetupNudgeEmail(business *database.Business, missingStep string) error {
-	if business == nil || business.Email == "" || emails.EmailServerInstance == nil {
+// sendSetupNudgeEmail renders the day-3 nudge for the missing required steps,
+// most important first.
+func (ls *LifecycleScheduler) sendSetupNudgeEmail(business *database.Business, missingSteps []string) error {
+	if business == nil || business.Email == "" || len(missingSteps) == 0 || emails.EmailServerInstance == nil {
 		return nil
 	}
 
@@ -216,15 +227,16 @@ func (ls *LifecycleScheduler) sendSetupNudgeEmail(business *database.Business, m
 	if err := emails.EmailServerInstance.SendSetupNudgeEmail(
 		[]string{business.Email},
 		business.OwnerName,
-		missingStep,
+		missingSteps[0],
 		BuildBusinessDashboardURL(business),
 		ownerEmailUnverified(business),
 		language,
+		missingSteps[1:]...,
 	); err != nil {
 		return fmt.Errorf("failed to send setup nudge email: %w", err)
 	}
 
-	log.Printf("🧭 Setup nudge email sent to business: %s (missing: %s)", business.Name, missingStep)
+	log.Printf("🧭 Setup nudge email sent to business: %s (missing: %s)", business.Name, strings.Join(missingSteps, ", "))
 	return nil
 }
 
@@ -252,8 +264,8 @@ func ownerEmailUnverified(business *database.Business) bool {
 	return cnt > 0
 }
 
-// sendGettingStartedEmail sends getting started guide email
-func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Business) error {
+// sendGettingStartedEmail sends the day-1 guide with only the steps still open.
+func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Business, missingSteps []string) error {
 	if business == nil || business.Email == "" || emails.EmailServerInstance == nil {
 		return nil
 	}
@@ -267,6 +279,7 @@ func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Busines
 		business.OwnerName,
 		BuildBusinessDashboardURL(business),
 		language,
+		missingSteps...,
 	); err != nil {
 		return fmt.Errorf("failed to send getting started email: %w", err)
 	}

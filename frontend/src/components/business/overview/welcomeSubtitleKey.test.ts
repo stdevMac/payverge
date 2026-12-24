@@ -19,24 +19,37 @@ describe("welcomeSubtitleKey", () => {
     ).toBe("welcome.subtitle");
   });
 
-  it("stays neutral when every payment rail is off (#795 demo venue)", () => {
+  it("names cash, and cards only where they can be connected (#795)", () => {
+    const railsOff = {
+      ...owner,
+      paymentRailsKnown: true,
+      anyPaymentRailEnabled: false,
+    };
+    expect(welcomeSubtitleKey({ ...railsOff, cardsOffered: true })).toBe(
+      "welcome.subtitleNoPaymentRail",
+    );
+    expect(welcomeSubtitleKey(railsOff)).toBe("welcome.subtitleCashOnly");
+  });
+
+  it("says nothing about payments while the setup guide is on screen", () => {
     expect(
       welcomeSubtitleKey({
         ...owner,
+        guideVisible: true,
         paymentRailsKnown: true,
-        anyPaymentRailEnabled: false,
+        anyPaymentRailEnabled: true,
       }),
-    ).toBe("welcome.subtitleNoPaymentRail");
+    ).toBeNull();
   });
 
-  it("stays neutral while plugin flags have not loaded", () => {
+  it("says nothing while plugin flags have not loaded", () => {
     expect(
       welcomeSubtitleKey({
         ...owner,
         paymentRailsKnown: false,
         anyPaymentRailEnabled: false,
       }),
-    ).toBe("welcome.subtitleNoPaymentRail");
+    ).toBeNull();
     // Stale "enabled" without loaded flags is not evidence either.
     expect(
       welcomeSubtitleKey({
@@ -44,7 +57,7 @@ describe("welcomeSubtitleKey", () => {
         paymentRailsKnown: false,
         anyPaymentRailEnabled: true,
       }),
-    ).toBe("welcome.subtitleNoPaymentRail");
+    ).toBeNull();
   });
 
   it("keeps role-specific staff subtitles untouched", () => {
@@ -60,16 +73,18 @@ describe("welcomeSubtitleKey", () => {
     }
   });
 
-  it("has the neutral subtitle in every operator locale", () => {
+  it("has the cash subtitles in every operator locale", () => {
     for (const [name, bundle] of Object.entries({ en, es, "es-ar": esAR })) {
       const welcome = (
         bundle as { overview?: { welcome?: Record<string, string> } }
       ).overview?.welcome;
-      expect(welcome?.subtitleNoPaymentRail).toBeTruthy();
-      // The neutral copy must not itself claim readiness.
-      expect(welcome?.subtitleNoPaymentRail ?? "").not.toMatch(
-        /ready to accept payments|listo para aceptar pagos/i,
-      );
+      for (const key of ["subtitleNoPaymentRail", "subtitleCashOnly"]) {
+        expect(welcome?.[key]).toBeTruthy();
+        // Neither may claim online readiness, nor read as "cannot take payments".
+        expect(welcome?.[key] ?? "").not.toMatch(
+          /ready to accept payments|listo para aceptar pagos|start accepting|empezar a aceptar/i,
+        );
+      }
       expect(name).toBeTruthy();
     }
   });

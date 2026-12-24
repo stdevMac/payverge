@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { businessApi } from "@/api/business";
 import { PLUGIN } from "@/constants/plugins";
 
 jest.mock("@/api/plugins", () => ({
@@ -28,6 +29,11 @@ jest.mock("@/api/plugins", () => ({
   },
 }));
 
+let mockSearch = "";
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     hasAccess: true,
@@ -37,7 +43,7 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
 
 jest.mock("@/api/business", () => ({
   businessApi: {
-    getBusiness: jest.fn().mockResolvedValue({ id: 42, name: "Cafe" }),
+    getBusiness: jest.fn(),
   },
 }));
 
@@ -58,8 +64,6 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.dashboard.pluginManager.plugins": "plugins",
       "businessDashboard.dashboard.pluginManager.categories.payment":
         "Payment Processing",
-      "businessDashboard.dashboard.pluginManager.categorySubtitle":
-        "Review capabilities",
       "businessDashboard.dashboard.pluginManager.showing":
         "Showing {visible} of {total}",
       "businessDashboard.dashboard.pluginManager.status.available": "Available",
@@ -67,10 +71,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.dashboard.pluginManager.status.ready": "Ready to enable",
       "businessDashboard.dashboard.pluginManager.status.configured":
         "Configured",
-      "businessDashboard.dashboard.pluginManager.cardRailCallout.title":
-        "No card processor enabled",
       "businessDashboard.dashboard.pluginManager.cardRailCallout.description":
-        "Guests can pay at the counter once the cash drawer is open. Enable Mercado Pago to take cards — we will not turn it on until you connect your account.",
+        "Cash works today. Turn on {name} to take cards.",
+      "businessDashboard.dashboard.pluginManager.cardsNotOffered":
+        "Card payments are not switched on for this server.",
       "businessDashboard.dashboard.pluginManager.cardRailCallout.action":
         "Enable {name}",
     };
@@ -151,8 +155,21 @@ const paymentPlugins = [
 ];
 
 describe("PluginManager card rail honesty", () => {
+  const venueIn = (country?: string) =>
+    (businessApi.getBusiness as jest.Mock).mockResolvedValue({
+      id: 42,
+      name: "Cafe",
+      address: { country },
+    });
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSearch = "";
+    window.history.replaceState({}, "", "/business/42/dashboard?tab=plugins");
+    venueIn("AR");
+    (pluginAPI.business.getPluginConfig as jest.Mock).mockResolvedValue({
+      config: {},
+    });
     (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
       plugins: paymentPlugins,
     });
@@ -164,7 +181,7 @@ describe("PluginManager card rail honesty", () => {
     });
   });
 
-  it("lists Mercado Pago first, keeps it available, and does not auto-enable", async () => {
+  it("lists Mercado Pago first in Argentina, keeps it available, and does not auto-enable", async () => {
     render(<PluginManager businessId="42" />);
 
     expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
@@ -173,7 +190,7 @@ describe("PluginManager card rail honesty", () => {
     expect(headings[1]).toHaveTextContent("USDC Payment");
 
     expect(screen.getByTestId("card-rail-callout")).toHaveTextContent(
-      "No card processor enabled",
+      "Cash works today. Turn on MercadoPago to take cards.",
     );
     expect(
       screen.getByRole("button", { name: "Enable MercadoPago" }),
@@ -198,5 +215,81 @@ describe("PluginManager card rail honesty", () => {
     render(<PluginManager businessId="42" />);
     expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
     expect(screen.queryByTestId("card-rail-callout")).not.toBeInTheDocument();
+  });
+
+  const stripe = {
+    ...paymentPlugins[1],
+    id: 3,
+    name: PLUGIN.stripe,
+    display_name: "Stripe",
+  };
+
+  it.each(["US", undefined])(
+    "suggests Stripe, not Mercado Pago, for a venue in %s",
+    async (country) => {
+      venueIn(country);
+      (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
+        plugins: [...paymentPlugins, stripe],
+      });
+      render(<PluginManager businessId="42" />);
+
+      expect(await screen.findByTestId("card-rail-callout")).toHaveTextContent(
+        "Cash works today. Turn on Stripe to take cards.",
+      );
+      expect(screen.queryByRole("button", { name: "Enable MercadoPago" })).toBeNull();
+      const names = screen
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent);
+      expect(names).toEqual(["Stripe", "MercadoPago", "USDC Payment"]);
+    },
+  );
+
+  it("suggests nothing when the only provider does not serve the country", async () => {
+    venueIn("US");
+    render(<PluginManager businessId="42" />);
+    expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
+    expect(screen.queryByTestId("card-rail-callout")).toBeNull();
+  });
+
+  it("says so when the server offers no card provider", async () => {
+    (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
+      plugins: [paymentPlugins[0]],
+    });
+    render(<PluginManager businessId="42" />);
+    expect(await screen.findByTestId("cards-not-offered")).toHaveTextContent(
+      "Card payments are not switched on for this server.",
+    );
+    expect(screen.queryByTestId("card-rail-callout")).toBeNull();
+  });
+
+  it("shows owners no version numbers", async () => {
+    render(<PluginManager businessId="42" />);
+    expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
+    expect(screen.queryByText(/v1\.0\.0/)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /viewMode\.list$/ }),
+    );
+    expect(screen.queryByText(/v1\.0\.0/)).toBeNull();
+  });
+
+  it("opens the provider named in ?plugin= once and cleans the address", async () => {
+    mockSearch = "tab=plugins&plugin=mercadopago";
+    window.history.replaceState({}, "", `/business/42/dashboard?${mockSearch}`);
+    render(<PluginManager businessId="42" />);
+
+    expect(await screen.findByTestId("plugin-config-modal")).toBeInTheDocument();
+    expect(pluginAPI.business.getPluginConfig).toHaveBeenCalledTimes(1);
+    expect(pluginAPI.business.getPluginConfig).toHaveBeenCalledWith("42", 2);
+    expect(window.location.search).toBe("?tab=plugins");
+  });
+
+  it("ignores a ?plugin= this server does not offer", async () => {
+    mockSearch = "tab=plugins&plugin=paypal";
+    window.history.replaceState({}, "", `/business/42/dashboard?${mockSearch}`);
+    render(<PluginManager businessId="42" />);
+
+    expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
+    expect(screen.queryByTestId("plugin-config-modal")).toBeNull();
+    expect(window.location.search).toBe("?tab=plugins");
   });
 });

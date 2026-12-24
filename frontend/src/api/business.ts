@@ -876,6 +876,19 @@ export const createTableWithQR = async (
   return response.data;
 };
 
+// Create one table per name (1 to 100). Names already in use come back in
+// `skipped`, so repeating a request that seemed to fail is safe.
+export const createTablesBulk = async (
+  businessId: number,
+  tables: { names: string[]; capacity: number },
+): Promise<{ created: Table[]; skipped: string[] }> => {
+  const response = await axiosInstance.post<{
+    created: Table[];
+    skipped: string[];
+  }>(`/inside/businesses/${businessId}/tables/bulk`, tables);
+  return response.data;
+};
+
 // Update table details
 export const updateTableDetails = async (
   tableId: number,
@@ -1461,6 +1474,7 @@ export const businessApi = {
   getBusinessTables,
   getTablesWithStatus,
   createTableWithQR,
+  createTablesBulk,
   updateTableDetails,
   updateBusinessTable,
   deleteTable,

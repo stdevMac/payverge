@@ -1,33 +1,24 @@
 {
   "metaDescription": "Aceptá tu invitación de personal de Payverge y terminá de configurar tu cuenta.",
-  "title": "Unite al Equipo",
-  "subtitle": "Te invitaron a unirte como miembro del personal",
+  "title": "Unite al equipo",
+  "subtitle": "Revisá tu nombre y listo.",
   "form": {
-    "invitationInfo": {
-      "description": "Te invitaron a unirte al equipo de personal. Completá tu registro a continuación para comenzar."
-    },
-    "nameField": {
-      "placeholder": "Ingresá tu nombre completo"
-    },
     "whatHappensNext": {
       "items": [
-        "Tu cuenta de personal va a ser creada",
-        "Vas a poder iniciar sesión con tu dirección de correo y códigos de acceso",
-        "El acceso se va a basar en tu rol asignado",
-        "No se requiere billetera de criptomonedas"
+        "La próxima vez, entrá con tu correo y el código que te enviemos",
+        "Tu rol define lo que podés ver"
+      ],
+      "itemsNoEmail": [
+        "Si necesitás entrar otra vez, pedile un enlace de acceso al dueño o a tu gerente",
+        "Tu rol define lo que podés ver"
       ]
     }
-  },
-  "success": {
-    "subtitle": "Tu cuenta de personal fue creada con éxito.",
-    "loginInfo": "Tu sesión de personal ya está lista. Continuá al panel para empezar a trabajar."
   },
   "roles": {
     "server": "Mozo"
   },
   "messages": {
-    "nameRequired": "Por favor ingresá tu nombre completo",
-    "accountCreated": "¡Cuenta creada con éxito!",
+    "nameRequired": "Escribí tu nombre",
     "expiredHelp": "Es posible que haya expirado o ya se haya usado. Pedile a tu gerente que envíe una nueva invitación.",
     "transientHelp": "Revisá tu conexión e intentá de nuevo — el enlace de invitación sigue siendo válido."
   },
@@ -40,5 +31,8 @@
     "signOutCta": "Cerrar sesión y continuar",
     "cancelCta": "Mantener mi sesión actual",
     "signOutFailed": "No se pudo cerrar la sesión actual. Intentá de nuevo."
+  },
+  "success": {
+    "title": "Ya sos parte del equipo"
   }
 }

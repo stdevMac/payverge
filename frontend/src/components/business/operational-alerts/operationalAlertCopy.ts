@@ -4,6 +4,7 @@ import type {
 } from "@/api/operationalAlerts";
 import type { Locale } from "@/i18n/localeRegistry";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { formatEntityName } from "@/lib/tableLabel";
 
 /**
  * Render-time localization for operational alert titles/bodies.
@@ -494,7 +495,11 @@ const REORG_ES: AlertCopy = {
 // an override is present.
 const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
   order_new: {
-    title: (v) => `New order #${v.order_number ?? ""}`.trim(),
+    // table_name is absent for counter and delivery orders, and on old alerts.
+    title: (v) =>
+      v.table_name
+        ? `New order, ${formatEntityName("Table", String(v.table_name))}`
+        : `New order #${v.order_number ?? ""}`.trim(),
     body: (v) => `Order #${v.order_number ?? ""} needs review`,
   },
   kitchen_order_ready: {
@@ -580,7 +585,10 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
 
 const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
   order_new: {
-    title: (v) => `Nuevo pedido #${v.order_number ?? ""}`.trim(),
+    title: (v) =>
+      v.table_name
+        ? `Nuevo pedido, ${formatEntityName("Mesa", String(v.table_name))}`
+        : `Nuevo pedido #${v.order_number ?? ""}`.trim(),
     body: (v) => `El pedido #${v.order_number ?? ""} necesita revisión`,
   },
   kitchen_order_ready: {
@@ -718,6 +726,16 @@ export function localizeAlert(
   }
 
   return { title, body: body ?? "" };
+}
+
+/** Buttons of the new-order toast, kept here with its title. */
+export function orderAlertActions(locale: Locale): {
+  review: string;
+  dismiss: string;
+} {
+  return locale === "es" || locale === "es-AR"
+    ? { review: "Revisar", dismiss: "Cerrar aviso" }
+    : { review: "Review", dismiss: "Dismiss" };
 }
 
 /**

@@ -2,6 +2,7 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import SetupChecklist, { type SetupStep } from "./SetupChecklist";
+import { buildSetupSteps } from "./setupSteps";
 
 function makeSteps(
   over: Partial<Record<string, () => void>> = {},
@@ -68,5 +69,29 @@ describe("SetupChecklist", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(invite).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("buildSetupSteps", () => {
+  it.each([
+    [{ hasTeam: false, hasPositions: false }, "inviteAction"],
+    [{ hasTeam: false, hasPositions: true }, "inviteAction"],
+    [{ hasTeam: true, hasPositions: false }, "positionsAction"],
+    [{ hasTeam: true, hasPositions: true }, "scheduleAction"],
+  ])("with %p offers only %s", (state, action) => {
+    const steps = buildSetupSteps((key) => key, state, {
+      invite: jest.fn(),
+      addPositions: jest.fn(),
+      goToSchedule: jest.fn(),
+    });
+    expect(steps.map((step) => step.key)).toEqual([
+      "invite",
+      "positions",
+      "schedule",
+    ]);
+    render(<SetupChecklist title="t" subtitle="s" steps={steps} />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveTextContent(action);
   });
 });

@@ -3,6 +3,7 @@
 import React from "react";
 import { Button } from "@nextui-org/react";
 import { Check } from "lucide-react";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 
 export interface SetupStep {
   key: string;
@@ -39,7 +40,7 @@ export default function SetupChecklist({
       className={`rounded-3xl border border-warm-200 bg-white p-6 shadow-sm shadow-warm-900/5 sm:p-8 ${className}`}
     >
       <h2 className="font-title text-lg font-semibold text-ink-950">{title}</h2>
-      <p className="mt-1 text-sm text-ink-500">{subtitle}</p>
+      <p className="mt-1 text-sm text-ink-600">{subtitle}</p>
 
       <ol className="mt-6 space-y-3">
         {steps.map((step, i) => {
@@ -47,7 +48,7 @@ export default function SetupChecklist({
           return (
             <li
               key={step.key}
-              className={`flex items-start gap-4 rounded-2xl border p-4 transition ${
+              className={`flex flex-wrap items-start gap-4 rounded-2xl border p-4 transition sm:flex-nowrap ${
                 isCurrent
                   ? "border-brand/25 bg-brand/10 shadow-sm shadow-brand/5"
                   : "border-warm-100 bg-white"
@@ -74,15 +75,15 @@ export default function SetupChecklist({
                 >
                   {step.title}
                 </p>
-                <p className="mt-0.5 text-sm text-ink-500">
+                <p className="mt-0.5 text-sm text-ink-600">
                   {step.description}
                 </p>
               </div>
 
               {isCurrent && step.actionLabel && step.onAction ? (
                 <Button
-                  size="sm"
-                  className="shrink-0 bg-brand font-semibold text-white shadow-sm shadow-brand/20 hover:bg-brand-dark"
+                  radius="full"
+                  className={`min-h-11 w-full shrink-0 sm:w-auto ${btnPrimaryNextUI}`}
                   onPress={step.onAction}
                 >
                   {step.actionLabel}

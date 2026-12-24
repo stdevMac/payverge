@@ -65,6 +65,15 @@ const browserFloorRules = [
   },
 ];
 
+// NextUI's Button passes onClick a synthetic press event on iOS and Android, so
+// a handler that treats it as a mouse event throws and the button looks dead.
+const nextuiPressRule = {
+  selector:
+    "Program:has(ImportDeclaration[source.value=/^@nextui-org\\//] > ImportSpecifier[imported.name='Button'][local.name='Button']) JSXOpeningElement[name.name='Button'] > JSXAttribute[name.name='onClick']",
+  message:
+    "NextUI Button: use onPress. On phones onClick gets a press event without stopPropagation or preventDefault.",
+};
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -96,6 +105,7 @@ const eslintConfig = [
         "error",
         ...paletteRules,
         hexColorRule,
+        nextuiPressRule,
         ...runtimePublicEnvRules,
         ...browserFloorRules,
       ],

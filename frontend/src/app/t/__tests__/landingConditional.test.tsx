@@ -173,7 +173,9 @@ function buildTableResponse(overrides?: {
       crm_enabled: overrides?.crmEnabled ?? false,
     },
     menu: { categories: "[]" },
-    categories: [],
+    categories: [
+      { name: "Mains", items: [{ id: "soup", name: "Soup", price: 9 }] },
+    ],
     offers: [],
     bundles: [],
   };
@@ -199,6 +201,20 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     jest.clearAllMocks();
     mockedGetProfile.mockRejectedValue(new Error("not logged in"));
     mockedGetOpenBill.mockRejectedValue(new Error("no open bill"));
+  });
+
+  it("says the menu is being prepared while it has no dishes", async () => {
+    mockedGetTable.mockResolvedValue({
+      ...buildTableResponse(),
+      categories: [{ name: "Mains", items: [] }],
+    });
+
+    render(<GuestTableView tableCode="AI-T01" />);
+
+    expect(
+      await screen.findByTestId("landing-menu-preparing"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("landing-browse-menu")).toBeNull();
   });
 
   it("hides the rewards card when crm_enabled is false", async () => {

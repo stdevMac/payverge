@@ -62,6 +62,7 @@
     "resetChat": "Tilbakestill chatten",
     "retrySend": "Prøv igjen",
     "sendMessage": "Send melding",
+    "vegetarianList": "Disse rettene er merket som vegetariske: {dishes}.",
     "starterQuestions": [
       "Hva er godt i dag?",
       "Vegetariske alternativer?",
@@ -1237,7 +1238,7 @@
     "itemsInCartCount": "{count} {{count, plural, one {vare} other {varer}}} i handlekurven",
     "loadingMenuAria": "Laster meny",
     "menuComingSoon": "Meny kommer snart",
-    "menuComingSoonDescription": "Menyen for denne restauranten klargjøres.",
+    "menuComingSoonDescription": "Menyen er under arbeid. Spør gjerne personalet.",
     "minimumOrder": "Minste bestilling: {amount}",
     "moreItems": "+{count} flere",
     "noImage": "Ingen bilde",
@@ -1430,7 +1431,7 @@
     "recommended": "Anbefalt",
     "stripeDescription": "Betal med kreditt-/debetkort",
     "methodsLoadError": "Kunne ikke laste betalingsmetoder. Prøv igjen.",
-    "noTenderAvailable": "Dette stedet kan ikke ta imot betaling akkurat nå. Be personalet åpne kassen eller slå på en kortprosessor.",
+    "noTenderAvailable": "Klar til å betale? Betal hos servitøren eller ved disken.",
     "sublabel": {
       "cryptoWallet": "Krypto-lommebok",
       "noAccount": "Ingen konto nødvendig",

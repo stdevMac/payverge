@@ -80,3 +80,48 @@ describe("L3-25 TableDetailModal rename whitespace", () => {
     );
   });
 });
+
+describe("TableDetailModal rename by keyboard", () => {
+  it("saves on Enter and says so", async () => {
+    const onRename = jest.fn().mockResolvedValue(undefined);
+    render(
+      <TableDetailModal
+        table={table}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+        onRename={onRename}
+      />,
+    );
+    const input = screen.getByTestId("rename-table-name");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Patio" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith("Patio");
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("offers a free name for a repeated one", async () => {
+    const onRename = jest.fn().mockResolvedValue(undefined);
+    render(
+      <TableDetailModal
+        table={table}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+        onRename={onRename}
+        otherNames={["Table 2"]}
+      />,
+    );
+    fireEvent.change(screen.getByTestId("rename-table-name"), {
+      target: { value: "table 2" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Use table 3?" }));
+    });
+    expect(onRename).toHaveBeenCalledWith("table 3");
+  });
+});

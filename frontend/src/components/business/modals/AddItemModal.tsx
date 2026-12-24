@@ -15,8 +15,9 @@ import {
 } from "@nextui-org/react";
 import {
   Plus,
-  DollarSign,
   AlertTriangle,
+  ChevronDown,
+  ListPlus,
   Tag,
 } from "lucide-react";
 import { MenuCategory, MenuItemOption } from "../../../api/business";
@@ -28,8 +29,12 @@ import TagSelector from "../TagSelector";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
+import { btnPrimary, btnSecondary } from "@/components/ui/buttonStyles";
+import { PriceSuggestion, currencyMark, isNameTaken } from "./moneyField";
+import { useDiscardGuard } from "./useDiscardGuard";
 
 /** Stable ids so remounts cannot break aria-labelledby / htmlFor (#389). */
+const ADD_ITEM_FORM_ID = "add-item-form";
 const ADD_ITEM_TITLE_ID = "add-item-dialog-title";
 const ADD_ITEM_NAME_ID = "add-item-name";
 const ADD_ITEM_PRICE_ID = "add-item-price-field";
@@ -74,9 +79,12 @@ interface AddItemModalProps {
   setNewDietaryTag: (tag: string) => void;
   onAddDietaryTag: (tag: string) => void;
   onRemoveDietaryTag: (tag: string) => void;
-  onAddItem: () => void;
+  /** With `addAnother`, the form stays open and empty for the next dish. */
+  onAddItem: (addAnother?: boolean) => void;
+  /** The last dish saved from this form while it stayed open. */
+  lastAdded?: { name: string; count: number } | null;
   onResetForm: () => void;
-  tString: (key: string) => string;
+  tString: (key: string, params?: Record<string, string | number>) => string;
   onGenerateBreakdown?: (name: string, description: string, dietaryTags?: string[]) => Promise<string | null>;
   onGeneratePhoto?: (name: string, description: string, dietaryTags?: string[]) => Promise<string | null>;
   onEnhancePhoto?: (name: string, description: string, imageUrl: string, dietaryTags?: string[]) => Promise<string | null>;
@@ -126,6 +134,7 @@ export default function AddItemModal({
   onAddDietaryTag,
   onRemoveDietaryTag: _onRemoveDietaryTag,
   onAddItem,
+  lastAdded = null,
   onResetForm,
   tString,
   onGenerateBreakdown,
@@ -187,10 +196,90 @@ export default function AddItemModal({
   // ids and leaves the dialog and textboxes unnamed (#389).
   const openKey = useModalOpenKey(isOpen);
   const addItemTitle = tString("items.addItem");
+
+  const isDirty =
+    [itemName, itemDescription, itemPrice, itemCogs, newOptionName, newOptionPrice]
+      .some((text) => text.trim() !== "") ||
+    !itemAvailable ||
+    [itemImages, itemOptions, itemAllergens, itemDietaryTags].some(
+      (list) => list.length > 0,
+    );
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    // A photo on its way counts as something to lose.
+    isDirty: isDirty || isUploading,
+    isSaving,
+    onClose: () => {
+      onResetForm();
+      onOpenChange();
+    },
+    title: tString("discard.dish"),
+    description: tString("discard.typedLost"),
+    keepLabel: tString("discard.keep"),
+    discardLabel: tString("discard.confirm"),
+  });
+
+  const [showMissing, setShowMissing] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const addedCount = lastAdded?.count ?? 0;
+  useEffect(() => {
+    setShowMissing(false);
+    setDetailsOpen(false);
+    if (isOpen && addedCount > 0) {
+      document.getElementById(ADD_ITEM_NAME_ID)?.focus();
+    }
+  }, [isOpen, addedCount]);
+
+  const nameMissing = !itemName.trim();
+  const priceMissing = itemPrice.trim() === "";
+  const priceError = priceMissing
+    ? showMissing
+      ? tString("validation.priceRequired")
+      : undefined
+    : priceValid
+      ? undefined
+      : tString(
+          parsedPrice === 0
+            ? "validation.priceAboveZero"
+            : "validation.invalidPrice",
+        );
+  const submit = (addAnother: boolean) => {
+    if (isSaving || isUploading) return;
+    if (nameMissing || !priceValid) {
+      setShowMissing(true);
+      document
+        .getElementById(nameMissing ? ADD_ITEM_NAME_ID : ADD_ITEM_PRICE_ID)
+        ?.focus();
+      return;
+    }
+    if (cogsInvalid || optionUnfinished) {
+      setDetailsOpen(true);
+      if (optionUnfinished) setShowUnfinishedOption(true);
+      if (cogsInvalid) {
+        // The field can only take focus once its section is open.
+        requestAnimationFrame(() =>
+          document.getElementById(ADD_ITEM_COGS_ID)?.focus(),
+        );
+      }
+      return;
+    }
+    onAddItem(addAnother);
+  };
+  // Enter in the add-on row adds the add-on, not the dish.
+  const addOptionOnEnter = (event: React.KeyboardEvent) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (newOptionName.trim() && optionPriceValid) onAddOption();
+  };
+  const isBusy = isSaving || isUploading;
+
   return (
+    <>
     <Modal
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (next === false) requestClose();
+      }}
       size="3xl"
       scrollBehavior="inside"
     >
@@ -198,7 +287,7 @@ export default function AddItemModal({
         className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15"
         aria-label={addItemTitle}
       >
-        {(onClose) => (
+        {() => (
           <>
             <ModalHeader
               as="h2"
@@ -225,9 +314,21 @@ export default function AddItemModal({
               </span>
             </ModalHeader>
             <ModalBody className="gap-5 bg-white px-6 py-5">
-              {/* Basics — name + price; food-cost is full-width so the helper
-                  is not clipped under a 160px column (#130 / #150). */}
-              <div key={openKey} className="contents">
+              {/* What every dish needs comes first; the rest waits under
+                  "More details". */}
+              <form
+                key={openKey}
+                id={ADD_ITEM_FORM_ID}
+                noValidate
+                className="contents"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submit(false);
+                }}
+              >
+              <p role="status" className={lastAdded ? "-mb-2 text-sm text-ink-600" : "sr-only"}>
+                {lastAdded ? tString("items.addedNext", { name: lastAdded.name }) : ""}
+              </p>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_160px]">
                 <Input
                   id={ADD_ITEM_NAME_ID}
@@ -237,8 +338,22 @@ export default function AddItemModal({
                   onValueChange={setItemName}
                   maxLength={255}
                   isRequired
+                  autoFocus
+                  isInvalid={showMissing && nameMissing}
+                  errorMessage={
+                    showMissing && nameMissing
+                      ? tString("validation.nameRequired")
+                      : undefined
+                  }
+                  description={
+                    selectedCategoryIndex !== null &&
+                    isNameTaken(itemName, menu[selectedCategoryIndex]?.items)
+                      ? tString("items.duplicateName")
+                      : undefined
+                  }
                   variant="bordered"
                 />
+                <div>
                 <DecimalInput
                   id={ADD_ITEM_PRICE_ID}
                   label={tString("items.itemPrice")}
@@ -250,20 +365,10 @@ export default function AddItemModal({
                   isRequired
                   min={0}
                   currency={defaultCurrency}
-                  isInvalid={itemPrice.trim() !== "" && !priceValid}
-                  errorMessage={
-                    itemPrice.trim() !== "" && !priceValid
-                      ? tString(
-                          parsedPrice === 0
-                            ? "validation.priceAboveZero"
-                            : "validation.invalidPrice",
-                        )
-                      : undefined
-                  }
+                  isInvalid={priceError !== undefined}
+                  errorMessage={priceError}
                   variant="bordered"
-                  startContent={
-                    <DollarSign className="w-4 h-4 text-ink-400" />
-                  }
+                  startContent={currencyMark(defaultCurrency)}
                   endContent={
                     <span className="text-xs font-medium text-ink-500">
                       {defaultCurrency}
@@ -271,6 +376,56 @@ export default function AddItemModal({
                   }
                   data-testid="add-item-price"
                 />
+                <PriceSuggestion
+                  value={itemPrice}
+                  currency={defaultCurrency}
+                  onAccept={setItemPrice}
+                  tString={tString}
+                />
+                </div>
+              </div>
+              <Textarea
+                id={ADD_ITEM_DESC_ID}
+                label={tString("items.itemDescription")}
+                placeholder={tString("items.itemDescriptionPlaceholder")}
+                value={itemDescription}
+                onValueChange={setItemDescription}
+                minRows={2}
+                variant="bordered"
+              />
+              {/* Photos */}
+              <MultipleImageUpload
+                images={itemImages}
+                onImagesChange={setItemImages}
+                onUploadStart={onUploadStart}
+                maxImages={5}
+                businessId={businessId}
+              />
+
+              <details
+                open={detailsOpen}
+                onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+                className="group/details"
+              >
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl text-sm font-semibold text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
+                  <ChevronDown
+                    aria-hidden
+                    className="h-4 w-4 text-ink-500 transition-transform group-open/details:rotate-180 motion-reduce:transition-none"
+                  />
+                  {tString("items.moreDetails")}
+                </summary>
+                <div className="space-y-5 pt-3">
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-warm-200/80 bg-warm-50/70 px-3 py-2.5 shadow-sm shadow-warm-900/5">
+                <Switch
+                  isSelected={itemAvailable}
+                  onValueChange={setItemAvailable}
+                  color="success"
+                  size="sm"
+                >
+                  <span className="text-sm font-medium text-ink-700">
+                    {tString("items.available")}
+                  </span>
+                </Switch>
               </div>
               <div className="space-y-1.5">
                 <DecimalInput
@@ -289,9 +444,7 @@ export default function AddItemModal({
                       : undefined
                   }
                   variant="bordered"
-                  startContent={
-                    <DollarSign className="w-4 h-4 text-ink-400" />
-                  }
+                  startContent={currencyMark(defaultCurrency)}
                   endContent={
                     <span className="text-xs font-medium text-ink-500">
                       {defaultCurrency}
@@ -304,37 +457,6 @@ export default function AddItemModal({
                     "Optional plate cost used when no Inventory recipe is linked."}
                 </p>
               </div>
-              <Textarea
-                id={ADD_ITEM_DESC_ID}
-                label={tString("items.itemDescription")}
-                placeholder={tString("items.itemDescriptionPlaceholder")}
-                value={itemDescription}
-                onValueChange={setItemDescription}
-                minRows={2}
-                variant="bordered"
-              />
-              <div className="flex items-center justify-between gap-4 rounded-2xl border border-warm-200/80 bg-warm-50/70 px-3 py-2.5 shadow-sm shadow-warm-900/5">
-                <Switch
-                  isSelected={itemAvailable}
-                  onValueChange={setItemAvailable}
-                  color="success"
-                  size="sm"
-                >
-                  <span className="text-sm font-medium text-ink-700">
-                    {tString("items.available")}
-                  </span>
-                </Switch>
-              </div>
-
-              {/* Photos */}
-              <MultipleImageUpload
-                images={itemImages}
-                onImagesChange={setItemImages}
-                onUploadStart={onUploadStart}
-                maxImages={5}
-                businessId={businessId}
-              />
-
               {/* AI image tools */}
               {(onGenerateBreakdown || onGeneratePhoto || onEnhancePhoto) && (
                 <AIImageTools
@@ -367,7 +489,7 @@ export default function AddItemModal({
               {/* Options */}
               <section className="space-y-3 rounded-2xl border border-warm-200/80 bg-warm-50/50 p-3 shadow-sm shadow-warm-900/5">
                 <header className="flex items-center gap-2">
-                  <DollarSign className="w-4 h-4 text-ink-600" />
+                  <ListPlus className="w-4 h-4 text-ink-600" aria-hidden />
                   <h4 className="text-sm font-semibold text-ink-950">
                     {tString("items.options")}
                   </h4>
@@ -387,9 +509,10 @@ export default function AddItemModal({
                     placeholder={tString("items.optionNamePlaceholder")}
                     value={newOptionName}
                     onValueChange={setNewOptionName}
+                    onKeyDown={addOptionOnEnter}
                     variant="bordered"
                     size="sm"
-                    classNames={{ inputWrapper: "h-9 min-h-9" }}
+                    classNames={{ inputWrapper: "h-11 min-h-11" }}
                   />
                   <DecimalInput
                     id={ADD_ITEM_OPTION_PRICE_ID}
@@ -397,6 +520,7 @@ export default function AddItemModal({
                     placeholder={tString("items.optionPricePlaceholder")}
                     value={newOptionPrice}
                     onValueChange={setNewOptionPrice}
+                    onKeyDown={addOptionOnEnter}
                     min={0}
                     currency={defaultCurrency}
                     variant="bordered"
@@ -407,12 +531,10 @@ export default function AddItemModal({
                         ? tString("validation.invalidPrice")
                         : undefined
                     }
-                    startContent={
-                      <DollarSign className="w-3.5 h-3.5 text-ink-400" />
-                    }
+                    startContent={currencyMark(defaultCurrency)}
                     classNames={{
                       base: "w-full sm:w-32",
-                      inputWrapper: "h-9 min-h-9",
+                      inputWrapper: "h-11 min-h-11",
                     }}
                     data-testid="add-item-option-price"
                   />
@@ -422,7 +544,7 @@ export default function AddItemModal({
                     size="sm"
                     onPress={onAddOption}
                     isDisabled={!newOptionName.trim() || !optionPriceValid}
-                    className="h-9 self-stretch border border-brand/15 bg-brand/10 px-4 text-sm font-semibold text-brand-dark shadow-sm shadow-brand/10 transition-colors hover:bg-brand/15 sm:self-auto"
+                    className="h-11 self-stretch border border-brand/15 bg-brand/10 px-4 text-sm font-semibold text-brand-dark shadow-sm shadow-brand/10 transition-colors hover:bg-brand/15 sm:self-auto"
                   >
                     {tString("items.addOptionShort")}
                   </Button>
@@ -498,28 +620,32 @@ export default function AddItemModal({
                   onToggleTag={onAddDietaryTag}
                 />
               </section>
-              </div>
+                </div>
+              </details>
+              </form>
             </ModalBody>
-            <ModalFooter className="gap-2 border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
+            <ModalFooter className="flex-wrap justify-end gap-2 border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
               <button
                 type="button"
-                onClick={() => {
-                  onResetForm();
-                  onClose();
-                }}
-                className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-600 transition-colors hover:bg-white hover:text-ink-950"
+                onClick={requestClose}
+                className="min-h-11 rounded-full px-4 py-2 text-sm font-medium text-ink-600 transition-colors hover:bg-white hover:text-ink-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [@media(hover:hover)_and_(pointer:fine)]:min-h-0"
               >
                 {tString("buttons.cancel")}
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  optionUnfinished ? setShowUnfinishedOption(true) : onAddItem()
-                }
-                disabled={
-                  !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
-                }
-                className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => submit(true)}
+                disabled={isBusy}
+                className={`${btnSecondary} order-first w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 sm:order-none sm:w-auto`}
+              >
+                {tString("buttons.saveAndAddAnother")}
+              </button>
+              <button
+                type="submit"
+                form={ADD_ITEM_FORM_ID}
+                disabled={isBusy}
+                aria-busy={isSaving}
+                className={`${btnPrimary} flex-1 justify-center sm:flex-none`}
               >
                 {isSaving
                   ? tString("buttons.saving")
@@ -532,5 +658,7 @@ export default function AddItemModal({
         )}
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

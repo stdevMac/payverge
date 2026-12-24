@@ -8,6 +8,18 @@ import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { formatCountdownLabel } from "@/utils/formatCountdownLabel";
 import { deliveryPaymentState } from "./deliveryPaymentState";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import { formatCurrency } from "@/api/currency";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import {
+  kitchenNoteLabels,
+  visibleKitchenOrderNote,
+} from "@/utils/kitchenTicketCopy";
+import {
+  KITCHEN_TICKET_IDENTITY_SEP,
+  orderLocationLabel,
+} from "./kitchenTicketIdentity";
+import { OrderTicketLines } from "./OrderTicketLines";
 
 // Re-export for existing import sites / tests.
 export { formatCountdownLabel } from "@/utils/formatCountdownLabel";
@@ -21,7 +33,6 @@ const MAX_CANCELLED_CARDS = 20;
 const MAX_PENDING_CARDS_COLLAPSED = 6;
 const pendingOrderCardClass = "min-w-0 w-full rounded-xl bg-white p-4";
 const pendingOrderMetaClass = "text-xs text-ink-600";
-const pendingOrderItemClass = "text-sm text-ink-700";
 const cancelledOrderCardClass = "min-w-0 w-full rounded-xl bg-white p-4";
 // Auto-fit keeps a lone card full-width instead of a ~200px squeezed column
 // in a forced 3-col grid (#90 / #121).
@@ -153,29 +164,23 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
     );
   };
 
-  const renderOrderItems = (order: Order) =>
-    foodOrderItems(order.items)
-      .slice(0, 3)
-      .map((item, index) => (
-        <div key={index} className={pendingOrderItemClass}>
-          <span className="font-medium">{item.quantity}×</span>{" "}
-          {item.menu_item_name}
-        </div>
-      ));
-
-  const renderAdditionalItemCount = (order: Order) => {
-    const items = foodOrderItems(order.items);
-    if (items.length <= 3) return null;
-
-    return (
-      <div className={pendingOrderMetaClass}>
-        {tString("additionalItems").replace(
-          "{count}",
-          String(items.length - 3),
-        )}
-      </div>
+  const orderNote = (order: Order) =>
+    visibleKitchenOrderNote(
+      order.notes,
+      kitchenNoteLabels(locale),
+      order.bill?.table?.name || order.bill?.table_name,
     );
-  };
+
+  const renderOrderItems = (order: Order) => (
+    <OrderTicketLines
+      items={foodOrderItems(order.items)}
+      formatMoney={
+        order.currency
+          ? (amount) => formatCurrency(amount, order.currency, undefined, locale)
+          : undefined
+      }
+    />
+  );
 
   const uniquePendingOrders = pendingOrders;
   const pendingOverflow =
@@ -188,10 +193,20 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
     uniquePendingOrders.length - visiblePendingOrders.length;
 
   const renderOrderHeading = (order: Order & { billId: string }) => {
-    const heading = tString("orderNumber").replace(
+    const orderNumber = tString("orderNumber").replace(
       "{orderNumber}",
       order.order_number,
     );
+    const place = orderLocationLabel(order, {
+      table: tString("table"),
+      counter: tString("counter"),
+      delivery: tString("delivery"),
+    });
+    const billNumber = operatorBillDisplayNumber({
+      id: Number(order.billId),
+      bill_number: order.bill?.bill_number,
+    });
+    const heading = place ?? orderNumber;
     return (
       <div className="min-w-0 flex-1">
         <h4
@@ -202,7 +217,13 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
           {heading}
         </h4>
         <p className={pendingOrderMetaClass}>
-          {tString("billNumber")} #{order.billId}
+          {place ? (
+            <>
+              <span>{orderNumber}</span>
+              {KITCHEN_TICKET_IDENTITY_SEP}
+            </>
+          ) : null}
+          {tString("billNumber")} #{billNumber}
         </p>
       </div>
     );
@@ -307,32 +328,22 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
                 <div className={compact ? "mb-2 space-y-1" : "mb-4 space-y-2"}>
                   {renderOrderItems(order)}
-                  {renderAdditionalItemCount(order)}
                 </div>
 
-                {order.notes && (
+                {orderNote(order) && (
                   <div
                     className={
                       compact
-                        ? "mb-2 rounded-lg border border-brand/20 bg-brand/10 px-2 py-1.5"
-                        : "mb-4 rounded-lg border border-brand/20 bg-brand/10 p-3"
+                        ? "mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5"
+                        : "mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3"
                     }
                   >
-                    {compact ? (
-                      <p className="truncate text-xs text-brand">
-                        <span className="font-medium text-brand-dark">
-                          {tString("notesLabel")}:
-                        </span>{" "}
-                        {order.notes}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="mb-1 text-xs font-medium text-brand-dark">
-                          {tString("notesLabel")}
-                        </p>
-                        <p className="text-sm text-brand">{order.notes}</p>
-                      </>
-                    )}
+                    <p className="whitespace-pre-wrap break-words text-sm text-amber-900">
+                      <span className="font-medium">
+                        {tString("notesLabel")}:
+                      </span>{" "}
+                      {orderNote(order)}
+                    </p>
                   </div>
                 )}
 
@@ -389,21 +400,20 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                       <div className="flex gap-2">
                         {showApprove && (
                           <Button
-                            size="sm"
-                            color="success"
+                            radius="full"
                             startContent={<CheckCircle className="w-4 h-4" />}
                             onPress={() => onApproveOrder(order.id)}
                             isLoading={actionLoading === order.id}
-                            className="flex-1"
+                            className={`min-h-11 flex-1 ${btnPrimaryNextUI}`}
                           >
                             {tString("approve")}
                           </Button>
                         )}
                         <Button
-                          size="sm"
+                          radius="full"
                           color="danger"
                           variant="light"
-                          className={`!text-rose-700 dark:!text-rose-300 ${showApprove ? "" : "flex-1"}`}
+                          className={`min-h-11 !text-rose-700 ${showApprove ? "" : "flex-1"}`}
                           startContent={<XCircle className="w-4 h-4" />}
                           onPress={() => onRejectOrder(order.id)}
                           isLoading={actionLoading === order.id}
@@ -468,15 +478,16 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
                 <div className="space-y-2 mb-4 opacity-70">
                   {renderOrderItems(order)}
-                  {renderAdditionalItemCount(order)}
                 </div>
 
-                {order.notes && (
+                {orderNote(order) && (
                   <div className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 p-3">
                     <p className="mb-1 text-xs font-semibold text-rose-700">
                       {tString("notesLabel")}
                     </p>
-                    <p className="text-sm text-rose-700">{order.notes}</p>
+                    <p className="text-sm text-rose-700">
+                      {orderNote(order)}
+                    </p>
                   </div>
                 )}
 

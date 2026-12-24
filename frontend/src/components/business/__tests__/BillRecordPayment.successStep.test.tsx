@@ -144,7 +144,7 @@ it("does not overwrite a typed amount when the balance changes", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "recordPayment.actions.record" }),
   );
-  const amount = screen.getByLabelText("recordPayment.modal.amount");
+  const amount = screen.getByLabelText("recordPayment.modal.cashReceived");
   fireEvent.change(amount, { target: { value: "7.50" } });
   view.rerender(element(15));
   await waitFor(() => expect(amount).toHaveValue("7.50"));

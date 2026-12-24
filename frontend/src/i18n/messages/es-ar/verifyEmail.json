@@ -1,15 +1,20 @@
 {
   "resend": {
     "error": "No pudimos solicitar un nuevo enlace. Esperá un momento e intentá de nuevo.",
-    "emailLabel": "Correo electrónico"
+    "emailLabel": "Correo electrónico",
+    "nothingYetWait": "¿No llegó? Mirá en spam o volvé a enviarlo en {{seconds}} s.",
+    "nothingYet": "¿No llegó? Mirá en spam o volvé a enviarlo."
   },
   "messages": {
-    "successDefault": "Correo verificado correctamente. Ya podés iniciar sesión.",
     "alreadyVerified": "Este correo ya está verificado. Ya podés iniciar sesión.",
-    "inbox": "Te enviamos un enlace para confirmar tu correo. Abrilo para terminar de crear tu cuenta. Si no lo ves, revisá la carpeta de spam.",
-    "inboxSentTo": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta. Si no lo ves, revisá la carpeta de spam."
+    "inbox": "Te enviamos un enlace para confirmar tu correo. Abrilo para terminar de crear tu cuenta.",
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta."
   },
   "headings": {
     "inbox": "Revisá tu correo"
+  },
+  "labels": {},
+  "actions": {
+    "startAgain": "¿Correo equivocado? Empezá de nuevo"
   }
 }

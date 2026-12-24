@@ -111,6 +111,8 @@ import {
 } from "@/components/business/tabs/tabRegistry";
 import TabErrorFallback from "../../../../../components/business/TabErrorFallback";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { readSetupStatus } from "@/components/business/onboarding/setupStatusCache";
+import { countPendingApprovals } from "@/components/business/sidebar/orderQueueCounts";
 import { nextTabSearchParams, TAB_ALIASES } from "./tabParams";
 import { shouldScheduleGlobalBillPoll } from "./pollPolicy";
 import {
@@ -794,6 +796,14 @@ export default function BusinessDashboardPage({
         } as unknown as Business)
       : null;
 
+  const ordersAwaitingApproval = React.useMemo(
+    () =>
+      globalOrdersLoaded && !globalOrdersFailed
+        ? countPendingApprovals(globalOrders)
+        : null,
+    [globalOrders, globalOrdersLoaded, globalOrdersFailed],
+  );
+
   const finalBusiness = isStaffUser ? staffBusiness : business;
   const finalLoading = isStaffUser ? false : loading;
 
@@ -853,6 +863,16 @@ export default function BusinessDashboardPage({
     resumeStation: resumeBrowserPrintStation,
   } = useBrowserPrintStation(numericBusinessId);
 
+  // The setup guide waits for the first order and the first payment. Re-read its
+  // status when one arrives, and only while the venue has never been paid.
+  const refreshSetupGuideRef = useRef<() => void>(() => {});
+  refreshSetupGuideRef.current = () => {
+    const setup = readSetupStatus(numericBusinessId);
+    if (setup?.has_first_paid_bill === false) {
+      setSetupRefreshKey((key) => key + 1);
+    }
+  };
+
   // SSE event handler — patches state directly from event data
   const handleSSEEvent = useCallback(
     (event: SSEEvent) => {
@@ -872,6 +892,7 @@ export default function BusinessDashboardPage({
               return { ...prev, [order.bill_id]: [...existing, order] };
             });
           }
+          refreshSetupGuideRef.current();
           // Forward to toast listener (inside ToastProvider)
           sseEventListenerRef.current?.(event);
           // Invalidate React Query caches
@@ -1030,6 +1051,7 @@ export default function BusinessDashboardPage({
         }
         case "payment.received": {
           sseEventListenerRef.current?.(event);
+          refreshSetupGuideRef.current();
           // Coalesce the full-state poll — a burst of payment events now folds
           // into a single trailing reconcile instead of one per event.
           scheduleGlobalBillsReconcile();
@@ -1729,6 +1751,7 @@ export default function BusinessDashboardPage({
             isStaffUser={isStaffUser}
             staffRole={staffData?.role}
             setupRefreshKey={setupRefreshKey}
+            ordersAwaitingApproval={ordersAwaitingApproval}
           />
         ) : null;
 

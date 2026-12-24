@@ -2,12 +2,13 @@ import React from 'react';
 import { BookOpen, RefreshCcw, Search, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { btnPrimary } from "@/components/ui/buttonStyles";
+import { useInstance } from "@/hooks/useInstance";
 import MenuFrontDoor from "../../onboarding/MenuFrontDoor";
 
 interface EmptyMenuProps {
     tString: (key: string) => string;
     onAddCategoryOpen: () => void;
-    onOpenAIFeature?: (feature: "pdf" | "wizard") => void;
+    onOpenAIFeature?: (feature: "pdf" | "wizard" | "paste") => void;
     canAddCategory?: boolean;
     canImport?: boolean;
 }
@@ -19,15 +20,18 @@ export function EmptyMenu({
     canAddCategory = true,
     canImport = true,
 }: EmptyMenuProps) {
+    const aiOff = useInstance().isOff("ai");
     return (
         <EmptyState
             panel
             icon={BookOpen}
             title={tString("noCategories")}
             subtitle={
-                canAddCategory || canImport
-                    ? tString("categories.createFirstDescription")
-                    : undefined
+                canImport
+                    ? tString(aiOff ? "emptyNoAi" : "emptyWithAi")
+                    : canAddCategory
+                      ? tString("categories.createFirstDescription")
+                      : undefined
             }
             action={
                 <MenuFrontDoor

@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Modal,
   ModalContent,
@@ -20,12 +21,16 @@ import {
   Search,
   CalendarClock,
 } from "lucide-react";
-import { pluginAPI, type Plugin as BasePlugin } from "@/api/plugins";
+import {
+  pluginAPI,
+  type ConnectAvailability,
+  type Plugin as BasePlugin,
+} from "@/api/plugins";
 import { PLUGIN } from "@/constants/plugins";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
 import {
   isCardPaymentPlugin,
-  paymentPluginRank,
+  recommendedCardProvider,
   sortPluginsForOperatorMarketplace,
 } from "@/utils/pluginMarketplaceOrder";
 
@@ -62,6 +67,7 @@ import { brandLinks } from "@/config/brand";
 import {
   btnPrimary,
   btnPrimaryCompact,
+  btnQuietDanger,
   btnSecondary,
 } from "@/components/ui/buttonStyles";
 
@@ -146,6 +152,9 @@ const OAUTH_RESULT_PARAMS = {
 
 export default function PluginManager({ businessId }: PluginManagerProps) {
   const [plugins, setPlugins] = useState<APIPlugin[]>([]);
+  const [connectAvailable, setConnectAvailable] = useState<
+    ConnectAvailability | undefined
+  >(undefined);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedPlugin, setSelectedPlugin] = useState<APIPlugin | null>(null);
@@ -235,6 +244,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
       const businessResponse =
         await pluginAPI.business.getBusinessPlugins(businessId);
       const businessPlugins = businessResponse.plugins || [];
+      setConnectAvailable(businessResponse.connect_available);
 
       // Merge platform plugins with business plugin states
       const mergedPlugins = availablePlugins.map((plugin) => {
@@ -289,6 +299,10 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
 
   // Fetch business profile for payments configuration
   const [businessProfile, setBusinessProfile] = useState<any>(null);
+  // The country decides which card provider comes first, so wait for the answer
+  // (or its failure) instead of suggesting one and then swapping it.
+  const [profileSettled, setProfileSettled] = useState(false);
+  const businessCountry: string = businessProfile?.address?.country ?? "";
 
   useEffect(() => {
     const fetchBusinessProfile = async () => {
@@ -299,6 +313,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         setBusinessProfile(profile);
       } catch (error) {
         console.error("Failed to fetch business profile:", error);
+      } finally {
+        setProfileSettled(true);
       }
     };
     fetchBusinessProfile();
@@ -377,6 +393,32 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
 
     onConfigOpen();
   };
+
+  // `?plugin=<name>` opens that provider once, then leaves the address bar so
+  // closing the editor and reloading does not open it again.
+  const requestedPlugin = useSearchParams()?.get("plugin") ?? null;
+  const openedRequestRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedPlugin) {
+      openedRequestRef.current = null;
+      return;
+    }
+    if (loading || loadError || openedRequestRef.current === requestedPlugin) {
+      return;
+    }
+    openedRequestRef.current = requestedPlugin;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("plugin");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+    const target = plugins.find((plugin) => plugin.name === requestedPlugin);
+    if (target) void handlePluginEnable(target);
+    // handlePluginEnable is rebuilt every render; the parameter is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedPlugin, loading, loadError, plugins]);
 
   // Handle plugin configuration save
   // Reports whether the save landed, so config panels never show a refused save
@@ -542,7 +584,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   });
 
   // Group filtered plugins by category, then apply operator marketplace order:
-  // Mercado Pago / real checkout first, crypto last, Coming Soon at the bottom.
+  // card providers for the venue's country first, crypto last, Coming Soon at the
+  // bottom.
   const pluginsByCategory = filteredPlugins.reduce(
     (acc, plugin) => {
       if (!acc[plugin.category]) {
@@ -556,6 +599,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   for (const category of Object.keys(pluginsByCategory)) {
     pluginsByCategory[category] = sortPluginsForOperatorMarketplace(
       pluginsByCategory[category],
+      businessCountry,
     );
   }
 
@@ -583,9 +627,13 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
       isCardPaymentPlugin(plugin.name),
   );
   const hasEnabledCardRail = cardRailPlugins.some((plugin) => plugin.is_enabled);
-  const primaryCardPlugin = [...cardRailPlugins].sort(
-    (a, b) => paymentPluginRank(a.name) - paymentPluginRank(b.name),
-  )[0];
+  const suggestedCardName = recommendedCardProvider(
+    cardRailPlugins.map((plugin) => plugin.name),
+    businessCountry,
+  );
+  const primaryCardPlugin = cardRailPlugins.find(
+    (plugin) => plugin.name === suggestedCardName,
+  );
   const enabledCount = plugins.filter(
     (plugin) => plugin.is_enabled && !plugin.coming_soon,
   ).length;
@@ -628,7 +676,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
           />
         ) : null
       }
-      loading={loading ? <DashboardTabLoadingSkeleton withPageChrome={false} /> : null}
+      loading={loading || !profileSettled ? <DashboardTabLoadingSkeleton withPageChrome={false} /> : null}
       header={{
         title: t("title"),
         subtitle: t("subtitle"),
@@ -724,9 +772,6 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                         categoryInfo?.label ||
                         category}
                     </h2>
-                    <p className="text-xs font-medium text-ink-500">
-                      {t("categorySubtitle")}
-                    </p>
                   </div>
                 </div>
                 <span className="rounded-full border border-warm-200 bg-white px-3 py-1.5 text-xs font-semibold text-ink-600 shadow-sm">
@@ -739,30 +784,21 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
               !hasEnabledCardRail &&
               primaryCardPlugin ? (
                 <PremiumPanel
-                  tone="urgent"
                   className="p-4"
                   withTexture={false}
                   data-testid="card-rail-callout"
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink-900">
-                        {tOr(
-                          "cardRailCallout.title",
-                          "No card processor enabled",
-                        )}
-                      </p>
-                      <p className="mt-1 text-sm leading-6 text-ink-600">
-                        {tOr(
-                          "cardRailCallout.description",
-                          "Guests can pay at the counter once the cash drawer is open. Enable a card processor to take cards — we will not turn it on until you connect your account.",
-                        )}
-                      </p>
-                    </div>
+                    <p className="min-w-0 text-sm leading-6 text-ink-700">
+                      {t("cardRailCallout.description").replace(
+                        "{name}",
+                        getTranslatedContent(primaryCardPlugin, "display_name"),
+                      )}
+                    </p>
                     <button
                       type="button"
                       onClick={() => handlePluginEnable(primaryCardPlugin)}
-                      className={btnPrimaryCompact}
+                      className={`${btnPrimaryCompact} shrink-0 justify-center`}
                     >
                       {tOr("cardRailCallout.action", "Enable {name}").replace(
                         "{name}",
@@ -771,6 +807,16 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                     </button>
                   </div>
                 </PremiumPanel>
+              ) : null}
+              {category === "payment" &&
+              !hasSearch &&
+              cardRailPlugins.length === 0 ? (
+                <p
+                  data-testid="cards-not-offered"
+                  className="text-sm leading-6 text-ink-600"
+                >
+                  {t("cardsNotOffered")}
+                </p>
               ) : null}
 
               {viewMode === "grid" ? (
@@ -821,9 +867,6 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                                   {pluginTitle}
                                 </h3>
                               </Tooltip>
-                              <p className="text-xs font-medium text-ink-500">
-                                v{plugin.version}
-                              </p>
                             </div>
                           </div>
                           <PluginStatusBadge
@@ -888,7 +931,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                               <button
                                 onClick={() => setDisableTarget(plugin)}
                                 disabled={disablingId === plugin.id}
-                                className="rounded-full px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className={btnQuietDanger}
                               >
                                 {t("disable")}
                               </button>
@@ -961,9 +1004,6 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                                     {pluginTitle}
                                   </h3>
                                 </Tooltip>
-                                <span className="rounded-full border border-warm-200 bg-warm-50 px-2 py-0.5 text-[10px] font-semibold text-ink-500">
-                                  v{plugin.version}
-                                </span>
                                 <PluginStatusBadge
                                   plugin={plugin}
                                   label={statusLabelFor(plugin)}
@@ -1001,7 +1041,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                                 <button
                                   onClick={() => setDisableTarget(plugin)}
                                   disabled={disablingId === plugin.id}
-                                  className="rounded-full px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  className={btnQuietDanger}
                                 >
                                   {t("disable")}
                                 </button>
@@ -1158,6 +1198,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                 onDisconnected={handleDisconnected}
                 businessId={businessId}
                 businessProfile={businessProfile}
+                connectAvailable={connectAvailable}
               />
             )}
           </ModalBody>

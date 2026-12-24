@@ -1,5 +1,41 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Setup status: first order, pending invitations, narrower reads (2026-12-24)
+
+`GET /businesses/:id/setup-status` now also reports the first order, pending staff
+invitations and required-step counts. That is two more bounded lookups. The two
+payment-app counts became one query and dishes are counted without decoding them, so the
+request allocates less than before.
+
+macOS arm64 (Apple M3), in-memory SQLite, 1,000 bills and orders, 80-dish menu,
+`-count=3`, shared machine.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `SetupStatus` | 289,279–296,432 | 258,700–279,458 | 175,360–175,417 → 115,165–115,212 | 971 → 935 |
+
+```bash
+cd backend
+go test -short ./internal/server -run '^$' -bench BenchmarkSetupStatus -benchmem -count=3
+```
+
+# New-order alert names the table (2026-12-24)
+
+The alert carries the table's name. The name comes from the loaded order when it is there,
+otherwise from one narrow lookup, whose failure never stops the alert.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-benchtime=2000x -count=3`, shared machine.
+
+| `CreateOrderNewAlert` | µs/op before → after | KB/op before → after | allocs/op before → after |
+|---|---:|---:|---:|
+| Table already loaded | 158–160 → 158–159 | 109.6 → 109.7 | 426 → 429 |
+| Table looked up | 157–163 → 173 | 109.6 → 115.7 | 426 → 513 |
+
+```bash
+cd backend
+go test -short ./internal/services/operational_alerts -run '^$' -bench BenchmarkCreateOrderNewAlert -benchmem -benchtime=2000x -count=3
+```
+
 # Counting a PIN or password guess before comparing it (2026-12-23)
 
 An accepted PIN or password now takes a short transaction with two writes plus the

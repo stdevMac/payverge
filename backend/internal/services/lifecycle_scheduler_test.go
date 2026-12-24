@@ -35,7 +35,7 @@ func TestLifecycleSchedulerEmailHelpers_SkipWhenEmailServerUnavailable(t *testin
 	}{
 		{
 			name: "getting_started",
-			call: func() error { return scheduler.sendGettingStartedEmail(business) },
+			call: func() error { return scheduler.sendGettingStartedEmail(business, nil) },
 		},
 	}
 

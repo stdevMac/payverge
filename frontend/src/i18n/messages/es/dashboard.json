@@ -12,15 +12,15 @@
     "unreachable": "No pudimos contactar a Payverge. Revisa tu conexión y vuelve a intentarlo."
   },
   "authentication": {
-    "title": "Autenticación Requerida",
+    "title": "Inicia sesión para gestionar tu restaurante",
     "subtitle": "Inicia sesión con Google o tu correo electrónico para abrir tu panel de Payverge.",
     "subtitleEmail": "Inicia sesión con tu correo electrónico para abrir tu panel de Payverge.",
     "welcomeBack": "Bienvenido de nuevo, {email}",
-    "signInSignUp": "Iniciar Sesión / Registrarse",
-    "signInOnly": "Iniciar Sesión",
+    "signInSignUp": "Iniciar sesión o crear una cuenta",
+    "signInOnly": "Iniciar sesión",
     "connectMessage": "Inicia sesión con Google o tu correo electrónico para acceder al panel de negocios.",
     "signMessage": "Completa el inicio de sesión para autenticarte.",
-    "tryAgain": "Intentar de Nuevo",
+    "tryAgain": "Intentar de nuevo",
     "backToHome": "Volver al Inicio",
     "retryLoadingUser": "Reintentar Cargar Usuario",
     "valueProp": {
@@ -38,7 +38,7 @@
         },
         {
           "title": "Los pagos van directo a ti",
-          "description": "Los clientes pagan por los medios que conectes; no hay intermediarios."
+          "description": "Tus clientes pagan directo a tu cuenta, sin intermediarios."
         }
       ],
       "imageAlt": "Panel de analítica de Payverge con ventas, propinas y mix de pagos"
@@ -46,9 +46,9 @@
   },
   "businesses": {
     "title": "Negocios",
-    "noneTitle": "Aún no tienes negocios",
-    "noneDescription": "Crea tu primer negocio para empezar a tomar pedidos, pagos y reservas desde un solo panel.",
-    "createFirst": "Crear Tu Primer Negocio",
+    "noneTitle": "Configuremos tu restaurante",
+    "noneDescription": "Toma un minuto. Después agregas tu menú y tus mesas.",
+    "createFirst": "Crear mi restaurante",
     "createNew": "Crear Nuevo Negocio",
     "createNewDescription": "Configura otro local — POS, KDS, reservas y delivery en minutos.",
     "create": "Crear Negocio",

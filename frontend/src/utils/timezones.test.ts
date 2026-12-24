@@ -1,7 +1,9 @@
 import { COUNTRY_OPTIONS } from "@/lib/geoDefaults";
 import {
+  currentZoneName,
   getTimezoneLabel,
   TIMEZONE_OPTIONS,
+  timezoneCity,
   timezoneOptionsFor,
 } from "./timezones";
 
@@ -33,5 +35,31 @@ describe("venue timezone options", () => {
     expect(getTimezoneLabel("America/Argentina/Buenos_Aires")).toBe(
       "Buenos Aires",
     );
+  });
+
+  it.each([
+    "America/Guatemala",
+    "America/El_Salvador",
+    "America/Tegucigalpa",
+    "America/Managua",
+    "America/Caracas",
+    "America/Puerto_Rico",
+    "America/Tijuana",
+  ])("offer %s", (zone) => {
+    expect(values()).toContain(zone);
+  });
+
+  it("list a renamed zone once, under its current name", () => {
+    expect(currentZoneName("Asia/Calcutta")).toBe("Asia/Kolkata");
+    expect(values()).toContain("Asia/Kolkata");
+    expect(values()).not.toContain("Asia/Calcutta");
+  });
+
+  it("give a plain city name for a sentence", () => {
+    expect(timezoneCity("America/New_York")).toBe("New York");
+    expect(timezoneCity("America/Buenos_Aires")).toBe("Buenos Aires");
+    expect(timezoneCity("Asia/Dubai")).toBe("Dubai / Abu Dhabi");
+    expect(timezoneCity("America/El_Salvador")).toBe("El Salvador");
+    expect(timezoneCity("America/Argentina/Rio_Gallegos")).toBe("Rio Gallegos");
   });
 });

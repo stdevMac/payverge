@@ -48,7 +48,7 @@ jest.mock("@nextui-org/react", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) =>
     React.createElement("div", null, children);
   const Input = React.forwardRef(
-    ({ placeholder, label, type = "text", value, onChange, endContent, autoComplete, required, description }: any, ref: any) =>
+    ({ placeholder, label, type = "text", value, onChange, endContent, autoComplete, required, description, errorMessage }: any, ref: any) =>
       React.createElement(
         "span",
         null,
@@ -63,6 +63,7 @@ jest.mock("@nextui-org/react", () => {
           required,
         }),
         description ? React.createElement("small", null, description) : null,
+        errorMessage ? React.createElement("small", { role: "alert" }, errorMessage) : null,
         endContent ?? null,
       ),
   );
@@ -291,7 +292,9 @@ describe("AuthModal silent-failure guard", () => {
     const resendBtn = await screen.findByRole("button", {
       name: "resendVerification",
     });
-    expect(screen.getByText("Email not verified. Check your inbox.")).toBeInTheDocument();
+    // Our words, not the server's English.
+    expect(screen.getByText("emailNotVerified")).toBeInTheDocument();
+    expect(screen.queryByText("Email not verified. Check your inbox.")).toBeNull();
     expect(screen.queryByText("genericAuthError")).not.toBeInTheDocument();
 
     fireEvent.click(resendBtn);
@@ -300,6 +303,47 @@ describe("AuthModal silent-failure guard", () => {
         "diner@example.com",
       ),
     );
+  });
+
+  it.each([
+    ["invite_required", "inviteErrors.required"],
+    ["invite_expired", "inviteErrors.expired"],
+    ["invite_already_claimed", "inviteErrors.alreadyClaimed"],
+    ["invite_full", "inviteErrors.full"],
+  ])("explains a refused invite (%s) on the invite field", async (reason, key) => {
+    (authAPI.register as jest.Mock).mockRejectedValue({
+      response: {
+        status: 403,
+        data: { error: "refused", code: "FORBIDDEN", params: { reason } },
+      },
+    });
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
+    fireEvent.submit(fillSignup());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(key);
+    const field = screen.getByPlaceholderText("enterInviteCode");
+    await waitFor(() => expect(field).toHaveFocus());
+
+    fireEvent.change(field, { target: { value: "another" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("puts the email form before the other ways to sign in", () => {
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signin" />);
+    const form = screen.getByPlaceholderText("enterEmail").closest("form")!;
+    const google = screen.getByRole("button", { name: "continueWithGoogle" });
+    expect(
+      form.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("opens straight on the invite field for someone who has a code", async () => {
+    mockRegistrationMode("invite");
+    render(<AuthModal isOpen revealInvite onClose={jest.fn()} defaultTab="signup" />);
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("enterInviteCode")).toBeRequired(),
+    );
+    expect(screen.queryByText("inviteOnlyBody")).toBeNull();
   });
 
   it("announces the live signup requirement and focuses a short password", async () => {

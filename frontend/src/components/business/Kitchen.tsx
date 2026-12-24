@@ -68,19 +68,22 @@ import DashboardTabShell from "./shared/DashboardTabShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   btnGhostIcon,
-  btnPrimary,
   btnPrimaryNextUI,
 } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "./premium";
 import { deliveryPaymentState } from "./deliveryPaymentState";
 import { orderStatusTranslationKey } from "./kitchenStatusLabels";
-import { KITCHEN_TICKET_IDENTITY_SEP } from "./kitchenTicketIdentity";
+import {
+  KITCHEN_TICKET_IDENTITY_SEP,
+  orderLocationLabel,
+} from "./kitchenTicketIdentity";
+import { OrderTicketLines } from "./OrderTicketLines";
 import { menuItemManualAvailable } from "./MenuBuilder/menuAvailabilityFilter";
 import { KitchenAllergenChips } from "./KitchenAllergenChips";
 import {
   kitchenItemsToPrepareLabel,
   kitchenNoteLabels,
-  localizeKitchenOrderNote,
+  visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
 import { countKey } from "@/i18n/countForm";
 import {
@@ -197,9 +200,26 @@ const Kitchen: React.FC<KitchenProps> = ({
     [currentLocale],
   );
 
-  const formatKitchenNote = useCallback(
-    (note: string) =>
-      localizeKitchenOrderNote(note, kitchenNoteLabels(currentLocale)),
+  const orderPlace = useCallback(
+    (order: Order) =>
+      orderLocationLabel(order, {
+        table: getTranslation("billManager.table", currentLocale) as string,
+        counter: getTranslation("billManager.counter", currentLocale) as string,
+        delivery: getTranslation(
+          "billManager.delivery",
+          currentLocale,
+        ) as string,
+      }),
+    [currentLocale],
+  );
+
+  const orderNote = useCallback(
+    (order: Order) =>
+      visibleKitchenOrderNote(
+        order.notes,
+        kitchenNoteLabels(currentLocale),
+        order.bill?.table?.name || order.bill?.table_name,
+      ),
     [currentLocale],
   );
 
@@ -846,42 +866,9 @@ const Kitchen: React.FC<KitchenProps> = ({
   }
 
   // If kitchen/orders are disabled, show activation card inline.
-  // For non-managers we render a placeholder instead — the activation CTA is
-  // owner-only and would 403 on settings:write.
+  // Staff who cannot change it get a placeholder: the call would 403 on
+  // settings:write.
   if (!accessLoading && hasAccess && !isSuspended && kitchenBoard === "off") {
-    if (!isStaffUser) {
-      // True owner (no staff role) — send them straight to the single source
-      // of truth for this toggle (Settings → Kitchen) instead of duplicating
-      // the activation control inline.
-      return (
-        <DashboardTabShell
-          width="wide"
-          header={{
-            title: tString("title"),
-            subtitle: tString("subtitle"),
-            status: { label: tString("shell.off"), tone: "attention" },
-          }}
-        >
-          <div data-testid="kitchen-owner-empty-state">
-            <EmptyState
-              panel
-              icon={ChefHat}
-              title={tString("disabled.title")}
-              subtitle={tString("disabled.ownerBody")}
-              action={
-                <button
-                  type="button"
-                  onClick={() => router.push(`${pathname}?tab=settings`)}
-                  className={btnPrimary}
-                >
-                  {tString("disabled.openSettings")}
-                </button>
-              }
-            />
-          </div>
-        </DashboardTabShell>
-      );
-    }
     if (!kitchenCaps.canActivate) {
       return (
         <DashboardTabShell
@@ -1041,56 +1028,73 @@ const Kitchen: React.FC<KitchenProps> = ({
         <p className="mb-3 text-xs text-amber-800">
           {tString("needsApproval.description")}
         </p>
-        <ul className="space-y-2">
-          {sortOrdersFifo(approvableOrders).map((order) => (
-            <li
-              key={order.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2"
-            >
-              <div className="min-w-0">
-                <p
-                  className="truncate text-sm font-semibold text-ink-900"
-                  data-testid={`needs-approval-title-${order.id}`}
-                >
-                  #{order.order_number}
-                  <span className="ml-2 font-normal text-ink-500">
-                    {" · "}
-                    {tString(
-                      countKey(
-                        "needsApproval.items",
-                        physicalItemQuantity(order.items),
-                      ),
-                    ).replace(
-                      "{count}",
-                      physicalItemQuantity(order.items).toString(),
-                    )}
-                  </span>
-                </p>
-                <p className="truncate text-xs text-ink-500">
-                  <span data-testid="kitchen-ticket-fire-time">
-                    {formatTime(order.created_at)}
-                  </span>{" "}
-                  ·{" "}
-                  <span
-                    data-testid="kitchen-ticket-elapsed"
-                    className={getElapsedClass(order.created_at)}
-                  >
-                    {getElapsedTime(order.created_at)}
-                  </span>
-                </p>
-              </div>
-              <Button
-                size="sm"
-                radius="full"
-                color="warning"
-                startContent={<CheckCircle className="h-3 w-3" />}
-                isLoading={actionLoading === order.id}
-                onPress={() => approvePendingOrder(order.id)}
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {sortOrdersFifo(approvableOrders).map((order) => {
+            const place = orderPlace(order);
+            const note = orderNote(order);
+            const itemCount = physicalItemQuantity(order.items);
+            const numberAndCount = (
+              <>
+                <span>#{order.order_number}</span>
+                {KITCHEN_TICKET_IDENTITY_SEP}
+                {tString(countKey("needsApproval.items", itemCount)).replace(
+                  "{count}",
+                  itemCount.toString(),
+                )}
+              </>
+            );
+            return (
+              <li
+                key={order.id}
+                className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-white p-4"
               >
-                {tString("needsApproval.approve")}
-              </Button>
-            </li>
-          ))}
+                <div className="min-w-0">
+                  <h4
+                    className="break-words text-base font-semibold text-ink-950"
+                    data-testid={`needs-approval-title-${order.id}`}
+                  >
+                    {place ?? numberAndCount}
+                  </h4>
+                  <p className="text-xs leading-5 text-ink-600">
+                    {place ? (
+                      <>
+                        {numberAndCount}
+                        {KITCHEN_TICKET_IDENTITY_SEP}
+                      </>
+                    ) : null}
+                    <span data-testid="kitchen-ticket-fire-time">
+                      {formatTime(order.created_at)}
+                    </span>
+                    {KITCHEN_TICKET_IDENTITY_SEP}
+                    <span
+                      data-testid="kitchen-ticket-elapsed"
+                      className={getElapsedClass(order.created_at)}
+                    >
+                      {getElapsedTime(order.created_at)}
+                    </span>
+                  </p>
+                </div>
+                <OrderTicketLines
+                  items={toFulfillmentLines(order.items)}
+                  formatMoney={formatCurrency}
+                />
+                {note ? (
+                  <p className="whitespace-pre-wrap break-words rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    {note}
+                  </p>
+                ) : null}
+                <Button
+                  radius="full"
+                  className={`mt-auto min-h-11 ${btnPrimaryNextUI}`}
+                  startContent={<CheckCircle className="h-4 w-4" />}
+                  isLoading={actionLoading === order.id}
+                  onPress={() => approvePendingOrder(order.id)}
+                >
+                  {tString("needsApproval.approve")}
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       </section>
     ) : null;
@@ -1209,9 +1213,8 @@ const Kitchen: React.FC<KitchenProps> = ({
                 order.status === "pending"
                   ? deliveryPaymentState(order, now)
                   : null;
-              const displayNote = order.notes
-                ? formatKitchenNote(order.notes)
-                : "";
+              const place = orderPlace(order);
+              const displayNote = orderNote(order);
               return (
               <PremiumPanel
                 key={order.id}
@@ -1227,10 +1230,15 @@ const Kitchen: React.FC<KitchenProps> = ({
                     <div data-testid="kitchen-ticket-identity">
                       <button
                         type="button"
-                        aria-label={tString("order.viewOrderAria").replace(
-                          "{orderNumber}",
-                          String(order.order_number),
-                        )}
+                        aria-label={[
+                          place,
+                          tString("order.viewOrderAria").replace(
+                            "{orderNumber}",
+                            String(order.order_number),
+                          ),
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
                         onClick={() => {
                           void operationalAlerts?.claimByResource(
                             "order",
@@ -1240,10 +1248,15 @@ const Kitchen: React.FC<KitchenProps> = ({
                           setSelectedOrder(order);
                           setShowOrderModal(true);
                         }}
-                        className="rounded text-2xl font-semibold text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        className="block rounded text-left text-2xl font-semibold text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                       >
-                        #{order.order_number}
+                        {place ?? `#${order.order_number}`}
                       </button>
+                      {place ? (
+                        <span className="text-sm text-ink-600">
+                          #{order.order_number}
+                        </span>
+                      ) : null}
                       <span aria-hidden="true">
                         {KITCHEN_TICKET_IDENTITY_SEP}
                       </span>
@@ -1374,7 +1387,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                           )}
                         </div>
                       )}
-                      {order.notes && (
+                      {displayNote && (
                         <div className="mt-2 rounded-2xl border border-amber-200 bg-amber-50 p-3">
                           <p className="mb-1 text-xs font-semibold text-amber-900">
                             <span className="inline-flex items-center gap-1.5">
@@ -1561,6 +1574,9 @@ const Kitchen: React.FC<KitchenProps> = ({
             <div className="flex items-center gap-2">
               <ChefHat className="w-5 h-5" />
               <span>
+                {selectedOrder && orderPlace(selectedOrder)
+                  ? `${orderPlace(selectedOrder)}${KITCHEN_TICKET_IDENTITY_SEP}`
+                  : null}
                 {tString("modal.orderNumber").replace(
                   "{orderNumber}",
                   selectedOrder?.order_number || "",
@@ -1611,13 +1627,13 @@ const Kitchen: React.FC<KitchenProps> = ({
                   </div>
                 </div>
 
-                {selectedOrder.notes && (
+                {orderNote(selectedOrder) && (
                   <div className="bg-brand/10 rounded-lg p-3">
                     <p className="text-sm font-medium text-brand-dark mb-1">
                       {tString("modal.orderNotes")}
                     </p>
                     <p className="text-brand">
-                      {formatKitchenNote(selectedOrder.notes)}
+                      {orderNote(selectedOrder)}
                     </p>
                   </div>
                 )}

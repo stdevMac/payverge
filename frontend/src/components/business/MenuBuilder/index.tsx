@@ -12,6 +12,8 @@ import { ActiveLanguagePills } from "./components/ActiveLanguagePills";
 import { AIMenuOnboardingModal } from "./components/AIMenuOnboardingModal";
 import MenuSanitizationReview from "./AIMenuOnboarding/MenuSanitizationReview";
 import { MenuList } from "./components/MenuList";
+import { MenuNextStep } from "./components/MenuNextStep";
+import { useSetupStatus } from "../onboarding/setupStatusCache";
 import { MenuLoadingSkeleton } from "./MenuLoadingSkeleton";
 import { PrintMenuButton } from "./print/PrintMenuButton";
 import { PrintMenuStudio } from "./print/PrintMenuStudio";
@@ -397,30 +399,33 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     // AI onboarding modal
     const [aiOnboardingOpen, setAiOnboardingOpen] = useState(false);
-    const [aiInitialTab, setAiInitialTab] = useState<"pdf" | "wizard">("wizard");
+    const [aiInitialTab, setAiInitialTab] = useState<"pdf" | "wizard" | "paste">("wizard");
 
     // Modal Disclosures
     const {
         isOpen: isAddCategoryOpen,
         onOpen: onAddCategoryOpen,
-        onOpenChange: onAddCategoryOpenChange,
+        onClose: onAddCategoryClose,
     } = useDisclosure();
     const {
         isOpen: isEditCategoryOpen,
         onOpen: onEditCategoryOpen,
-        onOpenChange: onEditCategoryOpenChange,
+        onClose: onEditCategoryClose,
     } = useDisclosure();
     const {
         isOpen: isAddItemOpen,
         onOpen: onAddItemOpen,
-        onOpenChange: onAddItemOpenChange,
+        onClose: onAddItemClose,
     } = useDisclosure();
     const {
         isOpen: isEditItemOpen,
         onOpen: onEditItemOpen,
         onClose: onEditItemClose,
-        onOpenChange: onEditItemOpenChange,
     } = useDisclosure();
+
+    // Dishes saved from the add form while it stays open for the next one.
+    const [lastAdded, setLastAdded] = useState<{ name: string; count: number } | null>(null);
+    const keepAddingRef = useRef(false);
 
     // Form states (kept locally as they interact with modals deeply)
     const [categoryName, setCategoryName] = useState("");
@@ -571,17 +576,14 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const onAddCategorySubmit = async () => {
         const success = await handleAddCategory(categoryName, categoryDescription);
-        if (success) {
-            resetCategoryForm();
-            onAddCategoryOpenChange();
-        }
+        if (success) closeSavedForm("add-category");
     };
 
     const onUpdateCategorySubmit = async () => {
         const success = await handleUpdateCategory(categoryName, categoryDescription);
         if (success) {
             resetCategoryForm();
-            onEditCategoryOpenChange();
+            onEditCategoryClose();
         }
     };
 
@@ -589,8 +591,19 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         if (guardTranslatedEdit()) return;
         setSelectedCategoryIndex(categoryIndex);
         resetItemForm();
+        setLastAdded(null);
         onAddItemOpen();
     };
+
+    // The first category is only useful with a dish in it, so its form opens
+    // next. It waits for the category to be in the menu it is looked up in.
+    const [openFirstDish, setOpenFirstDish] = useState(false);
+    useEffect(() => {
+        if (!openFirstDish || menu.length === 0) return;
+        setOpenFirstDish(false);
+        if (menu.length === 1 && !menu[0].items?.length) onAddItemClick(0);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openFirstDish, menu]);
 
     const onEditItemClick = (categoryIndex: number, itemIndex: number) => {
         if (guardTranslatedEdit()) return;
@@ -630,7 +643,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         return typed && [...itemOptions, typed];
     };
 
-    const onAddItemSubmit = async () => {
+    const onAddItemSubmit = async (addAnother = false) => {
+        keepAddingRef.current = addAnother;
         // Keep the singular `image` in sync with the first entry of `images`
         // so consumers that only read one or the other still see the upload.
         // Derive solely from itemImages[0] (no `|| itemImage` fallback): when the
@@ -659,10 +673,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             currency: defaultCurrency,
         };
         const success = await handleAddItem(newItem);
-        if (success) {
-            resetItemForm();
-            onAddItemOpenChange();
-        }
+        if (success) closeSavedForm("add-item");
     };
 
     const onUpdateItemSubmit = async () => {
@@ -693,23 +704,29 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         const success = await handleUpdateItem(updatedItem);
         if (success) {
             resetItemForm();
-            onEditItemOpenChange();
+            onEditItemClose();
         }
     };
 
     const closeSavedForm = (kind: ManualMenuMutationKind) => {
         if (kind === "add-category") {
             resetCategoryForm();
-            onAddCategoryOpenChange();
+            onAddCategoryClose();
+            if (menu.length === 0 && canEditItems) setOpenFirstDish(true);
         } else if (kind === "update-category") {
             resetCategoryForm();
-            onEditCategoryOpenChange();
+            onEditCategoryClose();
         } else if (kind === "add-item") {
+            const name = itemName.trim();
             resetItemForm();
-            onAddItemOpenChange();
+            if (keepAddingRef.current) {
+                setLastAdded((previous) => ({ name, count: (previous?.count ?? 0) + 1 }));
+            } else {
+                onAddItemClose();
+            }
         } else {
             resetItemForm();
-            onEditItemOpenChange();
+            onEditItemClose();
         }
     };
 
@@ -718,7 +735,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         if (kind) closeSavedForm(kind);
     };
 
-    const openAIFeature = (feature: "pdf" | "wizard") => {
+    const openAIFeature = (feature: "pdf" | "wizard" | "paste") => {
         setAiInitialTab(feature);
         setAiOnboardingOpen(true);
     };
@@ -828,6 +845,22 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         );
     }, [businessLanguages, selectedLanguages, defaultLanguage]);
 
+    // Known to be empty: not loading, not a failed load. A search or filter that
+    // finds nothing does not count, because this is the unfiltered menu.
+    const isMenuEmpty =
+        languagesLoaded && !isMenuLoading && !loadFailed && menu.length === 0;
+    const dishCount = useMemo(
+        () => menu.reduce((sum, category) => sum + (category.items?.length ?? 0), 0),
+        [menu],
+    );
+    const setupStatus = useSetupStatus(businessId);
+    const isFirstVisit = menuSearchParams?.get("onboarding") === "first-value";
+    const isSettingUp =
+        isFirstVisit ||
+        (setupStatus !== null &&
+            // Missing means unknown, which is not the same as no order yet.
+            (!setupStatus.required_done || setupStatus.has_first_order === false));
+
     // Item Option Handlers
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
@@ -914,7 +947,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 handleLanguageUpdate={handleLanguageUpdate}
                             />
                         ) : null}
-                        {selectedTab === "menu" ? (
+                        {selectedTab === "menu" && !isMenuEmpty ? (
                             <PrintMenuButton
                                 tString={tString}
                                 isDisabled={
@@ -932,6 +965,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 onAddCategory={onAddCategoryClick}
                                 onAIWizard={() => openAIFeature("wizard")}
                                 onPDFImport={() => openAIFeature("pdf")}
+                                onPasteList={() => openAIFeature("paste")}
                                 canAddCategory={canEditCategories}
                                 canImport={canWriteMenu}
                             />
@@ -949,7 +983,19 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     <MenuLoadingSkeleton />
                 ) : null
             }
-            tabs={{
+            banner={
+                isSettingUp && selectedTab === "menu" && (isMenuEmpty || dishCount > 0) ? (
+                    <MenuNextStep
+                        tString={tString}
+                        businessId={businessId}
+                        businessName={isFirstVisit ? business?.name : undefined}
+                        dishCount={dishCount}
+                        canReadTables={can("tables:read")}
+                    />
+                ) : undefined
+            }
+            // Offers, bundles and engineering all need dishes first.
+            tabs={isMenuEmpty && selectedTab === "menu" ? undefined : {
                 items: [
                     { key: "menu", label: tString("tabs.menu"), icon: Utensils },
                     { key: "offers", label: tString("tabs.offers"), icon: Tag },
@@ -966,6 +1012,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             {/* Menu-item search + availability filter + grid/list toggle only
                 apply to the Menu tab. Rendering it on Offers/Bundles/Engineering
                 showed controls that do nothing there (F14). */}
+            {isMenuEmpty ? null : (
+            <>
             {selectedTab === "menu" && (
                 <MenuPageHeader
                     tString={tString}
@@ -977,6 +1025,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     setViewMode={persistViewMode}
                     searchResultsCount={searchResultsCount}
                 />
+            )}
+            </>
             )}
 
             {selectedTab === "menu" ? (
@@ -1139,6 +1189,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     setAiOnboardingOpen(false);
                 }}
                 initialTab={aiInitialTab}
+                venueName={business?.name}
+                currentCategories={menu}
             />
 
             {sanitizationReview ? (
@@ -1175,7 +1227,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
             <AddCategoryModal
                 isOpen={isAddCategoryOpen}
-                onOpenChange={onAddCategoryOpenChange}
+                onOpenChange={onAddCategoryClose}
                 categoryName={categoryName}
                 setCategoryName={setCategoryName}
                 categoryDescription={categoryDescription}
@@ -1183,12 +1235,13 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onAddCategory={onAddCategorySubmit}
                 isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
+                otherCategories={menu}
                 tString={tString}
             />
 
             <EditCategoryModal
                 isOpen={isEditCategoryOpen}
-                onOpenChange={onEditCategoryOpenChange}
+                onOpenChange={onEditCategoryClose}
                 categoryName={categoryName}
                 setCategoryName={setCategoryName}
                 categoryDescription={categoryDescription}
@@ -1196,6 +1249,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onUpdateCategory={onUpdateCategorySubmit}
                 isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
+                otherCategories={menu.filter((_, index) => index !== selectedCategoryIndex)}
                 tString={tString}
             />
 
@@ -1203,7 +1257,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 // L3-3: suspend (close) the form modal while sanitization review
                 // is up so Esc cannot dismiss the form under the alertdialog.
                 isOpen={isAddItemOpen && !sanitizationReview}
-                onOpenChange={onAddItemOpenChange}
+                onOpenChange={onAddItemClose}
                 selectedCategoryIndex={selectedCategoryIndex}
                 menu={menu}
                 businessId={businessId}
@@ -1237,7 +1291,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setNewDietaryTag={setNewDietaryTag}
                 onAddDietaryTag={toggleDietaryTag}
                 onRemoveDietaryTag={removeDietaryTag}
-                onAddItem={onAddItemSubmit}
+                onAddItem={(addAnother) => void onAddItemSubmit(addAnother)}
+                lastAdded={lastAdded}
                 onResetForm={resetItemForm}
                 tString={tString}
                 onGenerateBreakdown={canWriteMenu ? forCurrentItem(handleGenerateBreakdown) : undefined}
@@ -1266,6 +1321,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 itemPrice={itemPrice}
                 setItemPrice={setItemPrice}
                 savedPrice={editingItem?.price}
+                savedName={editingItem?.name}
                 itemCogs={itemCogs}
                 setItemCogs={setItemCogs}
                 itemImages={itemImages}

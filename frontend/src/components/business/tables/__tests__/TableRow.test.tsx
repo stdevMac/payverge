@@ -151,7 +151,7 @@ describe("TableRow", () => {
     const { container } = render(
       <TableRow table={longCode} onSelect={jest.fn()} currency="USD" />,
     );
-    const codeCell = container.querySelector("td span.truncate");
+    const codeCell = container.querySelector("td span.font-mono.truncate");
     expect(codeCell).not.toBeNull();
     expect(codeCell).toHaveAttribute("title", "DEMO-75-AI-PRO-TABLE-01");
     expect(screen.getByText("Patio Window")).toBeInTheDocument();

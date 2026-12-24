@@ -56,7 +56,7 @@ jest.mock("@/api/users/profile", () => ({
 // Business-step validation is covered by page.submitGuard.test.tsx; let the
 // submit reach the auth guard.
 jest.mock("../_stepValidation", () => ({
-  isBusinessStepComplete: () => true,
+  missingFields: () => [],
   isValidEmail: () => true,
 }));
 
@@ -92,12 +92,9 @@ describe("business/register — anonymous workspace creation is guarded", () => 
       render(<BusinessRegisterPage />);
     });
 
-    // The account step is the final pre-workspace boundary for a visitor.
-    expect(
-      screen.getByText("businessRegister.authStep.title"),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText("businessRegister.authStep.cta"));
+    fireEvent.click(
+      screen.getByText("businessRegister.navigation.createAccount"),
+    );
 
     expect(mockCreateBusiness).not.toHaveBeenCalled();
     expect(screen.getByTestId("auth-modal-open")).toBeInTheDocument();

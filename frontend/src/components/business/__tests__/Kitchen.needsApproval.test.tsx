@@ -6,7 +6,7 @@
  * in-place approve action that reuses the shared status-change callback.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -130,6 +130,51 @@ it("separates order number from items count in the needs-approval title", async 
   expect(text).not.toMatch(/#K-71/);
   expect(text).toMatch(/#K-7/);
   expect(text).toContain("·");
+});
+
+it("says which table ordered what, with options, prices and requests", async () => {
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      notes: "Table 1 - Initial Order",
+      bill: { id: 10, table_id: 36, table: { name: "Table 1" } },
+      items: JSON.stringify([
+        {
+          id: "i1",
+          menu_item_name: "Burger",
+          quantity: 2,
+          price: 12,
+          options: [
+            { id: "o1", name: "Bacon", price_change: 2, is_required: false },
+            { id: "o2", name: "Rare", price_change: 0, is_required: true },
+          ],
+          special_requests: "no onions",
+          subtotal: 28,
+        },
+      ]),
+    } as unknown as Order,
+  ]);
+  const banner = await screen.findByTestId("needs-approval-banner");
+  const title = within(banner).getByTestId("needs-approval-title-7");
+  // The label is the mocked translation key; the seed name is localized to it.
+  expect(title).toHaveTextContent("billManager.table 1");
+  expect(title).not.toHaveTextContent("K-7");
+  expect(within(banner).getByText("#K-7")).toBeInTheDocument();
+  expect(banner).toHaveTextContent("2×Burger+ Bacon (+$2.00)+ Rare\"no onions\"");
+  expect(banner).not.toHaveTextContent(/Initial Order|initialOrder/);
+});
+
+it("keeps a note the guest typed", async () => {
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      notes: "Birthday, please bring a candle",
+      bill: { id: 10, table_id: 36, table: { name: "Table 1" } },
+    } as unknown as Order,
+  ]);
+  expect(
+    await screen.findByText("Birthday, please bring a candle"),
+  ).toBeInTheDocument();
 });
 
 it("approves a pending order via the shared status-change callback", async () => {
