@@ -75,7 +75,9 @@ flowchart TD
    the message and active tab, the answer comes from the catalog and the
    model is skipped. A request to contact support goes to the agent loop
    instead when the caller has `assistant:write`, because only the loop has
-   the `create_support_escalation` tool.
+   the `create_support_escalation` tool. If the model fails there and nothing
+   was sent, the answer still comes from the catalog and says that no request
+   was sent.
 6. **Persist.** The user turn is stored after `pii.Redact`.
 7. **Agent loop.** `RunAgentLoop` in
    [loop.go](../../backend/internal/agents/loop.go) runs with the director

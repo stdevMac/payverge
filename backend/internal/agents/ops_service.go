@@ -324,8 +324,20 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	// Once a support request went out, a failure must not fail the request: a
 	// retry would run the whole ask again and send a second one.
 	supportSent := loopRes != nil && s.supportRequestSent(loopRes.ToolEvidence)
+	// The model is down, but the catalog can still answer a support question.
+	var fallbackMatches []ops_guides.GuideMatch
 	if err != nil && !supportSent {
-		return nil, err
+		matches := deterministicOpsGuideMatches(msg, locale, req.ActiveTab)
+		// After a cancelled ask, a retry must still run the request.
+		if ctx.Err() != nil || !s.shouldRunSupportRequest(req, msg, matches) {
+			return nil, err
+		}
+		fallbackMatches = matches[:min(len(matches), maxOpsIntents)]
+		if loopRes == nil {
+			loopRes = &LoopResult{}
+		}
+		loopRes.Model = "deterministic-guide"
+		loopRes.ToolEvidence = append(loopRes.ToolEvidence, s.opsReadOnlyEvidence(ctx, req, locale, thread.ID, fallbackMatches)...)
 	}
 	finalize := func(model StructuredResponse, matches []ops_guides.GuideMatch) (assistantcontract.Response, StructuredResponse, assistantFinalizerValidation, error) {
 		return finalizeOpsGuidanceWithValidation(OpsFinalizeInput{
@@ -338,6 +350,14 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	var validation assistantFinalizerValidation
 	finalizeErr := err
 	switch {
+	case len(fallbackMatches) > 0:
+		logger.Logger.Warnf("ops assistant: support request not sent, answered from the catalog (business %d): %v", req.BusinessID, err)
+		v2, resp, validation, finalizeErr = finalize(StructuredResponse{}, fallbackMatches)
+		if finalizeErr == nil {
+			notice := supportRequestFailedNotice(locale) + "\n\n"
+			v2.Answer.Content = notice + v2.Answer.Content
+			resp.Answer = notice + resp.Answer
+		}
 	case supportSent && err != nil:
 		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, err)
 		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentPartialAnswer(locale)}, nil)
@@ -485,6 +505,17 @@ func supportRequestNotSentNotice(locale string) string {
 	}
 }
 
+func supportRequestFailedNotice(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "No pude enviar tu solicitud de soporte en este momento, así que no se envió nada. Probá de nuevo en unos minutos."
+	case "es":
+		return "No he podido enviar tu solicitud de soporte en este momento, así que no se ha enviado nada. Prueba de nuevo en unos minutos."
+	default:
+		return "I could not send your support request just now, so nothing was sent. Try again in a few minutes."
+	}
+}
+
 func supportRequestSentAnswer(locale string) string {
 	switch canonicalOpsLocale(locale) {
 	case "es-AR":
@@ -582,12 +613,7 @@ func (s *OpsAssistantService) tryDeterministicGuidance(ctx context.Context, req 
 	if s.db == nil {
 		return nil, false
 	}
-	matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
-	if len(matches) == 0 {
-		if best, found := deterministicOpsGuideMatch(defaultOpsGuideCatalog, msg, locale, req.ActiveTab); found {
-			matches = []ops_guides.GuideMatch{best}
-		}
-	}
+	matches := deterministicOpsGuideMatches(msg, locale, req.ActiveTab)
 	if len(matches) == 0 {
 		return nil, false
 	}
@@ -634,6 +660,17 @@ func (s *OpsAssistantService) tryDeterministicGuidance(ctx context.Context, req 
 		Usage:      Usage{Model: "deterministic-guide"},
 		validation: validation,
 	}, true
+}
+
+// deterministicOpsGuideMatches returns the guides that answer msg without a model.
+func deterministicOpsGuideMatches(msg, locale, activeTab string) []ops_guides.GuideMatch {
+	matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, activeTab)
+	if len(matches) == 0 {
+		if best, found := deterministicOpsGuideMatch(defaultOpsGuideCatalog, msg, locale, activeTab); found {
+			matches = []ops_guides.GuideMatch{best}
+		}
+	}
+	return matches
 }
 
 func deterministicOpsGuideMatch(catalog *ops_guides.Catalog, message, locale, activeTab string) (ops_guides.GuideMatch, bool) {
