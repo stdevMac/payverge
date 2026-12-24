@@ -370,7 +370,7 @@ func TestEnqueueTelegramOrderCreatedNotificationTx_UsesItemsPlusTaxAndServiceFee
 
 	items := []database.OrderItem{{MenuItemName: "Burger", Quantity: 2, Price: 10.0, Subtotal: 20.00}}
 
-	require.NoError(t, enqueueTelegramOrderCreatedNotificationTx(db, order, bill, biz, items, "staff"))
+	require.NoError(t, enqueueTelegramOrderCreatedNotificationTx(db, order, bill, "5", biz, items, "staff"))
 
 	var row database.PluginNotificationDelivery
 	require.NoError(t, db.Where("event_id = ?", fmt.Sprintf("order:%d", order.ID)).First(&row).Error)
@@ -380,6 +380,62 @@ func TestEnqueueTelegramOrderCreatedNotificationTx_UsesItemsPlusTaxAndServiceFee
 	assert.Equal(t, float64(2300), row.Payload["total_cents"])
 	assert.NotEqual(t, float64(2000), row.Payload["total_cents"], "must not be the items-only subtotal")
 	assert.NotEqual(t, float64(bill.TotalAmount), row.Payload["total_cents"], "must not echo the bill's stale pre-approval total")
+}
+
+// A staff order names the table or counter as the venue does, never by its
+// database id, and leaves the rest to the localized fallback.
+func TestCreateOrder_TelegramNamesThePlace(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(
+		&database.Plugin{}, &database.BusinessPlugin{}, &database.Counter{},
+		&database.PluginNotificationDelivery{}, &database.PluginNotificationDeliveryAttempt{},
+	))
+	biz := createTestBusiness(t)
+	createTestMenu(t, biz.ID)
+	plugin := &database.Plugin{Name: "telegram", DisplayName: "Telegram", Category: database.PluginCategoryIntegration, IsActive: true}
+	require.NoError(t, db.Create(plugin).Error)
+	require.NoError(t, database.EnableBusinessPlugin(biz.ID, plugin.ID, map[string]interface{}{
+		"is_connected": true, "chat_id": "123456789",
+		"notification_settings": map[string]interface{}{"order_notifications": true},
+		"notifications":         map[string]interface{}{"order_created": true},
+	}))
+	table := &database.Table{ID: 47, BusinessID: biz.ID, TableCode: "PLACE-5", Name: "5"}
+	require.NoError(t, db.Create(table).Error)
+	counter := &database.Counter{BusinessID: biz.ID, CounterNumber: 2, Name: "C2"}
+	require.NoError(t, db.Create(counter).Error)
+
+	for i, tc := range []struct {
+		tableID   uint
+		counterID *uint
+		want      string
+	}{
+		{table.ID, nil, "5"},
+		{0, &counter.ID, "C2"},
+		{0, nil, ""},
+		{999, nil, ""},
+	} {
+		bill := &database.Bill{
+			BusinessID: biz.ID, BillNumber: fmt.Sprintf("B-place-%d", i), PublicToken: fmt.Sprintf("place-%d", i),
+			TableID: tc.tableID, CounterID: tc.counterID, Status: database.BillStatusOpen, Items: "[]",
+		}
+		require.NoError(t, db.Create(bill).Error)
+		body, _ := json.Marshal(CreateOrderRequest{
+			BillID: bill.ID, Items: []CreateOrderItemRequest{{MenuItemName: "Burger", Quantity: 1, Price: 10}},
+		})
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest("POST", "/", bytes.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		NewOrderHandler(nil).CreateOrder(c)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+		var sent database.PluginNotificationDelivery
+		require.NoError(t, db.Order("id DESC").First(&sent).Error)
+		require.EqualValues(t, bill.ID, sent.Payload["bill_id"])
+		assert.Equal(t, tc.want, sent.Payload["table_name"])
+	}
 }
 
 // A discounted combo is its dishes: not the header, and not the offer.
