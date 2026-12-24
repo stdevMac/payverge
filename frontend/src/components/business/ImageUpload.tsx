@@ -2,7 +2,7 @@
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { uploadFile } from "@/api/uploads";
 import { Button, Card, CardBody, Progress, Image } from "@nextui-org/react";
 import { ImagePlus } from "lucide-react";
@@ -46,6 +46,15 @@ export default function ImageUpload({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // An upload can end after its form was closed and another one opened; the
+  // photo must not be added to that one.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const handleFileSelect = () => {
     if (fileInputRef.current) {
@@ -90,8 +99,7 @@ export default function ImageUpload({
 
       // Upload to backend S3 endpoint with proper type
       const result = await uploadFile(file, type, businessId);
-      const imageUrl = result.location;
-      onImageUploaded(imageUrl);
+      if (mounted.current) onImageUploaded(result.location);
     } catch (err) {
       setError(
         getSafeApiErrorMessage(err, tString("errors.uploadFailed")),

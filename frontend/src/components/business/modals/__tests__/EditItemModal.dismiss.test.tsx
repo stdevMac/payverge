@@ -56,6 +56,7 @@ function modalProps(
     defaultCurrency: "USD",
     itemImages: ["https://cdn.example.com/steak.jpg"] as string[],
     setItemImages: jest.fn(),
+    onUploadStart: jest.fn(),
     itemAvailable: true,
     setItemAvailable: jest.fn(),
     businessId: 1,

@@ -6,6 +6,7 @@ import {
   filterGuestSellableOffers,
   isGuestBundleSellable,
   isGuestOfferSellable,
+  offerMatchesMenuItem,
   parseGuestBundleItems,
   resolveGuestBundleChildName,
   shouldHideGuestPromoMerchForSearch,
@@ -291,5 +292,40 @@ describe("computeGuestFulfillmentMinimumDelta (issue 406)", () => {
     expect(computeGuestFulfillmentMinimumDelta(15, 15)).toBe(0);
     expect(computeGuestFulfillmentMinimumDelta(18.5, 15)).toBe(0);
     expect(computeGuestFulfillmentMinimumDelta(50, 15)).toBe(0);
+  });
+});
+
+describe("offerMatchesMenuItem", () => {
+  const cola = { id: "item-1", name: "Cola" };
+  const drinks = { id: "9b2e6c1e-uuid", name: "Drinks" };
+  const offer = (applicable_to: string, target_id: string | null) => ({
+    is_active: true,
+    applicable_to,
+    target_id,
+  });
+
+  it("matches a category offer by the id the dashboard stores", () => {
+    expect(offerMatchesMenuItem(offer("category", drinks.id), cola, drinks)).toBe(true);
+    expect(
+      offerMatchesMenuItem(offer("category", drinks.id), cola, { ...drinks, name: "Bebidas" }),
+    ).toBe(true);
+    expect(offerMatchesMenuItem(offer("category", "other"), cola, drinks)).toBe(false);
+  });
+
+  it("still matches an older offer that holds the category name", () => {
+    expect(offerMatchesMenuItem(offer("category", " drinks "), cola, drinks)).toBe(true);
+  });
+
+  it("does not match an empty target with a category that has no id", () => {
+    expect(offerMatchesMenuItem(offer("category", ""), cola, { name: "" })).toBe(false);
+    expect(offerMatchesMenuItem(offer("category", null), cola, {})).toBe(false);
+  });
+
+  it("matches all dishes, or one by id or name", () => {
+    expect(offerMatchesMenuItem(offer("all", null), cola, drinks)).toBe(true);
+    expect(offerMatchesMenuItem(offer("item", "item-1"), cola, drinks)).toBe(true);
+    expect(offerMatchesMenuItem(offer("item", "Cola"), cola, drinks)).toBe(true);
+    expect(offerMatchesMenuItem(offer("item", "item-2"), cola, drinks)).toBe(false);
+    expect(offerMatchesMenuItem({ ...offer("all", null), is_active: false }, cola, drinks)).toBe(false);
   });
 });

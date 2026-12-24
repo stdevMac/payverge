@@ -198,7 +198,7 @@ func loadPricingSnapshot(businessID uint, known *database.Business) (*pricingSna
 			menu:       menu,
 			categories: categories,
 			offers:     offers,
-			bundles:    bundles,
+			bundles:    ResolveBundleDishIDs(categories, bundles),
 			cachedAt:   time.Now(),
 			gen:        gen,
 		}

@@ -462,7 +462,7 @@ const TOOLS = [
   {
     name: "payverge_update_menu_item",
     title: "Update menu item",
-    description: "Change fields of one menu item (price, name, allergens, availability, ...). Fields you omit keep their value. Defaults to dry_run=true.",
+    description: "Change fields of one menu item (price, name, allergens, availability, ...). Fields you omit keep their value. image replaces the main photo and keeps the others; an empty image removes the main photo. Defaults to dry_run=true.",
     inputSchema: objectSchema(
       {
         business_id: businessIdSchema,
@@ -1101,6 +1101,17 @@ async function addMenuItem(args, ctx) {
   return menuWriteResult(response, { item: response?.item ? projectMenuItem(response.item) : undefined, warnings });
 }
 
+// The dashboard and the venue page show `images`, with the main photo first, so
+// a new `image` replaces the first photo there too. The other photos stay.
+function applyItemChanges(stored, changes) {
+  const next = { ...stored, ...changes };
+  if (changes.image === undefined) return next;
+  const others = (stored.images ?? []).slice(1).filter((url) => url !== changes.image);
+  next.images = changes.image ? [changes.image, ...others] : others;
+  next.image = next.images[0] ?? "";
+  return next;
+}
+
 async function updateMenuItem(args, ctx) {
   const menu = await readMenu(ctx, args.business_id);
   const { category, item } = resolveItem(menu.categories, args);
@@ -1108,14 +1119,20 @@ async function updateMenuItem(args, ctx) {
   const changes = { ...args.changes };
   if (changes.options) changes.options = changes.options.map(toOptionPayload);
   const fields = Object.keys(changes);
-  const itemDiff = (stored) =>
-    fields.map((field) => ({ field, from: stored[field], to: changes[field], changed: !sameValue(stored[field], changes[field]) }));
+  const itemDiff = (stored) => {
+    const next = applyItemChanges(stored, changes);
+    return fields.map((field) =>
+      field === "image"
+        ? { field, from: stored.image || stored.images?.[0] || "", to: next.image, changed: !sameValue([stored.image || "", stored.images ?? []], [next.image, next.images]) }
+        : { field, from: stored[field], to: changes[field], changed: !sameValue(stored[field], changes[field]) },
+    );
+  };
   let diff = itemDiff(before);
   const path = businessPath(args.business_id, "/menu/items");
   const body = {
     category_id: category.id,
     item_id: item.id,
-    item: { ...before, ...changes },
+    item: applyItemChanges(before, changes),
     version: menu.version,
     ...(args.confirm_sanitization ? { confirm_sanitization: true } : {}),
   };
@@ -1133,7 +1150,7 @@ async function updateMenuItem(args, ctx) {
     const stored = storedMenuItem(current.item);
     assertNoFieldConflict(fields, before, stored, changes);
     diff = itemDiff(stored);
-    return ctx.owner.put(path, { ...body, category_id: current.category.id, item: { ...stored, ...changes }, version });
+    return ctx.owner.put(path, { ...body, category_id: current.category.id, item: applyItemChanges(stored, changes), version });
   });
   return menuWriteResult(response, { diff, item: response?.item ? projectMenuItem(response.item) : undefined });
 }

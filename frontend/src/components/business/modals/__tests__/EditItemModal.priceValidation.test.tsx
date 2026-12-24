@@ -34,6 +34,7 @@ const baseProps = {
   defaultCurrency: "USD",
   itemImages: [],
   setItemImages: jest.fn(),
+  onUploadStart: jest.fn(),
   itemAvailable: true,
   setItemAvailable: jest.fn(),
   businessId: 1,
@@ -93,6 +94,13 @@ describe("L3-5 EditItemModal locale decimal inputs (parity with AddItemModal)", 
     render(<EditItemModal {...baseProps} itemPrice="-3" />);
     expect(screen.getByText("validation.invalidPrice")).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
+  });
+
+  it("waits for a running photo upload before it saves", () => {
+    render(<EditItemModal {...baseProps} isUploading />);
+    expect(
+      screen.getByText("buttons.uploadingPhoto").closest("button"),
+    ).toBeDisabled();
   });
 
   it("enables Save for a valid non-negative price", () => {

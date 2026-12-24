@@ -187,6 +187,22 @@ describe("PublicMenuDisplay storefront merchandising", () => {
     expect(screen.getByText("menu.unavailable")).toBeInTheDocument();
   });
 
+  it("labels the dishes of a category offer, which holds the category id", () => {
+    render(
+      <PublicMenuDisplay
+        {...(baseProps as any)}
+        categories={categories.map((category) => ({ ...category, id: `cat-${category.name}` }))}
+        offers={[{ ...lunchOffer, name: "Happy Hour", applicable_to: "category", target_id: "cat-Drinks" }]}
+        bundles={[]}
+      />,
+    );
+    // The label stands on the dish itself, not only in the offers section.
+    const card = (dish: string) =>
+      screen.getByRole("button", { name: `Open ${dish}` }).closest("h3")!.parentElement!.parentElement!;
+    expect(card("Demo Spritz")).toHaveTextContent("Happy Hour");
+    expect(card("Steak Plate")).not.toHaveTextContent("Happy Hour");
+  });
+
   it("resolves bundle children from the localized catalog, not the English snapshot (issue 398)", () => {
     const spanishCategories: MenuCategory[] = [
       {

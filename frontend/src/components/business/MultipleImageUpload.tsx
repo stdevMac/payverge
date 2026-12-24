@@ -24,6 +24,12 @@ import {
 interface MultipleImageUploadProps {
     images: string[];
     onImagesChange: (images: string[]) => void;
+    /**
+     * Called when an upload starts. The returned function gets the new photo
+     * when it ends (null if it failed), also after this uploader is gone. The
+     * parent decides whether the photo still belongs to the open form.
+     */
+    onUploadStart: () => (url: string | null) => void;
     maxImages?: number;
     businessId: number;
 }
@@ -33,6 +39,7 @@ const MAX_FILE_MB = 5;
 export default function MultipleImageUpload({
     images,
     onImagesChange,
+    onUploadStart,
     maxImages = 5,
     businessId,
 }: MultipleImageUploadProps) {
@@ -43,9 +50,6 @@ export default function MultipleImageUpload({
     };
 
     const fileInputRef = useRef<HTMLInputElement>(null);
-    // Images can be removed during an upload: add to the current list.
-    const latest = useRef({ images, onImagesChange });
-    latest.current = { images, onImagesChange };
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -80,21 +84,21 @@ export default function MultipleImageUpload({
             return;
         }
 
+        const finishUpload = onUploadStart();
+        let url: string | null = null;
         try {
             setUploading(true);
             setError(null);
             setUploadProgress(0);
             const result = await uploadFile(file, "menu-item", businessId);
-            const url = result.location;
-            if (url && latest.current.images.length < maxImages) {
-                latest.current.onImagesChange([...latest.current.images, url]);
-            }
+            url = result.location || null;
             setUploadProgress(100);
         } catch (err) {
             setError(
                 getSafeApiErrorMessage(err, t("errors.uploadFailed")),
             );
         } finally {
+            finishUpload(url);
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = "";
         }
@@ -175,7 +179,7 @@ export default function MultipleImageUpload({
                             </span>
                         )}
 
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 z-10">
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center gap-2 z-10 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-1.5 [@media(hover:none)]:opacity-100">
                             <Button
                                 isIconOnly
                                 size="sm"

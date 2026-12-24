@@ -56,14 +56,17 @@ jest.mock("@nextui-org/react", () => {
       onPress,
       isDisabled,
       startContent,
+      className,
     }: React.PropsWithChildren<{
       "aria-label"?: string;
       onPress?: () => void;
       isDisabled?: boolean;
       startContent?: React.ReactNode;
+      className?: string;
     }>) => (
       <button
         type="button"
+        className={className}
         aria-label={ariaLabel}
         disabled={isDisabled}
         onClick={onPress}
@@ -243,6 +246,14 @@ describe("MenuReviewEditor accessible names (#575)", () => {
     expect(empanada).toBeInTheDocument();
     expect(computeAccessibleName(milanesa)).not.toBe(
       computeAccessibleName(empanada),
+    );
+  });
+
+  it("shows the delete-category button on touch screens and on keyboard focus", () => {
+    renderEditor("en");
+    expect(screen.getByRole("button", { name: /delete category/i })).toHaveClass(
+      "focus-visible:opacity-100",
+      "[@media(hover:none)]:opacity-100",
     );
   });
 

@@ -331,7 +331,7 @@ export default function MenuReviewEditor({
                                     aria-label={t("deleteCategory")}
                                     onPointerDown={(e) => e.stopPropagation()}
                                     onPress={() => handleDeleteCategory(catIndex)}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
                                 >
                                     <Trash2 className="w-4 h-4" />
                                 </Button>

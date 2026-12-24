@@ -395,6 +395,53 @@ test("update_menu_item retries a version conflict on top of the other save", asy
   assert.equal(retry.body.item.description, "Smoky");
 });
 
+function photoMenu(version, photos) {
+  const menu = menuFixture(version);
+  Object.assign(menu.parsed_categories[0].items[0], photos);
+  return menu;
+}
+
+test("update_menu_item keeps the photo list in step with the main photo", async () => {
+  const cases = [
+    ["replace", { image: "a", images: ["a", "b"] }, "new", { image: "new", images: ["new", "b"] }],
+    ["replace with the second photo", { image: "a", images: ["a", "b"] }, "b", { image: "b", images: ["b"] }],
+    ["repair an item an older version left out of step", { image: "new", images: ["a", "b"] }, "new", { image: "new", images: ["new", "b"] }],
+    ["only a list was stored", { images: ["a"] }, "new", { image: "new", images: ["new"] }],
+    ["only a single photo was stored", { image: "a" }, "new", { image: "new", images: ["new"] }],
+    ["clear", { image: "a", images: ["a", "b"] }, "", { image: "b", images: ["b"] }],
+    ["clear the last one", { image: "a", images: ["a"] }, "", { image: "", images: [] }],
+  ];
+  for (const [name, photos, image, expected] of cases) {
+    const { backend, tools } = runtime({
+      "GET /inside/businesses/1/menu": photoMenu(3, photos),
+      "PUT /inside/businesses/1/menu/items": { version: 4 },
+    });
+    const out = (await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image }, dry_run: false })).structuredContent;
+    const { item } = backend.writes()[0].body;
+    assert.deepEqual({ image: item.image, images: item.images }, expected, name);
+    assert.deepEqual(out.diff.map((entry) => entry.field), ["image"], name);
+  }
+});
+
+test("update_menu_item does not write an unchanged photo", async () => {
+  const { backend, tools } = runtime({ "GET /inside/businesses/1/menu": photoMenu(3, { image: "a", images: ["a", "b"] }) });
+  const out = (await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image: "a" }, dry_run: false })).structuredContent;
+  assert.equal(out.changed, false);
+  assert.equal(backend.writes().length, 0);
+});
+
+test("update_menu_item adds the photo to the photos stored at retry time", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(
+      photoMenu(3, { image: "a", images: ["a"] }),
+      photoMenu(4, { image: "a", images: ["a", "added meanwhile"] }),
+    ),
+    "PUT /inside/businesses/1/menu/items": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { image: "new" }, dry_run: false });
+  assert.deepEqual(backend.writes()[1].body.item.images, ["new", "added meanwhile"]);
+});
+
 test("update_menu_item reports a conflict when the same field changed meanwhile", async () => {
   const fresh = menuFixture(4);
   fresh.parsed_categories[0].items[0].price = 14;

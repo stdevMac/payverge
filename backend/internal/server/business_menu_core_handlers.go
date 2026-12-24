@@ -368,12 +368,13 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 			// Options, allergens and dietary tags are best-effort. The batch
 			// translator does not populate them, so a miss here must NOT flag the
 			// menu as needing a backfill (that would loop forever); fall back to
-			// the original text instead.
+			// the original text instead. They use getFresh too: after a reorder the
+			// old position holds another dish's options and allergens.
 			translatedOptions := make([]database.MenuItemOption, len(item.Options))
 			for k, option := range item.Options {
 				translatedOption := option
 				optionEntityID := entityID*1000 + uint(k)
-				if value, ok := getMenuTranslation(lookup, "menu_item_option", optionEntityID, option.ID, "name"); ok {
+				if value, ok := getFreshMenuTranslation(lookup, "menu_item_option", optionEntityID, option.ID, "name", option.Name); ok {
 					translatedOption.Name = value
 				}
 				translatedOptions[k] = translatedOption
@@ -382,7 +383,7 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 
 			translatedAllergens := make([]string, len(item.Allergens))
 			for k, allergen := range item.Allergens {
-				if value, ok := lookup.get("allergen", entityID*10000+uint(k), "name"); ok {
+				if value, ok := lookup.getFresh("allergen", entityID*10000+uint(k), "name", allergen); ok {
 					translatedAllergens[k] = value
 				} else {
 					translatedAllergens[k] = allergen
@@ -392,7 +393,7 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 
 			translatedTags := make([]string, len(item.DietaryTags))
 			for k, tag := range item.DietaryTags {
-				if value, ok := lookup.get("dietary_tag", entityID*100000+uint(k), "name"); ok {
+				if value, ok := lookup.getFresh("dietary_tag", entityID*100000+uint(k), "name", tag); ok {
 					translatedTags[k] = value
 				} else {
 					translatedTags[k] = tag
@@ -422,16 +423,6 @@ func getFreshMenuTranslation(lookup *translationLookup, entityType string, posit
 	}
 	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
 		return lookup.getFresh(entityType, actualEntityID, fieldName, currentSource)
-	}
-	return "", false
-}
-
-func getMenuTranslation(lookup *translationLookup, entityType string, positionID uint, actualID, fieldName string) (string, bool) {
-	if value, ok := lookup.get(entityType, positionID, fieldName); ok {
-		return value, true
-	}
-	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
-		return lookup.get(entityType, actualEntityID, fieldName)
 	}
 	return "", false
 }

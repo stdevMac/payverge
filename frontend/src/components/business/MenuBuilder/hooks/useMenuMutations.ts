@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { businessApi, MenuCategory, MenuItem, MenuSanitizeReport } from '../../../../api/business';
 import { menuItemManualAvailable } from '../menuAvailabilityFilter';
+import { findCategoryIndex, findItemPosition, rebaseItemEdit } from './menuEditTarget';
 
 export type ManualMenuMutationKind =
     | "add-category"
@@ -17,6 +18,15 @@ export interface ManualMenuSanitizationReview {
 export interface DailyLimitInfo {
     dailyLimit: number;
     resetsInSeconds: number;
+}
+
+/**
+ * True when the menu on screen is out of date: the version moved on (409), or
+ * the row is already gone (404, checked by the server before the version).
+ */
+function isStaleMenuError(err: unknown): boolean {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    return status === 409 || status === 404;
 }
 
 /** Reads the fair-use rejection off an axios error, or null for anything else. */
@@ -37,7 +47,8 @@ interface UseMenuMutationsProps {
     // Patch menu state in place after a mutation (§3.7 fix 3) so an add/update/
     // delete no longer forces a full-menu re-download.
     setMenu: React.Dispatch<React.SetStateAction<MenuCategory[]>>;
-    loadMenu: (language?: string) => Promise<void>;
+    // Resolves to the loaded menu, or nothing when the load failed.
+    loadMenu: (language?: string) => Promise<MenuCategory[] | void>;
     setError: (error: string | null) => void;
     defaultCurrency: string;
     tString: (key: string) => string;
@@ -46,6 +57,12 @@ interface UseMenuMutationsProps {
     // language pill stays active (R3-MB-7).
     currentViewLanguage?: string;
     defaultLanguage?: string;
+    // After a conflict the open form must show the stored values under the
+    // operator's own changes.
+    onItemEditRebased?: (item: MenuItem) => void;
+    onCategoryEditRebased?: (category: Pick<MenuCategory, "name" | "description">) => void;
+    // The dish or category being edited no longer exists: close its window.
+    onEditTargetGone?: (kind: ManualMenuMutationKind) => void;
 }
 
 export function useMenuMutations({
@@ -60,7 +77,13 @@ export function useMenuMutations({
     tString,
     currentViewLanguage,
     defaultLanguage,
+    onItemEditRebased,
+    onCategoryEditRebased,
+    onEditTargetGone,
 }: UseMenuMutationsProps) {
+    // The latest menu, also for a retry that kept an older closure.
+    const latestMenu = useRef({ menu, menuVersion });
+    latestMenu.current = { menu, menuVersion };
     // Reload the menu in whatever locale is currently being viewed. Falls back
     // to the default language, then to undefined (server default).
     const reloadInView = () =>
@@ -76,10 +99,19 @@ export function useMenuMutations({
         !defaultLanguage ||
         currentViewLanguage === defaultLanguage;
     // Selection states (for editing)
-    const [selectedCategoryIndex, setSelectedCategoryIndex] = useState<number | null>(null);
+    const [selectedCategoryIndex, setCategoryIndex] = useState<number | null>(null);
+    const [selectedCategory, setSelectedCategory] = useState<MenuCategory | null>(null);
+    const setSelectedCategoryIndex = (index: number | null) => {
+        setCategoryIndex(index);
+        setSelectedCategory(index === null ? null : latestMenu.current.menu[index] ?? null);
+    };
     const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
     const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
     const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
+    // What the forms are on now. A reload takes a moment, and by then the
+    // operator may have opened another dish; that form must be left alone.
+    const latestTarget = useRef({ selectedCategory, editingCategory, editingItem });
+    latestTarget.current = { selectedCategory, editingCategory, editingItem };
     const [isGeneratingBreakdown, setIsGeneratingBreakdown] = useState(false);
     const [isGeneratingPhoto, setIsGeneratingPhoto] = useState(false);
     const [isEnhancingPhoto, setIsEnhancingPhoto] = useState(false);
@@ -99,9 +131,22 @@ export function useMenuMutations({
     const savingCategoryRef = useRef(false);
     const [isSavingCategory, setIsSavingCategory] = useState(false);
 
-    const handleVersionConflict = () => {
+    // The message comes after the reload, because loadMenu clears the error.
+    const handleVersionConflict = async (): Promise<MenuCategory[] | null> => {
+        let fresh: MenuCategory[] | null = null;
+        try {
+            fresh = (await reloadInView()) || null;
+        } catch (err) {
+            console.error("loadMenu failed:", err);
+        }
         setError(tString("versionConflict"));
-        reloadInView().catch((err) => console.error("loadMenu failed:", err));
+        return fresh;
+    };
+
+    const handleTargetGone = (kind: ManualMenuMutationKind) => {
+        cancelPendingSanitization();
+        setError(tString(kind === "update-item" ? "items.gone" : "categories.gone"));
+        onEditTargetGone?.(kind);
     };
 
     const stageSanitizationReview = (
@@ -171,9 +216,8 @@ export function useMenuMutations({
             }
             return true;
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                await handleVersionConflict();
                 return false;
             }
             console.error("Failed to add category:", error);
@@ -185,20 +229,32 @@ export function useMenuMutations({
         }
     };
 
+    // A field the operator did not touch keeps the stored value.
+    const rebaseCategoryEdit = (stored: MenuCategory, name: string, description: string) => ({
+        name: name === editingCategory?.name ? stored.name : name,
+        description: (description || "") === (editingCategory?.description || "") ? stored.description : description,
+    });
+
     const handleUpdateCategory = async (name: string, description: string, confirmSanitization = false) => {
         if (selectedCategoryIndex === null || !editingCategory) return false;
         if (savingCategoryRef.current) return false;
         savingCategoryRef.current = true;
         setIsSavingCategory(true);
         try {
-            const category = menu[selectedCategoryIndex];
+            const { menu, menuVersion } = latestMenu.current;
+            const categoryIndex = findCategoryIndex(menu, editingCategory, selectedCategoryIndex);
+            const category = menu[categoryIndex];
+            if (!category) {
+                handleTargetGone("update-category");
+                return false;
+            }
             // This form edits the name and description only. Sending the loaded
             // dishes back would store their effective availability, turning an
             // inventory block into a permanent manual 86.
-            const { items: _items, ...categoryFields } = editingCategory;
-            const updatedCategory = { ...categoryFields, name, description };
+            const { items: _items, ...categoryFields } = category;
+            const updatedCategory = { ...categoryFields, ...rebaseCategoryEdit(category, name, description) };
             const result = await businessApi.updateMenuCategory(
-                businessId, selectedCategoryIndex, updatedCategory,
+                businessId, categoryIndex, updatedCategory,
                 menuVersion, category.id, confirmSanitization,
             );
             if (result.requires_confirmation) {
@@ -211,9 +267,8 @@ export function useMenuMutations({
             }
             if (result.version) setMenuVersion(result.version);
             if (result.category && viewingSourceLanguage()) {
-                const idx = selectedCategoryIndex;
                 setMenu((prev) => prev.map((c, i) =>
-                    i === idx
+                    i === categoryIndex
                         // Keep existing items (they were not posted) but adopt the server-confirmed name/desc/id.
                         ? { ...(result.category as MenuCategory), items: c.items }
                         : c,
@@ -223,9 +278,18 @@ export function useMenuMutations({
             }
             return true;
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                const fresh = await handleVersionConflict();
+                if (!fresh || latestTarget.current.editingCategory !== editingCategory) return false;
+                const index = findCategoryIndex(fresh, editingCategory, selectedCategoryIndex);
+                if (index < 0) {
+                    handleTargetGone("update-category");
+                    return false;
+                }
+                setCategoryIndex(index);
+                setSelectedCategory(fresh[index]);
+                setEditingCategory(fresh[index]);
+                onCategoryEditRebased?.(rebaseCategoryEdit(fresh[index], name, description));
                 return false;
             }
             console.error("Failed to update category:", error);
@@ -248,9 +312,8 @@ export function useMenuMutations({
             // A delete is locale-independent — patch in place unconditionally.
             setMenu((prev) => prev.filter((_, i) => i !== categoryIndex));
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                await handleVersionConflict();
                 return;
             }
             console.error("Failed to delete category:", error);
@@ -263,11 +326,17 @@ export function useMenuMutations({
         if (isSavingItem) return false; // in-flight guard against double-submit
         setIsSavingItem(true);
         try {
-            const category = menu[selectedCategoryIndex];
+            const { menu, menuVersion } = latestMenu.current;
+            const categoryIndex = findCategoryIndex(menu, selectedCategory, selectedCategoryIndex);
+            const category = menu[categoryIndex];
+            if (!category) {
+                handleTargetGone("add-item");
+                return false;
+            }
             const newItem = { ...itemData, currency: defaultCurrency };
             const result = await businessApi.addMenuItem(
-                businessId, selectedCategoryIndex, newItem,
-                menuVersion, category?.id, confirmSanitization,
+                businessId, categoryIndex, newItem,
+                menuVersion, category.id, confirmSanitization,
             );
             if (result.requires_confirmation) {
                 stageSanitizationReview(
@@ -279,9 +348,8 @@ export function useMenuMutations({
             }
             if (result.version) setMenuVersion(result.version);
             if (result.item && viewingSourceLanguage()) {
-                const idx = selectedCategoryIndex;
                 setMenu((prev) => prev.map((c, i) =>
-                    i === idx
+                    i === categoryIndex
                         ? { ...c, items: [...(c.items ?? []), result.item as MenuItem] }
                         : c,
                 ));
@@ -290,9 +358,16 @@ export function useMenuMutations({
             }
             return true;
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                const fresh = await handleVersionConflict();
+                if (!fresh || latestTarget.current.selectedCategory !== selectedCategory) return false;
+                const index = findCategoryIndex(fresh, selectedCategory, selectedCategoryIndex);
+                if (index < 0) {
+                    handleTargetGone("add-item");
+                    return false;
+                }
+                setCategoryIndex(index);
+                setSelectedCategory(fresh[index]);
                 return false;
             }
             console.error("Failed to add item:", error);
@@ -306,14 +381,25 @@ export function useMenuMutations({
     const handleUpdateItem = async (itemData: MenuItem, confirmSanitization = false) => {
         if (selectedCategoryIndex === null || selectedItemIndex === null || !editingItem) return false;
         if (isSavingItem) return false; // in-flight guard against double-submit
+        const openedAt = { categoryIndex: selectedCategoryIndex, itemIndex: selectedItemIndex };
         setIsSavingItem(true);
         try {
-            const category = menu[selectedCategoryIndex];
-            const item = category?.items?.[selectedItemIndex];
-            const updatedItem = { ...editingItem, ...itemData, currency: defaultCurrency };
+            const { menu, menuVersion } = latestMenu.current;
+            const position = findItemPosition(menu, editingItem, openedAt);
+            if (!position) {
+                handleTargetGone("update-item");
+                return false;
+            }
+            const { categoryIndex, itemIndex } = position;
+            const category = menu[categoryIndex];
+            const item = category.items[itemIndex];
+            const updatedItem = {
+                ...rebaseItemEdit(editingItem, itemData, item),
+                currency: defaultCurrency,
+            };
             const result = await businessApi.updateMenuItem(
-                businessId, selectedCategoryIndex, selectedItemIndex, updatedItem,
-                menuVersion, category?.id, item?.id, confirmSanitization,
+                businessId, categoryIndex, itemIndex, updatedItem,
+                menuVersion, category.id, item.id, confirmSanitization,
             );
             if (result.requires_confirmation) {
                 stageSanitizationReview(
@@ -325,14 +411,12 @@ export function useMenuMutations({
             }
             if (result.version) setMenuVersion(result.version);
             if (result.item && viewingSourceLanguage()) {
-                const cIdx = selectedCategoryIndex;
-                const iIdx = selectedItemIndex;
                 setMenu((prev) => prev.map((c, i) =>
-                    i === cIdx
+                    i === categoryIndex
                         ? {
                             ...c,
                             items: (c.items ?? []).map((it, j) =>
-                                j === iIdx ? (result.item as MenuItem) : it,
+                                j === itemIndex ? (result.item as MenuItem) : it,
                             ),
                         }
                         : c,
@@ -342,9 +426,22 @@ export function useMenuMutations({
             }
             return true;
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                const fresh = await handleVersionConflict();
+                if (!fresh || latestTarget.current.editingItem !== editingItem) return false;
+                const position = findItemPosition(fresh, editingItem, openedAt);
+                if (!position) {
+                    handleTargetGone("update-item");
+                    return false;
+                }
+                // Follow the dish to its new place and show what is stored now
+                // under the operator's own changes, ready for the next save.
+                const stored = fresh[position.categoryIndex].items[position.itemIndex];
+                setCategoryIndex(position.categoryIndex);
+                setSelectedCategory(fresh[position.categoryIndex]);
+                setSelectedItemIndex(position.itemIndex);
+                setEditingItem(stored);
+                onItemEditRebased?.(rebaseItemEdit(editingItem, itemData, stored));
                 return false;
             }
             console.error("Failed to update item:", error);
@@ -429,9 +526,9 @@ export function useMenuMutations({
             return true;
         } catch (error: unknown) {
             patchItemAvailability(categoryIndex, itemIndex, !nextAvailable);
-            const err = error as { response?: { status?: number }; message?: string };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            const err = error as { message?: string };
+            if (isStaleMenuError(error)) {
+                await handleVersionConflict();
                 return false;
             }
             setError(
@@ -462,9 +559,8 @@ export function useMenuMutations({
                     : c,
             ));
         } catch (error: unknown) {
-            const err = error as { response?: { status?: number } };
-            if (err.response?.status === 409) {
-                handleVersionConflict();
+            if (isStaleMenuError(error)) {
+                await handleVersionConflict();
                 return;
             }
             console.error("Failed to delete item:", error);

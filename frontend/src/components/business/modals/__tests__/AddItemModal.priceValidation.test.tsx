@@ -27,6 +27,7 @@ const baseProps = {
   defaultCurrency: "USD",
   itemImages: [],
   setItemImages: jest.fn(),
+  onUploadStart: jest.fn(),
   itemAvailable: true,
   setItemAvailable: jest.fn(),
   businessId: 1,
@@ -117,4 +118,11 @@ describe("A3b COGS optional decimal with visible error", () => {
     );
     expect(createButton()).toBeDisabled();
   });
+});
+
+it("waits for a running photo upload before it creates the item", () => {
+  render(<AddItemModal {...baseProps} itemPrice="10" isUploading />);
+  expect(
+    screen.getByText("buttons.uploadingPhoto").closest("button"),
+  ).toBeDisabled();
 });

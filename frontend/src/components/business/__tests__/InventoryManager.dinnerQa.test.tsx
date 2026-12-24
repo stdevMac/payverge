@@ -161,7 +161,8 @@ jest.mock("@/api/inventory", () => ({
   },
 }));
 
-import { updateMenuItem } from "@/api/business";
+import toast from "react-hot-toast";
+import { getMenu, updateMenuItem } from "@/api/business";
 import InventoryManager from "../InventoryManager";
 
 async function renderManager() {
@@ -262,5 +263,68 @@ describe("InventoryManager dinner-service QA leftovers", () => {
       "cat-mains",
       "demo-steak",
     );
+  });
+
+  // A colleague changed the menu after Inventory was opened.
+  describe("when the menu changed meanwhile", () => {
+    const steak = {
+      id: "demo-steak",
+      name: "Steak Plate",
+      description: "Now with fries",
+      price: 26,
+      is_available: true,
+    };
+    const confirmOn = async (freshSteak: object, status = 409) => {
+      await renderManager();
+      (updateMenuItem as jest.Mock).mockRejectedValueOnce({
+        response: { status },
+      });
+      (getMenu as jest.Mock).mockResolvedValueOnce({
+        version: 9,
+        categories: [],
+        parsed_categories: [
+          { id: "cat-new", name: "Starters", description: "", items: [] },
+          { id: "cat-mains", name: "Mains", description: "", items: [freshSteak] },
+        ],
+      });
+      fireEvent.click(screen.getByTestId("inventory-86-1"));
+      fireEvent.click(await screen.findByText("items.eightySixConfirm"));
+    };
+
+    it("repeats the change on the fresh dish and keeps the other edit", async () => {
+      await confirmOn(steak);
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(updateMenuItem).toHaveBeenCalledTimes(2);
+      expect(updateMenuItem).toHaveBeenLastCalledWith(
+        42,
+        1,
+        0,
+        expect.objectContaining({ price: 26, is_available: false }),
+        9,
+        "cat-mains",
+        "demo-steak",
+      );
+    });
+
+    it("marks the new dish when the old one was deleted and added again", async () => {
+      await confirmOn({ ...steak, id: "steak-new" }, 404);
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(updateMenuItem).toHaveBeenCalledTimes(2);
+      expect(updateMenuItem).toHaveBeenLastCalledWith(
+        42,
+        1,
+        0,
+        expect.objectContaining({ id: "steak-new", is_available: false }),
+        9,
+        "cat-mains",
+        "steak-new",
+      );
+    });
+
+    it("does not write a dish that is already marked", async () => {
+      await confirmOn({ ...steak, is_available: false, manual_available: false });
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(updateMenuItem).toHaveBeenCalledTimes(1);
+    });
   });
 });

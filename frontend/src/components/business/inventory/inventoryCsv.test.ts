@@ -29,6 +29,20 @@ describe("buildInventoryCsv", () => {
     expect(lines[1]).toBe("Flour,F1,Pantry,kg,8,2,3.00,24.00,Healthy");
   });
 
+  it.each([
+    [0.0035, "0.0035"],
+    [0.0149, "0.0149"],
+    [0.000001, "0.000001"],
+    [2.5, "2.50"],
+    [100, "100.00"],
+  ])("keeps the precision of a unit cost of %s", (cost, expected) => {
+    const csv = buildInventoryCsv(
+      [item({ name: "Flour", current_quantity: 10000, cost_per_unit: cost })],
+      { statusLabel: () => "Healthy" },
+    );
+    expect(csv.split("\n")[1].split(",")[6]).toBe(expected);
+  });
+
   it("quotes and escapes values containing commas or quotes", () => {
     const csv = buildInventoryCsv(
       [item({ name: 'Oil, "Extra" Virgin', current_quantity: 1, cost_per_unit: 2 })],

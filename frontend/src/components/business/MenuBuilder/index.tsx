@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMenuData } from "./hooks/useMenuData";
-import { useMenuMutations } from "./hooks/useMenuMutations";
+import { useMenuMutations, type ManualMenuMutationKind } from "./hooks/useMenuMutations";
 import { countMenuSearchResults } from "./menuSearchStats";
 import { MenuPageHeader } from "./components/MenuPageHeader";
 import { LanguagesPopover } from "./components/LanguagesPopover";
@@ -133,7 +133,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isConfirmingSanitization,
         confirmPendingSanitization,
         cancelPendingSanitization,
-    } = useMenuMutations({ businessId, menu, menuVersion, setMenuVersion, setMenu, loadMenu, setError, defaultCurrency, tString, currentViewLanguage, defaultLanguage });
+    } = useMenuMutations({ businessId, menu, menuVersion, setMenuVersion, setMenu, loadMenu, setError, defaultCurrency, tString, currentViewLanguage, defaultLanguage,
+        onItemEditRebased: (item) => fillItemForm(item),
+        onCategoryEditRebased: (category) => populateCategoryForm(category),
+        onEditTargetGone: (kind) => closeSavedForm(kind),
+    });
 
     // The only lock is the server administrator's lifecycle (suspended /
     // closed). Language and print controls stay read-only until the access
@@ -425,6 +429,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const [itemImages, setItemImages] = useState<string[]>([]);
     // Changes whenever the shared item form moves to another dish.
     const itemFormSession = useRef(0);
+    const [itemUploads, setItemUploads] = useState(0);
     const [itemAvailable, setItemAvailable] = useState(true);
     const [itemOptions, setItemOptions] = useState<MenuItemOption[]>([]);
     const [itemAllergens, setItemAllergens] = useState<string[]>([]);
@@ -453,6 +458,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const resetItemForm = () => {
         itemFormSession.current += 1;
+        setItemUploads(0);
         setItemName("");
         setItemDescription("");
         setItemPrice("");
@@ -471,6 +477,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const populateItemForm = (item: any) => {
         itemFormSession.current += 1;
+        setItemUploads(0);
+        fillItemForm(item);
+    };
+
+    const fillItemForm = (item: any) => {
         setItemName(item.name || "");
         setItemDescription(item.description || "");
         // #184: seed with fixed 2dp ("12.00") so the edit field matches list $12.00.
@@ -502,6 +513,18 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         setItemOptions(item.options || []);
         setItemAllergens(item.allergens || []);
         setItemDietaryTags(item.dietary_tags || []);
+    };
+
+    // The same for an uploaded photo. It is added even when the operator only
+    // switched to another section of this dish, which unmounts the uploader.
+    const startItemUpload = () => {
+        const session = itemFormSession.current;
+        setItemUploads((count) => count + 1);
+        return (url: string | null) => {
+            if (session !== itemFormSession.current) return;
+            setItemUploads((count) => count - 1);
+            if (url) setItemImages((images) => (images.length < 5 ? [...images, url] : images));
+        };
     };
 
     // An AI photo can finish after the operator has moved on to another dish;
@@ -637,9 +660,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         }
     };
 
-    const onConfirmManualSanitization = async () => {
-        const kind = await confirmPendingSanitization();
-        if (!kind) return;
+    const closeSavedForm = (kind: ManualMenuMutationKind) => {
         if (kind === "add-category") {
             resetCategoryForm();
             onAddCategoryOpenChange();
@@ -653,6 +674,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             resetItemForm();
             onEditItemOpenChange();
         }
+    };
+
+    const onConfirmManualSanitization = async () => {
+        const kind = await confirmPendingSanitization();
+        if (kind) closeSavedForm(kind);
     };
 
     const openAIFeature = (feature: "pdf" | "wizard") => {
@@ -1186,6 +1212,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}
                 isSaving={isSavingItem}
+                onUploadStart={startItemUpload}
+                isUploading={itemUploads > 0}
                 dailyLimitReached={dailyLimitReached}
             />
 
@@ -1235,6 +1263,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}
                 isSaving={isSavingItem}
+                onUploadStart={startItemUpload}
+                isUploading={itemUploads > 0}
                 dailyLimitReached={dailyLimitReached}
             />
 

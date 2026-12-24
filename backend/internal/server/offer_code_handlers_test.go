@@ -211,3 +211,143 @@ func TestBundleWrite_NamesTheItemThatLeftTheMenu(t *testing.T) {
 		require.Equal(t, "Old Soup", got["item_name"])
 	}
 }
+
+// A dish that was deleted and added again has a new id. Saving the bundle must
+// store that id: with the old one every order of the bundle was refused.
+func TestBundleWrite_StoresTheNewIDOfARecreatedDish(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-recreated-item")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	_, categories, err := database.GetMenuByBusinessID(biz.ID)
+	require.NoError(t, err)
+
+	refs, _, err := validateBundleItemsWithTotal(biz.ID, []database.BundleItemRef{
+		{MenuItemID: "item-old", Name: categories[0].Items[0].Name, Quantity: 1},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "item-new", refs[0].MenuItemID)
+
+	// The old line next to a new line for the same dish becomes one line.
+	refs, total, err := validateBundleItemsWithTotal(biz.ID, []database.BundleItemRef{
+		{MenuItemID: "item-old", Name: categories[0].Items[0].Name, Quantity: 1},
+		{MenuItemID: "item-new", Quantity: 2},
+	})
+	require.NoError(t, err)
+	require.Len(t, refs, 1)
+	require.Equal(t, 3, refs[0].Quantity)
+	require.InDelta(t, 30, total, 0.001)
+}
+
+// A bundle priced at or above its dishes can still be switched off or renamed.
+// Storing the new id of a recreated dish does not count as changing its lines.
+func TestUpdateBundle_SwitchesOffWithARecreatedDish(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-off-recreated")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	line := func(id string, quantity int) map[string]any {
+		return map[string]any{"menu_item_id": id, "name": "Original Item", "quantity": quantity}
+	}
+
+	for _, tc := range []struct {
+		name             string
+		stored           string
+		price            float64
+		sent             []map[string]any
+		status, savedQty int
+	}{
+		{"old id", `[{"menu_item_id":"item-old","name":"Original Item","quantity":1}]`, 11,
+			[]map[string]any{line("item-old", 1)}, http.StatusOK, 1},
+		{"old and new line of one dish", `[{"menu_item_id":"item-old","name":"Original Item","quantity":1},{"menu_item_id":"item-new","name":"Original Item","quantity":1}]`, 21,
+			[]map[string]any{line("item-old", 1), line("item-new", 1)}, http.StatusOK, 2},
+		{"a changed quantity is still checked", `[{"menu_item_id":"item-old","name":"Original Item","quantity":3}]`, 21,
+			[]map[string]any{line("item-old", 2)}, http.StatusBadRequest, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bundle := database.Bundle{BusinessID: biz.ID, Name: "Combo", Price: tc.price, Currency: "USD", IsActive: true, Items: tc.stored}
+			require.NoError(t, database.CreateBundle(&bundle))
+			params := gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}, {Key: "bundleId", Value: fmt.Sprintf("%d", bundle.ID)}}
+			w := doJSON(t, http.MethodPut, "/bundles", params,
+				map[string]any{"name": "Combo", "price": tc.price, "items": tc.sent, "is_active": false}, UpdateBundle)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+			saved, err := database.GetBundleByID(bundle.ID)
+			require.NoError(t, err)
+			if tc.status != http.StatusOK {
+				require.True(t, saved.IsActive)
+				return
+			}
+			require.False(t, saved.IsActive)
+			require.JSONEq(t, fmt.Sprintf(`[{"menu_item_id":"item-new","name":"Original Item","quantity":%d}]`, tc.savedQty), saved.Items)
+		})
+	}
+}
+
+// A bundle saved before its dish was recreated reaches the venue page with the
+// current dish id, which is what the page and the cart look dishes up by.
+func TestGuestMenu_BundleCarriesTheCurrentDishID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	services.ResetPricingCache()
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-guest-recreated")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	require.NoError(t, database.CreateBundle(&database.Bundle{BusinessID: biz.ID, Name: "Combo", Price: 8, Currency: "USD", IsActive: true,
+		Items: `[{"menu_item_id":"item-old","name":"Original Item","quantity":1}]`}))
+
+	_, _, _, bundles, err := menuDataForBusiness(biz.ID)
+	require.NoError(t, err)
+	require.Len(t, bundles, 1)
+	require.JSONEq(t, `[{"menu_item_id":"item-new","name":"Original Item","quantity":1}]`, bundles[0].Items)
+}
+
+// "Active" off in the New bundle form keeps the bundle off sale.
+func TestCreateBundle_InactiveStaysOffSale(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-inactive")
+	seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 10.0)
+	params := gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+	items := []map[string]any{{"menu_item_id": "item-001", "quantity": 1}}
+
+	w := doJSON(t, http.MethodPost, "/bundles", params, map[string]any{"name": "Next week", "price": 5, "items": items, "is_active": false}, CreateBundle)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	active, err := database.GetActiveBundlesByBusinessID(biz.ID)
+	require.NoError(t, err)
+	require.Empty(t, active)
+
+	w = doJSON(t, http.MethodPost, "/bundles", params, map[string]any{"name": "Today", "price": 5, "items": items}, CreateBundle)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	active, err = database.GetActiveBundlesByBusinessID(biz.ID)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+}
+
+// A switched-off special feature stays off for guests and stays in the editor.
+func TestUpdateSpecialFeatures_SwitchedOffStaysOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessSpecialFeature{}))
+	biz := createMenuInvalidationBusiness(t, "feature-off")
+
+	w := demoSettingsRequest(t, biz, []map[string]any{
+		{"title": "Live music", "is_active": false},
+		{"title": "Patio", "is_active": true},
+		{"title": "Wi-Fi"}, // an API client that leaves the switch out
+	}, UpdateBusinessSpecialFeatures)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	titles := func(features []database.BusinessSpecialFeature, err error) []string {
+		require.NoError(t, err)
+		out := []string{}
+		for _, f := range features {
+			out = append(out, f.Title)
+		}
+		return out
+	}
+	require.Equal(t, []string{"Patio", "Wi-Fi"}, titles(database.GetPublicBusinessSpecialFeatures(biz.ID)))
+	require.Equal(t, []string{"Live music", "Patio", "Wi-Fi"}, titles(database.GetBusinessSpecialFeatures(biz.ID)))
+}

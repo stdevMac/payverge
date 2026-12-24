@@ -363,12 +363,14 @@ func UpdateBusinessOperatingExceptions(businessID uint, rows []BusinessOperating
 
 // Special Features Functions
 
-// GetBusinessSpecialFeatures retrieves all active special features for a business
+// GetBusinessSpecialFeatures retrieves all special features for the operator,
+// switched-off ones included: the editor saves the whole list back, so a row it
+// never received would be deleted. Guests read GetPublicBusinessSpecialFeatures.
 func GetBusinessSpecialFeatures(businessID uint) ([]BusinessSpecialFeature, error) {
 	db := GetDBWrapper()
 	var features []BusinessSpecialFeature
 
-	err := db.GetGorm().Where("business_id = ? AND is_active = ?", businessID, true).
+	err := db.GetGorm().Where("business_id = ?", businessID).
 		Order("display_order ASC, created_at ASC").Find(&features).Error
 
 	return features, err

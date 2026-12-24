@@ -1687,7 +1687,7 @@
     "menuBuilder": {
       "title": "Menu Builder",
       "subtitle": "Create and manage your digital menu",
-      "versionConflict": "Menu was modified by another user. Refreshing...",
+      "versionConflict": "Someone else changed the menu, so it was reloaded. Please check and try again.",
       "sanitization": {
         "title": "Review menu changes",
         "description": "Some unsupported values will be removed. Review every change before saving.",
@@ -2128,6 +2128,7 @@
         "updateSuccess": "Category updated successfully",
         "addError": "Failed to add category",
         "updateError": "Failed to update category",
+        "gone": "This category is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete category",
         "createFirstDescription": "Create your first menu category to start building your restaurant menu.",
         "itemSingular": "item",
@@ -2142,6 +2143,7 @@
         "deleteItem": "Delete Item",
         "addError": "Failed to add item",
         "updateError": "Failed to update item",
+        "gone": "This item is no longer on the menu. Nothing was saved.",
         "deleteError": "Failed to delete item",
         "itemName": "Item Name",
         "itemDescription": "Item Description",
@@ -2298,7 +2300,8 @@
         "clear": "Clear",
         "reorder": "Drag to reorder",
         "reorderCategory": "Drag to reorder category",
-        "saving": "Saving…"
+        "saving": "Saving…",
+        "uploadingPhoto": "Uploading photo…"
       },
       "validation": {
         "categoryNameRequired": "Category name is required",

@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { getApiErrorStatus, getSafeApiErrorMessage } from "@/utils/apiError";
 import { useSubTab } from "@/lib/subTabs";
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -31,6 +31,7 @@ import {
   getBusiness,
   getMenu,
   MenuCategory,
+  type MenuMutationResponse,
   updateMenuItem,
 } from "@/api/business";
 import { formatCurrency } from "@/api/currency";
@@ -63,6 +64,7 @@ import {
 } from "./inventory/useInventoryFilter";
 import { buildInventoryCsv, downloadCsv } from "./inventory/inventoryCsv";
 import InventoryToolbar from "./inventory/InventoryToolbar";
+import { menuItemManualAvailable } from "./MenuBuilder/menuAvailabilityFilter";
 import QuickAdjustDrawer from "./inventory/QuickAdjustDrawer";
 import ItemDetailDrawer from "./inventory/ItemDetailDrawer";
 import { buildReorderRows } from "./inventory/reorderList";
@@ -71,8 +73,10 @@ import {
   buildMenuItemIndex,
   canOfferEightySix,
   dishesUsingInventoryItem,
+  type InventoryMenuRef,
   liveMenuRefsFromIndex,
   mappedSellableDishes,
+  resolveRecipeMenuItemId,
 } from "./inventory/inventoryEightySix";
 import { useInventoryMovements } from "./inventory/useInventoryMovements";
 import ConfirmationModal from "./modals/ConfirmationModal";
@@ -877,28 +881,57 @@ export default function InventoryManager({
     if (!pendingEightySix) return;
     setEightySixBusy(true);
     let version = menuVersion;
+    let index = menuItemIndex;
     let done = 0;
     let failed = 0;
+    // A dish that was deleted and added again has a new id: find it by name.
+    const find = (dish: InventoryMenuItemStatus): InventoryMenuRef | undefined =>
+      index[resolveRecipeMenuItemId(dish, liveMenuRefsFromIndex(index)) ?? ""];
+    const save = (ref: InventoryMenuRef) =>
+      updateMenuItem(
+        businessId,
+        ref.categoryIndex,
+        ref.itemIndex,
+        {
+          ...ref.item,
+          description: ref.item.description || "",
+          is_available: false,
+        },
+        version,
+        ref.categoryId || undefined,
+        ref.itemId,
+      );
     for (const dish of pendingEightySix.dishes) {
-      const ref = menuItemIndex[dish.menu_item_id];
+      let ref = find(dish);
       if (!ref) {
         failed += 1;
         continue;
       }
       try {
-        const result = await updateMenuItem(
-          businessId,
-          ref.categoryIndex,
-          ref.itemIndex,
-          {
-            ...ref.item,
-            description: ref.item.description || "",
-            is_available: false,
-          },
-          version,
-          ref.categoryId || undefined,
-          ref.itemId,
-        );
+        let result: MenuMutationResponse;
+        try {
+          result = await save(ref);
+        } catch (err) {
+          // Someone changed the menu meanwhile: 409, or 404 when the dish or
+          // its category is no longer there. Repeat once on the fresh dish, so
+          // their edit is kept. The next dishes use the fresh menu too.
+          const status = getApiErrorStatus(err);
+          if (status !== 409 && status !== 404) throw err;
+          const menuData = await getMenu(businessId);
+          const categories = parseMenuCategories(menuData);
+          setMenuItems(parseMenuItems(menuData));
+          setMenuCategories(categories);
+          setMenuVersion(menuData.version);
+          version = menuData.version;
+          index = buildMenuItemIndex(categories);
+          ref = find(dish);
+          if (!ref) throw err;
+          if (!menuItemManualAvailable(ref.item)) {
+            done += 1; // already marked by the other person
+            continue;
+          }
+          result = await save(ref);
+        }
         if (result.requires_confirmation) {
           failed += 1;
           continue;
@@ -907,14 +940,15 @@ export default function InventoryManager({
           version = result.version;
           setMenuVersion(result.version);
         }
+        const saved = ref;
         setMenuCategories((cats) =>
           cats.map((category, categoryIndex) =>
-            categoryIndex !== ref.categoryIndex
+            categoryIndex !== saved.categoryIndex
               ? category
               : {
                   ...category,
                   items: (category.items || []).map((menuItem, itemIndex) =>
-                    itemIndex !== ref.itemIndex
+                    itemIndex !== saved.itemIndex
                       ? menuItem
                       : { ...(result.item ?? menuItem), is_available: false },
                   ),

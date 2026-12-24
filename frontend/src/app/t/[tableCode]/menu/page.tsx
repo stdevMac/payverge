@@ -119,6 +119,7 @@ import {
 import {
   filterGuestSellableBundles,
   filterGuestSellableOffers,
+  offerMatchesMenuItem,
 } from "@/lib/guestPromotionAvailability";
 import GuestClosedBanner from "@/components/guest/GuestClosedBanner";
 import {
@@ -1239,28 +1240,6 @@ function GuestMenuPageContent() {
     });
   }, [sellableOffers, searchQuery, selectedFilters]);
 
-  const offerMatchesMenuItem = useCallback(
-    (
-      offer: Offer,
-      item: { id?: string; name: string },
-      categoryName: string,
-    ) => {
-      if (!offer.is_active) return false;
-      const scope = offer.applicable_to || "all";
-      const target = offer.target_id || "";
-      const itemId = item.id || item.name;
-      if (scope === "all") return true;
-      if (scope === "item") {
-        return itemId === target || item.name === target;
-      }
-      if (scope === "category") {
-        return categoryName === target;
-      }
-      return false;
-    },
-    [],
-  );
-
   // Bundles are surfaced only in the curated "Active Offers + Bundles" strip
   // at the top of the menu page (see the `availableOffers.length > 0 ||
   // availableBundles.length > 0` section below). They are NOT injected as a
@@ -1274,15 +1253,11 @@ function GuestMenuPageContent() {
         item_type: "menu_item" as const,
         menu_item_id: item.id || item.name,
         promotion_offers: sellableOffers.filter((offer) =>
-          offerMatchesMenuItem(
-            offer,
-            { id: item.id, name: item.name },
-            category.name,
-          ),
+          offerMatchesMenuItem(offer, item, category),
         ),
       })),
     }));
-  }, [filteredCategories, sellableOffers, offerMatchesMenuItem]);
+  }, [filteredCategories, sellableOffers]);
 
   useEffect(() => {
     if (activeCategory >= menuDisplayCategories.length) {

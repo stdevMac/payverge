@@ -31,7 +31,7 @@ interface MenuListProps {
     // Optimistic-lock version + reload plumbing for the CAS-guarded reorder save.
     menuVersion: number;
     setMenuVersion: (version: number) => void;
-    loadMenu: (language?: string) => Promise<void>;
+    loadMenu: (language?: string) => Promise<unknown>;
     loadFailed?: boolean;
     currentViewLanguage?: string;
     // False while viewing a non-default language: structural mutations

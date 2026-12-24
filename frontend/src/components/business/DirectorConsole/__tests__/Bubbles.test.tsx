@@ -24,6 +24,14 @@ describe("UserBubble", () => {
     fireEvent.click(screen.getByRole("button", { name: /edit/i }));
     expect(onEdit).toHaveBeenCalledWith("hello");
   });
+
+  it("shows its buttons on touch screens and on keyboard focus", () => {
+    render(<UserBubble content="hello" onCopy={jest.fn()} onEdit={jest.fn()} />);
+    expect(screen.getByRole("button", { name: /edit/i }).parentElement).toHaveClass(
+      "group-focus-within:opacity-100",
+      "[@media(hover:none)]:opacity-100",
+    );
+  });
 });
 
 const baseMessage: DirectorThreadMessage = {

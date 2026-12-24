@@ -277,7 +277,12 @@ func BuildWaiterMenuSnapshot(input WaiterMenuSnapshotInput) (WaiterMenuSnapshot,
 		})
 	}
 
-	bundles := cloneWaiterBundles(input.Bundles)
+	// Bundle lines hold the dish names of the untranslated menu.
+	sourceCategories := input.SourceCategories
+	if len(sourceCategories) == 0 {
+		sourceCategories = input.Categories
+	}
+	bundles := cloneWaiterBundles(services.ResolveBundleDishIDs(sourceCategories, input.Bundles))
 	sort.SliceStable(bundles, func(i, j int) bool { return bundles[i].ID < bundles[j].ID })
 	bundleRefs := make(map[uint][]database.BundleItemRef)
 	for _, bundle := range bundles {
