@@ -75,6 +75,11 @@ func featuredDishSuggestion(rep menuengineering.Report) *CampaignSuggestion {
 		if d.QtySold <= 0 {
 			continue
 		}
+		// No positive margin (a dish sold only inside combos has no price of its
+		// own): the copy below calls it one of the highest-margin dishes.
+		if d.MarginPerUnit <= 0 {
+			continue
+		}
 		if best == nil || d.QtySold > best.QtySold {
 			best = d
 		}

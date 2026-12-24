@@ -292,6 +292,15 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 				candidate.TargetDescription = meta.Description
 			}
 		}
+		// The price is printed on the post, so it must be the menu price, never a
+		// sales average (which moves with options, combos and discounts).
+		if candidate.Play == PlayFeaturedDish || candidate.Play == PlayMoveItem {
+			if meta.Price > 0 {
+				candidate.Metrics["price"] = meta.Price
+			} else {
+				delete(candidate.Metrics, "price")
+			}
+		}
 
 		candidate.ID = fmt.Sprintf("%d:%s:%s", businessID, candidate.Play, candidate.TargetItemID)
 		// S2: do not market dishes the menu marks unavailable or inventory cannot make.
@@ -632,6 +641,7 @@ type menuItemMeta struct {
 	Name        string
 	ImageURL    string
 	Description string
+	Price       float64 // menu price in major units; 0 when unknown
 	// Available is true unless the menu JSON explicitly sets is_available:false.
 	// Missing is_available is treated as available (matches guest FE semantics).
 	Available bool
@@ -677,6 +687,7 @@ type rawMenuItem struct {
 	Image            string   `json:"image"`
 	Images           []string `json:"images"`
 	CompositionImage string   `json:"composition_image"`
+	Price            any      `json:"price"` // any: an odd value must not drop the whole menu
 	IsAvailable      *bool    `json:"is_available"`
 }
 
@@ -741,7 +752,9 @@ func (e *Engine) menuItemMetaIndex(ctx context.Context, businessID uint) (menuMe
 			if stockOut[strings.TrimSpace(it.ID)] {
 				available = false
 			}
+			price, _ := it.Price.(float64)
 			meta := menuItemMeta{
+				Price:       price,
 				ID:          it.ID,
 				Name:        strings.TrimSpace(it.Name),
 				ImageURL:    bestRawItemImage(it),

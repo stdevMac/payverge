@@ -241,6 +241,35 @@ func TestSuggest_FeaturedDish_HasMenuImage(t *testing.T) {
 	require.Equal(t, "Wood-fired pasta with pecorino", got[0].TargetDescription)
 }
 
+// The price printed on a post is the menu price. A sales average moves with paid
+// options, combos and discounts.
+func TestSuggest_DishPriceComesFromTheMenu(t *testing.T) {
+	db := newMarketingDB(t)
+	cats := `[{"items":[
+		{"id":"m1","name":"Burger","price":12},
+		{"id":"m2","name":"Risotto","price":21.5},
+		{"id":"m3","name":"Catch of the day","price":"market"}]}]`
+	require.NoError(t, db.GetGorm().Create(&database.Menu{BusinessID: 1, Categories: cats, IsActive: true, Version: 1}).Error)
+
+	prices := func(starID string) map[Play]any {
+		rep := menuengineering.Report{MedianQtySold: 40, Dishes: []menuengineering.DishClass{
+			{MenuItemID: "combo", MenuItemName: "Combo Fries", Quadrant: menuengineering.QuadrantStar, QtySold: 90},
+			{MenuItemID: starID, MenuItemName: "Star", Quadrant: menuengineering.QuadrantStar, QtySold: 50, MarginPerUnit: 9, AvgPrice: 14.4},
+			{MenuItemID: "m2", MenuItemName: "Risotto", Quadrant: menuengineering.QuadrantPuzzle, Action: "promote", QtySold: 8, MarginPerUnit: 12, AvgPrice: 6},
+		}}
+		got, err := suggest(context.Background(), newTestEngine(db, nil, stubMenuEng(rep)), 1, time.UTC, "en")
+		require.NoError(t, err)
+		out := map[Play]any{}
+		for _, s := range got {
+			require.NotEqual(t, "Combo Fries", s.TargetName, "sold only in combos: margin unknown")
+			out[s.Play] = s.Metrics["price"]
+		}
+		return out
+	}
+	require.Equal(t, map[Play]any{PlayFeaturedDish: 12.0, PlayMoveItem: 21.5}, prices("m1"))
+	require.Equal(t, map[Play]any{PlayFeaturedDish: nil, PlayMoveItem: 21.5}, prices("m3"), "no numeric menu price: print none")
+}
+
 // Live-review regression: a single-dish happy-hour post showed "add a photo to
 // finish this post" even when the hero dish had a real menu photo. Name-only
 // plays (happy_hour, win_back) carry the hero item's name but no TargetItemID,
@@ -357,7 +386,7 @@ func TestSuggest_PausedShortCircuits(t *testing.T) {
 	signalQueries := 0
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(menuengineering.Report{
 		Dishes: []menuengineering.DishClass{{
-			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 		}},
 	}))
 	// Settings loader reports paused -> no candidates, paused flag true.
@@ -384,7 +413,7 @@ func TestSuggest_FiltersDisabledPlays(t *testing.T) {
 	db := newMarketingDB(t)
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(menuengineering.Report{
 		Dishes: []menuengineering.DishClass{{
-			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+			MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 		}},
 	}))
 	eng.SetSettingsLoader(func(_ uint) (Settings, error) {
@@ -402,7 +431,7 @@ func TestSuggest_FiltersDisabledPlays(t *testing.T) {
 func TestSuggestionCooldownAndDismissalLifecycle(t *testing.T) {
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 	featured := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 
 	tests := []struct {
@@ -455,7 +484,7 @@ func TestSuggestionCooldownAndDismissalLifecycle(t *testing.T) {
 
 func TestSuggestionBatch_EmptyReason(t *testing.T) {
 	featured := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	allPlays := []string{"happy_hour", "featured_dish", "move_item", "win_back", "combo_deal", "offer"}
 
@@ -742,7 +771,7 @@ func TestSuggest_LeavesOutOffersThatNeedACode(t *testing.T) {
 func TestSuggest_IDsAreDeterministic(t *testing.T) {
 	db := newMarketingDB(t)
 	rep := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	eng := newTestEngine(db, (*analytics.AnalyticsService)(nil), stubMenuEng(rep))
 	a, err := suggest(context.Background(), eng, 1, nil, "en")

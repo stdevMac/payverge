@@ -146,7 +146,7 @@ func marketingSuggestionsContext(w *httptest.ResponseRecorder, businessID string
 
 func TestGetMarketingSuggestions_EmptyReasonAllHandled(t *testing.T) {
 	report := menuengineering.Report{Dishes: []menuengineering.DishClass{{
-		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40,
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
 	}}}
 	business, engine := newMarketingSuggestionsHandler(t, report)
 	engine.SetHandledLoader(func(_ uint, _ []string, _ time.Time) ([]database.HandledMarketingActivity, error) {
