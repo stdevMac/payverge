@@ -1045,6 +1045,47 @@ func TestRecognizedPaymentSummaryMatchesEventsForMixedLedgerDataset(t *testing.T
 	assertRecognizedPaymentSummariesEqual(t, eventSummary, allBusinessSQLSummary)
 }
 
+// Tips on cash and card tenders count in the totals like tips on online
+// payments, and a refund takes them back.
+func TestRecognizedPaymentSummaryCountsAlternativePaymentTips(t *testing.T) {
+	db := setupPaymentLedgerTestDB(t)
+	business := createPaymentLedgerBusiness(t, db)
+	paidAt := time.Date(2026, 5, 17, 12, 0, 0, 0, time.UTC)
+	refundedAt := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	bill := createPaymentLedgerBill(t, db, business.ID, "ledger-alt-tips", 9000, 7000, 0, BillStatusPaid, paidAt, paidAt, nil)
+	for _, payment := range []AlternativePayment{
+		{Amount: 5000, TipAmountCents: 1000, PaymentMethod: PaymentMethodCash, Status: AltPaymentStatusConfirmed, UpdatedAt: paidAt, ConfirmedAt: &paidAt},
+		{Amount: 2000, TipAmountCents: 300, PaymentMethod: PaymentMethodCard, Status: AltPaymentStatusConfirmed, UpdatedAt: paidAt}, // legacy: no confirmed_at
+		{Amount: 2000, TipAmountCents: 200, PaymentMethod: PaymentMethodCash, Status: AltPaymentStatusRefunded, UpdatedAt: refundedAt, ConfirmedAt: &paidAt},
+	} {
+		payment.BillID = bill.ID
+		payment.ParticipantAddr = "counter"
+		payment.CreatedAt = paidAt
+		require.NoError(t, db.GetGorm().Create(&payment).Error)
+	}
+
+	may, june, july := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	months, err := GetRecognizedPaymentMonthlySummaryForAllBusinesses(may, july)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		key           string
+		start, end    time.Time
+		wantTipsCents int64
+	}{
+		{"2026-05", may, june, 1500},
+		{"2026-06", june, july, -200},
+	} {
+		events, err := GetRecognizedPaymentEvents(business.ID, tc.start, tc.end)
+		require.NoError(t, err)
+		fromEvents := SummarizeRecognizedPaymentEvents(events)
+		summary, err := GetRecognizedPaymentSummary(business.ID, tc.start, tc.end)
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantTipsCents, summary.TotalTipCents)
+		assertRecognizedPaymentSummariesEqual(t, fromEvents, summary)
+		assertRecognizedPaymentSummariesEqual(t, fromEvents, months[tc.key])
+	}
+}
+
 func TestRecognizedPaymentMonthlySummaryAggregatesAllBusinessesInSingleRange(t *testing.T) {
 	db := setupPaymentLedgerTestDB(t)
 	firstBusiness := createPaymentLedgerBusiness(t, db)
