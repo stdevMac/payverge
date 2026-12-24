@@ -184,7 +184,8 @@ func setupMercadoPagoRefundTestDB(t *testing.T, apiBaseURL string) {
 		&database.BusinessPlugin{},
 	))
 
-	business := database.Business{ID: 42, BusinessId: "mp-refund-business", Name: "MercadoPago Refund Test"}
+	business := database.Business{ID: 42, BusinessId: "mp-refund-business", Name: "MercadoPago Refund Test",
+		Address: database.BusinessAddress{Street: "Av. Corrientes 1234", City: "Buenos Aires", State: "Capital Federal"}}
 	require.NoError(t, gormDB.Create(&business).Error)
 	plugin := database.Plugin{
 		Name:        "mercadopago",
@@ -286,7 +287,8 @@ func setupMercadoPagoRefundTestDBWithConfig(t *testing.T, cfg map[string]interfa
 		&database.BusinessPlugin{},
 	))
 
-	business := database.Business{ID: 42, BusinessId: "mp-refund-business", Name: "MercadoPago Refund Test"}
+	business := database.Business{ID: 42, BusinessId: "mp-refund-business", Name: "MercadoPago Refund Test",
+		Address: database.BusinessAddress{Street: "Av. Corrientes 1234", City: "Buenos Aires", State: "Capital Federal"}}
 	require.NoError(t, gormDB.Create(&business).Error)
 	plugin := database.Plugin{
 		Name:        "mercadopago",

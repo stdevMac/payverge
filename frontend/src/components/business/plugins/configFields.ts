@@ -80,6 +80,7 @@ export function buildMercadoPagoInitialConfig(config: Record<string, any>) {
     country: config.country || "AR",
     auto_return: config.auto_return || "approved",
     installments: config.installments || 12,
+    mp_external_pos_id: config.mp_external_pos_id || "",
     // OAuth connection fields. connection_mode + refresh_token are schema
     // properties; the rest are server-written metadata preserved on save so a
     // full config replace does not wipe the OAuth link.

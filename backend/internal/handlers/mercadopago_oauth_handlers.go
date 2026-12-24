@@ -268,6 +268,11 @@ func (h *MercadoPagoOAuthHandlers) HandleOAuthCallback(c *gin.Context) {
 		}
 		cfg["mp_user_id"] = newMPUserID
 	}
+	// The site fixes the currency of in-person charges; a missing one is read again.
+	delete(cfg, "mp_site_id")
+	if siteID != "" {
+		cfg["mp_site_id"] = siteID
+	}
 	cfg["live_mode"] = tokens.LiveMode
 	cfg["oauth_status"] = "connected"
 	// When the token omits public_key, clear any stored key so a previous MP

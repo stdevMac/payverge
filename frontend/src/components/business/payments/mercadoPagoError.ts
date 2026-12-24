@@ -1,6 +1,10 @@
 import type { Locale } from "@/i18n/localeRegistry";
 import { getTranslation } from "@/i18n/SimpleTranslationProvider";
-import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import {
+  getApiErrorCode,
+  getApiErrorData,
+  getApiErrorStatus,
+} from "@/utils/apiError";
 import {
   RUNTIME_CONTROL_DISABLED,
   translatedErrorOr,
@@ -13,7 +17,23 @@ const MESSAGE_KEYS: Record<string, string> = {
   mercadopago_rejected: "rejected",
   mercadopago_charge_in_progress: "chargeInProgress",
   mercadopago_amount_too_small: "amountTooSmall",
+  mercadopago_balance_changed: "balanceChanged",
+  mercadopago_currency_mismatch: "currencyMismatch",
+  mercadopago_store_address: "storeAddress",
 };
+
+/** True when mercadoPagoChargeError has its own message for this failure. */
+export function isMercadoPagoChargeErrorCode(code: string | undefined) {
+  return Boolean(MESSAGE_KEYS[code ?? ""]);
+}
+
+/** What the bill still owes, when it was refused for owing less than charged. */
+export function mercadoPagoFreshBalance(err: unknown): number | null {
+  const data = getApiErrorData(err) as { balance_cents?: number } | undefined;
+  return typeof data?.balance_cents === "number"
+    ? data.balance_cents / 100
+    : null;
+}
 
 /** Translated reason a Point or QR charge failed; never the server's English. */
 export function mercadoPagoChargeError(

@@ -21,7 +21,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
-func setupMercadoPagoPointHandlerTest(t *testing.T, apiHandler http.HandlerFunc) (
+func setupMercadoPagoPointHandlerTest(t testing.TB, apiHandler http.HandlerFunc) (
 	business *database.Business,
 	mpServer *httptest.Server,
 	plugin *mercadopago.MercadoPagoPlugin,
@@ -38,7 +38,12 @@ func setupMercadoPagoPointHandlerTest(t *testing.T, apiHandler http.HandlerFunc)
 	t.Cleanup(mpServer.Close)
 
 	business = createTestBusiness(t)
-	require.NoError(t, database.GetDB().Model(business).Update("default_currency", "ARS").Error)
+	require.NoError(t, database.GetDB().Model(business).Updates(map[string]interface{}{
+		"default_currency": "ARS",
+		"street":           "Av. Corrientes 1234",
+		"city":             "Buenos Aires",
+		"state":            "Capital Federal",
+	}).Error)
 
 	pluginRecord := &database.Plugin{
 		Name:        "mercadopago",
@@ -54,6 +59,7 @@ func setupMercadoPagoPointHandlerTest(t *testing.T, apiHandler http.HandlerFunc)
 		"base_url":       "https://api.staging.example",
 		"api_base_url":   mpServer.URL,
 		"webhook_secret": "mp-point-webhook-secret",
+		"mp_site_id":     "MLA",
 	}))
 
 	plugin = mercadopago.NewMercadoPagoPlugin(services.NewPluginService(database.GetDBWrapper()))
@@ -75,7 +81,7 @@ func setupMercadoPagoPointHandlerTest(t *testing.T, apiHandler http.HandlerFunc)
 	return business, mpServer, plugin
 }
 
-func createPointTestBill(t *testing.T, businessID uint, totalCents, paidCents int64) *database.Bill {
+func createPointTestBill(t testing.TB, businessID uint, totalCents, paidCents int64) *database.Bill {
 	t.Helper()
 	bill := &database.Bill{
 		BusinessID:  businessID,
@@ -178,6 +184,7 @@ func TestChargeMercadoPagoPoint_CLPRemainingFloorsWithoutOvershoot(t *testing.T)
 		t.Fatalf("unexpected path %s %s", r.Method, r.URL.Path)
 	}))
 	require.NoError(t, database.GetDB().Model(business).Update("default_currency", "CLP").Error)
+	mergeMercadoPagoConfigFields(t, business.ID, database.MergeBusinessPluginConfigField{Key: "mp_site_id", Value: "MLC"})
 
 	// Remaining 150050 cents → floor to CLP 1500 (150000 cents), not 1501.
 	bill := createPointTestBill(t, business.ID, 150050, 0)
@@ -451,7 +458,7 @@ func TestGetMercadoPagoOrder_MapsStatus(t *testing.T) {
 	business, _, _ := setupMercadoPagoPointHandlerTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodGet, r.Method)
 		require.Equal(t, "/v1/orders/ORDSTATUS", r.URL.Path)
-		_, _ = w.Write([]byte(`{"id":"ORDSTATUS","status":"processed","external_reference":"bill_1_business_1"}`))
+		_, _ = w.Write([]byte(`{"id":"ORDSTATUS","status":"created","external_reference":"bill_1_business_1"}`))
 	}))
 
 	bill := createPointTestBill(t, business.ID, 1000, 0)
@@ -479,7 +486,7 @@ func TestGetMercadoPagoOrder_MapsStatus(t *testing.T) {
 	var resp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "ORDSTATUS", resp["order_id"])
-	assert.Equal(t, "completed", resp["status"])
+	assert.Equal(t, "pending", resp["status"])
 }
 
 func TestCancelMercadoPagoOrder_CancelsAndMarksTracker(t *testing.T) {

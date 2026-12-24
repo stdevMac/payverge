@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import toast from "react-hot-toast";
@@ -147,6 +147,49 @@ describe("MercadoPagoQRCharge", () => {
       expect(screen.getByTestId("mp-qr-image")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("mp-qr-other-device")).not.toBeInTheDocument();
+  });
+
+  describe("when the countdown ends", () => {
+    const start = Date.now();
+    let now = start;
+    beforeEach(() => {
+      now = start;
+      jest.spyOn(Date, "now").mockImplementation(() => now);
+      mockCharge.mockResolvedValue({
+        order_id: "ORD_LATE",
+        qr_png_base64: "iVBORw0KGgo=",
+        // The server's clock is an hour behind this device.
+        expires_at: new Date(start - 3_000_000).toISOString(),
+        expires_in_seconds: 600,
+      });
+      mockOrderStatus.mockResolvedValue({ order_id: "ORD_LATE", status: "pending" });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    const tickTo = async (seconds: number) => {
+      now = start + seconds * 1000;
+      await act(() => new Promise<void>((done) => setTimeout(done, 1100)));
+    };
+
+    it("keeps looking for a late payment and then offers a new code", async () => {
+      renderQR();
+      fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+      fireEvent.click(await screen.findByTestId("mp-qr-confirm"));
+      expect(await screen.findByTestId("mp-qr-image")).toBeInTheDocument();
+
+      await tickTo(601);
+      expect(screen.queryByTestId("mp-qr-image")).toBeNull();
+      expect(screen.getByText("mercadoPagoQR.status.checking")).toBeInTheDocument();
+      expect(screen.queryByTestId("mp-qr-regenerate")).toBeNull();
+
+      await tickTo(640);
+      expect(screen.getByTestId("mp-qr-regenerate")).toBeInTheDocument();
+
+      mockOrderStatus.mockResolvedValue({ order_id: "ORD_LATE", status: "completed" });
+      await screen.findByText("mercadoPagoQR.status.completed", undefined, {
+        timeout: 4000,
+      });
+    }, 15_000);
   });
 
   it("opens a fresh form after a finished charge instead of its old result", async () => {

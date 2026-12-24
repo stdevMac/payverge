@@ -11,6 +11,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/money"
+	"github.com/stdevmac/payverge/backend/internal/plugins"
 )
 
 // Typed errors for Orders / Point terminal flows.
@@ -26,6 +30,9 @@ var (
 	// ErrInsufficientTokenScope is returned when store/POS provisioning fails
 	// because the access token lacks the required offline/in-store scopes.
 	ErrInsufficientTokenScope = errors.New("mercadopago: insufficient token scope for store/POS provisioning")
+	// ErrStoreAddress is returned when the store for QR charges cannot be
+	// registered because the venue's address is incomplete or was refused.
+	ErrStoreAddress = errors.New("mercadopago: venue address missing or not accepted")
 )
 
 // mpOrderRequest is the body for POST /v1/orders (Point or QR).
@@ -41,6 +48,15 @@ type mpOrderRequest struct {
 
 type mpOrderTransactions struct {
 	Payments []mpOrderPayment `json:"payments"`
+	// Refunds is only present on responses.
+	Refunds []mpOrderRefund `json:"refunds,omitempty"`
+}
+
+// mpOrderRefund is one refund of an order. Amount is a decimal string, but a
+// number is accepted too: an odd refund row must not make the order unreadable.
+type mpOrderRefund struct {
+	Amount interface{} `json:"amount"`
+	Status string      `json:"status"`
 }
 
 type mpOrderPayment struct {
@@ -48,6 +64,9 @@ type mpOrderPayment struct {
 	// Required for partial order refunds: POST /v1/orders/{id}/refund body.
 	ID     string `json:"id,omitempty"`
 	Amount string `json:"amount"` // decimal string, e.g. "1500.00"
+	// ReferenceID is the numeric id of the payment in the Payments API, on
+	// responses only. A string, but any type is accepted.
+	ReferenceID interface{} `json:"reference_id,omitempty"`
 }
 
 type mpOrderConfig struct {
@@ -68,7 +87,8 @@ type mpQRConfig struct {
 // mpOrder is the Orders API response (create/get).
 type mpOrder struct {
 	ID                string `json:"id"`     // "ORD..."
-	Status            string `json:"status"` // created|processed|canceled|refunded|expired|action_required|failed
+	Status            string `json:"status"` // created|processed|canceled|refunded|charged_back|expired|action_required|failed
+	StatusDetail      string `json:"status_detail"`
 	ExternalReference string `json:"external_reference"`
 	// Currency fields are optional on create responses; webhook settlement prefers
 	// currency_id and falls back to currency when present on GET /v1/orders.
@@ -244,6 +264,89 @@ func mercadoPagoOrderStatus(s string) string {
 	default:
 		return "pending"
 	}
+}
+
+// orderRefundedCents adds up the refunds of an order that went through.
+func orderRefundedCents(order *mpOrder) (int64, error) {
+	var total int64
+	for _, refund := range order.Transactions.Refunds {
+		switch strings.ToLower(strings.TrimSpace(refund.Status)) {
+		case "processed", "approved", "refunded":
+		default: // processing, failed, rejected, …
+			continue
+		}
+		raw := ""
+		switch v := refund.Amount.(type) {
+		case string:
+			raw = strings.TrimSpace(v)
+		case float64:
+			raw = strconv.FormatFloat(v, 'f', 2, 64)
+		}
+		cents, err := money.ParseDollarStringToCents(raw)
+		if err != nil {
+			return 0, fmt.Errorf("invalid order refund amount %q: %w", raw, err)
+		}
+		total += cents
+	}
+	return total, nil
+}
+
+// applyOrderReturnedMoney declares the refunds and the chargeback of an order.
+// A partly refunded order stays "processed", so its refunds ride on "completed".
+func applyOrderReturnedMoney(resp *plugins.WebhookResponse, order *mpOrder) error {
+	refunded, err := orderRefundedCents(order)
+	if err != nil {
+		return err
+	}
+	if resp.Amount > 0 && refunded > resp.Amount {
+		refunded = resp.Amount
+	}
+	if strings.EqualFold(strings.TrimSpace(order.Status), "charged_back") {
+		applyMercadoPagoChargeback(resp, order.StatusDetail, refunded)
+		return nil
+	}
+	switch resp.Status {
+	case "completed":
+		if refunded > 0 {
+			resp.RefundedCumulativeCents = &refunded
+		} else if strings.EqualFold(strings.TrimSpace(order.StatusDetail), "partially_refunded") {
+			resp.RefundNeedsReview = true
+		}
+		noDispute := int64(0)
+		resp.DisputedCents = &noDispute
+	case "refunded":
+		// The order status means everything went back, also when the refund
+		// rows do not add up to it.
+		if refunded > 0 && refunded >= resp.Amount {
+			resp.RefundedCumulativeCents = &refunded
+		}
+	}
+	return nil
+}
+
+// findRecordedOrder returns the Point or QR order on the bill that was paid with
+// paymentID, or "" when none is known. These payments are recorded under the
+// order id, while a chargeback names the payment.
+func (m *MercadoPagoPlugin) findRecordedOrder(config *MercadoPagoConfig, billID uint, paymentID string) (string, error) {
+	orderIDs, err := database.ListRecordedMercadoPagoOrders(billID)
+	if err != nil {
+		return "", err
+	}
+	for _, orderID := range orderIDs {
+		order, err := m.fetchOrder(config, orderID)
+		if status, ok := mercadoPagoAPIErrorStatus(err); ok && status == http.StatusNotFound {
+			continue // Mercado Pago stops serving old orders
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, payment := range order.Transactions.Payments {
+			if stringFromMercadoPagoAny(payment.ReferenceID) == paymentID {
+				return orderID, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func decodeMPOrder(data map[string]interface{}) (*mpOrder, error) {

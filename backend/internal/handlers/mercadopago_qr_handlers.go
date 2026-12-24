@@ -99,6 +99,10 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 		missingPOS      bool
 		missingQR       bool
 		trackFailed     bool
+		freshBalance    *int64
+
+		accountCurrency  string
+		currencyMismatch bool
 	)
 	lockErr := withMercadoPagoBillChargeLock(bill.ID, func() error {
 		// 409 if a pending Orders-API Point/QR charge already exists (F8: ignore mp_tracker_*).
@@ -106,6 +110,17 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 			return err
 		} else if found {
 			conflictOrderID = existing.ParticipantAddr
+			return nil
+		}
+		if balance, refused, err := mercadoPagoChargeExceedsBalance(bill.ID, amountCents); err != nil {
+			return err
+		} else if refused {
+			freshBalance = &balance
+			return nil
+		}
+		// These orders carry only a number: 50 USD would be charged as 50 pesos.
+		if accountCurrency = mp.AccountCurrency(businessID); accountCurrency != "" && accountCurrency != currency {
+			currencyMismatch = true
 			return nil
 		}
 
@@ -188,6 +203,14 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 		})
 		return
 	}
+	if freshBalance != nil {
+		respondMercadoPagoBalanceChanged(c, *freshBalance)
+		return
+	}
+	if currencyMismatch {
+		respondMercadoPagoCurrencyMismatch(c, businessID, accountCurrency, currency)
+		return
+	}
 	if ensureErr != nil {
 		log.Printf("mercadopago qr ensureStoreAndPOS business=%d: %v", businessID, ensureErr)
 		respondMercadoPagoPointAPIError(c, ensureErr)
@@ -234,6 +257,8 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 		"qr_data":       qrData,
 		"qr_png_base64": qrPNGBase64,
 		"expires_at":    expiresAt.Format(time.RFC3339),
-		"status":        "pending",
+		// For the countdown: the clock of the till may be wrong.
+		"expires_in_seconds": int(mpQRExpiration / time.Second),
+		"status":             "pending",
 	})
 }

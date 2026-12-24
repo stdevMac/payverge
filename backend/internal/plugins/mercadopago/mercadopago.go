@@ -128,6 +128,11 @@ func (mp *MercadoPagoPlugin) GetConfigSchema() string {
 				"title": "Refresh Token",
 				"format": "password"
 			},
+			"mp_external_pos_id": {
+				"type": "string",
+				"title": "External POS ID",
+				"description": "External id of an existing Mercado Pago POS for in-person QR charges; empty registers one at the venue's address"
+			},
 			"country": {
 				"type": "string",
 				"title": "Country",
@@ -562,7 +567,7 @@ func (m *MercadoPagoPlugin) CapturePaymentReturn(businessID uint, billID uint, p
 	if status == "refunded" {
 		resp.RefundedAmountCents = mercadoPagoRefundedCents(paymentInfo)
 	}
-	applyMercadoPagoCumulativeRefund(resp, paymentInfo)
+	applyMercadoPagoReturnedMoney(resp, paymentInfo)
 	return resp, nil
 }
 
@@ -573,6 +578,15 @@ var _ plugins.PaymentReconciler = (*MercadoPagoPlugin)(nil)
 // own mp_tracker_ id, which MercadoPago only knows as payment metadata, so the
 // payment is found by searching the bill's external reference.
 func (m *MercadoPagoPlugin) ReconcilePayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
+	response, err := m.lookUpTrackedPayment(businessID, billID, trackerID)
+	if err == nil && response != nil && response.Status == "dispute_reinstated" {
+		// The venue won the chargeback and holds the money.
+		response.Status = "completed"
+	}
+	return response, err
+}
+
+func (m *MercadoPagoPlugin) lookUpTrackedPayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
 	trackerID = strings.TrimSpace(trackerID)
 	if strings.HasPrefix(strings.ToUpper(trackerID), "ORD") {
 		config, err := m.getExistingPaymentConfig(businessID)
@@ -1024,6 +1038,17 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 		}, nil
 	}
 
+	if IsChargebackEvent(webhookData) {
+		config, err := m.getExistingPaymentConfig(businessID)
+		if err != nil {
+			return &plugins.WebhookResponse{
+				Success: false,
+				Message: "MercadoPago configuration unavailable",
+			}, err
+		}
+		return m.handleChargeback(webhookData, config)
+	}
+
 	// Extract action and data
 	action, ok := webhookData["action"].(string)
 	if !ok {
@@ -1090,6 +1115,9 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 func isSupportedMercadoPagoOrderWebhookAction(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "order.processed",
+		"order.partially_refunded",
+		"order.charged_back",
+		"order.chargeback",
 		"order.canceled",
 		"order.cancelled",
 		"order.refunded",
@@ -1622,6 +1650,11 @@ func (m *MercadoPagoPlugin) handlePaymentUpdated(webhookData map[string]interfac
 	if err != nil {
 		return nil, err
 	}
+	return paymentWebhookResponse(paymentID, paymentInfo)
+}
+
+// paymentWebhookResponse describes the current state of a payment.
+func paymentWebhookResponse(paymentID string, paymentInfo *PaymentInfo) (*plugins.WebhookResponse, error) {
 	billID, _, ok := parseMercadoPagoBillBusinessReference(paymentInfo.ExternalReference)
 	if !ok {
 		return &plugins.WebhookResponse{
@@ -1653,7 +1686,85 @@ func (m *MercadoPagoPlugin) handlePaymentUpdated(webhookData map[string]interfac
 	if status == "refunded" {
 		resp.RefundedAmountCents = mercadoPagoRefundedCents(paymentInfo)
 	}
-	applyMercadoPagoCumulativeRefund(resp, paymentInfo)
+	applyMercadoPagoReturnedMoney(resp, paymentInfo)
+	return resp, nil
+}
+
+// chargebackEventType is the topic of chargeback notices. They carry "actions"
+// instead of "action", and data.id is the chargeback, not the payment.
+const chargebackEventType = "topic_chargebacks_wh"
+
+// IsChargebackEvent reports whether a notice is about a chargeback.
+func IsChargebackEvent(payload map[string]interface{}) bool {
+	return stringFromMercadoPagoAny(payload["type"]) == chargebackEventType
+}
+
+// EventPaymentID returns the payment a payment or chargeback notice is about, or
+// "" for any other notice.
+func EventPaymentID(payload map[string]interface{}) string {
+	data, _ := payload["data"].(map[string]interface{})
+	switch {
+	case IsChargebackEvent(payload):
+		return stringFromMercadoPagoAny(data["payment_id"])
+	case strings.HasPrefix(stringFromMercadoPagoAny(payload["action"]), "payment."):
+		return stringFromMercadoPagoAny(data["id"])
+	}
+	return ""
+}
+
+// EventAccountID returns the MercadoPago user id of the seller a notice is for.
+func EventAccountID(payload map[string]interface{}) string {
+	return stringFromMercadoPagoAny(payload["user_id"])
+}
+
+// PaymentVenue returns the business a payment was made to, or 0 when Payverge
+// did not create it. businessID is any business of the account that took it.
+func (m *MercadoPagoPlugin) PaymentVenue(businessID uint, paymentID string) (uint, error) {
+	config, err := m.getExistingPaymentConfig(businessID)
+	if err != nil {
+		return 0, err
+	}
+	info, err := m.fetchPaymentInfo(config, paymentID)
+	if err != nil {
+		return 0, err
+	}
+	_, venue, _ := parseMercadoPagoBillBusinessReference(info.ExternalReference)
+	return venue, nil
+}
+
+// handleChargeback reports the current state of the payment a chargeback notice
+// names. A Point or QR payment is reported under the order it is recorded as.
+func (m *MercadoPagoPlugin) handleChargeback(webhookData map[string]interface{}, config *MercadoPagoConfig) (*plugins.WebhookResponse, error) {
+	paymentID := EventPaymentID(webhookData)
+	if paymentID == "" {
+		return &plugins.WebhookResponse{Success: false, Message: "Missing MercadoPago payment ID"}, nil
+	}
+	info, err := m.fetchPaymentInfo(config, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, ok := parseMercadoPagoBillBusinessReference(info.ExternalReference); !ok {
+		return &plugins.WebhookResponse{Success: true, Message: "Chargeback of a payment made outside Payverge"}, nil
+	}
+	resp, err := paymentWebhookResponse(paymentID, info)
+	if err != nil || mercadoPagoTrackerIDFromMetadata(info.Metadata) != "" {
+		return resp, err
+	}
+	orderID, err := m.findRecordedOrder(config, resp.BillID, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	if orderID == "" {
+		if resp.Status == "completed" {
+			// Crediting it under its own id would count the order's money twice.
+			return &plugins.WebhookResponse{Success: true, Message: "Payment is not a recorded order"}, nil
+		}
+		// Not recorded (yet): the handler asks for a retry and alerts staff if
+		// it never is.
+		return resp, nil
+	}
+	resp.PaymentID, resp.TransactionID = orderID, orderID
+	resp.Metadata = map[string]interface{}{"payverge_tracker_id": orderID}
 	return resp, nil
 }
 
@@ -1707,7 +1818,7 @@ func (m *MercadoPagoPlugin) handleOrderUpdated(businessID uint, webhookData map[
 		currency = strings.ToUpper(strings.TrimSpace(order.Currency))
 	}
 
-	return &plugins.WebhookResponse{
+	resp := &plugins.WebhookResponse{
 		PaymentID:     order.ID,
 		BillID:        billID,
 		Status:        status,
@@ -1720,7 +1831,11 @@ func (m *MercadoPagoPlugin) handleOrderUpdated(businessID uint, webhookData map[
 		},
 		Success: true,
 		Message: "Order status updated",
-	}, nil
+	}
+	if err := applyOrderReturnedMoney(resp, order); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // fetchOrder GETs /v1/orders/{id} using the supplied config (webhook path).
@@ -1776,16 +1891,56 @@ func mercadoPagoRefundedCents(info *PaymentInfo) *int64 {
 	return &cents
 }
 
-// applyMercadoPagoCumulativeRefund declares transaction_amount_refunded as the
-// cumulative refunded total. A partial refund keeps the payment "approved"
-// (status_detail partially_refunded), so without this the handler never saw
-// it; with it the handler reverses only the not-yet-applied delta, on both
-// "completed" and "refunded" responses.
-func applyMercadoPagoCumulativeRefund(resp *plugins.WebhookResponse, info *PaymentInfo) {
-	if resp == nil || (resp.Status != "completed" && resp.Status != "refunded") {
+// applyMercadoPagoReturnedMoney declares the refunds and the chargeback of a
+// payment. transaction_amount_refunded is the cumulative refunded total: a
+// partial refund keeps the payment "approved" (status_detail
+// partially_refunded), so without this the handler never saw it; with it the
+// handler reverses only the not-yet-applied delta, on both "completed" and
+// "refunded" responses.
+func applyMercadoPagoReturnedMoney(resp *plugins.WebhookResponse, info *PaymentInfo) {
+	refunded := mercadoPagoRefundedCents(info)
+	if strings.EqualFold(strings.TrimSpace(info.Status), "charged_back") {
+		var refundedCents int64
+		if refunded != nil {
+			refundedCents = *refunded
+		}
+		applyMercadoPagoChargeback(resp, info.StatusDetail, refundedCents)
 		return
 	}
-	resp.RefundedCumulativeCents = mercadoPagoRefundedCents(info)
+	switch resp.Status {
+	case "completed":
+		// An approved payment has no money held back: this puts back a
+		// chargeback the venue won.
+		noDispute := int64(0)
+		resp.DisputedCents = &noDispute
+		resp.RefundedCumulativeCents = refunded
+	case "refunded":
+		resp.RefundedCumulativeCents = refunded
+	}
+}
+
+// applyMercadoPagoChargeback reports a charged_back payment or order as a
+// dispute. MercadoPago takes the money when the chargeback starts and keeps the
+// status when it ends; status_detail then says "settled" (lost) or "reimbursed"
+// (the money is back with the venue).
+func applyMercadoPagoChargeback(resp *plugins.WebhookResponse, statusDetail string, refundedCents int64) {
+	if refundedCents > 0 {
+		resp.RefundedCumulativeCents = &refundedCents
+	}
+	disputed := int64(0)
+	if strings.EqualFold(strings.TrimSpace(statusDetail), "reimbursed") {
+		resp.Status = "dispute_reinstated"
+		resp.DisputedCents = &disputed
+		return
+	}
+	resp.Status = "reversed"
+	if resp.Amount <= 0 {
+		return // amount unknown: the handler reverses the whole payment
+	}
+	if disputed = resp.Amount - refundedCents; disputed < 0 {
+		disputed = 0
+	}
+	resp.DisputedCents = &disputed
 }
 
 // Ensure MercadoPagoPlugin implements PaymentPlugin interface
