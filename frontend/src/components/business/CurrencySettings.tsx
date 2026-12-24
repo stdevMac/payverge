@@ -143,6 +143,8 @@ const CurrencySettings = forwardRef<
   );
   const [originalVenueSettings, setOriginalVenueSettings] =
     useState<VenueTimeSettings | null>(null);
+  // Stays in the picker after another zone is picked or saved, listed or not.
+  const [loadedTimezone, setLoadedTimezone] = useState("");
   const [savingVenue, setSavingVenue] = useState(false);
   const [venueStatus, setVenueStatus] = useState<SectionStatus | null>(null);
 
@@ -206,6 +208,7 @@ const CurrencySettings = forwardRef<
         };
         setVenueSettings(venue);
         setOriginalVenueSettings(venue);
+        setLoadedTimezone(venue.timezone);
       }
 
       // Set language selections and treat English as the default fallback.
@@ -730,7 +733,7 @@ const CurrencySettings = forwardRef<
                 classNames={controlClassNames}
                 data-testid="venue-timezone-select"
               >
-                {timezoneOptionsFor(venueSettings.timezone).map((tz) => (
+                {timezoneOptionsFor(loadedTimezone).map((tz) => (
                   <SelectItem key={tz.value} textValue={tz.label}>
                     {tz.label}
                   </SelectItem>

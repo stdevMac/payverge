@@ -83,7 +83,8 @@ const LEGACY_ZONE_NAMES: Record<string, string> = {
 
 /**
  * Options for a venue timezone picker. The saved zone is always one of them, so
- * the picker never looks empty for a venue that has a timezone.
+ * the picker never looks empty for a venue that has a timezone. Pass the zone the
+ * page loaded with, not the draft, or it vanishes once another one is picked.
  */
 export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
   const zone = (saved ?? "").trim();

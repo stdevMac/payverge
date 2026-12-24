@@ -210,6 +210,9 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         timezone: "",
     });
 
+    // Stays in the picker after another zone is picked or saved, listed or not.
+    const [loadedTimezone, setLoadedTimezone] = useState("");
+
     const [settings, setSettings] = useState<BusinessPageSettings>({
         enabled: false,
         custom_url: "",
@@ -313,6 +316,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
 
             if (business) {
                 savedLogoRef.current = business.logo || "";
+                setLoadedTimezone(business.timezone || "");
                 setProfile({
                     name: business.name || "",
                     logo: business.logo || "",
@@ -1258,7 +1262,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                 labelPlacement="outside"
                                                 classNames={{ trigger: "bg-white" }}
                                             >
-                                                {timezoneOptionsFor(profile.timezone).map((tz) => {
+                                                {timezoneOptionsFor(loadedTimezone).map((tz) => {
                                                     const text = tz.offset ? `${tz.label} (${tz.offset})` : tz.label;
                                                     return (
                                                         <SelectItem key={tz.value} textValue={text}>
