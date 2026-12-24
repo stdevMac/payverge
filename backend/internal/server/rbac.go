@@ -977,6 +977,20 @@ func RolePermissions(role database.StaffRole) []Permission {
 	return StaffRolePermissions[role]
 }
 
+// ActorHoldsPermission reports whether the caller effectively holds permission:
+// role defaults plus grants, minus explicit denies. Callers with no staff_role
+// (owners) always do. Handlers that hand a permission to someone else must check
+// it, because the owner may have denied the actor one of their role defaults.
+func ActorHoldsPermission(c *gin.Context, permission string) bool {
+	if _, isStaff := c.Get("staff_role"); !isStaff {
+		return true
+	}
+	if rbacMiddleware == nil {
+		return false
+	}
+	return rbacMiddleware.checkStaffPermissions(c, []string{permission})
+}
+
 // Global RBAC middleware instance
 var rbacMiddleware *RBACMiddleware
 

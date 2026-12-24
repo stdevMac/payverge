@@ -551,7 +551,8 @@ func (e *Engine) lapsedMarketableCount(ctx context.Context, businessID uint) (in
 	var n int64
 	if err := e.db.GetGorm().WithContext(ctx).
 		Model(&database.CustomerBusiness{}).
-		Where("business_id = ? AND visit_count >= 2 AND last_visit_at IS NOT NULL AND last_visit_at < ? AND opt_in_marketing = ?", businessID, cutoff, true).
+		Where("business_id = ? AND visit_count >= 2 AND last_visit_at IS NOT NULL AND last_visit_at < ?", businessID, cutoff).
+		Where(database.MarketingConsentSQL).
 		Count(&n).Error; err != nil {
 		return 0, err
 	}

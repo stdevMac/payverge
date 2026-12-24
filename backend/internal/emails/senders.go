@@ -52,12 +52,13 @@ func (e *EmailServer) SendAccessRemovedEmail(to []string, businessName, staffNam
 	return e.SendTransactionalEmail(to, "access_removed", templateBody, language)
 }
 
-// SendRoleUpdateEmail sends an email when a staff member's role is updated
+// SendRoleUpdateEmail sends an email when a staff member's role is updated. role
+// is the role code; the email shows its name in the reader's language.
 func (e *EmailServer) SendRoleUpdateEmail(to []string, businessName, staffName, role, language string) error {
 	templateBody := map[string]interface{}{
 		"business_name": businessName,
 		"staff_name":    staffName,
-		"role":          role,
+		"role":          StaffRoleDisplayName(role, language),
 	}
 	return e.SendTransactionalEmail(to, "role_update", templateBody, language)
 }
@@ -141,13 +142,15 @@ func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardU
 // SendSetupNudgeEmail nudges a business (~day 3) that has not finished its
 // required setup, segmented by the first missing step (menu | tables | profile).
 // verifyEmail adds a "verify your email" reminder for owners whose email-auth
-// record is still unverified (they'd otherwise hit the login lockout later).
+// record is still unverified (they'd otherwise hit the login lockout later). The
+// photo-to-menu tip appears only when this server can serve AI.
 func (e *EmailServer) SendSetupNudgeEmail(to []string, ownerName, missingStep, dashboardURL string, verifyEmail bool, language string) error {
 	templateBody := map[string]interface{}{
 		"owner_name":    ownerName,
 		"missing_step":  missingStep,
 		"dashboard_url": dashboardURL,
 		"verify_email":  verifyEmail,
+		"ai_available":  aiProviderConfiguredForEmail(),
 	}
 	return e.SendTransactionalEmail(to, "setup_nudge", templateBody, language)
 }

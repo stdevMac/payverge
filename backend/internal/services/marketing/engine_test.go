@@ -34,6 +34,7 @@ func newMarketingDB(t *testing.T) *database.DB {
 		&database.Bill{},
 		&database.Bundle{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Menu{},
 		&database.Offer{},
 		&database.MarketingActivity{},
@@ -72,6 +73,24 @@ func TestSuggest_EmptyBusiness_NoSuggestions(t *testing.T) {
 	require.Empty(t, got, "a business with no data yields no suggestions")
 }
 
+// An old link can still say opted in after the guest turned promotions off.
+func TestLapsedMarketableCountHonoursGuestOptOut(t *testing.T) {
+	db := newMarketingDB(t)
+	g := db.GetGorm()
+	old := time.Now().AddDate(0, 0, -40)
+	for id := uint(1); id <= 3; id++ {
+		require.NoError(t, g.Create(&database.CustomerBusiness{
+			CustomerID: id, BusinessID: 1, VisitCount: 3, LastVisitAt: &old, OptInMarketing: true, IsActive: true,
+		}).Error)
+	}
+	require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: 1, ReceivePromotions: true}).Error)
+	require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: 2, ReceiveNewsletters: true}).Error)
+
+	n, err := NewEngine(db, nil, nil).lapsedMarketableCount(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
 func TestSuggest_SeededBusiness_RanksAndCaps(t *testing.T) {
 	db := newMarketingDB(t)
 	g := db.GetGorm()
@@ -91,6 +110,7 @@ func TestSuggest_SeededBusiness_RanksAndCaps(t *testing.T) {
 		require.NoError(t, g.Create(&database.CustomerBusiness{
 			CustomerID: uint(i + 1), BusinessID: 1, VisitCount: 3, LastVisitAt: &old, TotalSpent: 100, OptInMarketing: true,
 		}).Error)
+		require.NoError(t, g.Create(&database.CustomerPreferences{CustomerID: uint(i + 1), ReceivePromotions: true}).Error)
 	}
 
 	// Bills concentrated at lunch so the evening window reads as weak.

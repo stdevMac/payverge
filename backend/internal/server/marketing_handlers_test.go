@@ -115,6 +115,7 @@ func newMarketingSuggestionsHandler(t *testing.T, report menuengineering.Report)
 		&database.Bill{},
 		&database.Bundle{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Menu{},
 		&database.Offer{},
 		&database.MarketingActivity{},

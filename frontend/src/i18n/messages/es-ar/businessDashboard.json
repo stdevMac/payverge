@@ -64,8 +64,7 @@
       }
     },
     "validation": {
-      "emailInvalid": "Ingresá un email válido.",
-      "phoneInvalid": "Ingresá un teléfono válido (solo dígitos, al menos 7)."
+      "emailInvalid": "Ingresá un email válido."
     },
     "loyalty": {
       "rateRequired": "Ingresá una tasa de puntos para guardar.",

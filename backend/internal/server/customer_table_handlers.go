@@ -38,20 +38,21 @@ func CheckInCustomerToTable(c *gin.Context) {
 	}
 	if bill != nil {
 		attached, attachErr := database.AttachCRMCustomerIDToBillIfEmpty(bill.ID, customerID)
-		if attachErr != nil {
-			if errors.Is(attachErr, database.ErrBillCRMCustomerConflict) {
-				RespondWithError(c, http.StatusConflict, "bill_customer_conflict", "This bill is already linked to another customer")
-				return
-			}
+		switch {
+		case errors.Is(attachErr, database.ErrBillCRMCustomerConflict):
+			// Someone else at the table holds the bill and keeps it. This guest
+			// still joins the venue; they just earn nothing on this bill.
+		case attachErr != nil:
 			if errors.Is(attachErr, database.ErrBillNotOpen) {
 				RespondWithError(c, http.StatusConflict, "bill_not_open", "This bill is no longer open")
 				return
 			}
 			RespondWithError(c, http.StatusInternalServerError, "", "Failed to attach customer to bill")
 			return
+		default:
+			billAttached = attached.CRMCustomerID != nil && *attached.CRMCustomerID == customerID
+			billID = &bill.ID
 		}
-		billAttached = attached.CRMCustomerID != nil && *attached.CRMCustomerID == customerID
-		billID = &bill.ID
 	}
 
 	// Checking in at a table is not consent to marketing.

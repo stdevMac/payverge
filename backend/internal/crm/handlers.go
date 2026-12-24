@@ -194,7 +194,7 @@ func (h *Handler) LogoutCustomer(c *gin.Context) {
 			h.revokeCustomerRefreshSession(refreshRaw)
 		}
 	}
-	utils.ClearAllAuthCookies(c)
+	utils.ClearCustomerAuthCookies(c)
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Logged out successfully"})
 }
 
@@ -619,7 +619,7 @@ func (h *Handler) DeleteCustomerAccount(c *gin.Context) {
 			log.Printf("[CRM] Failed to revoke customer sessions for deleted account %d: %v", customerID, err)
 		}
 	}
-	utils.ClearAllAuthCookies(c)
+	utils.ClearCustomerAuthCookies(c)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Account deleted successfully"})
 }
@@ -742,6 +742,8 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to add customer")
 		return
 	}
+
+	connection.ApplyGuestOptOut(customer.Preferences)
 
 	// Consent chokepoint: the response embeds only a minimal customer view.
 	// When the guest has not opted in to cross-business sharing, the operator

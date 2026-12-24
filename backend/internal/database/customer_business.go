@@ -64,9 +64,26 @@ func NewGuestCustomerBusinesses(links []CustomerBusiness) []GuestCustomerBusines
 	return views
 }
 
+// MarketingConsentSQL is the condition, on customer_businesses, for a guest who
+// can be sent marketing: opted in on the link and promotions still on in the
+// guest's own preferences. A guest without preferences was never asked.
+const MarketingConsentSQL = "customer_businesses.opt_in_marketing AND EXISTS (" +
+	"SELECT 1 FROM customer_preferences WHERE customer_preferences.customer_id = customer_businesses.customer_id " +
+	"AND customer_preferences.receive_promotions)"
+
+// ApplyGuestOptOut clears, on the loaded link only, every opt-in that the
+// guest's own preferences no longer allow, so an opt-out also counts on links
+// saved before the two were kept in step.
+func (cb *CustomerBusiness) ApplyGuestOptOut(prefs *CustomerPreferences) {
+	cb.OptInMarketing = cb.OptInMarketing && prefs.AllowsPromotions()
+	cb.OptInEmail = cb.OptInEmail && prefs.AllowsEmail()
+	cb.OptInSMS = cb.OptInSMS && prefs.AllowsEmail()
+}
+
 // EnsureActiveCustomerBusinessConnection creates or reactivates a customer/business link.
 // Loyalty history and stored consent are preserved when an inactive connection is
-// reactivated. optInMarketing must reflect an explicit choice by the guest.
+// reactivated. optInMarketing must reflect an explicit choice by the guest. A new
+// link starts with the consent the guest chose in their own preferences, if any.
 func EnsureActiveCustomerBusinessConnection(db *gorm.DB, customerID, businessID uint, optInMarketing bool) (*CustomerBusiness, error) {
 	var existing CustomerBusiness
 	err := db.Where("customer_id = ? AND business_id = ?", customerID, businessID).First(&existing).Error
@@ -97,6 +114,14 @@ func EnsureActiveCustomerBusinessConnection(db *gorm.DB, customerID, businessID 
 		return nil, err
 	}
 
+	var chosen CustomerPreferences
+	if err := db.Select("receive_promotions", "receive_newsletters", "promotions_opted_in_at", "newsletters_opted_in_at").
+		Where("customer_id = ?", customerID).Limit(1).Find(&chosen).Error; err != nil {
+		return nil, err
+	}
+	promotions := chosen.ReceivePromotions && chosen.PromotionsOptedInAt != nil
+	newsletters := chosen.ReceiveNewsletters && chosen.NewslettersOptedInAt != nil
+
 	now := time.Now()
 	connection := &CustomerBusiness{
 		CustomerID:     customerID,
@@ -105,8 +130,8 @@ func EnsureActiveCustomerBusinessConnection(db *gorm.DB, customerID, businessID 
 		TotalSpent:     0,
 		VisitCount:     0,
 		FirstVisitAt:   now,
-		OptInMarketing: optInMarketing,
-		OptInEmail:     true,
+		OptInMarketing: optInMarketing || promotions,
+		OptInEmail:     promotions || newsletters,
 		IsActive:       true,
 	}
 	if err := db.Create(connection).Error; err != nil {

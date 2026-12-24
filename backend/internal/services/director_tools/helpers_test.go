@@ -41,6 +41,7 @@ func newTestDB(t *testing.T) *database.DB {
 		&database.DirectorConsoleMessage{},
 		&database.DirectorToolCall{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.TableReservation{},
 		&database.AiWaiterConversation{},
 		&database.AiWaiterMessage{},

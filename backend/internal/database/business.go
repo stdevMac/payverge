@@ -1708,7 +1708,7 @@ func CreateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 // Column justification (keep in sync with grep of bill.Business.<Field>):
 //
 //	id                   — GORM PK/FK association
-//	business_id          — guest_feedback_scheduler.go (BusinessId string)
+//	business_id          — newBillPublicBusiness() in the bill JSON serializer
 //	user_id              — RBAC / tenant checks
 //	owner_address        — RBAC / tenant checks
 //	name                 — print/build_inputs.go, guest_feedback_scheduler.go

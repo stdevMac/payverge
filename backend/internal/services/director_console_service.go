@@ -1221,7 +1221,7 @@ func (s *DirectorConsoleService) buildCRMStats(businessID uint) map[string]inter
 	err := s.db.GetGorm().Model(&database.CustomerBusiness{}).
 		Select(`
 			COUNT(*) AS customers,
-			COALESCE(SUM(CASE WHEN opt_in_marketing = true THEN 1 ELSE 0 END), 0) AS marketing_opt_ins,
+			COALESCE(SUM(CASE WHEN `+database.MarketingConsentSQL+` THEN 1 ELSE 0 END), 0) AS marketing_opt_ins,
 			COALESCE(SUM(CASE WHEN visit_count > 1 THEN 1 ELSE 0 END), 0) AS repeat_customers,
 			COALESCE(AVG(total_spent), 0) AS avg_total_spent_value
 		`).

@@ -331,6 +331,12 @@ func (h *RBACHandlers) GrantCustomPermission(c *gin.Context) {
 			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot grant a permission outside your own role's perm set")
 			return
 		}
+		// The owner may have denied the actor one of their role defaults; they
+		// must not reach it through someone else's account.
+		if !server.ActorHoldsPermission(c, request.Permission) {
+			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot grant a permission you do not have")
+			return
+		}
 	}
 
 	// Get the user making the change
@@ -468,6 +474,10 @@ func (h *RBACHandlers) RemovePermissionDeny(c *gin.Context) {
 		}
 	}
 	if !actorMayTouchPermission(c, request.Permission, "lift") {
+		return
+	}
+	if !server.ActorHoldsPermission(c, request.Permission) {
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Cannot lift a permission you do not have")
 		return
 	}
 

@@ -1896,7 +1896,7 @@ type CustomerBusiness struct {
 	FirstVisitAt       time.Time  `json:"first_visit_at"`
 	OptInMarketing     bool       `gorm:"default:false" json:"opt_in_marketing"`
 	OptInSMS           bool       `gorm:"default:false" json:"opt_in_sms"`
-	OptInEmail         bool       `gorm:"default:true" json:"opt_in_email"`
+	OptInEmail         bool       `json:"opt_in_email"`        // no gorm default: consent is never assumed
 	FavoriteItems      string     `json:"favorite_items"`      // JSON array of menu item IDs
 	DietaryPreferences string     `json:"dietary_preferences"` // JSON array of preferences
 	Allergies          string     `json:"allergies"`           // JSON array of allergies
@@ -1921,16 +1921,33 @@ func (CustomerBusiness) TableName() string {
 
 // CustomerPreferences represents customer's global preferences
 type CustomerPreferences struct {
-	ID                      uint      `gorm:"primaryKey" json:"id"`
-	CustomerID              uint      `gorm:"uniqueIndex;not null" json:"customer_id"`
-	PreferredLanguage       string    `gorm:"default:'en'" json:"preferred_language"`
-	PreferredCurrency       string    `gorm:"default:'USD'" json:"preferred_currency"`
-	ReceivePromotions       bool      `gorm:"default:true" json:"receive_promotions"`
-	ReceiveNewsletters      bool      `gorm:"default:true" json:"receive_newsletters"`
-	ReceiveBirthdayOffers   bool      `gorm:"default:true" json:"receive_birthday_offers"`
-	ShareDataWithBusinesses bool      `gorm:"default:true" json:"share_data_with_businesses"`
-	CreatedAt               time.Time `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
+	ID                uint   `gorm:"primaryKey" json:"id"`
+	CustomerID        uint   `gorm:"uniqueIndex;not null" json:"customer_id"`
+	PreferredLanguage string `gorm:"default:'en'" json:"preferred_language"`
+	PreferredCurrency string `gorm:"default:'USD'" json:"preferred_currency"`
+	// Opt-in choices. No gorm default:true on purpose: GORM would store true for
+	// a guest who was never asked.
+	ReceivePromotions       bool `json:"receive_promotions"`
+	ReceiveNewsletters      bool `json:"receive_newsletters"`
+	ReceiveBirthdayOffers   bool `json:"receive_birthday_offers"`
+	ShareDataWithBusinesses bool `json:"share_data_with_businesses"`
+	// When the guest turned the switch on; nil while it is off, and for an old
+	// default nobody chose. Venues the guest joins later follow these.
+	PromotionsOptedInAt  *time.Time `json:"-"`
+	NewslettersOptedInAt *time.Time `json:"-"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+}
+
+// AllowsPromotions reports whether the guest accepts promotions from venues.
+func (p *CustomerPreferences) AllowsPromotions() bool {
+	return p != nil && p.ReceivePromotions
+}
+
+// AllowsEmail reports whether the guest accepts promotional email from venues.
+// A guest without stored preferences was never asked, so the answer is no.
+func (p *CustomerPreferences) AllowsEmail() bool {
+	return p != nil && (p.ReceivePromotions || p.ReceiveNewsletters)
 }
 
 // TableName method for CustomerPreferences model
@@ -2124,11 +2141,14 @@ func (DirectorConsoleMessage) TableName() string {
 // Earn and redeem rates are independent on purpose: using one field for both
 // made 1.25 pts/$ earn + 1.25 pts = $1 redeem into ~100% cashback.
 type LoyaltyProgram struct {
-	ID                        uint          `gorm:"primaryKey" json:"id"`
-	BusinessID                uint          `gorm:"uniqueIndex;not null" json:"business_id"`
-	Enabled                   bool          `gorm:"default:true" json:"enabled"`
-	PointsPerDollar           float64       `gorm:"default:1" json:"points_per_dollar"`                                                  // earn: points per $1 spent
-	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar;default:100" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
+	ID         uint `gorm:"primaryKey" json:"id"`
+	BusinessID uint `gorm:"uniqueIndex;not null" json:"business_id"`
+	// No gorm defaults on these three on purpose (the SQL defaults stay): GORM
+	// replaces a zero value with the tag default on Create, so the first save of
+	// a switched-off program would go live with rates nobody chose.
+	Enabled                   bool          `json:"enabled"`
+	PointsPerDollar           float64       `json:"points_per_dollar"`                                                       // earn: points per $1 spent
+	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
 	Tiers                     []LoyaltyTier `gorm:"foreignKey:LoyaltyProgramID;constraint:OnDelete:CASCADE" json:"tiers"`
 	CreatedAt                 time.Time     `gorm:"not null" json:"created_at"`
 	UpdatedAt                 time.Time     `gorm:"not null" json:"updated_at"`

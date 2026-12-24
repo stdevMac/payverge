@@ -93,4 +93,46 @@ describe("CustomersTab unlink (L5-9)", () => {
     );
     await waitFor(() => expect(mockUnlink).toHaveBeenCalledWith(42, 7));
   });
+
+  it("goes back to the last page when the only customer on it is removed", async () => {
+    const row = (id: number, name: string) => ({
+      id,
+      customer: { name, email: `${id}@example.com` },
+      loyalty_points: 0,
+      total_spent: 0,
+      visit_count: 1,
+    });
+    let removed = false;
+    mockUnlink.mockImplementation(async () => {
+      removed = true;
+      return { unlinked: true };
+    });
+    mockGetCustomers.mockImplementation(async (_id: number, page: number) => ({
+      customers:
+        page === 1
+          ? [row(1, "First Page Guest")]
+          : removed
+            ? []
+            : [row(21, "Last Page Guest")],
+      total: removed ? 20 : 21,
+      total_pages: removed ? 1 : 2,
+      page,
+      page_size: 20,
+    }));
+
+    render(<CustomersTab businessId={42} />);
+    await screen.findByText("First Page Guest");
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    await screen.findByText("Last Page Guest");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /remove\.action Last Page Guest/i }),
+    );
+    fireEvent.click(
+      await screen.findByText("businessDashboard.crm.remove.confirmAction"),
+    );
+
+    expect(await screen.findByText("First Page Guest")).toBeInTheDocument();
+    expect(screen.queryByText("Last Page Guest")).toBeNull();
+  });
 });
