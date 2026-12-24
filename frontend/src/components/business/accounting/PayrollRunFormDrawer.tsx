@@ -125,7 +125,8 @@ function lineNet(line: FormLine, currency: string): number {
 }
 
 function staffToLines(staff: StaffMember[], idPrefix: string): FormLine[] {
-  return staff.map((s, i) => ({
+  // The list also holds people who no longer work here; add those by hand.
+  return staff.filter((s) => s.is_active !== false).map((s, i) => ({
     key: `${idPrefix}-staff-${s.id}-${i}`,
     payee_type: "staff" as const,
     staff_id: s.id,

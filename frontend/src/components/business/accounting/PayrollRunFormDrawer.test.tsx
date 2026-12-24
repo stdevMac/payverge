@@ -267,6 +267,18 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
   });
 
+  it("does not prefill someone who left, but still offers them for a last pay", async () => {
+    getBusinessStaffMock.mockResolvedValue({
+      staff: [STAFF[0], { ...STAFF[1], is_active: false }],
+      pending_invitations: [],
+    });
+    renderDrawer();
+    await goToStep2();
+    await screen.findByDisplayValue("Dana Ruiz");
+    expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(1);
+    expect(screen.getByRole("option", { name: "Sam Lee" })).toBeInTheDocument();
+  });
+
   it("refreshes untouched defaults when a same-size roster changes", async () => {
     const { client } = renderDrawer();
     await goToStep2();
