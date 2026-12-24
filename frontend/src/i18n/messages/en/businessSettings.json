@@ -523,7 +523,7 @@
     "ordersAndPayments": "Orders & Payments",
     "ordersAndPaymentsDesc": "Receive emails when orders are placed or payments are received",
     "reportsAndAnalytics": "Reports & Analytics",
-    "reportsAndAnalyticsDesc": "Periodic business reports and performance summaries",
+    "reportsAndAnalyticsDesc": "The daily briefing email for each of your businesses",
     "operationalSection": "Operational Alerts",
     "operationalDescription": "Repeating staff alerts for orders, kitchen tickets, reservations, delivery, bills, and payments.",
     "operationalEnabled": "Enable operational alerts",

@@ -122,6 +122,7 @@ func (ls *LifecycleScheduler) checkGettingStartedEmails() {
 		Where("created_at BETWEEN ? AND ?", windowStart, windowEnd).
 		Where("email != ?", "").
 		Where("is_demo = ?", false).
+		Where("is_active = ? AND closed_at IS NULL", true).
 		Where("getting_started_email_sent_at IS NULL").
 		Find(&businesses).Error; err != nil {
 		log.Printf("Error fetching businesses for getting started emails: %v", err)
@@ -162,6 +163,7 @@ func (ls *LifecycleScheduler) checkSetupNudgeEmails() {
 		Where("created_at BETWEEN ? AND ?", windowStart, windowEnd).
 		Where("email != ?", "").
 		Where("is_demo = ?", false).
+		Where("is_active = ? AND closed_at IS NULL", true).
 		Where("setup_nudge_email_sent_at IS NULL").
 		Find(&businesses).Error; err != nil {
 		log.Printf("Error fetching businesses for setup nudge emails: %v", err)

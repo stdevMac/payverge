@@ -202,6 +202,17 @@ func (rs *ReportScheduler) runOnce(now time.Time) {
 }
 
 func (rs *ReportScheduler) processDueSchedule(ctx context.Context, schedule database.ReportSchedule, now time.Time) {
+	stopped, err := rs.venueStopped(schedule.BusinessID)
+	if err != nil {
+		log.Printf("Error checking the venue of report schedule %d: %v", schedule.ID, err)
+		return
+	}
+	if stopped {
+		// Move on without sending, so a venue that is reopened gets its next
+		// report and not every one it missed.
+		rs.advanceFinishedOccurrence(schedule, now)
+		return
+	}
 	enabled, err := rs.pluginEnabled(schedule)
 	if err != nil {
 		log.Printf("Error checking report provider for schedule %d: %v", schedule.ID, err)
@@ -249,8 +260,18 @@ func (rs *ReportScheduler) processDueSchedule(ctx context.Context, schedule data
 	rs.processClaimedDelivery(ctx, schedule, *claimed, now)
 }
 
+// venueStopped reports whether the venue is suspended or closed. Its owner can no
+// longer open the dashboard to turn the reports off.
+func (rs *ReportScheduler) venueStopped(businessID uint) (bool, error) {
+	var stopped int64
+	err := rs.db.GetGorm().Model(&database.Business{}).
+		Where("id = ? AND (is_active = ? OR closed_at IS NOT NULL)", businessID, false).
+		Count(&stopped).Error
+	return stopped > 0, err
+}
+
 // advanceFinishedOccurrence moves a schedule past a window that was already sent
-// or given up on. That happens when the operator picks a later hour after today's
+// or given up on, or that belongs to a suspended or closed venue. That happens when the operator picks a later hour after today's
 // report went out, and for schedules an older version left on a failed report. It
 // counts from now, so a schedule that stood still for weeks resumes with the next
 // report instead of sending every missed one.

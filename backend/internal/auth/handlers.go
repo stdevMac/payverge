@@ -24,6 +24,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/runtimecontrol"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/session"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 	"github.com/stdevmac/payverge/backend/internal/verification"
 
@@ -595,6 +596,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		ActivatedAt:      &now,
 		CreatedAt:        now,
 		UpdatedAt:        now,
+
+		NotificationPreferences: structs.NewAccountNotificationPreferences(),
 	}
 
 	createIdentity := func(tx *gorm.DB) error {
@@ -1231,6 +1234,8 @@ func (h *AuthHandler) resolveGoogleCallbackUserWithInvite(
 		Role:       "user",
 		CreatedAt:  time.Now(),
 		UpdatedAt:  time.Now(),
+
+		NotificationPreferences: structs.NewAccountNotificationPreferences(),
 	}
 	createIdentity := func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {

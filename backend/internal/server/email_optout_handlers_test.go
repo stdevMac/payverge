@@ -36,7 +36,8 @@ func TestUnsubscribeMarketingEmail_OneClickOptsOutAllCaseCollidingUsers(t *testi
 	for _, email := range []string{"owner@example.com", "OWNER@example.com"} {
 		u := database.User{Email: email}
 		require.NoError(t, db.Create(&u).Error)
-		require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).Update("email_enabled", true).Error)
+		require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).
+			Updates(map[string]any{"email_enabled": true, "reports_enabled": true}).Error)
 	}
 
 	token, ok := emails.SignUnsubscribeToken("owner@example.com")
@@ -54,7 +55,7 @@ func TestUnsubscribeMarketingEmail_OneClickOptsOutAllCaseCollidingUsers(t *testi
 
 	var stillEnabled int64
 	require.NoError(t, db.Model(&database.User{}).
-		Where("LOWER(email) = ? AND email_enabled = ?", "owner@example.com", true).
+		Where("LOWER(email) = ? AND (email_enabled = ? OR reports_enabled = ?)", "owner@example.com", true, true).
 		Count(&stillEnabled).Error)
 	require.Zero(t, stillEnabled, "every case-colliding account must be opted out")
 

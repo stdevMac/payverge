@@ -373,3 +373,27 @@ func TestReportScheduleStuckOnOldDeadLetterResumes(t *testing.T) {
 	calls, _, _ = sender.snapshot()
 	require.Equal(t, 1, calls)
 }
+
+// A suspended or closed venue gets no reports, and its schedule moves on so a
+// reopened venue is not sent every report it missed.
+func TestReportSchedulerSkipsSuspendedAndClosedVenues(t *testing.T) {
+	for name, stop := range map[string]map[string]any{
+		"suspended": {"is_active": false},
+		"closed":    {"closed_at": time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			due := time.Date(2026, 8, 6, 8, 0, 0, 0, time.UTC)
+			db, schedule := setupReportStateMachine(t, due)
+			require.NoError(t, db.GetGorm().Model(&database.Business{}).Where("id = ?", schedule.BusinessID).Updates(stop).Error)
+			sender := &fakeReportSender{}
+			configuredReportWorker(db, &fakeReportRenderer{}, sender).runOnce(due.Add(72 * time.Hour))
+
+			calls, _, _ := sender.snapshot()
+			require.Zero(t, calls)
+			var after database.ReportSchedule
+			require.NoError(t, db.GetGorm().First(&after, schedule.ID).Error)
+			require.True(t, after.IsActive, "the schedule is kept for a reopened venue")
+			require.True(t, after.NextSendAt.After(due.Add(72*time.Hour)), "next send %s", after.NextSendAt)
+		})
+	}
+}

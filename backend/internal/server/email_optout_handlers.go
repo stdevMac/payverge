@@ -13,7 +13,9 @@ import (
 
 // UnsubscribeMarketingEmail is the tokenized, no-auth marketing opt-out
 // (P2-10). POST target of the RFC-8058 List-Unsubscribe header AND of the
-// public /unsubscribe page's confirm button. It flips users.email_enabled off
+// public /unsubscribe page's confirm button. The page promises only billing and
+// account-critical mail afterwards, so it flips users.email_enabled and
+// users.reports_enabled (the daily briefing) off
 // for EVERY account matching the token's email case-insensitively —
 // conservative and deterministic (see marketingEmailOptedOut). Idempotent;
 // 200 regardless of whether an account exists (no account-existence oracle).
@@ -25,7 +27,7 @@ func UnsubscribeMarketingEmail(c *gin.Context) {
 	}
 	if err := database.GetDB().Model(&database.User{}).
 		Where("LOWER(email) = ?", strings.ToLower(email)).
-		Update("email_enabled", false).Error; err != nil {
+		Updates(map[string]any{"email_enabled": false, "reports_enabled": false}).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not update preferences"})
 		return
 	}

@@ -523,7 +523,7 @@
     "ordersAndPayments": "Pedidos y Pagos",
     "ordersAndPaymentsDesc": "Recibe emails cuando se realizan pedidos o se reciben pagos",
     "reportsAndAnalytics": "Reportes y Análisis",
-    "reportsAndAnalyticsDesc": "Reportes periódicos de negocio y resúmenes de rendimiento",
+    "reportsAndAnalyticsDesc": "El correo diario con el resumen de cada uno de tus negocios",
     "operationalSection": "Alertas Operativas",
     "operationalDescription": "Alertas repetitivas para el equipo sobre pedidos, cocina, reservas, entregas, cuentas y pagos.",
     "operationalEnabled": "Activar alertas operativas",

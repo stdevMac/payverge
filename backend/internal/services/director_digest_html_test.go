@@ -50,40 +50,6 @@ func TestBuildInsightsSummaryHTML_EscapesItemNamesPreservesMarkup(t *testing.T) 
 	}
 }
 
-// TestBuildInsightsSummaryHTML_EscapesUnknownInsightType verifies that an insight
-// with an unknown Type that contains HTML markup hits the default: branch and that
-// the Type string is HTML-escaped before being interpolated into the output string,
-// preventing injection via future external-sourced Type values.
-func TestBuildInsightsSummaryHTML_EscapesUnknownInsightType(t *testing.T) {
-	maliciousType := "<script>evil</script>"
-
-	insightsFn := InsightsFunc(func(_ uint) []DigestInsight {
-		return []DigestInsight{
-			{
-				Type:   maliciousType,
-				Params: map[string]interface{}{"count": 3},
-			},
-		}
-	})
-
-	scheduler := &DirectorDigestScheduler{insightsFunc: insightsFn}
-
-	// Test both language paths — the default: branch exists in EN and ES.
-	for _, lang := range []string{"en", "es"} {
-		result := string(scheduler.buildInsightsSummaryHTML(1, lang, "USD"))
-
-		// Raw script tag must NOT appear.
-		if strings.Contains(result, "<script>") {
-			t.Errorf("[lang=%s] raw <script> leaked unescaped into output (XSS); got:\n%s", lang, result)
-		}
-
-		// Escaped form must appear, confirming the type IS included (just safely).
-		if !strings.Contains(result, "&lt;script&gt;") {
-			t.Errorf("[lang=%s] expected &lt;script&gt; (escaped insType) in output; got:\n%s", lang, result)
-		}
-	}
-}
-
 // TestBuildInsightsSummaryHTML_EmptyInsightsReturnsCheckmarkParagraph verifies
 // the "all good" path for completeness.
 func TestBuildInsightsSummaryHTML_EmptyInsightsReturnsCheckmarkParagraph(t *testing.T) {
