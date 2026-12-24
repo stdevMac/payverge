@@ -26,6 +26,7 @@
       "generateMenu": "No se pudo generar el menú",
       "generationCancelled": "Generación cancelada. Toca Generar Menú para intentar de nuevo.",
       "generateRetry": "Falló la generación. Toca Generar Menú para intentar de nuevo.",
+      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pide menos platos y toca Generar Menú otra vez.",
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; vuelve a intentarlo.",
       "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando; reintenta para recuperarla sin volver a escribir."
     },

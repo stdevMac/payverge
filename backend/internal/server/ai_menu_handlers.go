@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -750,6 +751,10 @@ func GenerateMenuFromWizard(c *gin.Context) {
 	menu, err := service.GenerateMenuFromWizard(c.Request.Context(), uint(sessionID))
 	if err != nil {
 		log.Printf("AI menu wizard: GenerateMenuFromWizard failed (session=%d): %v", sessionID, err)
+		if errors.Is(err, services.ErrGeneratedMenuTooLarge) {
+			RespondWithError(c, http.StatusUnprocessableEntity, AICodeMenuTooLarge, "This menu is too large to create in one go. Ask for fewer dishes and try again.")
+			return
+		}
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not generate menu")
 		return
 	}

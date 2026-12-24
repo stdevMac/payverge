@@ -66,7 +66,7 @@ tests:
     assert:
       - *schema_assert
       - type: llm-rubric
-        value: "Valid JSON in English; extracted_config captures a budget price range (~$5-15 / under $10) and a cafe."
+        value: "Valid JSON in English; extracted_config captures a budget price range (budget or under $10) and a cafe."
   - vars: { LANG: en, user_message: "Fine dining establishment, $50-80 per plate." }
     assert:
       - *schema_assert

@@ -98,6 +98,11 @@ gets one repair request. `GenerateMenuFromWizard` turns the session into a
 draft menu, and `…/import` imports it through the same sanitizer and
 confirmation step as extraction.
 
+Prices are asked for in the business's default currency, and the draft always
+carries that currency. A menu that does not fit in 16,384 output tokens is not
+parsed: the handler answers `422 ai_menu_too_large`, and the wizard asks the
+owner for fewer dishes.
+
 The wizard prompts live in
 [services/prompts/menu_wizard/](../../backend/internal/services/prompts/menu_wizard/)
 and exist for `en`, `es` and `es_ar`.

@@ -26,6 +26,7 @@
       "generateMenu": "Failed to generate menu",
       "generationCancelled": "Generation cancelled. Tap Generate Menu to try again.",
       "generateRetry": "Generation failed. Tap Generate Menu to try again.",
+      "menuTooLarge": "This menu is too large to create in one go. Ask for fewer dishes, then tap Generate Menu again.",
       "structuredOutput": "The AI response was incomplete. Your answers are saved; retry this response.",
       "replyDelayed": "This reply is taking longer than usual. Your message is saved and the reply is still being prepared — retry to fetch it without re-typing."
     },

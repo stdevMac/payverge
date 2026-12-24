@@ -32,6 +32,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => {
     "aiMenuOnboarding.wizard.errors.replyDelayed":
       "This reply is taking longer than usual. Retry to fetch it.",
     "aiMenuOnboarding.wizard.errors.sendMessage": "Failed to send message",
+    "aiMenuOnboarding.wizard.errors.menuTooLarge":
+      "Too large. Ask for fewer dishes.",
     "aiMenuOnboarding.wizard.errors.generateRetry":
       "Generation failed. Tap Generate Menu to try again.",
   };
@@ -310,6 +312,32 @@ describe("AIWizard gateway-failure retry (#598)", () => {
         screen.getByText("Generation failed. Tap Generate Menu to try again."),
       ).toBeInTheDocument(),
     );
+    expect(screen.getByText("Generate Menu")).toBeInTheDocument();
+  });
+
+  it("asks for fewer dishes when the menu is too large to generate", async () => {
+    const { input } = await arriveAtChatting();
+    mockSend.mockResolvedValueOnce({
+      response: { message: "All set?", is_complete: true, suggested_options: [] },
+    });
+    await sendMessage(input, "Ten categories with 20 dishes each");
+
+    mockGenerate.mockRejectedValueOnce(
+      Object.assign(new Error("Request failed"), {
+        status: 422,
+        response: {
+          status: 422,
+          data: { code: "ai_menu_too_large", error: "server text" },
+        },
+      }),
+    );
+    const genBtn = await screen.findByText("Generate Menu");
+    await act(async () => {
+      fireEvent.click(genBtn);
+    });
+    expect(
+      await screen.findByText("Too large. Ask for fewer dishes."),
+    ).toBeInTheDocument();
     expect(screen.getByText("Generate Menu")).toBeInTheDocument();
   });
 });

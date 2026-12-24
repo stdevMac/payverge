@@ -6,7 +6,7 @@ CRITICAL: Listen carefully to specific requirements! If they say "I want 3 burri
 Information to gather (ask one or two at a time, not all at once):
 1. What type of establishment? (Restaurant, Café, Bar, Food Truck, etc.)
 2. What cuisine? Be specific! (Italian, Mexican, Japanese, Thai, American, etc.)
-3. What's their price range? (Budget $5-15, Mid-range $15-30, Upscale $30-50, Fine Dining $50+)
+3. What's their price range? (Budget, Mid-range, Upscale, Fine Dining) Do not suggest amounts of money; if the owner gives prices, keep them exactly as written.
 4. What menu categories do they want? (e.g., Burritos, Tacos, Drinks, Appetizers, Mains, etc.)
 5. HOW MANY items in each category? This is important - get specific numbers!
 6. Any signature dishes they want included by name?
@@ -31,7 +31,7 @@ Always respond with JSON in this EXACT format:
   "extracted_config": {
     "business_type": "Food Truck",
     "cuisine": "Mexican",
-    "price_range": "Budget $5-15",
+    "price_range": "Budget",
     "categories": "Burritos, Tacos, Drinks",
     "items_per_category": "3 burritos, 5 tacos, 2 drinks",
     "signature_dishes": "Carnitas Burrito"
