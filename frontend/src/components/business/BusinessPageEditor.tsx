@@ -126,6 +126,29 @@ const CLEAN_SECTIONS: DirtySections = {
     gallery: false,
 };
 
+/** Profile fields of the update request, except the logo (it has a clear flag). */
+function profilePayload(profile: BusinessProfile, settings: BusinessPageSettings) {
+    return {
+        description: profile.description,
+        custom_url: profile.custom_url,
+        phone: profile.phone,
+        website: profile.website,
+        address: profile.address,
+        social_media: profile.social_media ? JSON.stringify(profile.social_media) : "",
+        timezone: profile.timezone,
+        // business_page_enabled intentionally omitted — publish toggle owns it.
+        banner_images: JSON.stringify(settings.banner_images.filter(Boolean)),
+        show_reviews: settings.show_reviews,
+        welcome_message: settings.welcome_message,
+        about_story: settings.about_story,
+        show_welcome_message: settings.show_welcome_message,
+        show_about_story: settings.show_about_story,
+        show_gallery: settings.show_gallery,
+        show_operating_hours: settings.show_operating_hours,
+        show_special_features: settings.show_special_features,
+    } satisfies UpdateBusinessRequest;
+}
+
 /** es-AR public /b/ copy often lives under `es`; try the regional locale first. */
 export function publicCopyOverlayLocales(locale: string): string[] {
     const current = locale.trim();
@@ -188,7 +211,10 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         () => Object.values(dirtySections).some(Boolean),
         [dirtySections],
     );
+    /** Edits per section, so a save can tell what was typed while it ran. */
+    const sectionEditsRef = useRef({ profile: 0, design: 0, hours: 0, features: 0, gallery: 0 });
     const markDirty = useCallback((section: keyof DirtySections) => {
+        sectionEditsRef.current[section] += 1;
         setDirtySections((prev) => (prev[section] ? prev : { ...prev, [section]: true }));
     }, []);
 
@@ -285,6 +311,12 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
     /** Logo as last loaded or saved; only a change to it is sent. */
     const savedLogoRef = useRef("");
 
+    /**
+     * Profile fields as last loaded or saved. Only fields that differ are sent,
+     * so a page left open cannot write back values changed on another device.
+     */
+    const savedPayloadRef = useRef<Partial<ReturnType<typeof profilePayload>>>({});
+
     // Operational lock (admin suspend/close) and RBAC access
     const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
 
@@ -313,7 +345,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
 
             if (business) {
                 savedLogoRef.current = business.logo || "";
-                setProfile({
+                const loadedProfile: BusinessProfile = {
                     name: business.name || "",
                     logo: business.logo || "",
                     address: business.address || { street: "", city: "", state: "", postal_code: "", country: "" },
@@ -337,9 +369,9 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                     // M13: honor the stored timezone; leave blank (not
                     // Asia/Dubai) when the backend hasn't set one.
                     timezone: business.timezone || "",
-                });
+                };
 
-                setSettings({
+                const loadedSettings: BusinessPageSettings = {
                     enabled: business.business_page_enabled || false,
                     custom_url: business.custom_url || "",
                     banner_images: parseBannerImages(business.banner_images),
@@ -352,7 +384,10 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                     show_gallery: business.show_gallery || false,
                     show_operating_hours: business.show_operating_hours || false,
                     show_special_features: business.show_special_features || false,
-                });
+                };
+                setProfile(loadedProfile);
+                setSettings(loadedSettings);
+                savedPayloadRef.current = profilePayload(loadedProfile, loadedSettings);
 
                 setStorefrontDefaults({
                     default_currency: (business as any).default_currency,
@@ -593,44 +628,38 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             const pending: PendingSection[] = [];
 
             if (dirtySections.profile) {
-                const localizedCopy = localizedCopyRef.current;
+                const localizedCopy: Record<string, unknown> = localizedCopyRef.current;
+                const saved: Record<string, unknown> = savedPayloadRef.current;
+                const changed = Object.fromEntries(
+                    Object.entries(profilePayload(profile, settings)).filter(
+                        ([field, value]) =>
+                            // Untouched translation shown over the source text (#694).
+                            !(field in localizedCopy && value === localizedCopy[field]) &&
+                            // M13: never send a blank timezone.
+                            !(field === "timezone" && !value) &&
+                            JSON.stringify(value) !== JSON.stringify(saved[field]),
+                    ),
+                );
                 const updateData: UpdateBusinessRequest = {
                     ...clearableBusinessField("logo", profile.logo, savedLogoRef.current),
-                    ...(profile.description !== localizedCopy.description
-                        ? { description: profile.description }
-                        : {}),
-                    custom_url: profile.custom_url,
-                    phone: profile.phone,
-                    website: profile.website,
-                    address: profile.address,
-                    social_media: profile.social_media ? JSON.stringify(profile.social_media) : "",
-                    // M13: only send timezone when the operator (or backend) has an
-                    // actual value. Omitting it leaves the stored column untouched.
-                    ...(profile.timezone ? { timezone: profile.timezone } : {}),
-                    // business_page_enabled intentionally omitted — publish toggle owns it.
-                    banner_images: JSON.stringify(settings.banner_images.filter(Boolean)),
-                    show_reviews: settings.show_reviews,
-                    ...(settings.welcome_message !== localizedCopy.welcome_message
-                        ? { welcome_message: settings.welcome_message }
-                        : {}),
-                    ...(settings.about_story !== localizedCopy.about_story
-                        ? { about_story: settings.about_story }
-                        : {}),
-                    show_welcome_message: settings.show_welcome_message,
-                    show_about_story: settings.show_about_story,
-                    show_gallery: settings.show_gallery,
-                    show_operating_hours: settings.show_operating_hours,
-                    show_special_features: settings.show_special_features,
+                    ...changed,
                 };
                 pending.push({
                     key: "profile",
                     labelKey: "businessProfile",
                     run: async () => {
-                        await businessApi.updateBusiness(businessId, updateData);
-                        savedLogoRef.current = profile.logo ?? "";
-                        for (const field of ["description", "welcome_message", "about_story"] as const) {
-                            if (field in updateData) delete localizedCopy[field];
+                        if (Object.keys(updateData).length === 0) return;
+                        try {
+                            await businessApi.updateBusiness(businessId, updateData);
+                        } catch (error) {
+                            // The request may have reached the server, so send
+                            // these fields again next time, even if reverted.
+                            for (const field of Object.keys(changed)) delete saved[field];
+                            throw error;
                         }
+                        savedLogoRef.current = profile.logo ?? "";
+                        Object.assign(saved, changed);
+                        for (const field of Object.keys(changed)) delete localizedCopy[field];
                     },
                 });
             }
@@ -685,6 +714,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                 return;
             }
 
+            const editsAtSave = { ...sectionEditsRef.current };
             const results = await Promise.allSettled(pending.map((p) => p.run()));
 
             const failures = results
@@ -703,7 +733,10 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             if (succeededKeys.length > 0) {
                 setDirtySections((prev) => {
                     const next = { ...prev };
-                    for (const k of succeededKeys) next[k] = false;
+                    for (const k of succeededKeys) {
+                        // Edited while the request ran: still unsaved.
+                        if (sectionEditsRef.current[k] === editsAtSave[k]) next[k] = false;
+                    }
                     return next;
                 });
             }
