@@ -234,7 +234,7 @@ func TestBill_DeliveryRowsNeedPaper(t *testing.T) {
 	short := heightOf(in)
 	in.Delivery.Address = strings.Repeat("Calle Mayor 5, ", 10)
 	long := heightOf(in)
-	if !(plain < short && short < long) {
+	if plain >= short || short >= long {
 		t.Errorf("heights %d, %d, %d must grow", plain, short, long)
 	}
 }

@@ -76,7 +76,7 @@ func RefreshMercadoPagoTokens(db *database.DB, client *mercadopago.OAuthClient, 
 		}
 
 		status := strings.TrimSpace(stringFromAny(cfg["oauth_status"]))
-		if !(enabled && platformActive) && (status == "reauth_required" || status == "disconnected") {
+		if (!enabled || !platformActive) && (status == "reauth_required" || status == "disconnected") {
 			stats.Skipped++
 			continue
 		}

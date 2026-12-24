@@ -604,7 +604,7 @@ func TestCalendarWindow(t *testing.T) {
 	}
 
 	start, end = CalendarWindow(at(7, 0), at(8, 20), loc, 0)
-	if !(at(7, 0).Equal(start) && at(8, 20).Equal(end)) {
+	if !at(7, 0).Equal(start) || !at(8, 20).Equal(end) {
 		t.Fatalf("got %s to %s", start, end)
 	}
 }

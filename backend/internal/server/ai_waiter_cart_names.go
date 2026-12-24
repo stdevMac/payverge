@@ -179,7 +179,7 @@ func waiterCartNames(locale, text string, snapshot WaiterMenuSnapshot) []waiterC
 		if start < end {
 			name, ok := waiterResolveCartName(locale, typed[start:end], tokens[start:end], inName[start:end], snapshot)
 			// "when you get a chance, add ...": only a dish counts before the verb.
-			if ok && !(beforeVerb && name.unclear != "") {
+			if ok && (!beforeVerb || name.unclear == "") {
 				names = append(names, name)
 			}
 		}

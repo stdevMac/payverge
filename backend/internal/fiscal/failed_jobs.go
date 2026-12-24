@@ -186,7 +186,7 @@ func (s *Service) inTx(tx *gorm.DB) *Service {
 
 // forUpdate locks the selected rows where the database supports it.
 func forUpdate(tx *gorm.DB) *gorm.DB {
-	if rowLockingSupported(tx.Dialector.Name()) {
+	if rowLockingSupported(tx.Name()) {
 		return tx.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	return tx

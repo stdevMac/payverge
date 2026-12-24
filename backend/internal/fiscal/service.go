@@ -619,7 +619,7 @@ func (s *Service) IssueCreditNote(ctx context.Context, businessID, receiptID uin
 func lockCreditableReceipt(tx *gorm.DB, businessID, receiptID uint, amountCents int64) (database.FiscalReceipt, error) {
 	var receipt database.FiscalReceipt
 	query := tx.Where("id = ? AND business_id = ?", receiptID, businessID)
-	if rowLockingSupported(tx.Dialector.Name()) {
+	if rowLockingSupported(tx.Name()) {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	if err := query.First(&receipt).Error; err != nil {
