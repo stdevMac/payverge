@@ -132,3 +132,40 @@ func TestCallingOffDeliveryOfTableCheck(t *testing.T) {
 		require.EqualValues(t, 2000, stored.TotalAmount)
 	})
 }
+
+// Paying a merged check starts every delivery that waits for it, and one that
+// was left behind by an earlier version is picked up by the paid sweep.
+func TestPayingMergedCheckStartsBothDeliveries(t *testing.T) {
+	for _, viaSweep := range []bool{false, true} {
+		t.Run(map[bool]string{false: "payment", true: "sweep"}[viaSweep], func(t *testing.T) {
+			svc, businessID := newTableCheckTestService(t)
+			source, srcBill := seedTableCheck(t, svc, businessID, "A", 2000)
+			target, tgtBill := seedTableCheck(t, svc, businessID, "B", 3000)
+			ids := []uint{sendFromCheck(t, svc, srcBill, 5).ID, sendFromCheck(t, svc, tgtBill, 3).ID}
+			merged, _, err := database.MergeTableChecks(database.MergeTablesInput{
+				BusinessID: businessID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "host",
+			})
+			require.NoError(t, err)
+			require.NoError(t, svc.db.Model(&database.DeliveryOrder{}).Where("id IN ?", ids).
+				Update("status", database.DeliveryStatusConfirmed).Error)
+			require.NoError(t, svc.db.Model(merged).Updates(map[string]interface{}{
+				"paid_amount": merged.TotalAmount, "status": database.BillStatusPaid,
+			}).Error)
+
+			if viaSweep {
+				// 1.1.0 started only the first one.
+				require.NoError(t, svc.db.Model(&database.DeliveryOrder{}).Where("id = ?", ids[0]).
+					Update("status", database.DeliveryStatusPreparing).Error)
+				advanced, err := svc.ReconcilePaidDeliveries(50)
+				require.NoError(t, err)
+				require.Equal(t, 1, advanced)
+			} else {
+				require.NoError(t, svc.HandleDeliveryBillPaid(merged.ID))
+			}
+			var started int64
+			require.NoError(t, svc.db.Model(&database.DeliveryOrder{}).
+				Where("id IN ? AND status = ?", ids, database.DeliveryStatusPreparing).Count(&started).Error)
+			require.EqualValues(t, 2, started)
+		})
+	}
+}
