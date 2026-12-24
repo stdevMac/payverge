@@ -69,10 +69,10 @@ export function useAutosave({
         expected_revision: revisionRef.current,
         layout,
       });
-      if (!mountedRef.current) return res;
       lastSavedToken.current = token;
-      onRevisionChange(res.draft_revision);
       revisionRef.current = res.draft_revision;
+      if (!mountedRef.current) return res;
+      onRevisionChange(res.draft_revision);
       setLastSavedAt(Date.now());
       setStatus("saved");
       return res;
@@ -112,7 +112,8 @@ export function useAutosave({
     }
     savingRef.current = putDraft().finally(() => {
       savingRef.current = null;
-      if (pendingRef.current && mountedRef.current) {
+      // Also after the editor closed: the change made during this save is unsaved.
+      if (pendingRef.current) {
         pendingRef.current = false;
         void saveNow();
       }
