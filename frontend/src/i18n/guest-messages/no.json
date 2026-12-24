@@ -1062,6 +1062,7 @@
     "notFound": "Vi fant ikke denne leveringen. Sjekk lenken din.",
     "cancelledReasonPaymentExpired": "Betalingsfristen utløp før bestillingen ble betalt.",
     "cancelledReasonFromRestaurant": "Årsak fra restauranten: {reason}",
+    "cancelledPaid": "Du har betalt {amount}. Restauranten kontakter deg om beløpet.",
     "courierPickedUpAnnouncement": "Budet har hentet bestillingen din",
     "couriersNamed": "Partnere: {names}"
   },

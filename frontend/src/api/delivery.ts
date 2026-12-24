@@ -330,6 +330,7 @@ export interface DeliveryOrder {
   payment_mode_stored?: "" | "online" | "cash_on_delivery";
   estimated_delivery_time?: string;
   actual_delivery_time?: string;
+  cancelled_at?: string | null;
   delivery_instructions?: string;
   contactless_delivery: boolean;
   leave_at_door: boolean;
@@ -383,7 +384,8 @@ export interface PublicDeliveryTrackingDto {
    * Wire truth (backend TrackDelivery, delivery_handlers.go): the driver
    * summary carries ONLY name + phone (the Driver preload selects id/name/
    * phone and the handler emits `{name, phone}`). The handler currently
-   * always sends an object (with empty strings when unassigned), but treat it
+   * always sends an object (with empty strings unless a driver is on the way),
+   * but treat it
    * as absent-able and gate rendering on `driver?.name`.
    */
   driver?: {
@@ -399,6 +401,8 @@ export interface PublicDeliveryTrackingDto {
   awaiting_payment?: boolean;
   payment_expires_at?: string | null;
   cancellation_reason?: string;
+  /** What the venue still holds of a cancelled or failed order (0 = nothing). */
+  held_amount?: Dollars;
   /** Currency fields for PaymentSection on the guest pay page. */
   default_currency?: string;
   display_currency?: string;
@@ -535,11 +539,15 @@ export const deliveryApi = {
   assignDriver: async (
     businessId: number,
     deliveryId: number,
-    driverId: number
+    driverId: number,
+    /** The driver being replaced. Without it an order that has one is refused. */
+    replaceDriverId?: number
   ): Promise<void> => {
     await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/assign`,
-      { driver_id: driverId }
+      replaceDriverId
+        ? { driver_id: driverId, replace_driver_id: replaceDriverId }
+        : { driver_id: driverId }
     );
   },
 

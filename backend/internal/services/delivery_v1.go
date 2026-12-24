@@ -1000,7 +1000,9 @@ func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID 
 	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy)
 }
 
-func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverID uint) error {
+// AssignDriverByBusiness gives the order to a driver of the venue. To change the
+// driver of an order that has one, replaceDriverID names the one it has now.
+func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
@@ -1008,7 +1010,7 @@ func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverI
 	if err != nil {
 		return err
 	}
-	return s.AssignDriver(deliveryID, driver.ID)
+	return s.assignDriver(deliveryID, driver.ID, replaceDriverID, changedBy)
 }
 
 func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string) error {

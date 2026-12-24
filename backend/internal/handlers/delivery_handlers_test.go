@@ -513,7 +513,7 @@ func TestAssignDriver_RejectsAlreadyAssignedWith409(t *testing.T) {
 	second := makeDriver("5552220000")
 
 	service := services.NewDeliveryService(database.GetDB(), nil)
-	require.NoError(t, service.AssignDriverByBusiness(business.ID, deliveryOrder.ID, first.ID))
+	require.NoError(t, service.AssignDriverByBusiness(business.ID, deliveryOrder.ID, first.ID, nil, "staff:1"))
 	claimTestDelivery(t, business.ID, deliveryOrder.ID, 9)
 
 	w := httptest.NewRecorder()
@@ -531,6 +531,148 @@ func TestAssignDriver_RejectsAlreadyAssignedWith409(t *testing.T) {
 	NewDeliveryHandler(service).AssignDriver(c)
 	require.Equal(t, http.StatusConflict, w.Code)
 	assert.Contains(t, w.Body.String(), "already")
+
+	// Naming the driver it has now changes the driver.
+	w = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(w)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+		{Key: "delivery_id", Value: fmt.Sprintf("%d", deliveryOrder.ID)},
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, "/",
+		bytes.NewBufferString(fmt.Sprintf(`{"driver_id":%d,"replace_driver_id":%d}`, second.ID, first.ID)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("staff_id", uint(9))
+	c.Set("staff_name", "Test Staff")
+	c.Set("staff_role", "server")
+	NewDeliveryHandler(service).AssignDriver(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var row database.DeliveryOrder
+	require.NoError(t, database.GetDB().First(&row, deliveryOrder.ID).Error)
+	assert.Equal(t, second.ID, *row.DriverID)
+}
+
+// The tracking page has the driver's name and phone only while they carry the
+// order, and says what a guest paid for an order that ended.
+func TestTrackDelivery_FinishedOrder(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	driver := &database.DeliveryDriver{BusinessID: business.ID, Name: "Dana Driver", Phone: "5552223333", IsActive: true}
+	require.NoError(t, db.Create(driver).Error)
+	require.NoError(t, db.Model(delivery).Update("driver_id", driver.ID).Error)
+
+	track := func(status database.DeliveryStatus, bill map[string]any) map[string]any {
+		t.Helper()
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("status", status).Error)
+		require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", delivery.BillID).Updates(bill).Error)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "delivery_number", Value: delivery.DeliveryNumber}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		NewDeliveryHandler(services.NewDeliveryService(db, nil)).TrackDelivery(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body
+	}
+
+	paid := map[string]any{"paid_amount": 2450, "table_id": 0}
+	carrying := track(database.DeliveryStatusNearby, paid)
+	assert.Equal(t, "Dana Driver", carrying["driver"].(map[string]any)["name"])
+	assert.Zero(t, carrying["held_amount"])
+	for _, status := range []database.DeliveryStatus{database.DeliveryStatusCancelled, database.DeliveryStatusFailed, database.DeliveryStatusDelivered} {
+		body := track(status, paid)
+		assert.Equal(t, map[string]any{"name": "", "phone": ""}, body["driver"], status)
+		if status == database.DeliveryStatusDelivered {
+			assert.Zero(t, body["held_amount"])
+		} else {
+			assert.Equal(t, 24.5, body["held_amount"])
+		}
+	}
+	// The check of a table goes on without the delivery.
+	assert.Zero(t, track(database.DeliveryStatusCancelled, map[string]any{"paid_amount": 2450, "table_id": 7})["held_amount"])
+}
+
+// Cancelling ends the new-order alert, not the reminder to settle the money of
+// a guest who had paid.
+func TestCancelDeliveryOrder_KeepsTheRefundReviewAlert(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(&database.OperationalAlert{}, &database.OperationalAlertEvent{}))
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", bill.ID).Updates(map[string]any{"paid_amount": 2450, "table_id": 0}).Error)
+	require.NoError(t, db.Create(&database.OperationalAlert{
+		BusinessID: business.ID, AlertType: database.OperationalAlertTypeDeliveryNew,
+		ResourceType: database.OperationalAlertResourceTypeDelivery, ResourceID: int64(delivery.ID),
+		Status: database.OperationalAlertStatusOpen, Priority: database.OperationalAlertPriorityUrgent,
+		Title: "New delivery", LastEventAt: time.Now(),
+	}).Error)
+	claimTestDelivery(t, business.ID, delivery.ID, 9)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+		{Key: "delivery_id", Value: fmt.Sprintf("%d", delivery.ID)},
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"reason":"Out of stock"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("staff_id", uint(9))
+	c.Set("staff_name", "Test Staff")
+	c.Set("staff_role", "server")
+	NewDeliveryHandler(services.NewDeliveryService(db, nil)).CancelDeliveryOrder(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var alerts []database.OperationalAlert
+	require.NoError(t, db.Where("business_id = ?", business.ID).Order("id").Find(&alerts).Error)
+	require.Len(t, alerts, 2)
+	assert.Equal(t, database.OperationalAlertStatusResolved, alerts[0].Status)
+	assert.Equal(t, database.OperationalAlertTypePaymentRefundReview, alerts[1].AlertType)
+	assert.Equal(t, database.OperationalAlertStatusOpen, alerts[1].Status)
+}
+
+// A cancel that arrives after the order was delivered must not answer that the
+// order was cancelled, whoever sends it. Delivering ended the claim.
+func TestCancelDeliveryOrder_DeliveredOrderAnswers409(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	business := createTestBusiness(t)
+	delivery := createTestDeliveryOrder(t, business.ID, createTestBill(t, business.ID).ID)
+	handler := NewDeliveryHandler(services.NewDeliveryService(db, nil))
+	for _, tc := range []struct {
+		stored database.DeliveryStatus
+		call   gin.HandlerFunc
+		body   string
+		want   int
+	}{
+		{database.DeliveryStatusDelivered, handler.CancelDeliveryOrder, `{"reason":"Too late"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"cancelled"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"failed"}`, http.StatusConflict},
+		{database.DeliveryStatusCancelled, handler.CancelDeliveryOrder, `{"reason":"Again"}`, http.StatusOK},
+	} {
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("status", tc.stored).Error)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "delivery_id", Value: fmt.Sprintf("%d", delivery.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(tc.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("staff_id", uint(2))
+		c.Set("staff_name", "Bob")
+		c.Set("staff_role", "server")
+		tc.call(c)
+		require.Equal(t, tc.want, w.Code, "%s %s: %s", tc.stored, tc.body, w.Body.String())
+		var row database.DeliveryOrder
+		require.NoError(t, db.First(&row, delivery.ID).Error)
+		assert.Equal(t, tc.stored, row.Status)
+	}
 }
 
 func TestCancelDeliveryOrder_PublishesDeliveryCancelledEvent(t *testing.T) {

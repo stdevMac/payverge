@@ -1062,6 +1062,7 @@
     "notFound": "Chúng tôi không tìm thấy đơn giao hàng này. Vui lòng kiểm tra liên kết của bạn.",
     "cancelledReasonPaymentExpired": "Thời hạn thanh toán đã hết trước khi đơn hàng được thanh toán.",
     "cancelledReasonFromRestaurant": "Lý do từ nhà hàng: {reason}",
+    "cancelledPaid": "Bạn đã thanh toán {amount}. Nhà hàng sẽ liên hệ với bạn về số tiền này.",
     "courierPickedUpAnnouncement": "Tài xế đã lấy đơn của bạn",
     "couriersNamed": "Đối tác: {names}"
   },

@@ -49,6 +49,33 @@ describe("C10 operational alert wording contracts", () => {
     });
   });
 
+  it.each(["cancelled", "rejected", "expired", "failed"])(
+    "says that a paid delivery was called off (%s), not that money was refunded",
+    (reason) => {
+      const review = alert("payment_refund_review", {
+        resource_type: "delivery",
+        metadata: {
+          delivery_id: 5,
+          delivery_number: "DEL-5",
+          bill_id: 9,
+          bill_number: "B-9",
+          reason,
+        },
+      });
+      const failed = reason === "failed";
+      expect(localizeAlert(review, "en")).toEqual({
+        title: "Paid delivery called off: review the refund",
+        body: `Delivery #DEL-5 ${failed ? "failed" : "was cancelled"}, but the guest has paid on bill #B-9. Nothing is refunded automatically. Check whether the guest should get money back.`,
+      });
+      for (const locale of ["es", "es-AR"] as const) {
+        expect(localizeAlert(review, locale)).toEqual({
+          title: "Envío pagado sin entregar: hay que revisar el reembolso",
+          body: `El envío #DEL-5 ${failed ? "falló" : "se canceló"}, pero el cliente ya pagó en la cuenta #B-9. Nada se reembolsa automáticamente. Hay que revisar si corresponde devolverle dinero.`,
+        });
+      }
+    },
+  );
+
   it("surfaces an exhausted scheduled-report delivery as a failure needing review", () => {
     const copy = localizeAlert(
       alert("report_delivery_failed", {

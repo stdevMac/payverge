@@ -130,7 +130,15 @@ export function PaymentBlock({
   }
 
   // COD row — only while delivery is still live
-  if (payment_mode === "cash_on_delivery" && !isTerminalStatus) {
+  const due =
+    bill?.total_amount != null
+      ? bill.total_amount - (bill.paid_amount ?? 0)
+      : undefined;
+  if (
+    payment_mode === "cash_on_delivery" &&
+    !isTerminalStatus &&
+    (due === undefined || due > 0)
+  ) {
     return (
       <div
         className="flex items-center gap-3 rounded-2xl border border-ink-200 bg-ink-50 px-4 py-3"
@@ -140,9 +148,9 @@ export function PaymentBlock({
         <span className="text-sm text-ink-700">
           {tString("deliveryTracking.payDriverCash", {
             amount:
-              bill?.total_amount != null
+              due !== undefined
                 ? formatConvertedGuestCurrency(
-                    bill.total_amount,
+                    due,
                     defaultCurrency,
                     displayCurrency,
                     guestLocale,

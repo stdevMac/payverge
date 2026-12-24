@@ -1062,6 +1062,7 @@
     "notFound": "Мы не нашли эту доставку. Проверьте вашу ссылку.",
     "cancelledReasonPaymentExpired": "Срок оплаты истёк до того, как заказ был оплачен.",
     "cancelledReasonFromRestaurant": "Причина от ресторана: {reason}",
+    "cancelledPaid": "Вы оплатили {amount}. Ресторан свяжется с вами по поводу этой суммы.",
     "courierPickedUpAnnouncement": "Курьер забрал ваш заказ",
     "couriersNamed": "Партнёры: {names}"
   },

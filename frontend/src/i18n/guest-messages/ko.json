@@ -1062,6 +1062,7 @@
     "notFound": "해당 배달을 찾을 수 없습니다. 링크를 확인해 주세요.",
     "cancelledReasonPaymentExpired": "주문이 결제되기 전에 결제 기한이 만료되었습니다.",
     "cancelledReasonFromRestaurant": "레스토랑 제공 사유: {reason}",
+    "cancelledPaid": "{amount}을(를) 결제하셨습니다. 이 금액에 대해 레스토랑에서 연락드릴 예정입니다.",
     "courierPickedUpAnnouncement": "배달 기사가 주문을 픽업했습니다",
     "couriersNamed": "파트너: {names}"
   },

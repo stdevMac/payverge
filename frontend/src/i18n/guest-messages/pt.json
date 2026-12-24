@@ -1062,6 +1062,7 @@
     "notFound": "Não encontramos esta entrega. Verifique o seu link.",
     "cancelledReasonPaymentExpired": "O prazo de pagamento expirou antes de o pedido ser pago.",
     "cancelledReasonFromRestaurant": "Motivo do restaurante: {reason}",
+    "cancelledPaid": "Você pagou {amount}. O restaurante entrará em contato com você sobre esse valor.",
     "courierPickedUpAnnouncement": "O entregador retirou o seu pedido",
     "couriersNamed": "Parceiros: {names}"
   },

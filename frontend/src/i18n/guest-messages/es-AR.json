@@ -1062,6 +1062,7 @@
     "notFound": "No encontramos este pedido. Revisá tu enlace.",
     "cancelledReasonPaymentExpired": "El plazo de pago venció antes de que se pagara el pedido.",
     "cancelledReasonFromRestaurant": "Motivo del restaurante: {reason}",
+    "cancelledPaid": "Pagaste {amount}. El restaurante se va a comunicar con vos por ese importe.",
     "courierPickedUpAnnouncement": "El repartidor retiró tu pedido",
     "couriersNamed": "Socios: {names}"
   },

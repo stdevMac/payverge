@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -82,4 +83,57 @@ func TestDeliverySettingsAndDriverRemoval_Postgres(t *testing.T) {
 	require.NoError(t, pg.DB.First(&stored, order.ID).Error)
 	require.Nil(t, stored.ZoneID)
 	require.NotNil(t, stored.DriverID)
+}
+
+// Two dispatchers change the driver of one order at the same time: one wins,
+// and only that driver ends up busy.
+func TestReplaceDriver_ConcurrentOneWins_Postgres(t *testing.T) {
+	ctx := context.Background()
+	pg, err := genesisdb.Start(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pg.Terminate(ctx) })
+	previous := database.GetDB()
+	database.SetTestDB(pg.DB)
+	t.Cleanup(func() { database.SetTestDB(previous) })
+
+	business := &database.Business{
+		BusinessId: "delivery-driver-change-pg", Name: "Drivers",
+		OwnerAddress:   "0x1111111111111111111111111111111111111111",
+		SettlementAddr: "0x2222222222222222222222222222222222222222",
+		TippingAddr:    "0x3333333333333333333333333333333333333333",
+		Timezone:       "UTC", IsActive: true, BusinessPageEnabled: true,
+	}
+	require.NoError(t, pg.DB.Create(business).Error)
+	svc := NewDeliveryService(pg.DB, nil)
+	drivers := make([]database.DeliveryDriver, 3)
+	for i := range drivers {
+		drivers[i] = database.DeliveryDriver{BusinessID: business.ID, Name: "D", Phone: "1", IsAvailable: true, IsActive: true}
+		require.NoError(t, svc.CreateDriver(&drivers[i]))
+	}
+	bill := &database.Bill{BusinessID: business.ID, BillNumber: "CHANGE-1", Status: database.BillStatusOpen}
+	require.NoError(t, pg.DB.Omit("table_id").Create(bill).Error)
+	order := database.DeliveryOrder{BusinessID: business.ID, BillID: bill.ID, DeliveryNumber: "DEL-CHANGE-1", Status: database.DeliveryStatusReady}
+	require.NoError(t, pg.DB.Create(&order).Error)
+	require.NoError(t, svc.AssignDriver(order.ID, drivers[0].ID))
+
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			errs[i] = svc.AssignDriverByBusiness(business.ID, order.ID, drivers[i+1].ID, &drivers[0].ID, "staff:1")
+		})
+	}
+	wg.Wait()
+	winner := 0
+	if errs[0] != nil {
+		winner = 1
+	}
+	require.NoError(t, errs[winner])
+	require.ErrorIs(t, errs[1-winner], ErrDeliveryAlreadyAssigned)
+
+	require.NoError(t, pg.DB.First(&order, order.ID).Error)
+	require.Equal(t, drivers[winner+1].ID, *order.DriverID)
+	var busy []uint
+	require.NoError(t, pg.DB.Model(&database.DeliveryDriver{}).Where("current_delivery_id IS NOT NULL").Pluck("id", &busy).Error)
+	require.Equal(t, []uint{drivers[winner+1].ID}, busy)
 }

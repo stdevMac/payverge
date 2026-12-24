@@ -67,6 +67,13 @@ func TestMapDeliveryActionError(t *testing.T) {
 		}
 	})
 
+	t.Run("a delivery that already ended is a conflict", func(t *testing.T) {
+		status, code, _ := MapDeliveryActionError(services.ErrDeliveryStatusTerminal)
+		if status != http.StatusConflict || code != ErrCodeConflict {
+			t.Fatalf("got %d %q", status, code)
+		}
+	})
+
 	t.Run("not-found sentinel maps to safe 404", func(t *testing.T) {
 		status, code, msg := MapDeliveryActionError(services.ErrDeliveryOrderNotFound)
 

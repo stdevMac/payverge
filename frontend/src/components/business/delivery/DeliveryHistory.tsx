@@ -20,6 +20,7 @@ import {
   DISPATCH_TERMINAL_STATUSES,
   DISPATCH_PAGE_SIZE,
   businessDayStartISO,
+  deliveryChangedAt,
 } from "./dispatchBoardLoad";
 
 interface DeliveryHistoryProps {
@@ -239,7 +240,7 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
                   </p>
                   <p className="text-xs text-ink-500">
                     {formatBusinessTime(
-                      order.updated_at ?? order.created_at,
+                      deliveryChangedAt(order),
                       locale,
                       timezone,
                       {

@@ -300,6 +300,9 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return fmt.Errorf("delivery order not found: %w", err)
 		}
 		if delivery.Status.IsTerminal() {
+			if kind != "expired" && delivery.Status != terminalStatus {
+				return ErrDeliveryStatusTerminal // a delivered order was not cancelled
+			}
 			alreadyTerminal = true
 			return nil // idempotent — exit early, no writes
 		}
@@ -336,19 +339,18 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 
 		now := time.Now().UTC()
-		driverID := delivery.DriverID
 		delivery.Status = terminalStatus
 		delivery.CancelledAt = &now
 		delivery.CancelledBy = actor
 		delivery.CancellationReason = reason
-		delivery.DriverID = nil
-		delivery.AssignedAt = nil
+		// The order keeps its driver, for the driver's cancelled and failed counts.
 		delivery.PaymentExpiresAt = nil
+		clearDeliveryClaim(&delivery)
 		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
 			return err
 		}
-		if driverID != nil {
-			if err := releaseDriverTx(tx, *driverID, deliveryID); err != nil {
+		if delivery.DriverID != nil {
+			if err := releaseDriverTx(tx, *delivery.DriverID, deliveryID); err != nil {
 				return err
 			}
 		}
@@ -375,7 +377,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 
 	// Raised first, so that settling the bill below adds the amount to this
 	// alert instead of raising a second one.
-	if haveBill && bill.PaidAmount > 0 {
+	if haveBill && DeliveryHeldCents(&bill) > 0 {
 		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
 	}
 	// Propagate to order + bill outside the delivery tx (each is itself
@@ -391,6 +393,14 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 	if haveBill {
 		if err := database.SettleBillAfterCancel(bill.ID); err != nil {
 			log.Printf("delivery cancel: bill settle failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
+		}
+		if tableCheckOverpaid(&bill, &delivery) {
+			// The alert of a cancelled order asks for the delivery's charges too.
+			if asked, err := database.CancelledOrderRefundAsked(s.db, &bill); err != nil {
+				log.Printf("delivery cancel: refund alert lookup failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
+			} else if !asked {
+				s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
+			}
 		}
 	}
 	// Bill decision uses the snapshot taken under the bill lock: an unpaid open
@@ -462,6 +472,78 @@ func releaseDriverTx(tx *gorm.DB, driverID, deliveryID uint) error {
 		}).Error
 }
 
+// kitchenStepsToDelivered are the steps an accepted order takes. An order nobody
+// accepted has none: accepting is what deducts its stock.
+var kitchenStepsToDelivered = map[database.OrderStatus]database.OrderStatus{
+	database.OrderStatusApproved:   database.OrderStatusInKitchen,
+	database.OrderStatusInKitchen:  database.OrderStatusOrderReady,
+	database.OrderStatusOrderReady: database.OrderStatusOrderDelivered,
+}
+
+// finishDeliveredOrder takes the ticket of a delivered order off the kitchen
+// screen, also when the kitchen never marked it ready. Best effort: the delivery
+// is already saved.
+func (s *DeliveryService) finishDeliveredOrder(delivery *database.DeliveryOrder, actor string) {
+	orderID := *delivery.OrderID
+	moved := false
+	// The kitchen can move the order at the same time, so each turn reads it
+	// again; the spare turns are for that.
+	for range 2 * len(kitchenStepsToDelivered) {
+		var order database.Order
+		if err := s.db.Select("id", "status").First(&order, orderID).Error; err != nil {
+			log.Printf("delivery delivered: order load failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+		next, ok := kitchenStepsToDelivered[order.Status]
+		if !ok {
+			break
+		}
+		err := database.UpdateOrderStatus(orderID, next, actor, "")
+		if err == nil {
+			moved = true
+		} else if !errors.Is(err, database.ErrInvalidStatusTransition) {
+			log.Printf("delivery delivered: order propagation failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+	}
+	if !moved {
+		return
+	}
+	order, _, err := database.GetOrderByID(orderID)
+	if err != nil {
+		log.Printf("delivery delivered: order reload for SSE failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+		return
+	}
+	// Kitchen listens to order.* — without this emit the delivered order stays
+	// on screen until a manual refresh.
+	eventsPublishOrderUpdated(order)
+	if err := operational_alerts.NewService(s.db).ResolveAlertForResource(context.Background(), delivery.BusinessID,
+		database.OperationalAlertResourceTypeOrder, orderID, operational_alerts.Actor{Name: actor}, string(order.Status)); err != nil {
+		log.Printf("delivery delivered: order alert resolve failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+	}
+}
+
+// DeliveryHeldCents is what the venue holds of a guest whose delivery was
+// cancelled or failed. The check of a table or counter goes on without the
+// delivery, so its payments are not about it.
+func DeliveryHeldCents(bill *database.Bill) int64 {
+	if bill.AtTableOrCounter() {
+		return 0
+	}
+	return bill.PaidAmount
+}
+
+// tableCheckOverpaid tells that the check of a table or counter holds money for
+// a delivery that was called off: more than its new total, or, when it was
+// already settled, the fee and driver tip that stay on it.
+func tableCheckOverpaid(bill *database.Bill, delivery *database.DeliveryOrder) bool {
+	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
+		return false
+	}
+	settled := bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial
+	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
+}
+
 func isOrderAlreadyTerminalErr(err error) bool {
 	// database.UpdateOrderStatus returns a ValidateTransition error for
 	// terminal→terminal; treat as idempotent success.
@@ -492,7 +574,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 			if dbErr := s.db.Select("total_amount", "paid_amount").First(&bill, delivery.BillID).Error; dbErr == nil {
 				// DEL-GT-5: format in the business currency with its real minor
 				// units — never a hardcoded "$"/2-decimals (JPY has no cents).
-				total = formatDeliveryMoney(bill.TotalAmount, businessGuestCurrency(business))
+				total = formatDeliveryMoney(bill.TotalAmount-bill.PaidAmount, businessGuestCurrency(business))
 				nothingDue = bill.PaidAmount >= bill.TotalAmount
 			}
 		}

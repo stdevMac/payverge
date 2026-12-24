@@ -581,6 +581,8 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 
 	var req struct {
 		DriverID uint `json:"driver_id" binding:"required"`
+		// The driver the order has now, to change it.
+		ReplaceDriverID *uint `json:"replace_driver_id"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -588,7 +590,7 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.AssignDriverByBusiness(businessID, uint(deliveryID), req.DriverID); err != nil {
+	if err := h.deliveryService.AssignDriverByBusiness(businessID, uint(deliveryID), req.DriverID, req.ReplaceDriverID, deliveryActor(c)); err != nil {
 		switch {
 		case errors.Is(err, services.ErrDeliveryAlreadyAssigned):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery already has an assigned driver")
@@ -1367,6 +1369,16 @@ func notifyGuestDeliveryOrderCreated(checkout *services.GuestDeliveryCheckoutDTO
 
 // Public Handlers (for guests/customers)
 
+// driverHasDelivery is true from assignment until the order is finished.
+func driverHasDelivery(status database.DeliveryStatus) bool {
+	switch status {
+	case database.DeliveryStatusAssigned, database.DeliveryStatusPickedUp,
+		database.DeliveryStatusInTransit, database.DeliveryStatusNearby:
+		return true
+	}
+	return false
+}
+
 // TrackDelivery allows customers to track their delivery by delivery number
 func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	deliveryNumber := c.Param("delivery_number")
@@ -1391,7 +1403,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	// capability for the whole life of the order.
 	var bill database.Bill
 	billLoaded := false
-	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr").
+	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
 		First(&bill, deliveryOrder.BillID).Error; err == nil {
 		billLoaded = true
 	}
@@ -1426,9 +1438,16 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"name":  "",
 		"phone": "",
 	}
-	if deliveryOrder.Driver != nil {
+	// Only while the driver has the order: a finished one keeps its driver for
+	// the venue's records.
+	if deliveryOrder.Driver != nil && driverHasDelivery(deliveryOrder.Status) {
 		driverInfo["name"] = deliveryOrder.Driver.Name
 		driverInfo["phone"] = deliveryOrder.Driver.Phone
+	}
+
+	heldAmount := 0.0
+	if billLoaded && (deliveryOrder.Status == database.DeliveryStatusCancelled || deliveryOrder.Status == database.DeliveryStatusFailed) {
+		heldAmount = float64(services.DeliveryHeldCents(&bill)) / 100.0
 	}
 
 	var billSummary gin.H
@@ -1464,6 +1483,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"awaiting_payment":    awaitingPayment,
 		"payment_expires_at":  deliveryOrder.PaymentExpiresAt,
 		"cancellation_reason": deliveryOrder.CancellationReason,
+		"held_amount":         heldAmount,
 		"bill":                billSummary,
 		// Currency fields consumed by PaymentSection on the guest pay page.
 		"default_currency": deliveryOrder.Business.DefaultCurrency,

@@ -1062,6 +1062,7 @@
     "notFound": "未找到该配送订单，请检查您的链接。",
     "cancelledReasonPaymentExpired": "订单在支付期限内未完成付款。",
     "cancelledReasonFromRestaurant": "餐厅提供的原因：{reason}",
+    "cancelledPaid": "您已支付 {amount}。餐厅会就这笔款项与您联系。",
     "courierPickedUpAnnouncement": "骑手已取走您的订单",
     "couriersNamed": "合作方：{names}"
   },

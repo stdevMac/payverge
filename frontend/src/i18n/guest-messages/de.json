@@ -1062,6 +1062,7 @@
     "notFound": "Wir konnten diese Lieferung nicht finden. Bitte überprüfen Sie Ihren Link.",
     "cancelledReasonPaymentExpired": "Das Zahlungsfenster ist abgelaufen, bevor die Bestellung bezahlt wurde.",
     "cancelledReasonFromRestaurant": "Grund vom Restaurant: {reason}",
+    "cancelledPaid": "Sie haben {amount} bezahlt. Das Restaurant wird sich wegen dieses Betrags bei Ihnen melden.",
     "courierPickedUpAnnouncement": "Der Kurier hat Ihre Bestellung abgeholt",
     "couriersNamed": "Partner: {names}"
   },

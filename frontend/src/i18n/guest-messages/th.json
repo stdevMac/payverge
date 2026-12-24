@@ -1062,6 +1062,7 @@
     "notFound": "เราไม่พบการจัดส่งนี้ กรุณาตรวจสอบลิงก์ของคุณ",
     "cancelledReasonPaymentExpired": "หมดเวลาชำระเงินก่อนที่คำสั่งซื้อจะได้รับการชำระ",
     "cancelledReasonFromRestaurant": "เหตุผลจากร้านอาหาร: {reason}",
+    "cancelledPaid": "คุณชำระเงินแล้ว {amount} ทางร้านอาหารจะติดต่อคุณเกี่ยวกับยอดเงินนี้",
     "courierPickedUpAnnouncement": "คนส่งอาหารรับออเดอร์ของคุณแล้ว",
     "couriersNamed": "พาร์ทเนอร์: {names}"
   },

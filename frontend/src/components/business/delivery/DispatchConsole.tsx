@@ -38,6 +38,7 @@ import { useOptionalOperationalAlerts } from "../operational-alerts/useOperation
 import {
   buildDispatchBoardLoadPlan,
   DISPATCH_PAGE_SIZE,
+  deliveryChangedAt,
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
 } from "./dispatchBoardLoad";
@@ -624,14 +625,19 @@ export default function DispatchConsole({
   );
 
   const handleAssignDriver = useCallback(
-    async (orderId: number, driverId: number) => {
+    async (orderId: number, driverId: number, replaceDriverId?: number) => {
       try {
         void operationalAlerts?.claimByResource(
           "delivery",
           orderId,
           "delivery_driver_assign",
         );
-        await deliveryApi.assignDriver(businessId, orderId, driverId);
+        await deliveryApi.assignDriver(
+          businessId,
+          orderId,
+          driverId,
+          replaceDriverId,
+        );
         showSuccess(tString("dispatch.toasts.driverAssigned"));
         await load(true);
       } catch (err) {
@@ -715,7 +721,7 @@ export default function DispatchConsole({
     .filter(
       (o) =>
         !TERMINAL_STATUSES.has(o.status) ||
-        isSameBusinessDay(o.updated_at ?? o.created_at, businessTimezone)
+        isSameBusinessDay(deliveryChangedAt(o), businessTimezone)
     )
     .filter((o) => matchesFilter(o, filter));
 
