@@ -564,3 +564,26 @@ func TestAnalyze_OfferDiscountsAndCombos(t *testing.T) {
 	require.Zero(t, report.TotalRevenue)
 	require.Zero(t, report.BlendedFoodCostPct)
 }
+
+// A dish with an incomplete recipe is left out of cost and revenue, so its share
+// of the offer discounts must stay out too.
+func TestAnalyze_DiscountsAreSharedWithIncompleteRecipes(t *testing.T) {
+	db, g := newCalcDB(t)
+	biz := database.Business{Name: "Partial Co"}
+	require.NoError(t, g.Create(&biz).Error)
+	seedRecipe(t, g, biz.ID, "burger", "Burger", 1, 3.0)
+	seedRecipe(t, g, biz.ID, "steak", "Steak", 1, 0) // ingredient without a cost
+
+	for _, tc := range []struct{ discount, revenue float64 }{{0, 100}, {50, 95}, {200, 80}} {
+		items := &stubItemStats{byPeriod: map[string][]analytics.ItemStats{"week": {
+			{ItemID: "steak", ItemName: "Steak", TotalSold: 30, RecognizedQuantity: 30, PricedQuantity: 30, Revenue: 900, AveragePrice: 30},
+			{ItemID: "burger", ItemName: "Burger", TotalSold: 10, RecognizedQuantity: 10, PricedQuantity: 10, Revenue: 100, AveragePrice: 10},
+			{ItemID: "offer:1", ItemName: "Happy hour", ItemType: analytics.ItemTypeDiscount, TotalSold: 5, RecognizedQuantity: 5, PricedQuantity: 5, Revenue: -tc.discount, AveragePrice: -tc.discount / 5},
+		}}}
+		report, err := NewCalculator(db, items).Analyze(biz.ID, "week", nil)
+		require.NoError(t, err)
+		require.InDelta(t, 30.0, report.EstimatedCOGS, 0.0001)
+		require.InDelta(t, tc.revenue, report.TotalRevenue, 0.0001, "discount %v", tc.discount)
+		require.InDelta(t, 30.0/tc.revenue, report.BlendedFoodCostPct, 0.0001, "discount %v", tc.discount)
+	}
+}

@@ -262,14 +262,20 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 	// Items that sold but have no recipe at all → coverage gap. They still
 	// belong in total_revenue so the headline % is of all sales, not the
 	// recipe-mapped slice (regression of #181 / #490).
+	var grossRevenue, discounts float64
 	for _, s := range stats {
+		// Offer discounts (negative) and combos count in revenue but are not
+		// dishes: a combo's cost comes from the dishes inside it.
+		if s.ItemType == analytics.ItemTypeDiscount {
+			discounts += s.Revenue
+			continue
+		}
+		grossRevenue += s.Revenue
 		if matchedStatKeys[s.ItemID] {
 			continue
 		}
 		weightedRevenue += s.Revenue
-		// Offer discounts (negative) and combos count in revenue but are not
-		// dishes: a combo's cost comes from the dishes inside it.
-		if s.ItemType == analytics.ItemTypeDiscount || s.ItemType == analytics.ItemTypeBundle {
+		if s.ItemType == analytics.ItemTypeBundle {
 			continue
 		}
 		report.ItemsWithoutRecipe++
@@ -291,8 +297,11 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 		}
 		report.Items = append(report.Items, m)
 	}
-	// Discounts can exceed the counted sales while recipes are incomplete.
-	weightedRevenue = max(weightedRevenue, 0)
+	// Dishes with an incomplete recipe are in neither cost nor revenue, so only
+	// the counted sales' share of the discounts comes off.
+	if grossRevenue > 0 {
+		weightedRevenue = max(weightedRevenue+discounts*weightedRevenue/grossRevenue, 0)
+	}
 
 	// Sold SKUs with unit cost 0 or unknown: incomplete recipe, no recipe,
 	// or a computed unitCost <= 0. Unsold rows (Salad) do not increment.
