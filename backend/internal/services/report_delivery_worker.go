@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
@@ -119,17 +118,6 @@ func (r reportAnalyticsRenderer) Render(_ context.Context, schedule database.Rep
 		message.TotalOrders = fmt.Sprintf("%d", report.BillCount)
 		message.TotalRevenue = formatReportMoney(report.TotalRevenue, currency)
 		message.AverageBill = formatReportMoney(report.AverageTicket, currency)
-		if _, enqueueErr := EnqueueTelegramDailySummary(PluginDailySummary{
-			BusinessID:   schedule.BusinessID,
-			Date:         time.Date(reportDay.Year(), reportDay.Month(), reportDay.Day(), 0, 0, 0, 0, time.UTC),
-			RevenueCents: int64(math.Round(report.TotalRevenue * 100)),
-			OrderCount:   report.BillCount,
-			PaymentCount: report.TransactionCount,
-			Currency:     currency,
-			GeneratedAt:  time.Now().UTC(),
-		}); enqueueErr != nil {
-			log.Printf("Error enqueueing Telegram daily summary for business ID %d: %v", schedule.BusinessID, enqueueErr)
-		}
 	case database.ReportFrequencyWeekly:
 		summary, reportErr := r.analytics.GetPaymentWindowSummary(schedule.BusinessID, delivery.WindowStart, delivery.WindowEnd)
 		if reportErr != nil {

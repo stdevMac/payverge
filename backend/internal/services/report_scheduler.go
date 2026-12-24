@@ -116,9 +116,12 @@ func (rs *ReportScheduler) schedulerLoop() {
 	}
 }
 
-// checkAndSendDueReports checks for reports that are due and sends them
+// checkAndSendDueReports sends the email reports that are due and queues the
+// Telegram daily summaries.
 func (rs *ReportScheduler) checkAndSendDueReports() {
-	rs.runOnce(time.Now())
+	now := time.Now()
+	rs.runOnce(now)
+	rs.enqueueTelegramDailySummaries(now)
 }
 
 // resolveReportCurrency returns the ISO 4217 code report money should be
