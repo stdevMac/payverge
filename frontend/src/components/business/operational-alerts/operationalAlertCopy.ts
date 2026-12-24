@@ -304,6 +304,36 @@ function refundReviewCopy(
   };
 }
 
+/**
+ * On-chain transfers a payment alert is about, newest event last. Staff need
+ * them to find the money in the venue's wallet. Several transfers can share one
+ * alert row: the later ones are only in metadata.followup_events. Kept out of
+ * the alert copy because toasts use it too.
+ */
+export function alertTxHashes(alert: {
+  alert_type: string;
+  metadata?: Record<string, unknown> | null;
+}): string[] {
+  if (
+    alert.alert_type !== "payment_refund_review" &&
+    alert.alert_type !== "payment_reorg_suspected"
+  ) {
+    return [];
+  }
+  const followUps = alert.metadata?.followup_events;
+  const events = [
+    alert.metadata,
+    ...(Array.isArray(followUps) ? followUps : []),
+  ] as (Record<string, unknown> | null | undefined)[];
+  const hashes = events
+    .map((event) => event?.transaction_hash ?? event?.tx_hash)
+    .filter(
+      (hash): hash is string =>
+        typeof hash === "string" && /^0x[0-9a-f]{64}$/i.test(hash),
+    );
+  return Array.from(new Set(hashes));
+}
+
 export function serviceCallReasonLabel(
   reason: string | number | undefined | null,
   locale: "en" | "es",

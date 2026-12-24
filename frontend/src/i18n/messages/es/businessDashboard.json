@@ -5650,7 +5650,11 @@
       "claimed": "Reclamada",
       "resolved": "Resuelta",
       "dismissed": "Descartada"
-    }
+    },
+    "txHash": "Transacción",
+    "copyTxHash": "Copiar hash de la transacción",
+    "txHashCopied": "Copiado",
+    "viewTx": "Ver en el explorador"
   },
   "dateRange": {
     "startDate": "Fecha de inicio",

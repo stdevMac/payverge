@@ -123,6 +123,51 @@ describe("RecentAlertsPopover", () => {
     );
   });
 
+  it("shows every transfer a crypto review alert is about", async () => {
+    const first = `0x${"a".repeat(64)}`;
+    const second = `0x${"b".repeat(64)}`;
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    fetchRecentOperationalAlerts.mockResolvedValue({
+      alerts: [
+        makeAlert({
+          alert_type: "payment_refund_review",
+          title: "Verified crypto payment failed to settle",
+          metadata: {
+            reason: "crypto_settlement_failed",
+            bill_number: "9",
+            transaction_hash: first,
+            followup_events: [
+              { reason: "amount_mismatch", transaction_hash: second },
+              { reason: "amount_mismatch", transaction_hash: first },
+            ],
+          },
+        }),
+        // Card refunds and older alerts have no on-chain hash.
+        makeAlert({
+          id: 2,
+          alert_type: "payment_refund_review",
+          metadata: { transaction_hash: "plugin_pi_123" },
+        }),
+      ],
+    });
+    renderPopover();
+    openPopover();
+
+    expect(await screen.findByText(first)).toBeInTheDocument();
+    expect(screen.getByText(second)).toBeInTheDocument();
+    expect(screen.queryByText("plugin_pi_123")).toBeNull();
+    const copyButtons = screen.getAllByRole("button", {
+      name: "Copy transaction hash",
+    });
+    expect(copyButtons).toHaveLength(2);
+    fireEvent.click(copyButtons[1]);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(second));
+    expect(
+      screen.getAllByRole("link", { name: "View on explorer" })[0],
+    ).toHaveAttribute("href", expect.stringContaining(`/tx/${first}`));
+  });
+
   it("narrows the list client-side with the type filter without refetching", async () => {
     fetchRecentOperationalAlerts.mockResolvedValue({
       alerts: [

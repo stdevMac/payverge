@@ -5650,7 +5650,11 @@
       "claimed": "Claimed",
       "resolved": "Resolved",
       "dismissed": "Dismissed"
-    }
+    },
+    "txHash": "Transaction",
+    "copyTxHash": "Copy transaction hash",
+    "txHashCopied": "Copied",
+    "viewTx": "View on explorer"
   },
   "dateRange": {
     "startDate": "Start Date",
