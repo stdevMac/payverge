@@ -7,6 +7,7 @@ import { ClipboardList } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonList } from "@/components/ui/skeletons";
 import type { ShiftNote, ShiftNoteCategory } from "@/api/logbook";
+import { latestShiftNoteDays } from "@/utils/shiftNotes";
 
 // Presentational logbook surface (Slice 8). Labels-prop contract: every string
 // comes from `labels` — no inline copy. House style: rounded-xl/border cards,
@@ -32,6 +33,9 @@ export interface LogbookLabels {
 export interface LogbookViewProps {
   notes: ShiftNote[];
   labels: LogbookLabels;
+  /** Heading for a YYYY-MM-DD filing day. */
+  formatDay: (day: string) => string;
+  formatTime: (iso: string) => string;
   loading?: boolean;
   submitting?: boolean;
   /** Replaces the feed when it could not be loaded; composing stays available. */
@@ -43,14 +47,11 @@ export interface LogbookViewProps {
   }) => Promise<unknown>;
 }
 
-function noteTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
 export default function LogbookView({
   notes,
   labels,
+  formatDay,
+  formatTime,
   loading,
   submitting,
   loadError,
@@ -121,19 +122,24 @@ export default function LogbookView({
       ) : notes.length === 0 ? (
         <EmptyState icon={ClipboardList} title={labels.emptyTitle} subtitle={labels.emptySubtitle} />
       ) : (
-        <ul className="space-y-3">
-          {notes.map((n) => (
-            <li key={n.id} className="rounded-xl border border-gray-200 p-4">
-              <div className="mb-2 flex items-center justify-between">
-                <Chip size="sm" variant="flat" className="bg-brand-50 text-brand">
-                  {labels.categories[n.category]}
-                </Chip>
-                <span className="text-xs text-gray-400">{noteTime(n.created_at)}</span>
-              </div>
-              <p className="whitespace-pre-wrap text-sm text-gray-900">{n.content}</p>
-            </li>
-          ))}
-        </ul>
+        latestShiftNoteDays(notes).map(({ day, notes: dayNotes }) => (
+          <div key={day} className="space-y-2">
+            <h3 className="text-sm font-medium text-ink-900">{formatDay(day)}</h3>
+            <ul className="space-y-3">
+              {dayNotes.map((n) => (
+                <li key={n.id} className="rounded-xl border border-gray-200 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <Chip size="sm" variant="flat" className="bg-brand-50 text-brand">
+                      {labels.categories[n.category]}
+                    </Chip>
+                    <span className="text-xs text-ink-500">{formatTime(n.created_at)}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm text-gray-900">{n.content}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
       )}
     </section>
   );

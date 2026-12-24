@@ -22,10 +22,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
 }));
 
 jest.mock("@/api/logbook", () => ({
-  logbookApi: { list: jest.fn() },
+  logbookApi: { listRecent: jest.fn() },
 }));
 
-const mockedList = logbookApi.list as jest.Mock;
+const mockedList = logbookApi.listRecent as jest.Mock;
 
 function renderLogbook(businessTimezone: string | null = null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -65,7 +65,7 @@ test("stamps note time in the venue zone, not 4:00 AM UTC (#247)", async () => {
   expect(body).not.toMatch(/4:00\s*AM/);
 });
 
-test("shows today's handover notes with author + category and no dollars", async () => {
+test("shows handover notes with author + category and no dollars", async () => {
   mockedList.mockResolvedValue([
     note({ id: 1, author_name: "Ana", category: "sales", content: "Strong brunch" }),
     note({ id: 2, author_staff_id: 99, author_name: "", category: "maintenance", content: "Fan rattling" }),
@@ -82,7 +82,22 @@ test("shows today's handover notes with author + category and no dollars", async
   expect(document.body.textContent).not.toMatch(/\$\d/);
 });
 
-test("self-hides when there are no notes today", async () => {
+test("last night's handover is still there the next morning, under its day", async () => {
+  mockedList.mockResolvedValue([
+    note({ id: 3, for_date: "2026-07-02T00:00:00Z", content: "Low on ice" }),
+    note({ id: 2, content: "Freezer door sticks" }),
+    note({ id: 1, for_date: "2026-06-29T00:00:00Z", content: "Old news" }),
+  ]);
+  renderLogbook();
+  expect(await screen.findByText("Freezer door sticks")).toBeInTheDocument();
+  expect(
+    screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+  ).toEqual(["Thursday, Jul 2", "Wednesday, Jul 1"]);
+  expect(screen.queryByText("Old news")).not.toBeInTheDocument();
+  expect(screen.getByText("2 notes")).toBeInTheDocument();
+});
+
+test("self-hides when there are no recent notes", async () => {
   mockedList.mockResolvedValue([]);
   const { container } = renderLogbook();
   await waitFor(() => expect(mockedList).toHaveBeenCalled());
