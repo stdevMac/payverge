@@ -89,6 +89,10 @@ const (
 	// messages/*/fiscal.json and accounting.json — the fiscal console is en/es/
 	// es-AR only, so this never belongs in the 21-locale guest apiErrors tree.
 	ErrCodeFiscalReceiptAlreadyIssued = "fiscal_receipt_already_issued"
+	// Other manual fiscal requests that queue nothing, localized in the same files.
+	ErrCodeFiscalNotConfigured           = "fiscal_not_configured"
+	ErrCodeFiscalBillNotPaid             = "fiscal_bill_not_paid"
+	ErrCodeFiscalCreditNoteAlreadyQueued = "fiscal_credit_note_already_queued"
 
 	ErrCodeInternal           = "INTERNAL"
 	ErrCodeNotAuthenticated   = "AUTH_NOT_AUTHENTICATED"

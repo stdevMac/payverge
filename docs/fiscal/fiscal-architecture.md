@@ -330,7 +330,17 @@ GET  /api/v1/inside/businesses/:id/fiscal/receipts
 GET  /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/pdf   (fiscal:read; streams the stored PDF)
 POST /api/v1/inside/businesses/:id/fiscal/receipts/issue
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/retry
+POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/credit   (fiscal:credit; send one request_id per confirmation)
 ```
+
+`issue` and `credit` answer 202 only when a job was queued. Otherwise the error
+code says why: `fiscal_not_configured`, `fiscal_bill_not_paid`,
+`fiscal_receipt_already_issued` or `fiscal_credit_note_already_queued`.
+Crediting the amount of a credit note that failed for good retries that one.
+
+A credit note uses the net, tax and exempt amounts its invoice declared. They are
+kept in `fiscal_receipts.raw_request`; for invoices issued before that, the
+provider reads them from ARCA. If they cannot be read, the credit note is refused.
 
 RBAC permissions:
 

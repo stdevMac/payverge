@@ -236,7 +236,10 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 // Issuing again fails the same way when the tax authority holds an invoice the
 // bill no longer matches, for example because it was refunded since.
 func failedJobAdvice(job database.FiscalJob, outcome *JobOutcome) string {
-	const fix = "Fix the cause, then re-issue from the bill."
+	fix := "Fix the cause, then re-issue from the bill."
+	if job.Action == ActionCreditNote {
+		fix = "Fix the cause, then credit the same amount again from the invoice."
+	}
 	if attempted := attemptedProviderReceiptID(job); attempted != "" {
 		advice := "If it is authorized there, do not issue it again; credit there by hand what was refunded since."
 		if job.Action == ActionCreditNote {
