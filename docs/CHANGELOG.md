@@ -245,6 +245,11 @@ and it removes Telegram bot tokens from stored error messages.
   tried again.
 - If the connection drops while you record cash put in or taken out, press the same button
   again without changing anything: it is counted once.
+- The same goes for a refund and for closing the cash register: repeating them after a
+  lost answer does not do them twice.
+- Venues that use yen, won and other currencies without cents no longer accept half
+  units. A third decimal, as in 1.234 Kuwaiti dinars, is refused instead of rounded. The
+  menu editor and the API name the venue's own currency instead of dollars.
 - Pressing Create again after a lost connection finishes the same bill and sends its
   order to the kitchen.
 - Two people who edit a bill at the same moment no longer save a wrong total.
@@ -291,6 +296,10 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Kitchen, printing and menu**
 
+- Dishes with priced options can be ordered again.
+- Guests can no longer order more of a dish than the stock that is left.
+- The kitchen screen no longer says "Live Updates" while it is offline, and a double tap
+  on Start no longer shows an error.
 - Food still being prepared stays on the kitchen screen after the guest pays, and
   tickets follow the bill to another table.
 - The kitchen screen warns when live updates stop or orders fail to load.
@@ -311,6 +320,15 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Reservations, tables and delivery**
 
+- Two guests who book the last tables at the same moment both get one if two are free.
+- A table shows as reserved only when its booking is within 12 hours. Later bookings are
+  listed with their date.
+- The page to cancel a booking names the restaurant, and offers nothing when the booking
+  is already cancelled.
+- A delivery must be accepted before it can be moved on or marked as delivered. The first
+  column in Dispatch is now called "To confirm".
+- A change in the floor plan is kept when you leave the editor while it is saving.
+- Tables need a name and cannot have a negative number of seats.
 - Staff can book every service of the day, also after midnight. Giving a waitlisted party
   a table confirms the booking and tells the guest.
 - The same online booking sent twice is one booking, and reminders still go out after you
@@ -328,6 +346,9 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Guest pages and sign-in**
 
+- Phone numbers and addresses read in the right order on Arabic pages.
+- A guest's profile names each restaurant and uses its currency.
+- The unsubscribe page recognises people who unsubscribed on an older version.
 - Guests on the restaurant's Wi-Fi no longer block staff or each other, and a whole shift
   can sign in at once.
 - A short server failure no longer signs people out. The page waits and loads by itself.
@@ -345,6 +366,14 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Staff and schedule**
 
+- The staff portal is no longer hidden under the site header, and shows every time in the
+  venue's timezone.
+- When someone is removed from the team, their coming shifts become open shifts.
+- Shifts longer than 24 hours, breaks longer than the shift, shifts outside their week
+  and hours that have not been worked yet are refused.
+- The same request for time off or to give up a shift is sent only once.
+- Direct messages show the name of the other person.
+- The weekly schedule shows full names.
 - Copying last week into a published week publishes the shifts and tells each person
   once. Pressing it twice no longer duplicates them.
 - Clocking in finds the scheduled shift, and corrected hours cannot overlap others.
@@ -355,6 +384,8 @@ and it removes Telegram bot tokens from stored error messages.
 
 **Reports, marketing and AI**
 
+- A refund no longer counts as one more payment of its method, and the unpaid bill of a
+  cancelled delivery no longer counts as money owed.
 - Daily and weekly reports keep arriving after you change the time or one fails.
 - Charts for today, yesterday or the last days show the right number of days for venues
   whose day ends after midnight.
@@ -391,6 +422,8 @@ and it removes Telegram bot tokens from stored error messages.
 - Labels that were missing in the dashboard, most of them in Spanish, are there, for
   example in the activity log and payroll.
 - Menus, dialogs and buttons that were out of reach on phones and tablets can be used.
+- Long dialogs scroll, so their buttons can always be reached.
+- The business name can no longer be saved empty.
 
 ### Other changes
 
