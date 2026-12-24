@@ -78,6 +78,7 @@ type printLabels struct {
 	Tax      string // "Tax"
 	Service  string // "Service"
 	Total    string // "Total" (bill grand total)
+	Loyalty  string // "Loyalty discount"
 
 	// Receipt-only.
 	Receipt   string // "RECEIPT"
@@ -89,7 +90,9 @@ type printLabels struct {
 	ThankYou  string // "Thank you!"
 
 	// Bill footer.
-	PreBill string // "PRE-BILL — Not a receipt"
+	PreBill   string // "PRE-BILL — Not a receipt"
+	PaidSoFar string // "Paid"
+	AmountDue string // "Amount due"
 
 	// Kitchen ticket.
 	Kitchen     string // "KITCHEN"
@@ -117,6 +120,7 @@ var printLabelBundles = map[printLang]printLabels{
 		Tax:         "Tax",
 		Service:     "Service",
 		Total:       "Total",
+		Loyalty:     "Loyalty discount",
 		Receipt:     "RECEIPT",
 		Tip:         "Tip",
 		TotalPaid:   "Total Paid",
@@ -125,6 +129,8 @@ var printLabelBundles = map[printLang]printLabels{
 		Paid:        "*** PAID ***",
 		ThankYou:    "Thank you!",
 		PreBill:     "PRE-BILL — Not a receipt",
+		PaidSoFar:   "Paid",
+		AmountDue:   "Amount due",
 		Kitchen:     "KITCHEN",
 		OrderNum:    "Order #",
 		Allergens:   "! ALLERGENS:",
@@ -143,6 +149,7 @@ var printLabelBundles = map[printLang]printLabels{
 		Tax:         "Impuesto",
 		Service:     "Servicio",
 		Total:       "Total",
+		Loyalty:     "Descuento de fidelidad",
 		Receipt:     "RECIBO",
 		Tip:         "Propina",
 		TotalPaid:   "Total pagado",
@@ -151,6 +158,8 @@ var printLabelBundles = map[printLang]printLabels{
 		Paid:        "*** PAGADO ***",
 		ThankYou:    "¡Gracias!",
 		PreBill:     "PRECUENTA — No es un recibo",
+		PaidSoFar:   "Pagado",
+		AmountDue:   "Pendiente",
 		Kitchen:     "COCINA",
 		OrderNum:    "Pedido N.º ",
 		Allergens:   "! ALÉRGENOS:",
@@ -169,6 +178,7 @@ var printLabelBundles = map[printLang]printLabels{
 		Tax:         "Impuesto",
 		Service:     "Servicio",
 		Total:       "Total",
+		Loyalty:     "Descuento de fidelidad",
 		Receipt:     "RECIBO",
 		Tip:         "Propina",
 		TotalPaid:   "Total pagado",
@@ -177,6 +187,8 @@ var printLabelBundles = map[printLang]printLabels{
 		Paid:        "*** PAGADO ***",
 		ThankYou:    "¡Gracias!",
 		PreBill:     "PRECUENTA — No es un recibo",
+		PaidSoFar:   "Pagado",
+		AmountDue:   "Pendiente",
 		Kitchen:     "COCINA",
 		OrderNum:    "Pedido N.º ",
 		Allergens:   "! ALÉRGENOS:",
@@ -265,7 +277,9 @@ func PaymentMethodLabel(language, method string) string {
 // FormatTicketTime renders a printed-ticket timestamp per label-bundle locale:
 // en (and any fallback) keeps the historical "2006-01-02 15:04" layout;
 // es / es-AR use the day-first "02/01/2006 15:04" convention.
-func FormatTicketTime(language string, t time.Time) string {
+// Stored timestamps are UTC, so loc is the venue's own time zone.
+func FormatTicketTime(language string, t time.Time, loc *time.Location) string {
+	t = t.In(loc)
 	switch resolvePrintLang(language) {
 	case printLangES, printLangESAR:
 		return t.Format("02/01/2006 15:04")

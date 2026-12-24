@@ -221,7 +221,7 @@ func TestFormatTicketTime_Localizes(t *testing.T) {
 		"es_ar": "08/07/2026 19:32",
 	}
 	for lang, want := range cases {
-		if got := FormatTicketTime(lang, ts); got != want {
+		if got := FormatTicketTime(lang, ts, time.UTC); got != want {
 			t.Errorf("FormatTicketTime(%q) = %q, want %q", lang, got, want)
 		}
 	}

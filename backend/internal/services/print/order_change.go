@@ -36,7 +36,7 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 		Select("id", "business_id", "bill_id", "order_number", "items").
 		Preload("Bill", selectColumns("id", "table_id", "bill_number")).
 		Preload("Bill.Table", selectColumns("id", "name")).
-		Preload("Business", selectColumns("id", "name")).
+		Preload("Business", selectColumns("id", "name", "timezone")).
 		Where("business_id = ?", p.BusinessID).
 		First(&order, orderID).Error; err != nil {
 		return none, fmt.Errorf("load order %d: %w", orderID, err)
@@ -56,10 +56,10 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 		TableName:    order.Bill.Table.Name,
 		BillNumber:   order.Bill.BillNumber,
 		OrderNumber:  order.OrderNumber,
-		ChangedAt:    formatters.FormatTicketTime(p.Language, event.CreatedAt),
+		ChangedAt:    formatters.FormatTicketTime(p.Language, event.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
 		Reason:       event.Reason,
-		Cancelled:    kitchenLineItems(cancelled, allergens),
-		Remaining:    kitchenLineItems(remaining, allergens),
+		Cancelled:    kitchenLineItems(cancelled, allergens, p.Language),
+		Remaining:    kitchenLineItems(remaining, allergens, p.Language),
 		Language:     p.Language,
 	}, nil
 }
