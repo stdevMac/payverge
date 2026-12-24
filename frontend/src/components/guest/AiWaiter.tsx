@@ -22,7 +22,8 @@ import { ImageCarousel } from "./ImageCarousel";
 import { classifyChatError } from "@/api/aiWaiter";
 import { getStarterQuestions } from "./aiWaiterCopy";
 import { AI_WAITER_PANEL_MODAL } from "./aiWaiterPanel";
-import { resolveCartAction, resolveLegacyCartAction } from "./aiWaiterActions";
+import { resolveCartActions, resolveLegacyCartAction } from "./aiWaiterActions";
+import type { AiWaiterCartActionResult } from "./aiWaiterTypes";
 import {
   dinerEntityMenuItem,
   forDinerTranscript,
@@ -335,22 +336,25 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     ): AssistantResponse => {
       let content = response.answer.content;
 
+      // Returns true when the host opened the menu to continue with this item.
       const applyResolvedCart = (
-        resolved:
-          | ReturnType<typeof resolveCartAction>
-          | ReturnType<typeof resolveLegacyCartAction>,
-      ) => {
+        resolved: AiWaiterCartActionResult,
+        failedCopy?: string,
+      ): boolean => {
         if (mode === "concierge") {
           content = appendAssistantCopy(content, tUi("conciergeOrderingOnly"));
-          return;
+          return false;
         }
         if (!isOrderingEnabled) {
           content = appendAssistantCopy(content, tUi("orderingUnavailable"));
-          return;
+          return false;
         }
         if (!resolved.ok) {
-          content = appendAssistantCopy(content, tUi("itemUnclear"));
-          return;
+          content = appendAssistantCopy(
+            content,
+            failedCopy ?? tUi("itemUnclear"),
+          );
+          return false;
         }
 
         const request = resolved.request;
@@ -397,7 +401,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
               name: request.itemName,
             }),
           );
-          return;
+          return false;
         }
         if (outcome === "rejected") {
           trackAssistantEvent(
@@ -413,19 +417,46 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
         }
         content = appendAssistantCopy(
           content,
-          tUi(outcome === "deferred" ? "continueOnMenu" : "errUnderstand"),
+          outcome === "deferred"
+            ? tUi("continueOnMenu")
+            : failedCopy ?? tUi("errUnderstand"),
         );
+        return outcome === "deferred";
       };
 
       if (context.source === "v2") {
         if (response.actions.some((action) => action.type === "add_cart_item")) {
-          applyResolvedCart(
-            resolveCartAction(
-              response,
-              menuData,
-              bundles as unknown as Parameters<typeof resolveCartAction>[2],
-            ),
+          const resolved = resolveCartActions(
+            response,
+            menuData,
+            bundles as unknown as Parameters<typeof resolveCartActions>[2],
           );
+          if (mode === "concierge" || !isOrderingEnabled) {
+            applyResolvedCart(resolved[0].result);
+          } else {
+            let menuOpened = false;
+            const leftForMenu: string[] = [];
+            for (const { name, result } of resolved) {
+              if (menuOpened && result.ok) {
+                // The menu page takes over one item at a time.
+                leftForMenu.push(result.request.itemName);
+                continue;
+              }
+              menuOpened =
+                applyResolvedCart(
+                  result,
+                  resolved.length > 1 && name !== null
+                    ? tUi("itemUnavailable", { name })
+                    : undefined,
+                ) || menuOpened;
+            }
+            if (leftForMenu.length > 0) {
+              content = appendAssistantCopy(
+                content,
+                tUi("addFromMenu", { names: leftForMenu.join(", ") }),
+              );
+            }
+          }
         }
       } else {
         const legacyCalls = context.legacyParts.flatMap((part) => {

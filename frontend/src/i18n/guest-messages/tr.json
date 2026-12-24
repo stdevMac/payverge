@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} öğesini kaldır"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nLütfen {names} öğesini menüden ekleyin.",
     "addedChat": "\n\n✅ {qty} x {name} sepetinize eklendi.",
     "addedToast": "{qty} x {name} sepete eklendi!",
     "addItemAria": "{name} siparişinize ekleyin",

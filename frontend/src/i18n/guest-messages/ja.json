@@ -19,6 +19,7 @@
     "removeNamedItem": "{name}を削除"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\n{names} はメニューから追加してください。",
     "addedChat": "\n\n✅ {name} を {qty} 個カートに追加しました。",
     "addedToast": "{name} を {qty} 個カートに追加しました！",
     "addItemAria": "{name} を注文に追加",

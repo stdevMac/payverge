@@ -1,5 +1,5 @@
 import type { Bundle, MenuCategory, MenuItem } from "@/api/business";
-import type { AssistantResponse } from "@/types/assistant";
+import type { AssistantAction, AssistantResponse } from "@/types/assistant";
 import { isMenuItemOrderable } from "./menuItemAvailability";
 import type {
   AiWaiterCartActionResult,
@@ -107,37 +107,63 @@ const bundleRequest = (
   };
 };
 
+const isReadyCartAction = (action: AssistantAction): boolean =>
+  action.state === "ready" &&
+  action.confirmation === "none" &&
+  action.disabled_reason === null &&
+  action.expires_at === null &&
+  action.target.href === "";
+
+const liveTargetName = (
+  target: AssistantAction["target"],
+  menuData: readonly MenuCategory[],
+  bundles: readonly Bundle[],
+): string | null =>
+  canonicalPresentation(
+    target.kind === "bundle"
+      ? bundles.find((bundle) => String(bundle.id) === target.id)?.name
+      : flattenMenuItems(menuData).find((item) => item.id === target.id)?.name,
+    300,
+  );
+
 /**
- * Resolves a server-validated V2 cart action against the live guest catalog.
- * Display names and labels are deliberately ignored as identity inputs.
+ * Resolves every ready V2 cart action of a turn ("a burger and a coke") against
+ * the live guest catalog, one result per action. Two actions for the same dish
+ * are ambiguous, so nothing from that turn is added.
  */
-export function resolveCartAction(
+export function resolveCartActions(
   response: AssistantResponse,
   menuData: readonly MenuCategory[],
   bundles: readonly Bundle[],
-): AiWaiterCartActionResult {
+): Array<{ name: string | null; result: AiWaiterCartActionResult }> {
   const cartActions = response.actions.filter(
     (action) => action.type === "add_cart_item",
   );
-  if (cartActions.length === 0) {
-    return { ok: false, error: "cart_action_missing" };
-  }
-  const actions = cartActions.filter(
-    (action) =>
-      action.state === "ready" &&
-      action.confirmation === "none" &&
-      action.disabled_reason === null &&
-      action.expires_at === null &&
-      action.target.href === "",
+  const failed = (
+    error: "cart_action_missing" | "cart_action_not_ready" | "cart_action_ambiguous",
+  ) => [{ name: null, result: { ok: false as const, error } }];
+  if (cartActions.length === 0) return failed("cart_action_missing");
+  const actions = cartActions.filter(isReadyCartAction);
+  if (actions.length === 0) return failed("cart_action_not_ready");
+  const targets = new Set(
+    actions.map(({ target }) => `${target.kind}:${target.id}`),
   );
-  if (actions.length === 0) {
-    return { ok: false, error: "cart_action_not_ready" };
-  }
-  if (actions.length > 1) {
-    return { ok: false, error: "cart_action_ambiguous" };
-  }
+  if (targets.size !== actions.length) return failed("cart_action_ambiguous");
+  return actions.map((action) => ({
+    name: liveTargetName(action.target, menuData, bundles),
+    result: resolveReadyCartAction(action, menuData, bundles),
+  }));
+}
 
-  const action = actions[0];
+/**
+ * Resolves one server-validated V2 cart action against the live guest catalog.
+ * Display names and labels are deliberately ignored as identity inputs.
+ */
+function resolveReadyCartAction(
+  action: AssistantAction,
+  menuData: readonly MenuCategory[],
+  bundles: readonly Bundle[],
+): AiWaiterCartActionResult {
   const { target } = action;
   if (
     !validStableID(target.id) ||
@@ -195,7 +221,7 @@ const normalizeLegacyName = (name: string): string => name.trim().toLowerCase();
 
 /**
  * Temporary V1-only adapter. Callers must opt into name identity explicitly;
- * resolveCartAction never invokes this fallback.
+ * resolveCartActions never invokes this fallback.
  */
 export function resolveLegacyCartAction(
   call: LegacyAiWaiterCartCall,

@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} verwijderen"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nVoeg {names} toe via het menu.",
     "addedChat": "\n\n✅ Ik heb {qty} × {name} aan je winkelwagen toegevoegd.",
     "addedToast": "{qty} × {name} toegevoegd aan winkelwagen!",
     "addItemAria": "{name} aan je bestelling toevoegen",

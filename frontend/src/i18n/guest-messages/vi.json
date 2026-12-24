@@ -19,6 +19,7 @@
     "removeNamedItem": "Xóa {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nVui lòng thêm {names} từ thực đơn.",
     "addedChat": "\n\n✅ Tôi đã thêm {qty}x {name} vào giỏ hàng của bạn!",
     "addedToast": "Đã thêm {qty}x {name} vào giỏ hàng!",
     "addItemAria": "Thêm {name} vào đơn hàng của bạn",
