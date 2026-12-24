@@ -274,10 +274,10 @@ describe("InventoryManager dinner-service QA leftovers", () => {
       price: 26,
       is_available: true,
     };
-    const confirmOn = async (freshSteak: object) => {
+    const confirmOn = async (freshSteak: object, status = 409) => {
       await renderManager();
       (updateMenuItem as jest.Mock).mockRejectedValueOnce({
-        response: { status: 409 },
+        response: { status },
       });
       (getMenu as jest.Mock).mockResolvedValueOnce({
         version: 9,
@@ -303,6 +303,21 @@ describe("InventoryManager dinner-service QA leftovers", () => {
         9,
         "cat-mains",
         "demo-steak",
+      );
+    });
+
+    it("marks the new dish when the old one was deleted and added again", async () => {
+      await confirmOn({ ...steak, id: "steak-new" }, 404);
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(updateMenuItem).toHaveBeenCalledTimes(2);
+      expect(updateMenuItem).toHaveBeenLastCalledWith(
+        42,
+        1,
+        0,
+        expect.objectContaining({ id: "steak-new", is_available: false }),
+        9,
+        "cat-mains",
+        "steak-new",
       );
     });
 

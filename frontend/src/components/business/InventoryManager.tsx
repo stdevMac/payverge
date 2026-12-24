@@ -76,6 +76,7 @@ import {
   type InventoryMenuRef,
   liveMenuRefsFromIndex,
   mappedSellableDishes,
+  resolveRecipeMenuItemId,
 } from "./inventory/inventoryEightySix";
 import { useInventoryMovements } from "./inventory/useInventoryMovements";
 import ConfirmationModal from "./modals/ConfirmationModal";
@@ -883,6 +884,9 @@ export default function InventoryManager({
     let index = menuItemIndex;
     let done = 0;
     let failed = 0;
+    // A dish that was deleted and added again has a new id: find it by name.
+    const find = (dish: InventoryMenuItemStatus): InventoryMenuRef | undefined =>
+      index[resolveRecipeMenuItemId(dish, liveMenuRefsFromIndex(index)) ?? ""];
     const save = (ref: InventoryMenuRef) =>
       updateMenuItem(
         businessId,
@@ -898,7 +902,7 @@ export default function InventoryManager({
         ref.itemId,
       );
     for (const dish of pendingEightySix.dishes) {
-      let ref = index[dish.menu_item_id];
+      let ref = find(dish);
       if (!ref) {
         failed += 1;
         continue;
@@ -908,9 +912,11 @@ export default function InventoryManager({
         try {
           result = await save(ref);
         } catch (err) {
-          // 409 = someone changed the menu meanwhile. Repeat once on the fresh
-          // dish, so their edit is kept. The next dishes use the fresh menu too.
-          if (getApiErrorStatus(err) !== 409) throw err;
+          // Someone changed the menu meanwhile: 409, or 404 when the dish or
+          // its category is no longer there. Repeat once on the fresh dish, so
+          // their edit is kept. The next dishes use the fresh menu too.
+          const status = getApiErrorStatus(err);
+          if (status !== 409 && status !== 404) throw err;
           const menuData = await getMenu(businessId);
           const categories = parseMenuCategories(menuData);
           setMenuItems(parseMenuItems(menuData));
@@ -918,7 +924,7 @@ export default function InventoryManager({
           setMenuVersion(menuData.version);
           version = menuData.version;
           index = buildMenuItemIndex(categories);
-          ref = index[dish.menu_item_id];
+          ref = find(dish);
           if (!ref) throw err;
           if (!menuItemManualAvailable(ref.item)) {
             done += 1; // already marked by the other person
