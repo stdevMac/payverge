@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -47,8 +48,12 @@ func setupGetOrderByIDPerfDB(t testing.TB, gormLogger logger.Interface) (orderID
 	}
 	require.NoError(t, db.Create(business).Error)
 
+	table := &Table{ID: 47, BusinessID: business.ID, TableCode: "order-by-id", Name: "5"}
+	require.NoError(t, db.Create(table).Error)
+
 	bill := &Bill{
 		BusinessID:  business.ID,
+		TableID:     table.ID,
 		BillNumber:  "ORDER-BY-ID-PERF-001",
 		Subtotal:    500,
 		TotalAmount: 500,
@@ -93,6 +98,29 @@ func TestGetOrderByIDUsesNarrowBusinessProjection(t *testing.T) {
 	// No SELECT * against businesses allowed.
 	assert.Zero(t, recorder.selectStarCount("businesses"),
 		"PRELOAD-03: GetOrderByID must not SELECT * the businesses table")
+}
+
+// order.updated carries this order. Without the table's name the kitchen display
+// falls back to the database id and sends food to the wrong table.
+func TestGetOrderByIDNamesTheTable(t *testing.T) {
+	recorder := &orderListSQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
+	order, _, err := GetOrderByID(setupGetOrderByIDPerfDB(t, recorder))
+	require.NoError(t, err)
+
+	payload, err := json.Marshal(order)
+	require.NoError(t, err)
+	var wire struct {
+		Bill struct {
+			TableID uint `json:"table_id"`
+			Table   struct {
+				Name string `json:"name"`
+			} `json:"table"`
+		} `json:"bill"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &wire))
+	assert.EqualValues(t, 47, wire.Bill.TableID)
+	assert.Equal(t, "5", wire.Bill.Table.Name)
+	assert.Zero(t, recorder.selectStarCount("tables"), "only id and name of the table may be loaded")
 }
 
 // BenchmarkGetOrderByID_Before captures the baseline (full Business preload).

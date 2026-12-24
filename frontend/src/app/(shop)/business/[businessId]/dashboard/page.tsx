@@ -43,6 +43,7 @@ import toast from "react-hot-toast";
 import { Bill, isActiveBillStatus } from "../../../../../api/bills";
 import { fetchActiveBillsFeed } from "./activeBillsFeed";
 import {
+  applyOrderUpdate,
   dropSettledBillOrders,
   fetchActiveOrdersFeed,
   mergeActiveOrders,
@@ -375,6 +376,7 @@ export default function BusinessDashboardPage({
   const [globalBillsFailed, setGlobalBillsFailed] = useState(false);
   const [globalOrders, setGlobalOrders] = useState<Record<number, Order[]>>({});
   const [globalOrdersCapped, setGlobalOrdersCapped] = useState(false);
+  const [liveOrdersCapped, setLiveOrdersCapped] = useState(false);
   // K-1: distinguishes "first poll not done yet" from "loaded and genuinely
   // empty" so Kitchen never falls back to its own per-tick API call when the
   // dashboard already owns the data.
@@ -876,16 +878,7 @@ export default function BusinessDashboardPage({
           if (!isValidOrder(data)) return;
           const order = data as unknown as Order;
           if (order.bill_id) {
-            setGlobalOrders((prev) => {
-              const existing = prev[order.bill_id] || [];
-              const found = existing.some((o) => o.id === order.id);
-              return {
-                ...prev,
-                [order.bill_id]: found
-                  ? existing.map((o) => (o.id === order.id ? order : o))
-                  : [...existing, order],
-              };
-            });
+            setGlobalOrders((prev) => applyOrderUpdate(prev, order));
           }
           // Invalidate React Query caches
           queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
@@ -1305,6 +1298,7 @@ export default function BusinessDashboardPage({
     setGlobalOrdersCapped(
       (prev) => feed.capped || (feed.failure !== undefined && prev),
     );
+    setLiveOrdersCapped((prev) => feed.liveCapped || (!feed.liveLoaded && prev));
     // K-1: keep the reference stable when nothing board-relevant changed,
     // so child effects don't re-fire on every quiet 60s tick.
     setGlobalOrders((prev) => {
@@ -1527,6 +1521,7 @@ export default function BusinessDashboardPage({
     setGlobalBillsFailed(false);
     setGlobalOrders({});
     setGlobalOrdersCapped(false);
+    setLiveOrdersCapped(false);
     setGlobalOrdersLoaded(false);
     setGlobalOrdersFailed(false);
     setOccupiedTablesCount(0);
@@ -1865,7 +1860,7 @@ export default function BusinessDashboardPage({
           <Kitchen
             businessId={numericBusinessId}
             globalOrders={globalOrders}
-            globalOrdersCapped={globalOrdersCapped}
+            globalOrdersCapped={liveOrdersCapped}
             globalOrdersLoaded={globalOrdersLoaded}
             globalOrdersFailed={globalOrdersFailed}
             globalOrdersLoadedAt={globalOrdersLoadedAt}

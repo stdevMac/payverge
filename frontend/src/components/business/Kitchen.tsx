@@ -108,6 +108,7 @@ type MenuItemRef = {
 interface KitchenProps {
   businessId: number;
   globalOrders?: Record<number, Order[]>;
+  /** True when live orders were cut; a cut finished-order history is not one. */
   globalOrdersCapped?: boolean;
   /** K-1: true once the dashboard's first global-orders poll completed. */
   globalOrdersLoaded?: boolean;

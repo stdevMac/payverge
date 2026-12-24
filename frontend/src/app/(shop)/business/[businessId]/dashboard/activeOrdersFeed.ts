@@ -17,6 +17,8 @@ export interface ActiveOrdersFeed {
   items: Order[];
   /** A row limit was reached; a failed request does not count as one. */
   capped: boolean;
+  /** Same, for live orders only: a ticket may be missing from the kitchen. */
+  liveCapped: boolean;
   warning?: string;
   failure?: ActiveOrdersResult["failure"];
   /** True when every live status was loaded. */
@@ -60,6 +62,7 @@ export async function fetchActiveOrdersFeed(
   return {
     items: [...live.items, ...terminal.items],
     capped: [live, terminal].some((leg) => leg.capped && !leg.failure),
+    liveCapped: live.capped && !live.failure,
     warning: live.warning || terminal.warning,
     failure: failures.length
       ? {
@@ -68,6 +71,31 @@ export async function fetchActiveOrdersFeed(
         }
       : undefined,
     liveLoaded: !live.failure,
+  };
+}
+
+/**
+ * The board after an `order.updated` event. An older backend sends the bill
+ * without its table, which would show the table's database id: keep the known
+ * table while the bill is still there.
+ */
+export function applyOrderUpdate(
+  orders: Record<number, Order[]>,
+  order: Order,
+): Record<number, Order[]> {
+  const existing = orders[order.bill_id] || [];
+  const known = existing.find((o) => o.id === order.id);
+  if (!known) return { ...orders, [order.bill_id]: [...existing, order] };
+
+  const { bill } = order;
+  const table = known.bill?.table;
+  const next =
+    bill && !bill.table && table && bill.table_id === known.bill?.table_id
+      ? { ...order, bill: { ...bill, table } }
+      : order;
+  return {
+    ...orders,
+    [order.bill_id]: existing.map((o) => (o.id === order.id ? next : o)),
   };
 }
 

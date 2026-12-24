@@ -30,6 +30,11 @@ describe("dashboard bill events", () => {
     },
   );
 
+  it("keeps the table of an updated order and warns the kitchen of live cuts only", () => {
+    expect(SOURCE).toMatch(/setGlobalOrders\(\(prev\) => applyOrderUpdate\(prev, order\)\)/);
+    expect(SOURCE).toMatch(/globalOrdersCapped=\{liveOrdersCapped\}/);
+  });
+
   it("reloads the bill list when a reservation is seated", () => {
     expect(SOURCE).toMatch(
       /reservation\.status === "seated"\) scheduleGlobalBillsReconcile\(\)/,

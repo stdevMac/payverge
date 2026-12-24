@@ -4253,7 +4253,8 @@ func GetOrderByBusinessRequestIdentityTx(tx *gorm.DB, businessID uint, createdBy
 // GetOrderByID retrieves an order by its ID with items parsed
 func GetOrderByID(id uint) (*Order, []OrderItem, error) {
 	var order Order
-	if err := db.Preload("Bill").Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
+	if err := db.Preload("Bill").Preload("Bill.Table", preloadOrderListTableName).
+		Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, fmt.Errorf("order not found")
 		}
