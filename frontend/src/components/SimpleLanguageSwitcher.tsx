@@ -24,6 +24,8 @@ import {
 import { getLocaleCodeLabel } from "@/i18n/localeRegistry";
 import { useUserStore } from "@/store/useUserStore";
 import { formatControlName } from "@/components/ui/namedControl";
+import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { hasUnsavedChanges } from "@/hooks/unsavedChangesRegistry";
 
 function localeFlag(locale: Locale): string {
   return languageFlags[locale] ?? "🌐";
@@ -52,6 +54,7 @@ export default function SimpleLanguageSwitcher({
 } = {}) {
   const { locale, setLocale } = useSimpleLocale();
   const [isChanging, setIsChanging] = useState(false);
+  const [pendingLocale, setPendingLocale] = useState<Locale | null>(null);
   const t = (key: string, fallback: string): string => {
     const v = getTranslation(`languageSwitcher.${key}`, locale);
     return typeof v === "string" && v !== `languageSwitcher.${key}` ? v : fallback;
@@ -59,6 +62,15 @@ export default function SimpleLanguageSwitcher({
 
   // Use selector to minimize re-renders
   const user = useUserStore((state) => state.user);
+
+  const handlePick = (newLocale: Locale) => {
+    // Editors reload their data in the new language, which drops unsaved edits.
+    if (newLocale !== locale && hasUnsavedChanges()) {
+      setPendingLocale(newLocale);
+      return;
+    }
+    void handleChangeLanguage(newLocale);
+  };
 
   const handleChangeLanguage = async (newLocale: Locale) => {
     if (newLocale === locale) {
@@ -118,6 +130,7 @@ export default function SimpleLanguageSwitcher({
     : `${t("changeLanguage", "Change language")}: ${localeLabel(locale)}`;
 
   return (
+    <>
     <Dropdown placement={compact ? "top-end" : "bottom-end"}>
       <DropdownTrigger aria-label={triggerLabel}>
         {compact ? (
@@ -161,12 +174,28 @@ export default function SimpleLanguageSwitcher({
                 {localeFlag(l)}
               </span>
             }
-            onPress={() => handleChangeLanguage(l)}
+            onPress={() => handlePick(l)}
           >
             {languageNames[l]}
           </DropdownItem>
         ))}
       </DropdownMenu>
     </Dropdown>
+    {pendingLocale && (
+      <ConfirmationModal
+        isOpen
+        onOpenChange={() => setPendingLocale(null)}
+        title={getTranslation("businessDashboard.unsavedChanges.title", locale) as string}
+        description={t(
+          "unsavedDescription",
+          "You have unsaved changes. Changing the language now may discard them.",
+        )}
+        confirmLabel={t("changeLanguage", "Change language")}
+        cancelLabel={getTranslation("businessDashboard.unsavedChanges.keepEditing", locale) as string}
+        isDanger
+        onConfirm={() => void handleChangeLanguage(pendingLocale)}
+      />
+    )}
+    </>
   );
 }

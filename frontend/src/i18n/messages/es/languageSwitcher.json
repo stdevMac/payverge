@@ -1,4 +1,5 @@
 {
   "changeLanguage": "Cambiar idioma",
-  "languageSelection": "Selección de idioma"
+  "languageSelection": "Selección de idioma",
+  "unsavedDescription": "Hay cambios sin guardar. Al cambiar el idioma ahora se pueden perder."
 }
