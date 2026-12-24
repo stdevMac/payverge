@@ -409,7 +409,9 @@ disk space until the daily set is pruned. Change the retention with
 `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_KEEP_MONTHLY`, and the
 location with `BACKUP_DIR`.
 
-The job also takes a set as soon as it starts with an empty `backups/daily`.
+The job also takes a set as soon as it starts with an empty `backups/daily`, or
+when `BACKUP_TIME` passed while the server was off. A server that is switched
+off every night therefore gets its daily set when it is switched on again.
 On a fresh install it first waits up to 10 minutes for the backend to create
 the database schema. A set of a database with no schema stays in `daily/` and
 never becomes a weekly or monthly set.

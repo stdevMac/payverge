@@ -101,6 +101,7 @@ jobs:
           bash scripts/ci/wait-for-stack_test.sh
           bash scripts/ci/check-gpl-free_test.sh
           bash scripts/ci/deploy-backup_test.sh
+          bash scripts/ci/deploy-backup-daemon_test.sh
           bash scripts/ci/deploy-install_test.sh
           bash scripts/ci/deploy-upgrade-postgres_test.sh
 
