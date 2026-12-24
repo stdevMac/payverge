@@ -425,7 +425,11 @@ func resolvePendingAlternativePayment(billID, requestID uint, resolvedBy, reason
 			return ErrAlternativePaymentRequestNotPending
 		}
 
-		if err := releaseBillSplitShareForAlternativePaymentTx(tx, payment, now); err != nil {
+		// The guest may have paid the share another way since (or it is gone):
+		// there is no hold to give back, and staff must still be able to close
+		// the request.
+		if err := releaseBillSplitShareForAlternativePaymentTx(tx, payment, now); err != nil &&
+			!errors.Is(err, ErrSplitShareAlreadyFinal) && !errors.Is(err, ErrSplitShareNotFound) {
 			return err
 		}
 		if payment.ExpiresAt != nil && !payment.ExpiresAt.After(now) {
