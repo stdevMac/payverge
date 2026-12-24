@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ChatThread, { type ChatThreadLabels } from "./ChatThread";
 import { chatApi } from "@/api/chat";
 
@@ -21,8 +21,12 @@ jest.mock("@/contexts/ToastContext", () => ({
   }),
 }));
 // Avoid opening a real EventSource in jsdom.
+let mockNudge: (p: { channel_id: number }) => void = () => {};
 jest.mock("@/hooks/useStaffRealtime", () => ({
-  useStaffRealtime: () => ({ degraded: false, blocked: false, reconnect: jest.fn() }),
+  useStaffRealtime: ({ onChatMessage }: { onChatMessage: typeof mockNudge }) => {
+    mockNudge = onChatMessage;
+    return { degraded: false, blocked: false, reconnect: jest.fn() };
+  },
 }));
 
 const mocked = chatApi as unknown as {
@@ -143,5 +147,14 @@ describe("ChatThread", () => {
       }),
     );
     await waitFor(() => expect(screen.getByText("the oldest")).toBeInTheDocument());
+
+    // A new message must not take away what the reader scrolled back to.
+    mocked.listMessages.mockResolvedValueOnce([
+      { ...firstPage[0], id: 101, content: "m101" },
+      ...firstPage.slice(0, 49),
+    ]);
+    await act(async () => mockNudge({ channel_id: 7 }));
+    expect(await screen.findByText("m101")).toBeInTheDocument();
+    expect(screen.getByText("the oldest")).toBeInTheDocument();
   });
 });
