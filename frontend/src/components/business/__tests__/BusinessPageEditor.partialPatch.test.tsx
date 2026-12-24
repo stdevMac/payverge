@@ -63,8 +63,9 @@ it("sends only fields this surface owns — no name/phone/tax/google_reviews_ena
 
   expect(payload.welcome_message).toContain("Hi there");
   expect(payload).not.toHaveProperty("name");
-  // Phase 4 (INT-1): phone is now an editor-owned Contact field, so it IS sent.
-  expect(payload).toHaveProperty("phone");
+  // Phone belongs to this editor, but it was not edited: another device may
+  // have changed it since the page was opened.
+  expect(payload).not.toHaveProperty("phone");
   expect(payload).not.toHaveProperty("tax_rate");
   expect(payload).not.toHaveProperty("google_reviews_enabled");
   // An unedited logo may be older than the stored one, so it is not re-sent.
@@ -80,6 +81,7 @@ it("clears the logo with the explicit flag, once", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "remove business-logo" }));
   const update = businessApi.updateBusiness as jest.Mock;
   update.mockClear();
+  mockToast.showSuccess.mockClear();
   fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
   await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalled());
   expect(update.mock.calls[0][1]).toMatchObject({ clear_logo: true });
@@ -88,6 +90,6 @@ it("clears the logo with the explicit flag, once", async () => {
   // The saved state is the new baseline: another edit does not clear again.
   fireEvent.click(await screen.findByRole("button", { name: "remove business-logo" }));
   fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-  expect(update.mock.calls[1][1]).not.toHaveProperty("clear_logo");
+  await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(2));
+  expect(update).toHaveBeenCalledTimes(1);
 });

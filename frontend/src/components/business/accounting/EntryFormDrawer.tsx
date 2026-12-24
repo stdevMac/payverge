@@ -24,11 +24,14 @@ import {
 import { expenseCategories, incomeCategories } from "./categories";
 import { customCategoryNames } from "./useCategoryLabels";
 import { isPeriodLockedError, periodLockedMessage } from "./periodLockErrors";
+import type { Locale } from "@/i18n/localeRegistry";
+import { translatedErrorOr } from "@/utils/localizedError";
 
 export type EntryFormDrawerProps = {
   open: boolean;
   onClose: () => void;
   businessId: string;
+  locale: Locale;
   currency: string;
   /** Venue IANA timezone, in which the entry's date is meant. */
   businessTimezone?: string | null;
@@ -48,23 +51,6 @@ type FieldErrors = {
   description?: string;
   category?: string;
 };
-
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
 
 // nextRecurringRunOn returns the first cadence occurrence strictly AFTER the
 // given day (the entry itself already books that day).
@@ -102,6 +88,7 @@ export default function EntryFormDrawer({
   open,
   onClose,
   businessId,
+  locale,
   currency,
   businessTimezone = null,
   today = browserToday,
@@ -242,12 +229,12 @@ export default function EntryFormDrawer({
         // The entry is already in the ledger. Keep the drawer open on the
         // template alone, so a retry can never book the entry twice.
         setUnsavedTemplate(template);
-        setServerError(mutationErrorMessage(err, t("recurring.createError")));
+        setServerError(translatedErrorOr(err, locale, t("recurring.createError")));
       } finally {
         setSavingTemplate(false);
       }
     },
-    [businessId, onClose, t],
+    [businessId, locale, onClose, t],
   );
 
   const handleSubmit = useCallback(() => {
@@ -310,7 +297,7 @@ export default function EntryFormDrawer({
           setServerError(
             isPeriodLockedError(err)
               ? periodLockedMessage(err, t)
-              : mutationErrorMessage(err, t("errors.saveEntry")),
+              : translatedErrorOr(err, locale, t("errors.saveEntry")),
           );
         },
       },
@@ -334,6 +321,7 @@ export default function EntryFormDrawer({
     unsavedTemplate,
     saveTemplate,
     onSuccess,
+    locale,
     t,
     onClose,
   ]);

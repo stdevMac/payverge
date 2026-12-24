@@ -3,7 +3,7 @@ import { Card, CardBody } from "@nextui-org/react";
 import { AlertCircle, Truck } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
-import { useDirtyForm } from "@/hooks/useDirtyForm";
+import { keepNewerEdits, useDirtyForm } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useSimpleLocale,
@@ -139,6 +139,26 @@ export function buildDeliverySettingsPayload(
     delete payload.payment_mode;
   }
   return payload;
+}
+
+export function mergeSavedDeliverySettings(
+  sent: DeliverySettingsDto,
+  current: DeliverySettingsDto,
+  saved: DeliverySettingsDto,
+): DeliverySettingsDto {
+  const next = keepNewerEdits(sent, current, saved);
+  if (next.zones === saved.zones) return next;
+  // Zones edited while saving: a zone that was new has its real id now, and
+  // sending it without one again would create a second zone.
+  const savedIds = new Map(saved.zones.map((z) => [z._client_key, z.id]));
+  return {
+    ...next,
+    zones: next.zones.map((z) =>
+      z.id != null && z.id > 0
+        ? z
+        : { ...z, id: savedIds.get(z._client_key) ?? z.id },
+    ),
+  };
 }
 
 /**
@@ -316,7 +336,7 @@ export default function DeliverySettings({
         ...saved,
         zones: reconcileZoneClientKeys(settings.zones, saved.zones || []),
       };
-      setSettings(next);
+      setSettings((current) => mergeSavedDeliverySettings(settings, current, next));
       markClean(next);
       savedSettingsRef.current = next;
       onSave?.(next);

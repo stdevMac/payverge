@@ -595,7 +595,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
                 !refundPaymentId ||
                 refundReason.trim().length < REASON_MIN_LENGTH
               }
-              className="bg-amber-500 font-semibold text-white shadow-sm shadow-amber-200 hover:bg-amber-600"
+              className="bg-amber-700 font-semibold text-white shadow-sm shadow-amber-200 hover:bg-amber-800"
             >
               {t("voidRefund.actions.refundPayment")}
             </Button>

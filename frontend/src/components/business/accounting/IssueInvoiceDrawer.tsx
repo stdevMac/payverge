@@ -23,7 +23,12 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
-import { getApiErrorCode } from "@/utils/apiError";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import {
+  RUNTIME_CONTROL_DISABLED,
+  translatedErrorOr,
+} from "@/utils/localizedError";
+import { getTranslation } from "@/i18n/getTranslation";
 import DetailDrawer from "../shared/DetailDrawer";
 import {
   accountingPrimaryButtonClass,
@@ -72,30 +77,19 @@ const TAX_CONDITIONS = [
   { key: "exento", labelKey: "issueInvoice.receiver.condition.exento" },
 ] as const;
 
+// Backend codes for a receiver the operator has to correct in this form.
+const FISCAL_RECEIVER_INVALID = "fiscal_receiver_invalid";
+const FISCAL_RECEIVER_ID_REQUIRED = "fiscal_receiver_id_required";
+
 // The picker marks bills with a live fiscal receipt and lists paid ones only,
 // but the manual bill-ID field below bypasses the picker entirely.
 const issueErrorKeys: Record<string, string> = {
   [FISCAL_RECEIPT_ALREADY_ISSUED]: "issueInvoice.alreadyIssuedError",
   [FISCAL_NOT_CONFIGURED]: "issueInvoice.notConfiguredError",
   [FISCAL_BILL_NOT_PAID]: "issueInvoice.notPaidError",
+  [FISCAL_RECEIVER_INVALID]: "issueInvoice.receiverInvalid",
+  [FISCAL_RECEIVER_ID_REQUIRED]: "issueInvoice.receiverIdRequired",
 };
-
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
 
 function parsePositiveBillId(value: string): number | null {
   const trimmed = value.trim();
@@ -321,10 +315,22 @@ export default function IssueInvoiceDrawer({
         onError: (err) => {
           // #907: these used to come back 202 {"ok":true} and the drawer showed
           // "Invoice issue queued" for an invoice that was never queued.
-          const key = issueErrorKeys[getApiErrorCode(err) ?? ""];
-          setErrorMessage(
-            key ? t(key) : mutationErrorMessage(err, t("issueInvoice.error")),
-          );
+          const code = getApiErrorCode(err) ?? "";
+          const status = getApiErrorStatus(err);
+          if (issueErrorKeys[code]) {
+            setErrorMessage(t(issueErrorKeys[code]));
+          } else if (status === 409) {
+            setErrorMessage(t("issueInvoice.alreadyIssuedError"));
+          } else if (status === 404) {
+            setErrorMessage(t("issueInvoice.billNotFound"));
+          } else if (code === RUNTIME_CONTROL_DISABLED) {
+            // fiscal_enabled is off on a fresh install. Same copy as the fiscal tab.
+            setErrorMessage(
+              String(getTranslation("fiscal.serviceUnavailable", locale)),
+            );
+          } else {
+            setErrorMessage(translatedErrorOr(err, locale, t("issueInvoice.error")));
+          }
           setIssuingBillId(null);
         },
       },
@@ -336,6 +342,7 @@ export default function IssueInvoiceDrawer({
     issueMutation,
     buildReceiver,
     onSuccess,
+    locale,
     t,
   ]);
 

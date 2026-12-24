@@ -312,7 +312,7 @@ export default function ProposalCard({
                 size="sm"
                 className={
                   phase === "confirm"
-                    ? "bg-amber-600 text-white"
+                    ? "bg-amber-700 text-white"
                     : "bg-brand text-white"
                 }
                 isLoading={phase === "applying"}

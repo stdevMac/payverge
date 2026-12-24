@@ -165,7 +165,7 @@ function StageLadder({ activeStage, tString }: StageLadderProps) {
                 <div
                   className={`
                     flex h-9 w-9 items-center justify-center rounded-full border-2 transition-all
-                    ${isCompleted ? "border-emerald-500 bg-emerald-500 text-white" : ""}
+                    ${isCompleted ? "border-emerald-600 bg-emerald-600 text-white" : ""}
                     ${isCurrent ? "border-amber-400 bg-amber-400 text-ink-900 shadow-[0_0_12px_rgba(251,191,36,0.5)]" : ""}
                     ${isUpcoming ? "border-ink-200 bg-ink-50 text-ink-500" : ""}
                   `}

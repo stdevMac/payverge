@@ -3,7 +3,7 @@
  * Wave 4 Task 14: ReservationSettings adopts shared SaveBar + unsaved-changes guard.
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
@@ -109,4 +109,29 @@ it("names the partner limit instead of sending a save that is refused", async ()
   );
   expect(screen.getByRole("alert")).toHaveTextContent(/partnerLinks\.maxReached/);
   expect(reservationAPI.updateSettings).not.toHaveBeenCalled();
+});
+
+it("keeps an edit made while the save runs, and leaves it unsaved", async () => {
+  let finish!: (v: unknown) => void;
+  (reservationAPI.updateSettings as jest.Mock).mockReturnValueOnce(
+    new Promise((resolve) => (finish = resolve)),
+  );
+  (reservationAPI.getSettings as jest.Mock).mockResolvedValueOnce({
+    ...baseSettings,
+    external_partner_links: [
+      { name: "Resy", url: "https://resy.com/x", provider_key: "resy" },
+    ],
+  });
+  render(<ReservationSettings businessId={1} />);
+  const name = await screen.findByLabelText(/partnerLinks\.nameLabel/);
+  fireEvent.change(name, { target: { value: "Resy one" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: /businessSettings\.saveBar\.save/ }),
+  );
+  const sent = (reservationAPI.updateSettings as jest.Mock).mock.lastCall[1];
+  fireEvent.change(name, { target: { value: "Resy two" } });
+  await act(async () => finish(sent));
+
+  expect(screen.getByLabelText(/partnerLinks\.nameLabel/)).toHaveValue("Resy two");
+  expect(mockSetDirty).toHaveBeenLastCalledWith("reservation-settings", true);
 });

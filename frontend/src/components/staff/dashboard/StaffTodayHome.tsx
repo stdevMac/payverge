@@ -360,7 +360,7 @@ export default function StaffTodayHome({
                   />
                   {positionName(nextShift.position_id)}
                 </span>
-                <span className="text-brand-500">· {formatDay(nextShift.starts_at)}</span>
+                <span className="text-brand-700">· {formatDay(nextShift.starts_at)}</span>
               </div>
             </div>
 

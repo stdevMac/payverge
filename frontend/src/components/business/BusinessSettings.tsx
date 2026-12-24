@@ -399,8 +399,13 @@ export default function BusinessSettings({
         if (!isStaffUser) {
           setProfile((prev) => ({
             ...prev,
-            settlement_address: serverSettlement,
-            tipping_address: serverTipping,
+            // Keep an address typed while the save ran; it is still unsaved.
+            ...(prev.settlement_address === profile.settlement_address
+              ? { settlement_address: serverSettlement }
+              : {}),
+            ...(prev.tipping_address === profile.tipping_address
+              ? { tipping_address: serverTipping }
+              : {}),
           }));
         }
       }

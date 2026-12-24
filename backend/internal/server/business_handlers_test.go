@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1242,6 +1243,45 @@ func TestUpdateBusiness_NameOnlySaveDoesNotUnpublishBusinessPage(t *testing.T) {
 	assert.True(t, row.ShowGallery)
 	assert.Equal(t, "Welcome to our place", row.WelcomeMessage)
 	assert.Equal(t, "Renamed Without Page Fields", row.Name)
+}
+
+// The bodies are the ones the Business Page editor sends (api/business.ts):
+// saved rows with their id, new rows without one.
+func TestUpdateBusinessGalleryImages_NewAndExistingRows(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessGalleryImage{}))
+	business := createBusinessHandlerTestBusiness(t, "0xOwnerGallery", "biz-gallery")
+
+	put := func(body string) []database.BusinessGalleryImage {
+		t.Helper()
+		c, w := makeTestContext("PUT", "/businesses/"+business.BusinessId+"/gallery-images",
+			gin.Params{{Key: "id", Value: business.BusinessId}})
+		c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("address", "0xOwnerGallery")
+		UpdateBusinessGalleryImages(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var rows []database.BusinessGalleryImage
+		require.NoError(t, database.GetDB().Order("display_order").Find(&rows).Error)
+		return rows
+	}
+
+	const first = `"image_url":"https://cdn.example.com/a.jpg","display_order":0,"is_active":true`
+	rows := put(`[{` + first + `,"caption":""}]`)
+	require.Len(t, rows, 1)
+	id := rows[0].ID
+
+	// Editing the caption before a reload: still no id, same row.
+	rows = put(`[{` + first + `,"caption":"Terrace"}]`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, id, rows[0].ID)
+
+	rows = put(fmt.Sprintf(`[{"id":%d,%s,"caption":"Terrace"},`+
+		`{"image_url":"https://cdn.example.com/b.jpg","caption":"","display_order":1,"is_active":true}]`, id, first))
+	require.Len(t, rows, 2)
+	assert.Equal(t, id, rows[0].ID)
+	assert.Equal(t, "Terrace", rows[0].Caption)
 }
 
 func putBusinessUpdate(t *testing.T, business *database.Business, owner string, payload any) *httptest.ResponseRecorder {

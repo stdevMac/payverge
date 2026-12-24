@@ -5087,7 +5087,8 @@
         "periodInvalid": "La fecha de fin debe ser igual o posterior a la de inicio.",
         "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
-        "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50."
+        "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
+        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente."
       },
       "keepDraft": "Cerrar y conservar borrador",
       "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."
@@ -5309,7 +5310,10 @@
       "viewInvoice": "Ver factura",
       "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usa Ver factura en esa cuenta en lugar de emitir una segunda.",
       "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configúrala en Facturación electrónica, en la pestaña Facturas, y después emite la factura.",
-      "notPaidError": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo."
+      "notPaidError": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo.",
+      "billNotFound": "No encontramos una cuenta pagada con ese ID. Abre la pestaña Cuentas para confirmar el número.",
+      "receiverInvalid": "Revisa que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
+      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agrégalo e intenta de nuevo."
     },
     "payrollRuns": {
       "title": "Nóminas",

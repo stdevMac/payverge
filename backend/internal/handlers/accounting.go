@@ -897,7 +897,7 @@ func (h *AccountingHandler) CreatePayrollRun(c *gin.Context) {
 	})
 	if err != nil {
 		if errors.Is(err, accounting.ErrDuplicatePayrollPeriod) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, err.Error())
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodePayrollPeriodOverlap, err.Error())
 			return
 		}
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())

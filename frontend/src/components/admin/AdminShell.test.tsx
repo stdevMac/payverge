@@ -46,4 +46,12 @@ describe("AdminShell mobile sidebar", () => {
     expect(sidebar).toHaveClass("invisible");
     expect(toggle).toHaveFocus();
   });
+
+  it("scrolls on a screen shorter than the menu", () => {
+    render(<AdminShell><p>content</p></AdminShell>);
+    expect(document.getElementById("admin-sidebar")).toHaveClass(
+      "overflow-y-auto",
+      "lg:overflow-visible",
+    );
+  });
 });

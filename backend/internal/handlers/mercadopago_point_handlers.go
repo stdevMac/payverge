@@ -161,7 +161,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 	// settlement (zero-decimal CLP/COP floor to whole major units, never overshoot).
 	amountCents = mercadopago.CanonicalAmountCents(amountCents, currency)
 	if amountCents <= 0 {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "charge amount is below one major unit for this currency")
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoAmountTooSmall, "charge amount is below one major unit for this currency")
 		return
 	}
 
@@ -231,7 +231,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 	if lockErr != nil {
 		log.Printf("mercadopago point charge lock/check bill=%d: %v", bill.ID, lockErr)
 		if errors.Is(lockErr, errMercadoPagoBillChargeLockTimeout) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Another charge is in progress for this bill; retry shortly")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoChargeInProgress, "Another charge is in progress for this bill; retry shortly")
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeServerError, "Failed to check existing charges")
@@ -600,16 +600,16 @@ func respondMercadoPagoPointAPIError(c *gin.Context, err error) {
 		return
 	}
 	if errors.Is(err, mercadopago.ErrForbidden) {
-		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Mercado Pago rejected the request")
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeMercadoPagoRejected, "Mercado Pago rejected the request")
 		return
 	}
 	if errors.Is(err, mercadopago.ErrUsersMeFailed) {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput,
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoReconnect,
 			"Could not resolve Mercado Pago user id from the access token; reconnect or re-enter credentials")
 		return
 	}
 	if errors.Is(err, mercadopago.ErrInsufficientTokenScope) {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput,
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoPermissionsMissing,
 			"Mercado Pago token lacks store/POS permissions; reconnect OAuth with offline_access or enable in-store scopes")
 		return
 	}

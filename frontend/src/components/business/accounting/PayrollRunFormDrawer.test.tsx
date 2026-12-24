@@ -483,7 +483,34 @@ describe("PayrollRunFormDrawer", () => {
     },
   );
 
-  it("surfaces mutation errors inline with role=alert", async () => {
+  it.each([
+    ["an unknown failure", new Error("server says no"), "errors.savePayroll"],
+    [
+      "dates another run covers",
+      Object.assign(new Error("overlap"), {
+        status: 409,
+        response: {
+          status: 409,
+          data: {
+            error: "a payroll run already exists for an overlapping period",
+            code: "payroll_period_overlap",
+          },
+        },
+      }),
+      "payrollForm.errors.periodOverlap",
+    ],
+    [
+      "a switched-off server",
+      Object.assign(new Error("off"), {
+        status: 503,
+        response: {
+          status: 503,
+          data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+        },
+      }),
+      "Changes are switched off on this server.",
+    ],
+  ])("translates %s inline with role=alert", async (_name, error, expected) => {
     renderDrawer({ lastPeriodEnd: "2026-01-12" });
     await goToStep2();
     await waitFor(() => {
@@ -499,7 +526,7 @@ describe("PayrollRunFormDrawer", () => {
     await screen.findByText("payrollForm.totals");
 
     mockCreateMutate.mockImplementation((_payload, opts) => {
-      opts?.onError?.(new Error("server says no"));
+      opts?.onError?.(error);
     });
 
     fireEvent.click(
@@ -510,7 +537,7 @@ describe("PayrollRunFormDrawer", () => {
 
     await waitFor(() => {
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("server says no");
+      expect(alert).toHaveTextContent(expected);
     });
   });
 

@@ -25,6 +25,7 @@ import { parseIntegerInput } from "./reservationSettingsParsers";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
+import { keepNewerEdits } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
 interface ReservationSettingsProps {
@@ -170,7 +171,9 @@ export default function ReservationSettings({
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
       };
-      setSettings(normalized);
+      setSettings((current) =>
+        current ? keepNewerEdits(settings, current, normalized) : normalized,
+      );
       setBaseline(JSON.stringify(normalized));
       toast.success(t("saveSuccess"));
     } catch (error) {

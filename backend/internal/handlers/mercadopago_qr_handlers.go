@@ -78,7 +78,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 	// settlement (zero-decimal CLP/COP floor to whole major units, never overshoot).
 	amountCents = mercadopago.CanonicalAmountCents(amountCents, currency)
 	if amountCents <= 0 {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "charge amount is below one major unit for this currency")
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeMercadoPagoAmountTooSmall, "charge amount is below one major unit for this currency")
 		return
 	}
 
@@ -174,7 +174,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 	if lockErr != nil {
 		log.Printf("mercadopago qr charge lock/check bill=%d: %v", bill.ID, lockErr)
 		if errors.Is(lockErr, errMercadoPagoBillChargeLockTimeout) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Another charge is in progress for this bill; retry shortly")
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoChargeInProgress, "Another charge is in progress for this bill; retry shortly")
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeServerError, "Failed to check existing charges")

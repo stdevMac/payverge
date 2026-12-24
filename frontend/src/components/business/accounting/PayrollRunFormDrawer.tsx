@@ -29,6 +29,8 @@ import {
 } from "@/components/business/accounting/format";
 import DetailDrawer from "../shared/DetailDrawer";
 import { isPeriodLockedError, periodLockedMessage } from "./periodLockErrors";
+import { getApiErrorCode } from "@/utils/apiError";
+import { translatedErrorOr } from "@/utils/localizedError";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
   accountingPrimaryButtonClass,
@@ -57,6 +59,9 @@ export type PayrollRunFormDrawerProps = {
   onSuccess?: () => void;
 };
 
+// Backend code (server.ErrCodePayrollPeriodOverlap).
+const PAYROLL_PERIOD_OVERLAP = "payroll_period_overlap";
+
 type FormStep = 1 | 2 | 3;
 
 type FormLine = {
@@ -69,23 +74,6 @@ type FormLine = {
   bonus: string;
   deduction: string;
 };
-
-function mutationErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object") {
-    const maybeAxios = err as {
-      response?: { data?: { error?: string; message?: string } };
-      message?: string;
-    };
-    const data = maybeAxios.response?.data;
-    if (data?.error && typeof data.error === "string") return data.error;
-    if (data?.message && typeof data.message === "string") return data.message;
-    if (typeof maybeAxios.message === "string" && maybeAxios.message) {
-      return maybeAxios.message;
-    }
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
-}
 
 function parseDay(value: string): Date | null {
   const m = (value || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -453,12 +441,12 @@ export default function PayrollRunFormDrawer({
           setServerError(
             isPeriodLockedError(err)
               ? periodLockedMessage(err, t)
-              : mutationErrorMessage(err, t("errors.markPaid")),
+              : translatedErrorOr(err, locale, t("errors.markPaid")),
           );
         },
       });
     },
-    [markPaidMutation, onSuccess, onClose, t],
+    [markPaidMutation, onSuccess, onClose, locale, t],
   );
 
   const handleCreate = useCallback(
@@ -494,7 +482,11 @@ export default function PayrollRunFormDrawer({
           markCreatedPaid(run.id);
         },
         onError: (err) => {
-          setServerError(mutationErrorMessage(err, t("errors.savePayroll")));
+          setServerError(
+            getApiErrorCode(err) === PAYROLL_PERIOD_OVERLAP
+              ? t("payrollForm.errors.periodOverlap")
+              : translatedErrorOr(err, locale, t("errors.savePayroll")),
+          );
         },
       });
     },
@@ -508,6 +500,7 @@ export default function PayrollRunFormDrawer({
       markCreatedPaid,
       onSuccess,
       onClose,
+      locale,
       t,
     ],
   );

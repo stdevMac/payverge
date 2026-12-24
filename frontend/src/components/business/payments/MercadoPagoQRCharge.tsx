@@ -20,7 +20,6 @@ import {
   Clock,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import axios from "axios";
 import {
   mercadoPagoQRAPI,
   paymentPluginAPI,
@@ -28,6 +27,8 @@ import {
 } from "@/api/plugins";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { PLUGIN } from "@/constants/plugins";
+import { getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
+import { mercadoPagoChargeError } from "./mercadoPagoError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -242,28 +243,18 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       setPhase("polling");
       toast.success(t("toasts.charged"));
     } catch (err) {
-      let message = t("toasts.chargeFailed");
-      if (axios.isAxiosError(err)) {
-        const status = err.response?.status;
-        const data = err.response?.data as
-          | { error?: string; order_id?: string; code?: string }
-          | undefined;
-        if (status === 409 && data?.order_id) {
-          // Resume polling/cancel for an existing pending order (mirror Point).
-          // No PNG yet — poll may supply qr_png_base64; until then show other-device.
-          setOrderId(data.order_id);
-          setQrPngBase64(null);
-          setOtherDevicePending(true);
-          setPhase("polling");
-          toast.error(t("errors.pendingConflict"));
-          setCharging(false);
-          return;
-        }
-        if (typeof data?.error === "string" && data.error) {
-          message = data.error;
-        }
+      const data = getApiErrorData(err) as { order_id?: string } | undefined;
+      if (getApiErrorStatus(err) === 409 && data?.order_id) {
+        // Resume polling/cancel for an existing pending order (mirror Point).
+        // No PNG yet — poll may supply qr_png_base64; until then show other-device.
+        setOrderId(data.order_id);
+        setQrPngBase64(null);
+        setOtherDevicePending(true);
+        setPhase("polling");
+        toast.error(t("errors.pendingConflict"));
+        return;
       }
-      toast.error(message);
+      toast.error(mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")));
     } finally {
       setCharging(false);
     }

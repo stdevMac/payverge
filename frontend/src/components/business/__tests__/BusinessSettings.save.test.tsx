@@ -251,4 +251,21 @@ describe("BusinessSettings saves", () => {
     );
     expect(await screen.findByDisplayValue("Demo")).toBeInTheDocument();
   });
+
+  it("keeps a payout address typed while the save ran", async () => {
+    mockSection = "payments";
+    let finish!: (v: unknown) => void;
+    updateBusiness.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    render(<BusinessSettings businessId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "tax 21" }));
+    fireEvent.click(saveButton());
+    const next = "0x3333333333333333333333333333333333333333";
+    fireEvent.change(screen.getByLabelText("tipping_address"), { target: { value: next } });
+    await act(async () =>
+      finish({ settlement_address: SETTLEMENT, tipping_address: TIPPING }),
+    );
+    expect(screen.getByLabelText("tipping_address")).toHaveValue(next);
+    expect(screen.getByLabelText("settlement_address")).toHaveValue(SETTLEMENT);
+    expect(saveButton()).toBeEnabled();
+  });
 });

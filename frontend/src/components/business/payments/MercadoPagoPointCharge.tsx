@@ -16,7 +16,6 @@ import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { useQuery } from "@tanstack/react-query";
 import { CreditCard, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
-import axios from "axios";
 import {
   mercadoPagoPointAPI,
   paymentPluginAPI,
@@ -24,6 +23,8 @@ import {
 } from "@/api/plugins";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { PLUGIN } from "@/constants/plugins";
+import { getApiErrorCode, getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
+import { mercadoPagoChargeError } from "./mercadoPagoError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -250,27 +251,21 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
       setPhase("polling");
       toast.success(t("toasts.charged"));
     } catch (err) {
-      let message = t("toasts.chargeFailed");
-      if (axios.isAxiosError(err)) {
-        const status = err.response?.status;
-        const data = err.response?.data as
-          | { error?: string; order_id?: string; code?: string }
-          | undefined;
-        if (status === 409 && data?.order_id) {
-          // Resume polling an existing pending order.
-          setOrderId(data.order_id);
-          setPhase("polling");
-          toast.error(t("errors.pendingConflict"));
-          setCharging(false);
-          return;
-        }
-        if (status === 409) {
-          message = t("errors.terminalBusy");
-        } else if (typeof data?.error === "string" && data.error) {
-          message = data.error;
-        }
+      const status = getApiErrorStatus(err);
+      const data = getApiErrorData(err) as { order_id?: string } | undefined;
+      if (status === 409 && data?.order_id) {
+        // Resume polling an existing pending order.
+        setOrderId(data.order_id);
+        setPhase("polling");
+        toast.error(t("errors.pendingConflict"));
+        return;
       }
-      toast.error(message);
+      toast.error(
+        status === 409 &&
+          getApiErrorCode(err) !== "mercadopago_charge_in_progress"
+          ? t("errors.terminalBusy")
+          : mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")),
+      );
     } finally {
       setCharging(false);
     }

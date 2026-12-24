@@ -118,6 +118,7 @@ function renderDrawer(
     open: true,
     onClose: jest.fn(),
     businessId: "42",
+    locale: "en",
     currency: "USD",
     initial: null,
     t,
@@ -404,8 +405,55 @@ describe("EntryFormDrawer", () => {
       opts.onError(new Error("backend says no"));
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("backend says no");
+    // Never the raw English: the translated reason or the action's own copy.
+    expect(screen.getByRole("alert")).toHaveTextContent("errors.saveEntry");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows the translated server error, not the English body", () => {
+    renderDrawer({ locale: "es" });
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    const opts = mockMutate.mock.calls[0][1] as {
+      onError: (err: unknown) => void;
+    };
+    act(() => {
+      opts.onError(
+        Object.assign(new Error("failed to create manual entry"), {
+          status: 500,
+          response: {
+            status: 500,
+            data: { error: "failed to create manual entry", code: "SERVER_ERROR" },
+          },
+        }),
+      );
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).not.toHaveTextContent("failed to create manual entry");
+    expect(alert).toHaveTextContent(/Algo salió mal/i);
+  });
+
+  it("says who can help when changes are switched off on the server", () => {
+    renderDrawer({ locale: "es" });
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    const opts = mockMutate.mock.calls[0][1] as {
+      onError: (err: unknown) => void;
+    };
+    act(() => {
+      opts.onError(
+        Object.assign(new Error("off"), {
+          status: 503,
+          response: {
+            status: 503,
+            data: { error: "off", code: "RUNTIME_CONTROL_DISABLED" },
+          },
+        }),
+      );
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /desactivados en este servidor.*administrador/,
+    );
   });
 
   it("does not render when closed", () => {
@@ -470,7 +518,9 @@ describe("EntryFormDrawer", () => {
       expect(
         screen.getByTestId("entry-saved-template-failed"),
       ).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("template refused");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "recurring.createError",
+      );
 
       await act(async () => {
         fireEvent.click(

@@ -38,6 +38,11 @@
     "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
     "amountTooHigh": "El monto supera el saldo pendiente.",
     "terminalBusy": "Esa terminal está ocupada con otro cobro. Probá otra o cancelá el cobro abierto.",
-    "pendingConflict": "Ya hay un cobro de Mercado Pago pendiente para esta cuenta."
+    "pendingConflict": "Ya hay un cobro de Mercado Pago pendiente para esta cuenta.",
+    "reconnect": "Payverge no puede acceder a esta cuenta de Mercado Pago. Pedile al dueño que la vuelva a conectar en Pagos y apps.",
+    "permissionsMissing": "A la conexión de Mercado Pago le faltan permisos de tienda. Pedile al dueño que la vuelva a conectar en Pagos y apps.",
+    "rejected": "Mercado Pago rechazó este cobro. Revisá la cuenta de Mercado Pago e intentá de nuevo.",
+    "chargeInProgress": "Se está enviando otro cobro para esta cuenta. Esperá unos segundos e intentá de nuevo.",
+    "amountTooSmall": "El monto es demasiado bajo para cobrarlo en esta moneda."
   }
 }

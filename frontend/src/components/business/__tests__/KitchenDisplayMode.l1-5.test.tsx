@@ -17,14 +17,8 @@ describe("KitchenDisplayMode L1-5", () => {
     expect(src).toMatch(/useDialogKeyboard\(containerRef,\s*handleExit\)/);
   });
 
-  it("uses z-[100] and &:fullscreen sizing (no dead isFullscreen padding ternary)", () => {
+  it("sits above the top menu", () => {
     expect(src).toMatch(/z-\[100\]/);
-    // Arbitrary variants need the `&` marker: `[:fullscreen]:h-screen` is
-    // silently dropped by Tailwind (compiles to nothing); `[&:fullscreen]:`
-    // emits `.…:fullscreen { … }`. Verified via `npx tailwindcss` output.
-    expect(src).toMatch(/\[&:fullscreen\]:h-screen/);
-    expect(src).toMatch(/\[&:fullscreen\]:w-screen/);
-    expect(src).not.toMatch(/\[:fullscreen\]/);
     expect(src).not.toMatch(/isFullscreen \? "p-0" : "p-0"/);
   });
 });

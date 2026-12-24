@@ -5116,7 +5116,8 @@
         "periodInvalid": "End date must be on or after the start date.",
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
-        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50."
+        "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
+        "periodOverlap": "A payroll run already covers some of these dates. Choose other dates or open the existing run."
       },
       "keepDraft": "Close and keep draft",
       "draftSaved": "The run is saved as a draft. Mark it paid again, or close and finish later."
@@ -5309,7 +5310,10 @@
       "viewInvoice": "View invoice",
       "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
       "notConfiguredError": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
-      "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced."
+      "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced.",
+      "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
+      "receiverInvalid": "Check the customer’s document number for typing mistakes. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
+      "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again."
     },
     "payrollRuns": {
       "title": "Payroll Runs",

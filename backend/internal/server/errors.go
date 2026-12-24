@@ -94,6 +94,17 @@ const (
 	ErrCodeFiscalBillNotPaid             = "fiscal_bill_not_paid"
 	ErrCodeFiscalCreditNoteAlreadyQueued = "fiscal_credit_note_already_queued"
 
+	// Operator-tier codes for failures the operator can act on. The accounting
+	// drawers and the Mercado Pago charge dialogs translate them (en/es/es-AR).
+	ErrCodeFiscalReceiverInvalid         = "fiscal_receiver_invalid"
+	ErrCodeFiscalReceiverIDRequired      = "fiscal_receiver_id_required"
+	ErrCodePayrollPeriodOverlap          = "payroll_period_overlap"
+	ErrCodeMercadoPagoReconnect          = "mercadopago_reconnect_required"
+	ErrCodeMercadoPagoPermissionsMissing = "mercadopago_permissions_missing"
+	ErrCodeMercadoPagoRejected           = "mercadopago_rejected"
+	ErrCodeMercadoPagoChargeInProgress   = "mercadopago_charge_in_progress"
+	ErrCodeMercadoPagoAmountTooSmall     = "mercadopago_amount_too_small"
+
 	ErrCodeInternal           = "INTERNAL"
 	ErrCodeNotAuthenticated   = "AUTH_NOT_AUTHENTICATED"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"

@@ -1115,7 +1115,14 @@ export const updateBusinessGalleryImages = async (
 ): Promise<{ message: string }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/gallery-images`,
-    images,
+    // Unsaved rows carry negative ids and empty dates, which the API rejects.
+    images.map(({ id, image_url, caption, display_order, is_active }) => ({
+      ...(id && id > 0 ? { id } : {}),
+      image_url,
+      caption,
+      display_order,
+      is_active,
+    })),
   );
   return response.data;
 };

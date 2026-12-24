@@ -286,8 +286,12 @@ func (h *FiscalHandlers) IssueReceipt(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "bill not found"})
 			return
 		}
-		if errors.Is(err, fiscal.ErrInvalidReceiver) || errors.Is(err, fiscal.ErrCFIdentificationRequired) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		if errors.Is(err, fiscal.ErrInvalidReceiver) {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeFiscalReceiverInvalid, err.Error())
+			return
+		}
+		if errors.Is(err, fiscal.ErrCFIdentificationRequired) {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeFiscalReceiverIDRequired, err.Error())
 			return
 		}
 		if errors.Is(err, fiscal.ErrReceiptAlreadyIssued) {
