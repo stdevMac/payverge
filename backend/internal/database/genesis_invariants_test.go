@@ -38,7 +38,7 @@ func TestGenesisInvariants_NamedObjectsPresent(t *testing.T) {
 		"cash_register_movements_amount_check",
 		"cash_register_sessions_status_check",
 		// Fiscal worker.
-		"idx_fiscal_receipts_unique_number",
+		"idx_fiscal_receipts_unique_document",
 		"idx_fiscal_jobs_claim",
 		// Identity.
 		"idx_staff_business_email_lower",

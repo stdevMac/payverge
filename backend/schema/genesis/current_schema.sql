@@ -2257,7 +2257,7 @@ CREATE TABLE public.customer_businesses (
     first_visit_at timestamp with time zone,
     opt_in_marketing boolean DEFAULT false,
     opt_in_sms boolean DEFAULT false,
-    opt_in_email boolean DEFAULT true,
+    opt_in_email boolean DEFAULT false,
     favorite_items text,
     dietary_preferences text,
     allergies text,
@@ -2340,12 +2340,14 @@ CREATE TABLE public.customer_preferences (
     customer_id bigint NOT NULL,
     preferred_language text DEFAULT 'en'::text,
     preferred_currency text DEFAULT 'USD'::text,
-    receive_promotions boolean DEFAULT true,
-    receive_newsletters boolean DEFAULT true,
-    receive_birthday_offers boolean DEFAULT true,
+    receive_promotions boolean DEFAULT false,
+    receive_newsletters boolean DEFAULT false,
+    receive_birthday_offers boolean DEFAULT false,
     share_data_with_businesses boolean DEFAULT false,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    promotions_opted_in_at timestamp with time zone,
+    newsletters_opted_in_at timestamp with time zone
 );
 
 
@@ -3451,7 +3453,10 @@ CREATE TABLE public.fiscal_jobs (
     locked_by character varying(64),
     created_by character varying(64) DEFAULT 'system'::character varying NOT NULL,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    attempted_environment character varying(16),
+    attempted_issuer_tax_id character varying(64),
+    reissue_of_receipt_id bigint
 );
 
 
@@ -3513,7 +3518,9 @@ CREATE TABLE public.fiscal_receipts (
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
     customer_name text,
-    customer_tax_condition character varying(32)
+    customer_tax_condition character varying(32),
+    environment character varying(16),
+    issuer_tax_id character varying(64)
 );
 
 
@@ -12218,7 +12225,7 @@ CREATE INDEX idx_fiscal_jobs_bill_id ON public.fiscal_jobs USING btree (bill_id)
 -- Name: idx_fiscal_jobs_bill_issue_unique; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_fiscal_jobs_bill_issue_unique ON public.fiscal_jobs USING btree (bill_id, action) WHERE ((action)::text = 'issue_receipt'::text);
+CREATE UNIQUE INDEX idx_fiscal_jobs_bill_issue_unique ON public.fiscal_jobs USING btree (bill_id, action, COALESCE(reissue_of_receipt_id, (0)::bigint)) WHERE ((action)::text = 'issue_receipt'::text);
 
 
 --
@@ -12369,10 +12376,10 @@ CREATE INDEX idx_fiscal_receipts_undelivered ON public.fiscal_receipts USING btr
 
 
 --
--- Name: idx_fiscal_receipts_unique_number; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_fiscal_receipts_unique_document; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_fiscal_receipts_unique_number ON public.fiscal_receipts USING btree (business_id, country, provider, receipt_type, receipt_number) WHERE (receipt_number IS NOT NULL);
+CREATE UNIQUE INDEX idx_fiscal_receipts_unique_document ON public.fiscal_receipts USING btree (business_id, country, provider, COALESCE(environment, ''::character varying), COALESCE(issuer_tax_id, ''::character varying), receipt_type, receipt_number, COALESCE(provider_receipt_id, ''::character varying)) WHERE (receipt_number IS NOT NULL);
 
 
 --

@@ -75,6 +75,11 @@ upgrade. The migration itself needs nothing from you: it widens the list of
 allowed marketing statuses, changes no row, and runs when the new backend
 starts.
 
+The release after 1.1.0 contains the second one (`000002`), so the same applies
+when going back to 1.1.0: restore the backup taken before the upgrade. It adds
+empty columns for guest consent dates and fiscal documents, replaces two
+indexes and changes no row.
+
 Going back across a PostgreSQL major version is a rollback of the same kind:
 you return to the data as it was before the upgrade, and lose what was
 written since. See [Rolling back to PostgreSQL 15](#rolling-back-to-postgresql-15).
