@@ -284,3 +284,34 @@ func BenchmarkExportSalesData(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkGetTipAnalytics(b *testing.B) {
+	db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+	service := NewAnalyticsService(db).WithClock(func() time.Time {
+		return time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
+	})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.GetTipAnalytics(businessID, "week", time.UTC); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// Mid-week, where the selected week already contains today and yesterday.
+func BenchmarkGetTipAnalyticsMidWeek(b *testing.B) {
+	db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+	service := NewAnalyticsService(db).WithClock(func() time.Time {
+		return time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.GetTipAnalytics(businessID, "week", time.UTC); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

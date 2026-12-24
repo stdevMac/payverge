@@ -77,6 +77,11 @@ func BillManagedAlternativePaymentMethodStrings() []string {
 // rollups (milestone_events.go, business_revenue_aggregate.go). Keep them here so
 // adding a new terminal status can never be forgotten in one copy.
 var (
+	// PlaceholderPayerAddrs are the payments.payer_addr values stored when the
+	// payer is not identified: card and wallet providers, guest crypto checkouts
+	// and rounding entries. They are not customers.
+	PlaceholderPayerAddrs = []string{"plugin", "system", "crypto_guest", "cross_chain_guest"}
+
 	// RecognizedPaymentStatuses keep their original positive recognition in the
 	// period the payment was earned. Reversed (chain reorg) and refunded
 	// (operator refund) payments stay recognized and are netted by a dated
