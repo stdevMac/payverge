@@ -153,12 +153,12 @@ export default function StripeConfig({
 
   const handleInputChange = (field: string, value: any) => {
     const newFormData = { ...formData, [field]: value };
-    // Switching to manual entry: clear oauth mode so save validates keys.
+    // Typed keys always mean manual mode. Without it the server keeps a stored
+    // Connect account, also one from before Stripe was turned off.
     if (
       (field === "secret_key" || field === "publishable_key") &&
       value &&
-      !isMaskedSecret(value) &&
-      connectionMode === "oauth"
+      !isMaskedSecret(value)
     ) {
       newFormData.connection_mode = "manual";
     }
