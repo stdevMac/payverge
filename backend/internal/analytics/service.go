@@ -1003,7 +1003,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 		)
 		SELECT
 			'totals' AS row_kind,
-			NULL AS hour,
+			CAST(NULL AS INTEGER) AS hour,
 			'' AS bucket,
 			'' AS payer_addr,
 			tip_totals.total_tip_cents AS total_tip_cents,
@@ -1016,7 +1016,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 		UNION ALL
 		SELECT
 			'day' AS row_kind,
-			NULL AS hour,
+			CAST(NULL AS INTEGER) AS hour,
 			daily_tips.bucket AS bucket,
 			'' AS payer_addr,
 			0 AS total_tip_cents,
