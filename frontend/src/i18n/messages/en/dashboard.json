@@ -143,6 +143,8 @@
       "wow": "vs prior 7 days",
       "openFullAnalytics": "Open full analytics",
       "loadError": "Couldn't load the trend.",
+      "missingVenues": "Not in this chart, because loading failed: {venues}.",
+      "retry": "Try again",
       "noData": "No data yet"
     },
     "grainToday": "today",

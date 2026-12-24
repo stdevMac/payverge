@@ -14,6 +14,9 @@ interface UseCombinedAnalyticsTimeseriesResult {
   seriesByCurrency: CombinedCurrencySeries[];
   loading: boolean;
   error: string | null;
+  /** Venues whose sales are not in the chart because their request failed. */
+  missingIds: number[];
+  retryMissing: () => void;
 }
 
 export function useCombinedAnalyticsTimeseries(
@@ -55,5 +58,20 @@ export function useCombinedAnalyticsTimeseries(
       ? (queries[0].error as Error).message
       : null;
 
-  return { seriesByCurrency, loading, error };
+  // A failed refresh keeps the venue's last data, and that is still in the chart.
+  const missing = shouldFetch
+    ? queries.flatMap((query, index) =>
+        query.isError && !query.data
+          ? [{ id: businesses[index].id, refetch: query.refetch }]
+          : [],
+      )
+    : [];
+
+  return {
+    seriesByCurrency,
+    loading,
+    error,
+    missingIds: missing.map((venue) => venue.id),
+    retryMissing: () => missing.forEach((venue) => void venue.refetch()),
+  };
 }

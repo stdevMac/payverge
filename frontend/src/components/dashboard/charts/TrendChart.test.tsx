@@ -33,6 +33,22 @@ describe("TrendChart", () => {
     expect(props.role).toBe("presentation");
   });
 
+  it("shows a dot for a day with no neighbours, which has no line", () => {
+    const radii = (values: (number | null)[]) => {
+      mockLineSpy.mockClear();
+      render(
+        <TrendChart
+          points={values.map((value, i) => ({ date: `2026-05-0${i + 1}`, value }))}
+          ariaLabel="revenue trend"
+          locale="en"
+        />,
+      );
+      return mockLineSpy.mock.calls[0][0].data.datasets[0].pointRadius;
+    };
+    expect(radii([null, 50, null, 10, 20, null, 30])).toEqual([0, 3, 0, 0, 0, 0, 3]);
+    expect(radii([50])).toEqual([3]);
+  });
+
   it("formats x-axis labels with the operator locale (L4-10 — no silent English default)", () => {
     render(
       <TrendChart

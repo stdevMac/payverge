@@ -121,9 +121,9 @@ function DashboardInner() {
 
   // Translation helper
   const tString = useCallback(
-    (key: string): string => {
+    (key: string, params?: Record<string, string | number>): string => {
       const fullKey = `dashboard.${key}`;
-      const result = getTranslation(fullKey, locale);
+      const result = getTranslation(fullKey, locale, params);
       return Array.isArray(result) ? result[0] || key : (result as string);
     },
     [locale],

@@ -10,6 +10,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/reporting"
+	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 	"github.com/stdevmac/payverge/backend/internal/services/labor"
 
@@ -176,6 +177,13 @@ func newBriefingProviders(businessID uint, loc *time.Location, serviceDayStartMi
 				return 0
 			}
 			return int(n)
+		},
+		OpenTimePassed: func(dayStart, dayEnd, now time.Time) (float64, float64) {
+			day, service, err := services.OpenTimePassed(db.GetGorm(), businessID, dayStart, dayEnd, now)
+			if err != nil {
+				logger.Logger.Errorf("briefing: opening hours failed for business %d: %v", businessID, err)
+			}
+			return day, service
 		},
 		Insights: func(food *foodcost.Report, lab *labor.Report) []proactiveInsight {
 			return buildProactiveInsightsWithReports(businessID, food, lab)

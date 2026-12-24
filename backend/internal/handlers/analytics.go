@@ -294,7 +294,7 @@ func (h *AnalyticsHandler) GetItemAnalytics(c *gin.Context) {
 	// Bound the item list so the analytics tab doesn't render every menu item as
 	// a full card. Default MaxPopularItemsLimit; an explicit ?limit overrides
 	// (0/absent = default, keeping the endpoint additive/BE-first) but cannot
-	// exceed the cap. GetPopularItems applies the same cap at SQL.
+	// exceed the cap. The summary covers every item, listed or not.
 	limit := analytics.MaxPopularItemsLimit
 	if v := c.Query("limit"); v != "" {
 		if parsed, perr := strconv.Atoi(v); perr == nil && parsed > 0 {
@@ -305,7 +305,7 @@ func (h *AnalyticsHandler) GetItemAnalytics(c *gin.Context) {
 		}
 	}
 
-	items, err := h.forBusiness(business).GetPopularItems(business.ID, limit, period, resolveBusinessLocation(business))
+	items, summary, err := h.forBusiness(business).GetItemPerformance(business.ID, limit, period, resolveBusinessLocation(business))
 	if err != nil {
 		writeAnalyticsServiceError(c, err, "Failed to get item analytics")
 		return
@@ -314,6 +314,7 @@ func (h *AnalyticsHandler) GetItemAnalytics(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    items,
+		"summary": summary,
 	})
 }
 

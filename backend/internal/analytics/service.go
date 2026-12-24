@@ -79,11 +79,24 @@ type ItemStats struct {
 	// Zero-revenue lines (bundle components priced inside a combo) still carry
 	// their quantity; COGS and theoretical usage must use this, not TotalSold.
 	RecognizedQuantity float64 `json:"recognized_quantity"`
-	Revenue            float64 `json:"revenue"`
-	AveragePrice       float64 `json:"avg_price"`
-	BillsFeatured      int     `json:"bills_featured"`  // number of bills containing this item
-	Popularity         float64 `json:"popularity_rank"` // percentage of bills containing this item
+	// PricedQuantity is RecognizedQuantity without the units sold inside combos,
+	// whose price sits on the combo line. AveragePrice is per priced unit, so
+	// Revenue = AveragePrice * PricedQuantity and never AveragePrice * TotalSold.
+	PricedQuantity float64 `json:"priced_quantity"`
+	Revenue        float64 `json:"revenue"`
+	AveragePrice   float64 `json:"avg_price"` // 0 when sold only inside combos
+	// ItemType is empty for dishes, ItemTypeBundle for combos and
+	// ItemTypeDiscount for automatic offer discounts (negative Revenue).
+	ItemType      string  `json:"item_type,omitempty"`
+	BillsFeatured int     `json:"bills_featured"`  // number of bills containing this item
+	Popularity    float64 `json:"popularity_rank"` // percentage of bills containing this item
 }
+
+// Item types of bill lines that are not a dish.
+const (
+	ItemTypeBundle   = "bundle"
+	ItemTypeDiscount = "discount"
+)
 
 // TipReport represents tip analytics
 type TipReport struct {
@@ -407,21 +420,26 @@ func (s *AnalyticsService) GetPopularItems(businessID uint, limit int, period st
 // food-cost / menu-engineering when callers pass an explicit [start, end)
 // reporting window (accounting Overview date range). Same SQL shape as the
 // period presets — no full-table scan beyond the recognized-payment window.
+// A positive limit asks for the best sellers, so offer discounts are left out;
+// limit 0 returns every line, which adds up to the item revenue of the window.
 func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, startDate, endDate time.Time) ([]ItemStats, error) {
 	var stats []struct {
 		ItemID        string  `gorm:"column:item_id"`
 		Name          string  `gorm:"column:name"`
 		TotalQuantity float64 `gorm:"column:total_quantity"`
+		PricedQty     float64 `gorm:"column:priced_quantity"`
 		Revenue       float64 `gorm:"column:revenue"`
+		TypeRank      int     `gorm:"column:type_rank"`
 		BillsFeatured int     `gorm:"column:bills_featured"`
 		TotalBills    int64   `gorm:"column:total_bills"`
 	}
 
 	// Build an optional LIMIT clause applied inside the SQL so only the top-N
 	// rows are fetched and processed, not the whole item set.
-	limitClause := ""
+	limitClause, discountFilter := "", ""
 	limitArgs := []interface{}{}
 	if limit > 0 {
+		discountFilter = "\n\t\tWHERE COALESCE(bill_items.item_type, '') <> 'discount'"
 		limitClause = "\n\t\tLIMIT ?"
 		limitArgs = append(limitArgs, limit)
 	}
@@ -460,12 +478,14 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 			END AS item_id,
 			MAX(bill_items.name) AS name,
 			COALESCE(SUM(bill_items.quantity * recognized_bills.recognition_ratio), 0) AS total_quantity,
+			COALESCE(SUM(CASE WHEN COALESCE(bill_items.item_type, '') = 'bundle_item' THEN 0 ELSE bill_items.quantity * recognized_bills.recognition_ratio END), 0) AS priced_quantity,
 			COALESCE(SUM(bill_items.subtotal * recognized_bills.recognition_ratio), 0) AS revenue,
+			MIN(CASE COALESCE(bill_items.item_type, '') WHEN 'bundle' THEN 1 WHEN 'discount' THEN 2 ELSE 0 END) AS type_rank,
 			COUNT(DISTINCT bill_items.bill_id) AS bills_featured,
 			eligible_bill_count.total_bills AS total_bills
 		FROM bill_items
 		JOIN recognized_bills ON recognized_bills.bill_id = bill_items.bill_id
-		JOIN eligible_bill_count ON 1 = 1
+		JOIN eligible_bill_count ON 1 = 1%s
 		GROUP BY
 			CASE
 				WHEN TRIM(COALESCE(bill_items.menu_item_id, '')) <> '' THEN bill_items.menu_item_id
@@ -473,7 +493,7 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 			END,
 			eligible_bill_count.total_bills
 		ORDER BY revenue DESC%s
-	`, recognizedCTE, limitClause), queryArgs...).Scan(&stats).Error
+	`, recognizedCTE, discountFilter, limitClause), queryArgs...).Scan(&stats).Error
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to aggregate bill items: %w", err)
@@ -509,18 +529,25 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 			Category:           category,
 			TotalSold:          recognizedQuantityToInt(s.TotalQuantity, s.Revenue),
 			RecognizedQuantity: s.TotalQuantity,
+			PricedQuantity:     s.PricedQty,
 			Revenue:            s.Revenue,
 			BillsFeatured:      s.BillsFeatured,
+		}
+
+		switch s.TypeRank {
+		case 1:
+			itemStat.ItemType = ItemTypeBundle
+		case 2:
+			itemStat.ItemType = ItemTypeDiscount
 		}
 
 		// Average price divides recognized revenue by the RECOGNIZED (float)
 		// quantity, not the rounded display count — a half-recognized bill
 		// (partial payment) contributes 0.5 qty and 0.5×price revenue, and
 		// dividing by the rounded "1" halves the item's apparent unit price.
-		if s.TotalQuantity > 0 {
-			itemStat.AveragePrice = s.Revenue / s.TotalQuantity
-		} else if itemStat.TotalSold > 0 {
-			itemStat.AveragePrice = s.Revenue / float64(itemStat.TotalSold)
+		// Units sold inside a combo carry no price and stay out of the average.
+		if s.PricedQty > 0 {
+			itemStat.AveragePrice = s.Revenue / s.PricedQty
 		}
 
 		if totalBills > 0 {
@@ -531,6 +558,66 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 	}
 
 	return result, nil
+}
+
+// ItemSummary totals every item sold in a period, including those past the list cap.
+type ItemSummary struct {
+	ItemCount int     `json:"item_count"`
+	ItemsSold int     `json:"items_sold"`
+	Revenue   float64 `json:"revenue"` // after offer discounts
+	// OfferDiscounts is the amount taken off by automatic offers (positive). The
+	// categories add up to Revenue plus this amount.
+	OfferDiscounts float64               `json:"offer_discounts"`
+	Categories     []ItemCategorySummary `json:"categories"` // highest revenue first
+}
+
+// ItemCategorySummary is one menu category of an ItemSummary.
+type ItemCategorySummary struct {
+	Name      string  `json:"name"`
+	ItemCount int     `json:"item_count"`
+	TotalSold int     `json:"total_sold"`
+	Revenue   float64 `json:"revenue"`
+}
+
+// GetItemPerformance returns the best-selling items (at most limit, capped at
+// MaxPopularItemsLimit) and totals over all of them. One aggregate query: the
+// categories live in the menu JSON, so the totals cannot be made in SQL.
+func (s *AnalyticsService) GetItemPerformance(businessID uint, limit int, period string, loc *time.Location) ([]ItemStats, ItemSummary, error) {
+	summary := ItemSummary{Categories: []ItemCategorySummary{}}
+	all, err := s.GetPopularItems(businessID, 0, period, loc)
+	if err != nil {
+		return nil, summary, err
+	}
+	if limit <= 0 || limit > MaxPopularItemsLimit {
+		limit = MaxPopularItemsLimit
+	}
+	items := make([]ItemStats, 0, min(limit, len(all)))
+	categoryIndex := map[string]int{}
+	for _, item := range all {
+		summary.Revenue += item.Revenue
+		if item.ItemType == ItemTypeDiscount {
+			summary.OfferDiscounts -= item.Revenue
+			continue
+		}
+		if len(items) < limit {
+			items = append(items, item)
+		}
+		i, ok := categoryIndex[item.Category]
+		if !ok {
+			i = len(summary.Categories)
+			categoryIndex[item.Category] = i
+			summary.Categories = append(summary.Categories, ItemCategorySummary{Name: item.Category})
+		}
+		summary.ItemCount++
+		summary.ItemsSold += item.TotalSold
+		summary.Categories[i].ItemCount++
+		summary.Categories[i].TotalSold += item.TotalSold
+		summary.Categories[i].Revenue += item.Revenue
+	}
+	sort.SliceStable(summary.Categories, func(i, j int) bool {
+		return summary.Categories[i].Revenue > summary.Categories[j].Revenue
+	})
+	return items, summary, nil
 }
 
 // GetTipAnalytics returns tip statistics for a period

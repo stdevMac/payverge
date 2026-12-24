@@ -143,6 +143,8 @@
       "wow": "vs 7 días previos",
       "openFullAnalytics": "Abrir analíticas completas",
       "loadError": "No se pudo cargar la tendencia.",
+      "missingVenues": "Faltan en este gráfico porque no se pudieron cargar: {venues}.",
+      "retry": "Reintentar",
       "noData": "Aún no hay datos"
     },
     "grainToday": "hoy",

@@ -15,27 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---- computeDayFraction --------------------------------------------------
-
-func TestComputeDayFraction(t *testing.T) {
-	loc := time.UTC
-	day := func(h, m int) time.Time { return time.Date(2026, 6, 30, h, m, 0, 0, loc) }
-
-	// At open (09:00) elapsed is 0 → clamps to the floor.
-	assert.InDelta(t, briefingMinDayFraction, computeDayFraction(day(9, 0), loc), 1e-9)
-	// 16:00 is 7h into a 14h window → exactly half.
-	assert.InDelta(t, 0.5, computeDayFraction(day(16, 0), loc), 1e-9)
-	// After close → full day.
-	assert.InDelta(t, 1.0, computeDayFraction(day(23, 30), loc), 1e-9)
-	// Before open (02:00) → floor, never the negative raw fraction.
-	assert.InDelta(t, briefingMinDayFraction, computeDayFraction(day(2, 0), loc), 1e-9)
-}
-
-func TestComputeDayFractionNilLocationIsUTC(t *testing.T) {
-	at16UTC := time.Date(2026, 6, 30, 16, 0, 0, 0, time.UTC)
-	assert.InDelta(t, 0.5, computeDayFraction(at16UTC, nil), 1e-9)
-}
-
 // ---- computePace ---------------------------------------------------------
 
 func TestComputePaceNilBaselineYieldsNilPace(t *testing.T) {
@@ -104,20 +83,21 @@ func TestTypicalDayRevenueSameWeekdayAveragesMostRecentFour(t *testing.T) {
 	assert.InDelta(t, 2500.0, *got, 1e-9)
 }
 
-func TestTypicalDayRevenueFallsBackToRecentDaysWhenNoSameWeekday(t *testing.T) {
+// A closed day, or a day before the venue opened, is not a typical day.
+func TestTypicalDayRevenueNeedsTwoSameWeekdaysWithSales(t *testing.T) {
 	loc := time.UTC
 	today := time.Date(2026, 6, 30, 18, 0, 0, 0, loc) // Tuesday
 
-	// No Tuesdays present → fall back to the average of recent full days.
-	buckets := []analyticsBucket{
-		bucket(2026, 6, 27, 100, loc), // Sat
-		bucket(2026, 6, 28, 200, loc), // Sun
-		bucket(2026, 6, 29, 300, loc), // Mon
+	secondWeek := []analyticsBucket{
+		bucket(2026, 6, 9, 0, loc), bucket(2026, 6, 16, 0, loc), // before opening
+		bucket(2026, 6, 23, 2000, loc), bucket(2026, 6, 28, 5000, loc), bucket(2026, 6, 29, 300, loc),
 	}
+	assert.Nil(t, typicalDayRevenue(secondWeek, today, loc), "one Tuesday is no baseline")
 
-	got := typicalDayRevenue(buckets, today, loc)
+	secondWeek[1].Revenue = 1000
+	got := typicalDayRevenue(secondWeek, today, loc)
 	require.NotNil(t, got)
-	assert.InDelta(t, 200.0, *got, 1e-9) // (100+200+300)/3
+	assert.InDelta(t, 1500, *got, 1e-9)
 }
 
 func TestTypicalDayRevenueEmptyIsNil(t *testing.T) {
@@ -130,14 +110,46 @@ func TestTypicalDayRevenueEmptyIsNil(t *testing.T) {
 	assert.Nil(t, typicalDayRevenue(only, today, loc))
 }
 
+// Early in the service a projection is a guess, so none is shown.
+func TestAssembleBriefingPaceWaitsForAQuarterOfTheService(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 6, 30, 20, 0, 0, 0, loc)
+	pulse := func(day, service float64) briefingPulse {
+		return assembleBriefing(7, loc, briefingProviders{
+			Now:         func() time.Time { return now },
+			FoodCost:    func() (foodcost.Report, error) { return foodcost.Report{}, nil },
+			Labor:       func() (labor.Report, error) { return labor.Report{}, nil },
+			TodayReport: func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{TotalRevenue: 500}, nil },
+			WeekReport:  func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{}, nil },
+			DailyBuckets: func() ([]analyticsBucket, error) {
+				return []analyticsBucket{bucket(2026, 6, 16, 2000, loc), bucket(2026, 6, 23, 2000, loc)}, nil
+			},
+			OpenTimePassed: func(dayStart, dayEnd, at time.Time) (float64, float64) {
+				assert.Equal(t, 24*time.Hour, dayEnd.Sub(dayStart))
+				assert.True(t, at.Equal(now))
+				return day, service
+			},
+			OpenBills: func() int { return 0 },
+			Insights:  func(*foodcost.Report, *labor.Report) []proactiveInsight { return nil },
+		}).Pulse
+	}
+	onPace := pulse(0.25, 0.25)
+	require.NotNil(t, onPace.PacePct)
+	assert.InDelta(t, 0, *onPace.PacePct, 1e-9)
+	assert.InDelta(t, 2000, *onPace.Projected, 1e-9)
+	assert.Nil(t, pulse(0.24, 0.24).PacePct)
+	assert.Nil(t, pulse(0.3, 0).PacePct, "last night's hours alone do not start today's pace")
+	assert.Nil(t, pulse(0, 0).PacePct, "closed, or no opening hours")
+}
+
 // ---- selectPlay ----------------------------------------------------------
 
 func TestSelectPlayPicksHigherImpactRepriceOverPromote(t *testing.T) {
 	me := menuengineering.Report{
 		MedianQtySold: 10,
 		Dishes: []menuengineering.DishClass{
-			{MenuItemName: "Carbonara", Action: "promote", MarginPerUnit: 5, QtySold: 2},                  // gap 8 → 5*8*30/7 ≈ 171
-			{MenuItemName: "Ribeye", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 12, QtySold: 50}, // 2*50*30/7 ≈ 428
+			{MenuItemName: "Carbonara", Action: "promote", MarginPerUnit: 5, QtySold: 2},                                // gap 8 → 5*8*30/7 ≈ 171
+			{MenuItemName: "Ribeye", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 12, QtySold: 90, Revenue: 500}, // 50 of 90 sold outside combos: 2*50*30/7 ≈ 428
 		},
 	}
 	play := selectPlay(me)
@@ -160,11 +172,11 @@ func TestSelectPlayPicksHigherImpactRepriceOverPromote(t *testing.T) {
 // the surfaced MonthlyImpact must carry the elasticity haircut.
 func TestSelectPlayExtremeMarginBoundedAndHaircut(t *testing.T) {
 	fc := foodcost.Report{Period: "week", Items: []foodcost.ItemMargin{
-		{MenuItemID: "a", MenuItemName: "A", FoodCostPct: 0.20, QtySold: 40, AvgPrice: 20, UnitCost: 4, MarginPerUnit: 16, HasCompleteCost: true},
-		{MenuItemID: "b", MenuItemName: "B", FoodCostPct: 0.22, QtySold: 30, AvgPrice: 20, UnitCost: 4.4, MarginPerUnit: 15.6, HasCompleteCost: true},
-		{MenuItemID: "c", MenuItemName: "C", FoodCostPct: 0.24, QtySold: 20, AvgPrice: 20, UnitCost: 4.8, MarginPerUnit: 15.2, HasCompleteCost: true},
+		{MenuItemID: "a", MenuItemName: "A", FoodCostPct: 0.20, QtySold: 40, AvgPrice: 20, Revenue: 800, UnitCost: 4, MarginPerUnit: 16, HasCompleteCost: true},
+		{MenuItemID: "b", MenuItemName: "B", FoodCostPct: 0.22, QtySold: 30, AvgPrice: 20, Revenue: 600, UnitCost: 4.4, MarginPerUnit: 15.6, HasCompleteCost: true},
+		{MenuItemID: "c", MenuItemName: "C", FoodCostPct: 0.24, QtySold: 20, AvgPrice: 20, Revenue: 400, UnitCost: 4.8, MarginPerUnit: 15.2, HasCompleteCost: true},
 		// extreme plowhorse: $42 price, high food-cost% → naive target would be ~$99.
-		{MenuItemID: "steak", MenuItemName: "Steak Plate", FoodCostPct: 0.85, QtySold: 50, AvgPrice: 42, UnitCost: 35.7, MarginPerUnit: 6.3, HasCompleteCost: true},
+		{MenuItemID: "steak", MenuItemName: "Steak Plate", FoodCostPct: 0.85, QtySold: 50, AvgPrice: 42, Revenue: 2100, UnitCost: 35.7, MarginPerUnit: 6.3, HasCompleteCost: true},
 	}}
 	me := menuengineering.Classify(fc)
 	play := selectPlay(me)
@@ -184,7 +196,7 @@ func TestSelectPlayExtremeMarginBoundedAndHaircut(t *testing.T) {
 func TestSelectPlayExcludesRepriceBelowQtyFloor(t *testing.T) {
 	me := menuengineering.Report{
 		Dishes: []menuengineering.DishClass{
-			{MenuItemName: "Rare Special", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 14, QtySold: 2}, // qty < floor(3)
+			{MenuItemName: "Rare Special", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 14, QtySold: 2, Revenue: 20}, // qty < floor(3)
 		},
 	}
 	assert.Nil(t, selectPlay(me), "a reprice candidate below the weekly qty floor must not surface")
@@ -315,8 +327,8 @@ func TestAssembleBriefingComputesFoodCostExactlyOnce(t *testing.T) {
 		BlendedFoodCostPct: 0.28,
 		TotalRevenue:       5000,
 		Items: []foodcost.ItemMargin{
-			{MenuItemName: "Carbonara", HasCompleteCost: true, QtySold: 20, AvgPrice: 18, FoodCostPct: 0.30, MarginPerUnit: 12},
-			{MenuItemName: "Ribeye", HasCompleteCost: true, QtySold: 12, AvgPrice: 40, FoodCostPct: 0.45, MarginPerUnit: 22},
+			{MenuItemName: "Carbonara", HasCompleteCost: true, QtySold: 20, AvgPrice: 18, Revenue: 360, FoodCostPct: 0.30, MarginPerUnit: 12},
+			{MenuItemName: "Ribeye", HasCompleteCost: true, QtySold: 12, AvgPrice: 40, Revenue: 480, FoodCostPct: 0.45, MarginPerUnit: 22},
 		},
 	}
 

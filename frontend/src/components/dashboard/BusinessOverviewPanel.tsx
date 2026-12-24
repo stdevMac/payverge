@@ -23,7 +23,7 @@ import { getBusinessDashboardPath } from "@/utils/businessUrl";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import { TrendChart } from "./charts/TrendChart";
 import { MetricStat } from "./charts/MetricStat";
-import { weekOverWeekDelta } from "./weekOverWeekDelta";
+import { averageTicketWeekOverWeekDelta, weekOverWeekDelta } from "./weekOverWeekDelta";
 import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewPanelProps {
@@ -68,7 +68,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
   const avgTicketSpark = buckets.map((b) => b.average_ticket as number);
 
   const tipsDelta = weekOverWeekDelta(buckets, (b) => b.tips as number);
-  const avgTicketDelta = weekOverWeekDelta(buckets, (b) => b.average_ticket as number);
+  const avgTicketDelta = averageTicketWeekOverWeekDelta(buckets);
 
   const body = (
     <div className="border-t border-warm-100 bg-warm-50/40 p-5">

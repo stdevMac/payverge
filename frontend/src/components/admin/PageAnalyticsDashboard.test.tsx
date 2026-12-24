@@ -104,6 +104,37 @@ describe("PageAnalyticsDashboard — conversion funnel", () => {
   });
 });
 
+describe("PageAnalyticsDashboard — figures without data", () => {
+  it("shows no conversion tiles and no page time that nobody reported", async () => {
+    mockSummary.mockResolvedValue({
+      total_page_views: 3,
+      total_sessions: 1,
+      total_interactions: 0,
+      total_conversions: 0,
+      average_session_time: 0,
+      bounce_rate: 0,
+      conversion_rate: 0,
+      top_pages: [
+        { page: "/dashboard", views: 2, unique_visitors: 4, average_duration: 95 },
+        { page: "/b/demo", views: 1, unique_visitors: 5, average_duration: 0 },
+      ],
+      top_interactions: [],
+      device_breakdown: {},
+      country_breakdown: {},
+      conversion_funnel: [],
+    });
+    mockSessions.mockResolvedValue([]);
+
+    render(<PageAnalyticsDashboard />);
+    expect(
+      await screen.findByText("4 unique visitors · Avg 1m 35s"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("5 unique visitors")).toBeInTheDocument();
+    expect(screen.queryByText("Conversions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Conversion Rate")).not.toBeInTheDocument();
+  });
+});
+
 describe("PageAnalyticsDashboard — selected range (#452)", () => {
   it("exposes aria-pressed on the active date range", async () => {
     mockSummary.mockResolvedValue({

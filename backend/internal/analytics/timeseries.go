@@ -10,7 +10,9 @@ import (
 // GetDailySeries returns one zero-filled bucket per service day in [from, to],
 // both read as calendar dates in their own location,
 // aggregating recognized payments in a single GROUP BY query. Mirrors the
-// recognized-payments CTE pattern used by GetPaymentWindowSummary.
+// recognized-payments CTE pattern used by GetPaymentWindowSummary: a bill counts
+// on a day only when it brought money in that day, so a refunded bill does not
+// lower the average ticket.
 //
 // Window widening: recognizedPaymentBillAmountsSubquerySQL uses half-open
 // [from, to) comparisons. To ensure that every event whose stored timestamp
@@ -39,14 +41,24 @@ func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (
 		BillCount        int    `gorm:"column:bill_count"`
 	}
 	if err := s.db.GetGorm().Raw(fmt.Sprintf(`
-		WITH %s
+		WITH %s,
+		bill_days AS (
+			SELECT
+				%s AS day,
+				recognized_events.bill_id,
+				SUM(recognized_events.amount_cents) AS amount_cents,
+				SUM(recognized_events.tip_cents) AS tip_cents,
+				COUNT(*) AS event_count
+			FROM recognized_events
+			GROUP BY 1, recognized_events.bill_id
+		)
 		SELECT
-			%s AS day,
-			COALESCE(SUM(recognized_events.amount_cents), 0) AS revenue_cents,
-			COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents,
-			COUNT(*) AS transaction_count,
-			COUNT(DISTINCT recognized_events.bill_id) AS bill_count
-		FROM recognized_events
+			day,
+			COALESCE(SUM(amount_cents), 0) AS revenue_cents,
+			COALESCE(SUM(tip_cents), 0) AS tip_cents,
+			SUM(event_count) AS transaction_count,
+			COALESCE(SUM(CASE WHEN amount_cents > 0 THEN 1 ELSE 0 END), 0) AS bill_count
+		FROM bill_days
 		GROUP BY day
 		ORDER BY day
 	`, recognizedCTE, dayExpr), args...).Scan(&rows).Error; err != nil {

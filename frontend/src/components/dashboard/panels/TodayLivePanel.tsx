@@ -11,11 +11,13 @@ import TodayLiveHero from "./TodayLiveHero";
 import LiveBills from "../LiveBills";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { serviceDateKey } from "@/utils/businessTime";
 
 export default function TodayLivePanel({
   businessId,
   currency: currencyProp,
   businessTimezone: businessTimezoneProp,
+  serviceDayStartMinute,
   country: countryProp,
 }: {
   businessId: string;
@@ -26,6 +28,8 @@ export default function TodayLivePanel({
   // back to a single local fetch to stay correct.
   currency?: string;
   businessTimezone?: string | null;
+  /** Minutes after midnight when the venue's day starts. */
+  serviceDayStartMinute?: number;
   country?: string | null;
 }) {
   const { locale } = useSimpleLocale();
@@ -90,18 +94,23 @@ export default function TodayLivePanel({
     formatCurrencyIntl(n, currency, undefined, intlLocaleFor(locale));
 
   // "Compared to a typical day" excludes today from its own baseline. The week
-  // window (7 days) includes today, so the prior-days baseline is the average
-  // of the remaining 6 completed days: (weekTotal - todayVal) / 6. Comparing a
-  // partial day against a full-day average still over-reports "down vs typical"
-  // early in the day, but at minimum today no longer pollutes its own baseline.
+  // total runs from Monday through today, so the baseline is the average of the
+  // days finished since Monday; on a Monday there is none. Comparing a partial
+  // day against a full-day average still over-reports "down vs typical" early in
+  // the day, but at minimum today no longer pollutes its own baseline.
+  const today = serviceDateKey(Date.now(), {
+    timezone: businessTimezone,
+    service_day_start_minute: serviceDayStartMinute,
+  });
+  const daysSinceMonday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
   const deltaPct = (todayVal: number, weekTotal: number): number | undefined => {
     // A zero-value tile early in the day would compute a blunt -100% "vs
     // typical day", which reads as catastrophic rather than "the day just
     // hasn't started". Suppress the delta entirely at zero and surface a
     // neutral "no sales yet today" note instead (see neutralNote below).
     if (todayVal <= 0) return undefined;
-    const priorDaysTotal = weekTotal - todayVal;
-    const avg = priorDaysTotal > 0 ? priorDaysTotal / 6 : 0;
+    if (daysSinceMonday === 0) return undefined;
+    const avg = (weekTotal - todayVal) / daysSinceMonday;
     if (!(avg > 0)) return undefined;
     const pct = ((todayVal - avg) / avg) * 100;
     // Demo / thin history routinely produces +400–500% "vs typical day" which

@@ -25,7 +25,7 @@ interface BusinessOverviewListProps {
   onRetryStats?: () => void;
   onManage: (business: Business) => void;
   navigatingBusinessId: number | null;
-  t: (key: string) => string;
+  t: (key: string, params?: Record<string, string | number>) => string;
   /**
    * Numeric id of the signed-in account, when the session has one (email/OAuth
    * owners). Undefined for web3 sessions, where the backend lists by wallet and

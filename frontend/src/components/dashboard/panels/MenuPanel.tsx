@@ -9,7 +9,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { Select, SelectItem } from "@nextui-org/react";
 import { Package } from "lucide-react";
-import { analyticsApi, ItemStats } from "@/api/analytics";
+import { analyticsApi, ItemStats, ItemSummary } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { intlLocaleFor } from "@/utils/intlLocale";
@@ -92,6 +92,8 @@ export default function MenuPanel({
 
   // Items state + fetch — ported verbatim from ItemAnalytics.tsx
   const [items, setItems] = useState<ItemStats[]>([]);
+  // Totals over every item sold: `items` stops at the 100 best sellers.
+  const [summary, setSummary] = useState<ItemSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [localPeriod, setLocalPeriod] = useState<MenuPeriodKey>("week");
@@ -118,7 +120,8 @@ export default function MenuPanel({
       setLoading(true);
       setError(null);
       const data = await analyticsApi.getItemAnalytics(businessId, period);
-      setItems(data || []);
+      setItems(data.items);
+      setSummary(data.summary);
     } catch (err) {
       console.error("MenuPanel - API Error:", err);
       setError(getSafeApiErrorMessage(err, "An error occurred"));
@@ -165,23 +168,9 @@ export default function MenuPanel({
     }),
   );
 
-  // categoryStats + topCategories — ported verbatim from ItemAnalytics.tsx
-  const categoryStats = items.reduce(
-    (acc, item) => {
-      if (!acc[item.category]) {
-        acc[item.category] = { total_sold: 0, revenue: 0, item_count: 0 };
-      }
-      acc[item.category].total_sold += item.total_sold || 0;
-      acc[item.category].revenue += item.revenue || 0;
-      acc[item.category].item_count += 1;
-      return acc;
-    },
-    {} as Record<string, { total_sold: number; revenue: number; item_count: number }>,
-  );
-
-  const topCategories = Object.entries(categoryStats)
-    .sort(([, a], [, b]) => b.revenue - a.revenue)
-    .slice(0, 5);
+  const topCategories = (summary?.categories ?? []).slice(0, 5);
+  const itemCount = summary?.item_count ?? 0;
+  const offerDiscounts = summary?.offer_discounts ?? 0;
 
   // periods (keys from the canonical tuple, labels from `periods.<key>`
   // i18n entries) + sortOptions ported verbatim from ItemAnalytics.tsx.
@@ -250,10 +239,10 @@ export default function MenuPanel({
     sublabel: it.category,
   }));
 
-  const categoryItems = topCategories.map(([name, stats]) => ({
-    label: name,
-    value: stats.revenue,
-    sublabel: `${stats.item_count}`,
+  const categoryItems = topCategories.map((category) => ({
+    label: category.name,
+    value: category.revenue,
+    sublabel: `${category.item_count}`,
   }));
 
   const topItemsHeading = tString("topItems.heading");
@@ -312,19 +301,25 @@ export default function MenuPanel({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <MetricStat
               label={tString("totalItems")}
-              value={items.length}
+              value={itemCount}
             />
             <MetricStat
               label={tString("totalRevenue")}
-              value={formatCurrency(
-                items.reduce((s, i) => s + (i.revenue || 0), 0),
-              )}
+              value={formatCurrency(summary?.revenue ?? 0)}
             />
             <MetricStat
               label={tString("itemsSold")}
-              value={items.reduce((s, i) => s + (i.total_sold || 0), 0)}
+              value={summary?.items_sold ?? 0}
             />
           </div>
+          {offerDiscounts > 0 && (
+            <p className="text-xs text-ink-600">
+              {tString("offerDiscounts").replace(
+                "{amount}",
+                formatCurrency(offerDiscounts),
+              )}
+            </p>
+          )}
 
           {/* Ranked bar lists: top items + category revenue */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -365,7 +360,11 @@ export default function MenuPanel({
                   </h3>
                 </div>
                 <div className="text-sm text-ink-600">
-                  {items.length} {tString("totalItems")}
+                  {itemCount > items.length
+                    ? tString("cappedList")
+                        .replace("{shown}", items.length.toString())
+                        .replace("{total}", itemCount.toString())
+                    : `${itemCount} ${tString("totalItems")}`}
                 </div>
               </div>
             </div>
@@ -449,7 +448,8 @@ export default function MenuPanel({
                             {tString("metrics.avgPrice")}
                           </p>
                           <p className="font-semibold text-ink-900">
-                            {formatCurrency(item.avg_price || 0)}
+                            {/* Sold only inside combos: no price of its own. */}
+                            {item.avg_price ? formatCurrency(item.avg_price) : "—"}
                           </p>
                         </div>
                         <div>

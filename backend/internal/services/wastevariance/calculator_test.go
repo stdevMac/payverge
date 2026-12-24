@@ -370,3 +370,27 @@ func TestCalculator_TheoreticalUsageUsesRecognizedQuantity(t *testing.T) {
 		require.InDelta(t, 1.0, iv.TheoreticalUsage, delta)
 	})
 }
+
+// An ingredient whose dishes did not sell still has a recipe: everything used or
+// thrown away counts against zero expected use.
+func TestCalculator_UnsoldRecipeIngredientCountsAsVariance(t *testing.T) {
+	calc := NewCalculator(
+		&fakeRecipes{rows: []database.RecipeIngredientCost{
+			{MenuItemID: "salmon", InventoryItemID: 1, QuantityRequired: 0.2},
+			{MenuItemID: "tuna", InventoryItemID: 2, QuantityRequired: 0.2},
+		}},
+		&fakeItems{},
+		&fakeMovements{rows: []database.MovementAggregate{{InventoryItemID: 1, MovementType: database.InventoryMovementTypeWaste, TotalDelta: -2}}},
+		&fakeDims{rows: []database.InventoryItemDim{{ID: 1, Name: "Salmon", CostPerUnit: 20}, {ID: 2, Name: "Tuna", CostPerUnit: 25}}},
+		&fakeWindow{},
+	)
+	r, err := calc.Analyze(1, "week", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, r.Ingredients, 1, "recipe ingredients with no activity stay out")
+	iv := findIngredient(t, r, 1)
+	require.True(t, iv.HasRecipe)
+	require.InDelta(t, 0, iv.TheoreticalUsage, delta)
+	require.InDelta(t, 2, iv.Variance, delta)
+	require.InDelta(t, 40, r.TotalVarianceCost, delta)
+	require.Zero(t, r.ItemsWithoutRecipe)
+}

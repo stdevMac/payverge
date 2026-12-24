@@ -1629,6 +1629,8 @@
       "avgRevenuePerItem": "Ingresos Prom/Artículo",
       "bills": "Cuentas",
       "avgPrice": "Precio Prom",
+      "offerDiscounts": "Los ingresos totales ya descuentan {amount} de ofertas.",
+      "cappedList": "Los {shown} artículos con más ingresos, de {total}. Los totales de arriba los incluyen todos.",
       "showMore": "Mostrar {count} más"
     },
     "tipReports": {

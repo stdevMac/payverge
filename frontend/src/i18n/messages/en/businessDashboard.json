@@ -1629,6 +1629,8 @@
       "avgRevenuePerItem": "Avg Revenue/Item",
       "bills": "Bills",
       "avgPrice": "Avg Price",
+      "offerDiscounts": "Total revenue is after {amount} in offer discounts.",
+      "cappedList": "Top {shown} of {total} items by revenue. The totals above include all of them.",
       "showMore": "Show {count} more"
     },
     "tipReports": {

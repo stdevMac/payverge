@@ -62,7 +62,7 @@ func wiredLaborTool() *LaborCostTool {
 		Payroll: &fakeLaborPayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: laborDay(0), PeriodEnd: laborDay(6), GrossTotal: 60000}}},
 		Sales:   &fakeLaborSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 2000, TotalTips: 300}},
 		Recipes: &fakeFoodRecipes{rows: []database.RecipeIngredientCost{{MenuItemID: "burger", MenuItemName: "Burger", QuantityRequired: 1, CostPerUnit: 3, HasCost: true}}},
-		Items:   &fakeFoodItems{stats: []analytics.ItemStats{{ItemID: "burger", ItemName: "Burger", TotalSold: 5, RecognizedQuantity: 5, AveragePrice: 10}}},
+		Items:   &fakeFoodItems{stats: []analytics.ItemStats{{ItemID: "burger", ItemName: "Burger", TotalSold: 5, RecognizedQuantity: 5, Revenue: 50, AveragePrice: 10}}},
 	}
 }
 

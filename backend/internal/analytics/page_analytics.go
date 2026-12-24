@@ -379,7 +379,9 @@ func (s *PageAnalyticsService) GetAnalyticsSummary(startDate, endDate time.Time)
 	return summary, nil
 }
 
-// getTopPages returns the most viewed pages
+// getTopPages returns the most viewed pages. The time on a page is not on the
+// view: the browser reports it when the visitor leaves, as a page_duration
+// interaction whose event_label is the page.
 func (s *PageAnalyticsService) getTopPages(startDate, endDate time.Time) []models.PageStats {
 	var stats []models.PageStats
 
@@ -387,14 +389,48 @@ func (s *PageAnalyticsService) getTopPages(startDate, endDate time.Time) []model
 		SELECT 
 			page,
 			COUNT(*) as views,
-			COUNT(DISTINCT session_id) as unique_visitors,
-			COALESCE(AVG(duration), 0) as average_duration
+			COUNT(DISTINCT session_id) as unique_visitors
 		FROM page_views
 		WHERE timestamp >= ? AND timestamp < ?
 		GROUP BY page
 		ORDER BY views DESC
 		LIMIT 10
 	`, startDate, endDate).Scan(&stats)
+	if len(stats) == 0 {
+		return stats
+	}
+
+	pages := make([]string, len(stats))
+	for i := range stats {
+		pages[i] = stats[i].Page
+	}
+	// event_value is free text from the browser: anything but {"duration":N} is NULL.
+	seconds := `CASE WHEN json_valid(event_value) THEN CAST(json_extract(event_value, '$.duration') AS INTEGER) END`
+	if s.db.GetGorm().Name() == "postgres" {
+		seconds = `CAST(substring(event_value from '"duration" *: *([0-9]{1,6})') AS INTEGER)`
+	}
+	var dwell []struct {
+		Page    string
+		Seconds float64
+	}
+	s.db.GetGorm().Raw(`
+		SELECT page, AVG(CASE WHEN seconds > 86400 THEN 86400 ELSE seconds END) as seconds
+		FROM (
+			SELECT event_label as page, `+seconds+` as seconds
+			FROM user_interactions
+			WHERE event_type = 'page_duration' AND event_label IN ?
+				AND timestamp >= ? AND timestamp < ?
+		) as visits
+		WHERE seconds > 0
+		GROUP BY page
+	`, pages, startDate, endDate).Scan(&dwell)
+	for _, d := range dwell {
+		for i := range stats {
+			if stats[i].Page == d.Page {
+				stats[i].AverageDuration = d.Seconds
+			}
+		}
+	}
 
 	return stats
 }

@@ -40,6 +40,7 @@ type DishClass struct {
 	FoodCostPct    float64  `json:"food_cost_pct"` // 0..1
 	QtySold        int      `json:"qty_sold"`
 	AvgPrice       float64  `json:"avg_price"`       // dollars
+	Revenue        float64  `json:"revenue"`         // dollars; not AvgPrice*QtySold, combo units carry no price
 	UnitCost       float64  `json:"unit_cost"`       // dollars
 	MarginPerUnit  float64  `json:"margin_per_unit"` // dollars
 	Quadrant       Quadrant `json:"quadrant"`
@@ -88,7 +89,8 @@ func actionFor(q Quadrant) string {
 // median land on the favorable side (>= popularity, <= food-cost%). QtySold==0
 // is never high-popularity (0 >= 0 must not count), so unsold rows land in
 // puzzle/dog. Items missing complete cost cannot be placed on the margin axis
-// and are counted in ItemsNeedingCost.
+// and are counted in ItemsNeedingCost. Dishes sold without a price of their own
+// (only inside combos) have no known margin and are left out.
 //
 // Dishes preserves the input Report.Items ordering (food-cost% desc, then
 // MenuItemID, as emitted by foodcost.Analyze); callers must not assume any
@@ -98,10 +100,13 @@ func Classify(r foodcost.Report) Report {
 
 	complete := make([]foodcost.ItemMargin, 0, len(r.Items))
 	for _, it := range r.Items {
-		if it.HasCompleteCost {
-			complete = append(complete, it)
-		} else {
+		switch {
+		case !it.HasCompleteCost:
 			out.ItemsNeedingCost++
+		case it.QtySold > 0 && it.AvgPrice <= 0:
+			// No price, so no margin to place it by.
+		default:
+			complete = append(complete, it)
 		}
 	}
 
@@ -143,7 +148,7 @@ func Classify(r foodcost.Report) Report {
 		dc := DishClass{
 			MenuItemID: it.MenuItemID, MenuItemName: it.MenuItemName,
 			FoodCostPct: it.FoodCostPct, QtySold: it.QtySold,
-			AvgPrice: it.AvgPrice, UnitCost: it.UnitCost, MarginPerUnit: it.MarginPerUnit,
+			AvgPrice: it.AvgPrice, Revenue: it.Revenue, UnitCost: it.UnitCost, MarginPerUnit: it.MarginPerUnit,
 			Quadrant: q, Action: actionFor(q),
 		}
 		if q == QuadrantPlowhorse && it.UnitCost > 0 && out.MedianFoodCostPct > 0 {
@@ -154,10 +159,9 @@ func Classify(r foodcost.Report) Report {
 		}
 		out.Dishes = append(out.Dishes, dc)
 
-		itemRev := it.AvgPrice * float64(it.QtySold)
-		totalRev += itemRev
+		totalRev += it.Revenue
 		counts[q]++
-		rev[q] += itemRev
+		rev[q] += it.Revenue
 	}
 
 	for _, q := range []Quadrant{QuadrantStar, QuadrantPlowhorse, QuadrantPuzzle, QuadrantDog} {

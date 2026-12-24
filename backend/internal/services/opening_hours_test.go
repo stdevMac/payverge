@@ -283,3 +283,55 @@ func BenchmarkDeliveryWindow(b *testing.B) {
 		}
 	}
 }
+
+// OpenTimePassed follows the venue's own hours: split shifts add up, special dates
+// replace the week, and time after midnight belongs to the window it falls in.
+func TestOpenTimePassed(t *testing.T) {
+	db, business := openingHoursVenue(t)
+	addHours(t, db, business.ID, time.Monday, "12:00", "16:00") // split shift, 8 hours
+	addHours(t, db, business.ID, time.Monday, "20:00", "00:00")
+	addHours(t, db, business.ID, time.Friday, "18:00", "02:00")
+	addHours(t, db, business.ID, time.Saturday, "18:00", "02:00")
+	addHours(t, db, business.ID, time.Wednesday, "06:00", "06:00") // all day, until 06:00 the next
+	addHours(t, db, business.ID, time.Thursday, "06:00", "06:00")
+	addSpecialDate(t, db, business.ID, "2026-08-17", "09:00", "13:00") // a Monday
+
+	at := func(wall string) time.Time {
+		return venueClock(t, business, wall).In(database.ResolveBusinessLocation(business))
+	}
+	for _, tc := range []struct {
+		name, from, to, now string
+		day, service        float64
+	}{
+		{"before opening", "2026-08-10 00:00", "2026-08-11 00:00", "2026-08-10 11:00", 0, 0},
+		{"mid lunch", "2026-08-10 00:00", "2026-08-11 00:00", "2026-08-10 14:00", 0.25, 0.25},
+		{"between shifts", "2026-08-10 00:00", "2026-08-11 00:00", "2026-08-10 18:00", 0.5, 0.5},
+		{"after close", "2026-08-10 00:00", "2026-08-11 00:00", "2026-08-10 23:59", 0.997916, 0.997916},
+		{"special date", "2026-08-17 00:00", "2026-08-18 00:00", "2026-08-17 12:00", 0.75, 0.75},
+		{"no hours that day", "2026-08-11 00:00", "2026-08-12 00:00", "2026-08-11 20:00", 0, 0},
+		{"after midnight with a cutoff", "2026-08-14 04:00", "2026-08-15 04:00", "2026-08-15 00:00", 0.8, 0.75},
+		{"last night's tail alone, calendar day", "2026-08-15 00:00", "2026-08-16 00:00", "2026-08-15 01:00", 0, 0},
+		{"tail counts once today opened", "2026-08-15 00:00", "2026-08-16 00:00", "2026-08-15 21:00", 5.0 / 8, 0.5},
+		{"overlapping hours count once", "2026-08-13 00:00", "2026-08-14 00:00", "2026-08-13 12:00", 0.5, 0.5},
+	} {
+		day, service, err := OpenTimePassed(db, business.ID, at(tc.from), at(tc.to), at(tc.now))
+		require.NoError(t, err, tc.name)
+		require.InDelta(t, tc.day, day, 1e-4, tc.name)
+		require.InDelta(t, tc.service, service, 1e-4, tc.name)
+	}
+}
+
+func BenchmarkOpenTimePassed(b *testing.B) {
+	db, business := openingHoursVenue(b)
+	addHours(b, db, business.ID, time.Friday, "12:00", "16:00")
+	addHours(b, db, business.ID, time.Friday, "20:00", "02:00")
+	loc := database.ResolveBusinessLocation(business)
+	from, to := time.Date(2026, 8, 14, 4, 0, 0, 0, loc), time.Date(2026, 8, 15, 4, 0, 0, 0, loc)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := OpenTimePassed(db, business.ID, from, to, from.Add(17*time.Hour)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

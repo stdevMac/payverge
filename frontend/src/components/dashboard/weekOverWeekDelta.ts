@@ -16,16 +16,40 @@ export function weekOverWeekDelta(
   buckets: readonly TimeseriesBucket[],
   select: (bucket: TimeseriesBucket) => number,
 ): number | null {
+  return windowDelta(buckets, (window) => sum(window, select));
+}
+
+/**
+ * The same comparison for the average ticket: each window's revenue over its bills.
+ * Adding up daily averages would read a closed day as a drop.
+ */
+export function averageTicketWeekOverWeekDelta(
+  buckets: readonly TimeseriesBucket[],
+): number | null {
+  return windowDelta(buckets, (window) => {
+    const bills = sum(window, (b) => b.bills);
+    return bills > 0 ? sum(window, (b) => b.revenue as number) / bills : null;
+  });
+}
+
+function sum(
+  window: readonly TimeseriesBucket[],
+  select: (bucket: TimeseriesBucket) => number,
+): number {
+  return window.reduce((acc, b) => acc + (select(b) || 0), 0);
+}
+
+function windowDelta(
+  buckets: readonly TimeseriesBucket[],
+  measure: (window: readonly TimeseriesBucket[]) => number | null,
+): number | null {
   if (!buckets || buckets.length < WINDOW * 2) return null;
 
-  const last7 = buckets.slice(buckets.length - WINDOW);
-  const prior7 = buckets.slice(buckets.length - WINDOW * 2, buckets.length - WINDOW);
+  const last7 = measure(buckets.slice(buckets.length - WINDOW));
+  const prior7 = measure(
+    buckets.slice(buckets.length - WINDOW * 2, buckets.length - WINDOW),
+  );
+  if (last7 === null || !prior7) return null;
 
-  const sum = (window: readonly TimeseriesBucket[]) =>
-    window.reduce((acc, b) => acc + (select(b) || 0), 0);
-
-  const priorSum = sum(prior7);
-  if (priorSum === 0) return null;
-
-  return ((sum(last7) - priorSum) / priorSum) * 100;
+  return ((last7 - prior7) / prior7) * 100;
 }

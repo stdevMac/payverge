@@ -282,6 +282,23 @@ func BenchmarkGetPopularItems_After(b *testing.B) {
 	}
 }
 
+// BenchmarkGetItemPerformance measures the Menu tab: the capped list plus totals
+// over every item, from the same single aggregate query.
+func BenchmarkGetItemPerformance(b *testing.B) {
+	db, businessID := setupPopularItemsBenchmarkDB(b)
+	service := NewAnalyticsService(db).WithClock(func() time.Time {
+		return time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
+	})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := service.GetItemPerformance(businessID, MaxPopularItemsLimit, "week", time.UTC); err != nil {
+			b.Fatalf("GetItemPerformance: %v", err)
+		}
+	}
+}
+
 // BenchmarkExportSalesData covers the sales CSV for a single ledger window
 // (week) and for a range that is read in several windows (year).
 func BenchmarkExportSalesData(b *testing.B) {

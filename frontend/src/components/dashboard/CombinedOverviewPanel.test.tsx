@@ -1,9 +1,10 @@
 /** @jest-environment jsdom */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { CombinedOverviewPanel } from "./CombinedOverviewPanel";
 import type { Business } from "@/api/business";
+import { getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { analyticsApi } from "@/api/analytics";
 
 jest.mock("@/api/analytics", () => ({
@@ -15,7 +16,8 @@ jest.mock("react-chartjs-2", () => ({
   Line: () => <div data-testid="line" />,
 }));
 
-const t = (key: string) => key.split(".").pop() || key;
+const t = (key: string, params?: Record<string, string | number>) =>
+  [key.split(".").pop() || key, ...Object.values(params ?? {})].join(" ");
 
 const wrapper = ({ children }: { children: React.ReactNode }) => {
   const client = new QueryClient({
@@ -106,6 +108,45 @@ describe("CombinedOverviewPanel", () => {
       "noActivityToday",
     );
     expect(screen.queryByText(/selectBusinessHint/i)).toBeNull();
+  });
+
+  it("names the venues whose sales are missing from the total and retries them", async () => {
+    let failing = true;
+    (analyticsApi.getTimeseries as jest.Mock).mockImplementation((id: string) =>
+      id === "2" && failing
+        ? Promise.reject(new Error("timeout"))
+        : Promise.resolve(activeSeries()),
+    );
+
+    render(
+      <CombinedOverviewPanel
+        businesses={[biz(1), biz(2), biz(3)]}
+        todayHasActivity
+        statsLoading={false}
+        t={t}
+      />,
+      { wrapper },
+    );
+
+    expect(await screen.findByTestId("combined-trend-missing")).toHaveTextContent(
+      "missingVenues Venue 2",
+    );
+    expect(screen.getByTestId("line")).toBeInTheDocument();
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("combined-trend-missing")).toBeNull(),
+    );
+    // Only the failed venue is asked again.
+    expect(analyticsApi.getTimeseries).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(["en", "es"] as const)("has copy for the notice in %s", (locale) => {
+    const copy = (key: string) =>
+      String(getTranslation(`dashboard.overview.panel.${key}`, locale, { venues: "Bar Norte" }));
+    expect(copy("missingVenues")).toMatch(/ .*: Bar Norte\.$/);
+    expect(copy("retry")).not.toContain("retry");
   });
 
   it("does not show the today-empty caption when today already has activity", async () => {

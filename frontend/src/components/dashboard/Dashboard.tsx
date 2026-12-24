@@ -140,6 +140,7 @@ export default function Dashboard({
           businessId={businessId}
           currency={currency}
           businessTimezone={businessTimezone}
+          serviceDayStartMinute={serviceDayStartMinute}
           country={country}
         />
       ),

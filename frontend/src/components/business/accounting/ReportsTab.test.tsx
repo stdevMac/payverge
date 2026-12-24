@@ -2,6 +2,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import ReportsTab from "./ReportsTab";
+import { getTranslation } from "@/i18n/SimpleTranslationProvider";
 
 const mockExportLocalizedCsv = jest.fn();
 jest.mock("@/utils/exportLocalizedCsv", () => ({
@@ -137,6 +138,50 @@ describe("ReportsTab P&L CSV (L6-25)", () => {
     expect(revenue!.current).toBe("1000.00");
     expect(revenue!.previous).toBe("");
     expect(revenue!.delta).toBe("");
+  });
+});
+
+describe("ReportsTab changes", () => {
+  it("shows a rising cost as bad news and a rising income as good", () => {
+    mockUseProfitLoss.mockReturnValue({
+      data: {
+        ...pnlPayload,
+        delta: { revenue: 11, other_income: -12, cogs: -13, labor: 14, opex: 15, net: 16 },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+    });
+    render(
+      <ReportsTab businessId="42" start="2026-05-01" end="2026-05-31" locale="en" currency="USD" t={t} />,
+    );
+    const good = ["$11.00", "-$13.00", "$16.00"];
+    const bad = ["-$12.00", "$14.00", "$15.00"];
+    good.forEach((text) => expect(screen.getByText(text)).toHaveClass("text-emerald-700"));
+    bad.forEach((text) => expect(screen.getByText(text)).toHaveClass("text-rose-700"));
+  });
+
+  // The export once printed "Revenue", "Cogs"... because its keys did not exist.
+  it("exports the names the screen shows, in the operator's language", () => {
+    const real = (key: string) =>
+      String(getTranslation(`businessDashboard.accountingDashboard.${key}`, "es"));
+    mockUseProfitLoss.mockReturnValue({
+      data: pnlPayload,
+      isPending: false,
+      isFetching: false,
+      isError: false,
+    });
+    mockExportLocalizedCsv.mockClear();
+    render(
+      <ReportsTab businessId="42" start="2026-05-01" end="2026-05-31" locale="es" currency="USD" t={real} />,
+    );
+    fireEvent.click(screen.getByTestId("pnl-export-csv"));
+    const { rows } = mockExportLocalizedCsv.mock.calls[0][0] as {
+      rows: { section: string; label: string }[];
+    };
+    expect(rows).toHaveLength(6);
+    rows.forEach((row) => expect(screen.getByText(row.label)).toBeInTheDocument());
+    expect([...new Set(rows.map((row) => row.section))]).toEqual(["Ingresos", "Costos", "Resultado"]);
   });
 });
 

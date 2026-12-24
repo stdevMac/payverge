@@ -1630,6 +1630,80 @@ func TestGetPopularItemsRecognizedQuantityIncludesZeroRevenueBundleComponents(t 
 	assert.InDelta(t, 0, component.Revenue, 0.01)
 }
 
+// A burger sold alone and inside combos keeps its own price, offer discounts are
+// not dishes, and all lines together add up to what the bills recognized.
+func TestGetPopularItemsCombosAndDiscounts(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	createAnalyticsBillItemsTable(t, db)
+	fixedNow := time.Date(2026, 5, 12, 18, 0, 0, 0, time.UTC)
+	service := NewAnalyticsService(db).WithClock(func() time.Time { return fixedNow })
+	business := createAnalyticsBusiness(t, db, "Combo Price Restaurant")
+	at := fixedNow.Add(-2 * time.Hour)
+
+	add := func(number string, totalCents, paidCents int64, lines ...database.BillItem) {
+		bill := createAnalyticsBill(t, db, business.ID, number, totalCents, paidCents, 0, database.BillStatusPaid, at.Add(-time.Hour), at)
+		for i, line := range lines {
+			line.ID, line.BillID, line.CreatedAt = fmt.Sprintf("%s-%d", number, i), bill.ID, at
+			require.NoError(t, db.GetGorm().Create(&line).Error)
+		}
+		require.NoError(t, db.GetGorm().Create(&database.Payment{
+			BillID: bill.ID, PayerAddr: "0x" + number, Amount: paidCents, TxHash: "tx-" + number,
+			Status: database.PaymentStatusConfirmed, PaymentMethod: "crypto", ConfirmedAt: &at, CreatedAt: at, UpdatedAt: at,
+		}).Error)
+	}
+	burger := func(qty int, subtotal float64, itemType string) database.BillItem {
+		return database.BillItem{MenuItemID: "burger", Name: "Burger", Price: 12, Quantity: qty, Subtotal: subtotal, ItemType: itemType}
+	}
+	fries := database.BillItem{MenuItemID: "fries", Name: "Fries", Quantity: 1, ItemType: "bundle_item"}
+	combo := database.BillItem{MenuItemID: "bundle:3", Name: "Lunch Combo", Price: 15.35, Quantity: 1, Subtotal: 15.35, ItemType: "bundle"}
+	offer := database.BillItem{MenuItemID: "offer:7", Name: "Happy hour", Price: -2.4, Quantity: 1, Subtotal: -2.4, ItemType: "discount"}
+
+	add("COMBO-A", 2160, 2160, burger(2, 24, "menu_item"), offer)
+	add("COMBO-B", 2735, 2735, combo, burger(1, 0, "bundle_item"), fries, burger(1, 12, ""))
+	add("COMBO-C", 1535, 500, combo, burger(1, 0, "bundle_item"), fries) // partly paid
+
+	items, err := service.GetPopularItems(business.ID, 0, "today", time.UTC)
+	require.NoError(t, err)
+	byID, total := map[string]ItemStats{}, 0.0
+	for _, item := range items {
+		byID[item.ItemID] = item
+		total += item.Revenue
+	}
+	assert.InDelta(t, 21.60+27.35+5.00, total, 0.0001, "the lines add up to the recognized revenue")
+
+	partly := 500.0 / 1535
+	assert.InDelta(t, 12, byID["burger"].AveragePrice, 0.0001)
+	assert.InDelta(t, 3, byID["burger"].PricedQuantity, 0.0001)
+	assert.InDelta(t, 4+partly, byID["burger"].RecognizedQuantity, 0.0001, "combo units still use ingredients")
+	assert.Equal(t, 4, byID["burger"].TotalSold)
+	assert.Empty(t, byID["burger"].ItemType)
+	assert.Zero(t, byID["fries"].AveragePrice)
+	assert.InDelta(t, 15.35, byID["bundle:3"].AveragePrice, 0.0001)
+	assert.Equal(t, ItemTypeBundle, byID["bundle:3"].ItemType)
+	assert.InDelta(t, -2.4, byID["offer:7"].Revenue, 0.0001)
+	assert.Equal(t, ItemTypeDiscount, byID["offer:7"].ItemType)
+
+	top, err := service.GetPopularItems(business.ID, 10, "today", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, top, 3)
+	for _, item := range top {
+		assert.NotEqual(t, ItemTypeDiscount, item.ItemType, "an offer is not a best seller")
+	}
+
+	// The list is cut, the totals are not.
+	list, summary, err := service.GetItemPerformance(business.ID, 1, "today", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, 3, summary.ItemCount)
+	assert.Equal(t, 4+1+1, summary.ItemsSold)
+	assert.InDelta(t, 53.95, summary.Revenue, 0.0001)
+	assert.InDelta(t, 2.4, summary.OfferDiscounts, 0.0001)
+	require.Len(t, summary.Categories, 1)
+	assert.Equal(t, "General", summary.Categories[0].Name)
+	assert.Equal(t, 3, summary.Categories[0].ItemCount)
+	assert.InDelta(t, summary.Revenue+summary.OfferDiscounts, summary.Categories[0].Revenue, 0.0001)
+}
+
 func TestGetPopularItemsRecognizedQuantityKeepsHalfPaidLine(t *testing.T) {
 	db := setupAnalyticsTestDB(t)
 	createAnalyticsBillItemsTable(t, db)

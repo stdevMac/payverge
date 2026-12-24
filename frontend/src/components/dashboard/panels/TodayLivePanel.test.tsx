@@ -19,11 +19,15 @@ jest.mock("@/api/business", () => ({ getBusiness: jest.fn().mockResolvedValue({ 
 jest.mock("../LiveBills", () => ({ __esModule: true, default: () => <div data-testid="live-bills" /> }));
 
 describe("TodayLivePanel", () => {
-  // The "vs typical day" baseline excludes today: with today's revenue 500 and
-  // week total 2100, the prior-6-day average is (2100-500)/6 = 266.67, so the
-  // delta is (500-266.67)/266.67 = +87.5% (not the +66.7% you'd get if today
-  // polluted its own baseline via week/7).
+  // Only the clock is pinned; polling and waitFor keep real timers.
+  const at = (iso: string) =>
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
+  afterEach(() => jest.restoreAllMocks());
+
+  // The "vs typical day" baseline excludes today and divides by the days
+  // finished since Monday: six on a Sunday.
   it("compares today tips against a baseline that excludes today", async () => {
+    at("2026-08-16T15:00:00Z"); // Sunday
     (analyticsApi.getDashboardSummary as jest.Mock).mockResolvedValue({
       today: { revenue: 500, tips: 60, transactions: 20, bills: 18 },
       week: { revenue: 2100, tips: 210, transactions: 84, bills: 70, unique_customers: 50, average_ticket: 30 },
@@ -35,6 +39,35 @@ describe("TodayLivePanel", () => {
     await waitFor(() => expect(screen.getByText(/140\.0%/)).toBeInTheDocument());
     expect(screen.getByTestId("live-bills")).toBeInTheDocument();
     expect(screen.getByTestId("today-live-revenue-basis")).toBeInTheDocument();
+  });
+
+  it("compares against the days finished since Monday, in the venue's day", async () => {
+    (analyticsApi.getDashboardSummary as jest.Mock).mockResolvedValue({
+      today: { revenue: 300, tips: 30, transactions: 3, bills: 3 },
+      week: { revenue: 1300, tips: 130, transactions: 13, bills: 13 },
+      live: { active_bills: 0 },
+      top_items: [],
+    });
+    const venue = {
+      businessId: "42",
+      currency: "USD",
+      businessTimezone: "America/Argentina/Buenos_Aires",
+      serviceDayStartMinute: 240,
+      country: "AR",
+    };
+    // Wednesday 01:30 local still belongs to Tuesday: Monday's 100 against 30.
+    at("2026-08-12T04:30:00Z");
+    const tuesday = render(<TodayLivePanel {...venue} />);
+    expect(await screen.findByText(/70\.0%/)).toBeInTheDocument();
+    tuesday.unmount();
+
+    // Tuesday 01:30 local is still Monday: nothing to compare with yet.
+    at("2026-08-11T04:30:00Z");
+    render(<TodayLivePanel {...venue} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("today-live-bills")).toHaveTextContent("3"),
+    );
+    expect(screen.queryByTestId("metric-delta")).not.toBeInTheDocument();
   });
 
   it("does not repeat hero revenue/bills/open-tables as a second KPI row", async () => {
