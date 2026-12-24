@@ -19,6 +19,7 @@ function Harness({
   const setItemPrice = props.setItemPrice as (v: string) => void;
   const setOptionName = props.setNewOptionName as (v: string) => void;
   const setOptionPrice = props.setNewOptionPrice as (v: string) => void;
+  const close = props.onOpenChange as () => void;
   const submit = props[submitProp] as () => void;
   return (
     <div>
@@ -32,6 +33,7 @@ function Harness({
       <button
         onClick={() => setOptionPrice("")}
       >{`clear-option-price-${submitProp}`}</button>
+      <button onClick={() => close()}>{`close-${submitProp}`}</button>
       <button onClick={() => submit()}>{`submit-${submitProp}`}</button>
     </div>
   );

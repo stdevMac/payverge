@@ -513,6 +513,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // dish persist a manual 86 that outlives the restock.
         setItemAvailable(menuItemManualAvailable(item));
         setItemOptions(item.options || []);
+        // Anything typed belongs to the dish shown before, or is already in this
+        // list after a version conflict. Left here, the next save would add it.
+        setNewOptionName("");
+        setNewOptionPrice("");
         setItemAllergens(item.allergens || []);
         setItemDietaryTags(item.dietary_tags || []);
     };
