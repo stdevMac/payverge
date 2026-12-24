@@ -7,6 +7,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -78,12 +79,14 @@ func GetUnsubscribeStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or expired unsubscribe link"})
 		return
 	}
-	optedOut, err := emails.MarketingOptOuts(c.Request.Context(), database.GetDB(), []string{email})
+	// Counted as marketing sends do, so an opt-out made before 1.2.0, which is
+	// stored on the account only, shows too.
+	optedOut, err := services.DropMarketingOptOuts(c.Request.Context(), map[string]string{email: ""})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load preferences"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"email": maskEmailForDisplay(email), "unsubscribed": len(optedOut) > 0})
+	c.JSON(http.StatusOK, gin.H{"email": maskEmailForDisplay(email), "unsubscribed": optedOut > 0})
 }
 
 // maskEmailForDisplay keeps the first rune + domain: "o***@example.com".

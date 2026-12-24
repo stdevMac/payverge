@@ -108,6 +108,25 @@ func TestGetUnsubscribeStatus_MasksEmailWithoutMutating(t *testing.T) {
 	require.Equal(t, int64(1), stillEnabled, "GET must not mutate")
 }
 
+// 1.1.0 only turned email_enabled off when someone unsubscribed.
+func TestGetUnsubscribeStatus_ShowsAnUnsubscribeFromAnOlderVersion(t *testing.T) {
+	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "optout-test-secret")
+	db := setupOptoutTestDB(t)
+	u := database.User{Email: "owner@example.com"}
+	require.NoError(t, db.Create(&u).Error)
+	require.NoError(t, db.Model(&u).Updates(map[string]any{"email_enabled": false, "updates_enabled": true}).Error)
+	token, ok := emails.SignUnsubscribeToken("owner@example.com")
+	require.True(t, ok)
+
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/u?token="+token, nil)
+	GetUnsubscribeStatus(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"unsubscribed":true`)
+}
+
 func postOptoutChoice(t *testing.T, handler gin.HandlerFunc, email string) {
 	t.Helper()
 	token, ok := emails.SignUnsubscribeToken(email)
