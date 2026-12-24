@@ -137,7 +137,9 @@ Limits enforced by the compute functions:
 
 - **Price.** `requires_reconfirm` is set when any item's price moves more
   than 50% (`PriceReconfirmSwingPct`), or when scope `all` touches more than
-  one item.
+  one item. Prices stay whole in currencies guests can only pay in whole
+  units (`money.ChargesWholeUnits`). Free items, and items whose price would
+  not move after rounding, are left out and named in a warning.
 - **Availability.** `requires_reconfirm` is set when scope `all` turns every
   item off.
 - **Content.** Descriptions are limited to 500 runes and must be printable.
@@ -147,9 +149,11 @@ Limits enforced by the compute functions:
 
 If the owner's message says "don't change anything" or "preview only" (see
 `directorFreezeWrites`), the propose tools return a preview without storing a
-proposal. "Raise mains by 10% but don't change the desserts" is a normal
-request. Any proposal created in that turn is dismissed
-after the loop.
+proposal, and any proposal created in that turn is dismissed after the loop.
+"Raise mains by 10% but don't change the desserts" is a normal request.
+
+`ListThreadMessages` returns the proposals of a thread's last answer that can
+still be applied, so the cards come back when the thread is opened again.
 
 ### Apply
 

@@ -228,9 +228,9 @@ export default function DirectorConsoleDashboard({
   pendingRef.current = pending;
   const translationRef = React.useRef(t);
   translationRef.current = t;
-  // Staged write proposals from the latest streamed answer (Phase 5). Live
-  // only until the next ask / thread switch — proposals expire server-side
-  // and a regenerated answer supersedes them in the backend too.
+  // Staged write proposals of the latest answer (Phase 5). They leave with the
+  // next ask / thread switch; opening the thread again brings back the ones
+  // that can still be applied.
   const [proposals, setProposals] = React.useState<DirectorProposedAction[]>(
     [],
   );
@@ -250,6 +250,12 @@ export default function DirectorConsoleDashboard({
   >({});
   const appliedThreadByIdRef = React.useRef(appliedThreadById);
   appliedThreadByIdRef.current = appliedThreadById;
+  // Dismissing is client-side only, so a reload of the thread must not bring
+  // the card back.
+  const dismissedProposalIdsRef = React.useRef<Set<string>>(new Set());
+  // Counts message loads and thread changes: a reply is shown only while it is
+  // still the latest one asked for.
+  const messagesRequestRef = React.useRef(0);
   const allowAutoThreadSelectionRef = React.useRef(true);
   const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -342,15 +348,31 @@ export default function DirectorConsoleDashboard({
 
   const loadMessages = React.useCallback(
     async (threadId: number) => {
+      const request = ++messagesRequestRef.current;
+      const isStale = () => request !== messagesRequestRef.current;
       try {
         setLoadingMessages(true);
         const response = await getDirectorThreadMessages(business.id, threadId);
-        setMessages(response.messages || []);
+        if (isStale()) return;
+        const loaded = response.messages || [];
+        setMessages(loaded);
+        const open = loaded[loaded.length - 1]?.proposed_actions ?? [];
+        if (open.length > 0 && !pendingRef.current) {
+          setProposals((prev) => {
+            const missing = open.filter(
+              (p) =>
+                !dismissedProposalIdsRef.current.has(p.id) &&
+                !prev.some((shown) => shown.id === p.id),
+            );
+            return missing.length > 0 ? [...prev, ...missing] : prev;
+          });
+        }
       } catch (err) {
         console.error("Failed to load director messages:", err);
+        if (isStale()) return;
         setError(t("errors.loadMessages"));
       } finally {
-        setLoadingMessages(false);
+        if (!isStale()) setLoadingMessages(false);
       }
     },
     [business.id, t],
@@ -391,6 +413,8 @@ export default function DirectorConsoleDashboard({
 
   React.useEffect(() => {
     if (!directorRequestsEnabled || !selectedThreadId) {
+      messagesRequestRef.current += 1;
+      setLoadingMessages(false);
       setMessages([]);
       return;
     }
@@ -580,6 +604,7 @@ export default function DirectorConsoleDashboard({
 
   const handleFeedback = async (messageId: number, vote: "up" | "down") => {
     if (!directorRequestsEnabled) return;
+    const request = messagesRequestRef.current;
     try {
       trackClick(
         `director-console-feedback-${vote}`,
@@ -587,7 +612,8 @@ export default function DirectorConsoleDashboard({
         `${messageId}`,
       );
       await submitDirectorFeedback(business.id, messageId, vote);
-      if (selectedThreadId) {
+      // Not after the owner moved to another conversation meanwhile.
+      if (selectedThreadId && request === messagesRequestRef.current) {
         await loadMessages(selectedThreadId);
       }
     } catch (err) {
@@ -656,20 +682,25 @@ export default function DirectorConsoleDashboard({
   };
 
   // Manual thread switches drop staged proposals: they belong to the answer
-  // they arrived with, not to whichever transcript is now on screen. (This is
-  // NOT done in the selectedThreadId effect — the stream-complete path also
+  // they arrived with, not to whichever transcript is now on screen. The old
+  // transcript goes too, so it never shows under another title. (This is NOT
+  // done in the selectedThreadId effect — the stream-complete path also
   // changes selectedThreadId, and that path must keep its fresh proposals.)
   const handleSelectThread = (threadId: number) => {
     allowAutoThreadSelectionRef.current = true;
+    if (threadId !== selectedThreadId) {
+      messagesRequestRef.current += 1;
+      setMessages([]);
+      // L4-19: applied cards only follow their origin thread (not every chat).
+      setProposals((prev) =>
+        filterProposalsForThread(prev, {
+          threadId,
+          appliedThreadById: appliedThreadByIdRef.current,
+          appliedIds: appliedProposalIds,
+        }).filter((p) => appliedProposalIds.has(p.id)),
+      );
+    }
     setSelectedThreadId(threadId);
-    // L4-19: applied cards only follow their origin thread (not every chat).
-    setProposals((prev) =>
-      filterProposalsForThread(prev, {
-        threadId,
-        appliedThreadById: appliedThreadByIdRef.current,
-        appliedIds: appliedProposalIds,
-      }).filter((p) => appliedProposalIds.has(p.id)),
-    );
     trackClick(
       "director-console-thread-select",
       "director_console",
@@ -678,6 +709,7 @@ export default function DirectorConsoleDashboard({
   };
 
   const handleDismissProposal = React.useCallback((proposalId: string) => {
+    dismissedProposalIdsRef.current.add(proposalId);
     setProposals((prev) => prev.filter((p) => p.id !== proposalId));
     setAppliedProposalIds((prev) => {
       if (!prev.has(proposalId)) return prev;

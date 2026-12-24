@@ -166,6 +166,9 @@ type DirectorMessageDTO struct {
 	FeedbackVote       *database.DirectorFeedbackVote `json:"feedback_vote,omitempty"`
 	FeedbackAt         *time.Time                     `json:"feedback_at,omitempty"`
 	CreatedAt          time.Time                      `json:"created_at"`
+	// ProposedActions is set on the last answer of a thread only: the changes it
+	// staged that the owner can still apply.
+	ProposedActions []director_actions.ProposedAction `json:"proposed_actions,omitempty"`
 }
 
 type directorContext struct {
@@ -827,6 +830,16 @@ func (s *DirectorConsoleService) ListThreadMessages(businessID uint, threadID ui
 		}
 
 		result = append(result, dto)
+	}
+
+	// A later question supersedes older proposals, so only the last answer keeps
+	// its cards. Best-effort: the transcript is worth more than the cards.
+	if n := len(result); n > 0 && result[n-1].Role == database.DirectorMessageRoleAssistant {
+		if rows, err := database.ListOpenDirectorProposalsForMessage(businessID, result[n-1].ID, time.Now()); err == nil {
+			for _, row := range rows {
+				result[n-1].ProposedActions = append(result[n-1].ProposedActions, proposedActionFromRow(row))
+			}
+		}
 	}
 
 	return result, nil
@@ -2095,29 +2108,35 @@ func (s *DirectorConsoleService) assembleProposedActions(businessID uint, ids []
 		if !ok || r.Status != database.DirectorProposalPending {
 			continue
 		}
-		var preview director_actions.ActionPreview
-		_ = json.Unmarshal([]byte(r.PreviewJSON), &preview)
-		var meta struct {
-			Title             string   `json:"title"`
-			Description       string   `json:"description"`
-			Warnings          []string `json:"warnings"`
-			RequiresReconfirm bool     `json:"requires_reconfirm"`
-		}
-		// title/desc/warnings/requires_reconfirm are stored in the same preview_json blob (Task 4).
-		_ = json.Unmarshal([]byte(r.PreviewJSON), &meta)
-		out = append(out, director_actions.ProposedAction{
-			ID:                r.PublicID,
-			Kind:              director_actions.Kind(r.Kind),
-			Title:             meta.Title,
-			Description:       meta.Description,
-			Preview:           preview,
-			Warnings:          meta.Warnings,
-			MenuVersion:       r.MenuVersion,
-			RequiresReconfirm: meta.RequiresReconfirm,
-			ExpiresAt:         r.ExpiresAt,
-		})
+		out = append(out, proposedActionFromRow(r))
 	}
 	return out
+}
+
+// proposedActionFromRow builds the card DTO from the stored row, never from
+// model text.
+func proposedActionFromRow(r database.DirectorProposedAction) director_actions.ProposedAction {
+	var preview director_actions.ActionPreview
+	_ = json.Unmarshal([]byte(r.PreviewJSON), &preview)
+	var meta struct {
+		Title             string   `json:"title"`
+		Description       string   `json:"description"`
+		Warnings          []string `json:"warnings"`
+		RequiresReconfirm bool     `json:"requires_reconfirm"`
+	}
+	// title/desc/warnings/requires_reconfirm are stored in the same preview_json blob (Task 4).
+	_ = json.Unmarshal([]byte(r.PreviewJSON), &meta)
+	return director_actions.ProposedAction{
+		ID:                r.PublicID,
+		Kind:              director_actions.Kind(r.Kind),
+		Title:             meta.Title,
+		Description:       meta.Description,
+		Preview:           preview,
+		Warnings:          meta.Warnings,
+		MenuVersion:       r.MenuVersion,
+		RequiresReconfirm: meta.RequiresReconfirm,
+		ExpiresAt:         r.ExpiresAt,
+	}
 }
 
 // buildHostileBlockResponse is served for abuse/injection (and unknown block
