@@ -27,6 +27,9 @@ type GuestCheckoutInput struct {
 	Items           []PromotionInputLine
 	Notes           string
 	PromoCode       string
+	// CRMCustomerID is the signed-in rewards member placing the order, or 0.
+	// They are linked to the bill unless someone else at the table already is.
+	CRMCustomerID uint
 }
 
 type GuestCheckoutResult struct {
@@ -229,6 +232,14 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		bill.UpdatedAt = now
 		if err := database.UpdateBillTx(tx, &bill, allItems); err != nil {
 			return err
+		}
+		// Before the bill can settle below: a visit needs the link.
+		if input.CRMCustomerID != 0 && bill.CRMCustomerID == nil {
+			customerID := input.CRMCustomerID
+			if err := tx.Model(&database.Bill{}).Where("id = ?", bill.ID).Update("crm_customer_id", customerID).Error; err != nil {
+				return fmt.Errorf("failed to link rewards member to bill: %w", err)
+			}
+			bill.CRMCustomerID = &customerID
 		}
 		// A lower tax or service rate can make the bill cost less than is paid.
 		if err := database.SettleCoveredBillTx(tx, &bill); err != nil {
