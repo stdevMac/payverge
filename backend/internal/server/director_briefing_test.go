@@ -136,7 +136,7 @@ func TestSelectPlayPicksHigherImpactRepriceOverPromote(t *testing.T) {
 	me := menuengineering.Report{
 		MedianQtySold: 10,
 		Dishes: []menuengineering.DishClass{
-			{MenuItemName: "Carbonara", Action: "promote", MarginPerUnit: 5, QtySold: 2},                  // gap 8 → 5*8*30/7 ≈ 171
+			{MenuItemName: "Carbonara", Action: "promote", MarginPerUnit: 5, QtySold: 2},                                // gap 8 → 5*8*30/7 ≈ 171
 			{MenuItemName: "Ribeye", Action: "reprice_up", AvgPrice: 10, SuggestedPrice: 12, QtySold: 90, Revenue: 500}, // 50 of 90 sold outside combos: 2*50*30/7 ≈ 428
 		},
 	}
