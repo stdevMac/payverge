@@ -26,6 +26,7 @@ import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useBusinessAlternativePayments } from "@/hooks/useAlternativePayments";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import {
   PaymentMethod,
   amountMicroToDollars,
@@ -84,14 +85,15 @@ const methodOptionLabel = (
 };
 
 /** Hide the in-card Record payment on narrow drawers — the sticky footer
- *  already owns that primary. Keep the node in the DOM so the footer
- *  can still `querySelector` + click it (#373). */
+ *  already owns that primary (#373). */
 const BILL_RECORD_PAYMENT_OPEN_CLASS =
   "rounded-xl font-semibold max-sm:hidden";
 
 export interface BillRecordPaymentProps {
   billId: number;
   billNumber: string;
+  /** Table, counter or delivery name, shown in the payment form. */
+  locationLabel?: string;
   billStatus: string;
   currency: string;
   remainingAmount: number;
@@ -107,6 +109,8 @@ export interface BillRecordPaymentProps {
   compact?: boolean;
   /** Wave 4: parent can pre-open the record modal (BillCreator "Record payment"). */
   autoOpenRecord?: boolean;
+  /** Every increase opens the record modal (BillDetailsModal footer). */
+  openRequest?: number;
   /** Wave 4: print the bill receipt (BillDetailsModal.handlePrintBill). */
   onPrintReceipt?: () => void | Promise<void>;
   /** Fires when the "payment complete" step opens and closes. The bill is paid
@@ -121,6 +125,7 @@ export interface BillRecordPaymentProps {
 export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   billId,
   billNumber,
+  locationLabel,
   billStatus,
   currency,
   remainingAmount,
@@ -132,6 +137,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   canRecordPayment = true,
   compact = false,
   autoOpenRecord = false,
+  openRequest = 0,
   onPrintReceipt,
   onSettledStepChange,
   canPrint = false,
@@ -202,6 +208,14 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       onOpen();
     }
   }, [autoOpenRecord, isPayable, remaining, canRecordPayment, onOpen]);
+
+  // Starts at the current count, so a remount does not repeat an old request.
+  const openRequestRef = React.useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === openRequestRef.current) return;
+    openRequestRef.current = openRequest;
+    onOpen();
+  }, [openRequest, onOpen]);
 
   // Prefill only as the modal opens. The balance also changes while it is open
   // (this very payment, or a guest paying by QR), which must not wipe the
@@ -681,8 +695,18 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         isKeyboardDismissDisabled={submitting}
       >
         <ModalContent>
-          <ModalHeader className="border-b border-warm-200">
+          <ModalHeader className="flex flex-col gap-1 border-b border-warm-200">
             {tString("recordPayment.modal.title")}
+            <span
+              className="text-sm font-normal text-ink-600"
+              data-testid="record-payment-bill"
+            >
+              {`${tString("billNumber")} #${operatorBillDisplayNumber({
+                id: billId,
+                bill_number: billNumber,
+              })}`}
+              {locationLabel ? ` · ${locationLabel}` : ""}
+            </span>
           </ModalHeader>
           <ModalBody className="gap-4 py-5">
             {settledSuccess ? (
