@@ -276,6 +276,32 @@ describe("GuestBillSplitPanel", () => {
     });
   });
 
+  it("does not hold a custom amount that can be read two ways", async () => {
+    render(
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B42"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(5000)}
+        defaultCurrency="ARS"
+        displayCurrency="ARS"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={jest.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Split Bill" }));
+    await user.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+    await user.type(screen.getByLabelText("Amount"), "1.500");
+    expect(screen.getByText("bill.amountUnclear")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hold my share" })).toBeDisabled();
+  });
+
   it("creates a custom hold and renders per-share payment", async () => {
     (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
       success: true,

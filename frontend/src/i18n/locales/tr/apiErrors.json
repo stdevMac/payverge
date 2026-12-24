@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "İndirim uygulamak için bu puan yetmiyor.",
   "no_loyalty_discount": "Bu hesapta geri alınacak bir sadakat indirimi yok.",
   "cash_session_required": "Nakit almadan önce kasayı açın, ardından tekrar deneyin.",
-  "payment_request_expired": "Bu ödeme talebinin süresi doldu ve onaylanamaz."
+  "payment_request_expired": "Bu ödeme talebinin süresi doldu ve onaylanamaz.",
+  "image_dimensions_too_large": "Bu görselde çok fazla piksel var. Kenar başına en fazla {max_side} piksel ve {max_megapixels} megapiksel olan bir görsel kullanın."
 }

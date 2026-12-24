@@ -186,3 +186,83 @@ describe("tryParseLocaleDecimal", () => {
     expect(tryParseLocaleDecimal("0,00")).toBe(0);
   });
 });
+
+describe("money fields (currency option)", () => {
+  // [typed, CLP (0 decimals), ARS (2 decimals), KWD (3 decimals)]
+  const cases: Array<[string, number | null, number | null, number | null]> = [
+    ["1500", 1500, 1500, 1500],
+    ["1,500", 1500, null, null],
+    ["1.500", 1500, null, 1.5],
+    ["1,50", 1.5, 1.5, 1.5],
+    ["1.50", 1.5, 1.5, 1.5],
+    ["1,5", 1.5, 1.5, 1.5],
+    ["15.000", 15000, null, 15],
+    ["15,000", 15000, null, null],
+    ["1.250", 1250, null, 1.25],
+    ["1.255", 1255, null, null],
+    ["1.234,56", 1234.56, 1234.56, 1234.56],
+    ["1,234.56", 1234.56, 1234.56, 1234.56],
+    ["1,234.560", 1234.56, 1234.56, 1234.56],
+    ["1,234.567", null, null, null],
+    ["1.234.567", 1234567, 1234567, 1234567],
+    ["1,00,000", 100000, 100000, 100000],
+    ["1 500", 1500, 1500, 1500],
+    ["1\u202f500,50", 1500.5, 1500.5, 1500.5],
+    ["1\u2019500.50", 1500.5, 1500.5, 1500.5],
+    ["1500.00", 1500, 1500, 1500],
+    ["1500.000", 1500, 1500, 1500],
+    ["12.3456", null, null, null],
+    ["0.500", 0.5, 0.5, 0.5],
+    ["0,005", null, null, null],
+    [".5", 0.5, 0.5, 0.5],
+    ["5,", 5, 5, 5],
+    ["$ 1500", 1500, 1500, 1500],
+    ["-1.50", -1.5, -1.5, -1.5],
+    ["0", 0, 0, 0],
+    // Not a number, or groups that do not add up.
+    ["", null, null, null],
+    ["abc", null, null, null],
+    ["12a34", null, null, null],
+    ["12-34", null, null, null],
+    ["1.2.3", null, null, null],
+    ["1.50,25", null, null, null],
+    ["1 50", null, null, null],
+    ["1.234,56.7", null, null, null],
+    ["999999999999999999999", null, null, null],
+  ];
+
+  it.each(cases)("%p is %p CLP, %p ARS, %p KWD", (raw, clp, ars, kwd) => {
+    expect(tryParseLocaleDecimal(raw, { currency: "CLP" })).toBe(clp);
+    expect(tryParseLocaleDecimal(raw, { currency: "ARS" })).toBe(ars);
+    expect(tryParseLocaleDecimal(raw, { currency: "KWD" })).toBe(kwd);
+  });
+
+  it.each(["CLP", "COP", "JPY", "PYG", "krw"])(
+    "reads one group of three as thousands in %s",
+    (currency) => {
+      expect(tryParseLocaleDecimal("15.000", { currency })).toBe(15000);
+      expect(tryParseLocaleDecimal("15,000", { currency })).toBe(15000);
+    },
+  );
+
+  it.each(["USD", "EUR", "MXN", "BRL", "IQD", ""])(
+    "refuses one group of three in %p",
+    (currency) => {
+      expect(tryParseLocaleDecimal("1.500", { currency })).toBeNull();
+      expect(tryParseLocaleDecimal("1,500", { currency })).toBeNull();
+    },
+  );
+
+  it("reads a comma by the typist's locale only for three-decimal currencies", () => {
+    expect(tryParseLocaleDecimal("1,250", { currency: "TND", locale: "fr" })).toBe(1.25);
+    expect(tryParseLocaleDecimal("1,250", { currency: "TND", locale: "en" })).toBeNull();
+    expect(tryParseLocaleDecimal("1,250", { currency: "EUR", locale: "fr" })).toBeNull();
+  });
+
+  it("keeps finer decimals when the field stores them", () => {
+    const opts = { currency: "ARS", maxFractionDigits: 6 };
+    expect(tryParseLocaleDecimal("0.0035", opts)).toBe(0.0035);
+    expect(tryParseLocaleDecimal("1.1250", opts)).toBe(1.125);
+    expect(tryParseLocaleDecimal("1.125", opts)).toBeNull();
+  });
+});

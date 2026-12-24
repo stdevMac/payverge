@@ -185,6 +185,8 @@ export default function DeliverySettings({
   const [settings, setSettings] = useState<DeliverySettingsDto>(defaultSettings);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [configMoneyInvalid, setConfigMoneyInvalid] = useState(false);
+  const [zoneMoneyInvalid, setZoneMoneyInvalid] = useState(false);
   const [showLinkErrors, setShowLinkErrors] = useState(false);
   // Until a load succeeds `settings` holds the defaults, which read as
   // "delivery is off". Never render those as the venue's real state.
@@ -279,6 +281,10 @@ export default function DeliverySettings({
   };
 
   const handleSave = async () => {
+    if (configMoneyInvalid || zoneMoneyInvalid) {
+      showError(tString("focused.configuration.invalidMoney"));
+      return;
+    }
     if (settings.external_partner_links.length > MAX_PARTNER_LINKS) {
       showError(
         tString("focused.providers.maxReached").replace(
@@ -466,6 +472,7 @@ export default function DeliverySettings({
             tString={tString}
             currency={businessCurrency}
             inFlightOrders={inFlightOrders}
+            onMoneyInvalidChange={setConfigMoneyInvalid}
           />
 
           <ZonesSection
@@ -473,6 +480,8 @@ export default function DeliverySettings({
             onChange={(zones) => updateSetting("zones", zones)}
             tString={tString}
             currencyPrefix={deriveCurrencyPrefix(businessCurrency, "symbol")}
+            currency={businessCurrency}
+            onMoneyInvalidChange={setZoneMoneyInvalid}
           />
 
           <HoursSection

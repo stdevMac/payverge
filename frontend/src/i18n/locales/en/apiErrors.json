@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "That's not enough points to apply a discount.",
   "no_loyalty_discount": "There's no loyalty discount to undo on this bill.",
   "cash_session_required": "Open the cash register before taking cash, then try again.",
-  "payment_request_expired": "This payment request expired and cannot be confirmed."
+  "payment_request_expired": "This payment request expired and cannot be confirmed.",
+  "image_dimensions_too_large": "This image has too many pixels. Use one up to {max_side} pixels per side and {max_megapixels} megapixels."
 }

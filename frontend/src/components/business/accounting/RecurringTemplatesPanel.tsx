@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Input, SelectItem } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
@@ -70,11 +71,11 @@ export default function RecurringTemplatesPanel({
   }, [open, load]);
 
   const create = async () => {
-    const n = Number(fields.amount);
+    const n = tryParseLocaleDecimal(fields.amount, { currency });
     if (
       !fields.description.trim() ||
       !fields.category.trim() ||
-      !Number.isFinite(n) ||
+      n === null ||
       n <= 0
     ) {
       setError(t("recurring.createInvalid"));

@@ -35,7 +35,7 @@
   },
   "errors": {
     "selectTerminal": "Select a terminal to continue.",
-    "amountInvalid": "Enter a valid amount greater than zero.",
+    "amountInvalid": "Enter an amount greater than zero. Write it without a thousands separator, for example 1500 or 1500.50.",
     "amountTooHigh": "Amount exceeds the remaining balance.",
     "terminalBusy": "That terminal is busy with another order. Try another terminal or cancel the open charge.",
     "pendingConflict": "A Mercado Pago charge is already pending for this bill."

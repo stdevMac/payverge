@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "Payınız (vergiler dahil)",
     "splitSelectedItemsTotal": "Seçilen ürünler",
     "splitAmountOverRemaining": "Kalan bakiyeden fazla — payınız kalan tutarla sınırlanır.",
+    "amountUnclear": "Tutarı binlik ayırıcı kullanmadan yazın, örneğin 1500 veya 1500,50.",
     "splitAmountNonPositive": "Rezerve etmek için pozitif bir tutar girin.",
     "splitPeopleOutOfRange": "{min} ile {max} arasında kişi girin.",
     "splitSharesOutOfRange": "{min} ile {max} arasında pay karşılayabilirsiniz.",

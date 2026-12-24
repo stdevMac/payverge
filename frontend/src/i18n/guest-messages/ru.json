@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "Ваша доля (с налогами)",
     "splitSelectedItemsTotal": "Выбранные позиции",
     "splitAmountOverRemaining": "Это больше остатка — ваша доля ограничена оставшейся суммой.",
+    "amountUnclear": "Введите сумму без разделителя тысяч, например 1500 или 1500,50.",
     "splitAmountNonPositive": "Введите положительную сумму, чтобы зарезервировать.",
     "splitPeopleOutOfRange": "Введите от {min} до {max} человек.",
     "splitSharesOutOfRange": "Можно покрыть от {min} до {max} долей.",

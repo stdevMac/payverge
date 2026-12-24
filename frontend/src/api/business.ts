@@ -1248,11 +1248,10 @@ export const uploadMenuPage = async (
   pageOrder: number,
 ): Promise<{ image_id: number }> => {
   const formData = new FormData();
-  const filename =
-    file instanceof File && file.name
-      ? file.name
-      : `menu-page-${pageOrder}.jpg`;
-  formData.append("file", file, filename);
+  // The server refuses a name whose extension does not match the content.
+  const extension =
+    { "image/png": "png", "image/webp": "webp" }[file.type] ?? "jpg";
+  formData.append("file", file, `menu-page-${pageOrder}.${extension}`);
   formData.append("page_order", pageOrder.toString());
 
   const response = await axiosInstance.post<{ image_id: number }>(

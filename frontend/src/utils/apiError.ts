@@ -275,3 +275,17 @@ export function errMessage(err: unknown): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Message for a failed image upload. An image with too many pixels gets its own
+ * translated reason, since compressing the file does not help.
+ */
+export function uploadErrorMessage(
+  err: unknown,
+  locale: string,
+  fallback: string,
+): string {
+  return getApiErrorCode(err) === "image_dimensions_too_large"
+    ? getLocalizedApiError(err, locale)
+    : getSafeApiErrorMessage(err, fallback);
+}

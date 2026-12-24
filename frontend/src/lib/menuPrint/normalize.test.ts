@@ -626,4 +626,17 @@ describe("normalizeMenuForPrint", () => {
     expect(model.business.address).toBe("1 Main St");
     expect(model.business.customUrl).toBe("casa-verde");
   });
+
+  it("prices in the venue currency, not in what the items carry", () => {
+    const cats = [
+      category({
+        id: "mains",
+        name: "Mains",
+        items: [item({ id: "d", name: "Dish", currency: "$" })],
+      }),
+    ];
+    const venue = { name: "Mar" };
+    expect(normalizeMenuForPrint(cats, venue, options(), "ars").currency).toBe("ARS");
+    expect(normalizeMenuForPrint([], venue, options(), "EUR").currency).toBe("EUR");
+  });
 });

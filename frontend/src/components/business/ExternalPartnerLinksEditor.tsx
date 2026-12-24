@@ -11,6 +11,8 @@ import {
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Plus, Trash2, Upload } from "lucide-react";
 import { uploadFile } from "@/api/uploads";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import { isOwnMediaUrl } from "@/lib/media/ownMedia";
 import {
   PROVIDER_CATALOG,
@@ -133,6 +135,7 @@ const ExternalPartnerLinksEditor = React.memo(
     catalog = PROVIDER_CATALOG,
     showErrors = false,
   }: ExternalPartnerLinksEditorProps) {
+    const { locale } = useSimpleLocale();
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Rows can be edited, added or removed during an upload, so remember the
     // row by its id, never by its position.
@@ -266,7 +269,11 @@ const ExternalPartnerLinksEditor = React.memo(
         setUploadError("");
       } catch (error) {
         console.error("Failed to upload partner icon:", error);
-        setUploadError(labels.uploadError ?? "Failed to upload icon.");
+        setUploadError(
+          getApiErrorCode(error) === "image_dimensions_too_large"
+            ? getLocalizedApiError(error, locale)
+            : (labels.uploadError ?? "Failed to upload icon."),
+        );
       } finally {
         setUploadingRowId(null);
         setUploadTargetRowId(null);

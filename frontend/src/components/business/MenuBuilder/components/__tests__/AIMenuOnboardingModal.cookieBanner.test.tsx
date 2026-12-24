@@ -25,6 +25,7 @@ const tree = (isOpen: boolean) => (
       isOpen={isOpen}
       onClose={() => {}}
       businessId={1}
+      currency="USD"
       onImportComplete={() => {}}
       initialTab="wizard"
     />

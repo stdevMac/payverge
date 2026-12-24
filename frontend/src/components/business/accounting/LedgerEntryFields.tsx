@@ -154,6 +154,7 @@ export default function LedgerEntryFields({
         min={0}
         step={0.01}
         maxFractionDigits={2}
+        currency={currency}
         label={t("entryForm.amount")}
         aria-label={t("entryForm.amount")}
         labelPlacement="outside"

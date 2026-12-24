@@ -26,6 +26,7 @@ const labels: StaffCompensationSectionProps["labels"] = {
   save: "Save",
   saved: "Saved",
   saveError: "Could not save",
+  invalidAmount: "Invalid amount",
 };
 
 describe("StaffCompensationSection", () => {
@@ -75,6 +76,32 @@ describe("StaffCompensationSection", () => {
         "9",
         expect.objectContaining({ hourly_rate: 20 }),
       ),
+    );
+  });
+
+  it("does not save an ambiguous rate, and takes a decimal comma", async () => {
+    (staffCompensationApi.getCompensation as jest.Mock).mockResolvedValue({
+      employment_type: "hourly",
+      hourly_rate: 20,
+      annual_salary: 0,
+    });
+    const update = staffCompensationApi.updateCompensation as jest.Mock;
+    update.mockClear();
+    update.mockResolvedValue({});
+    render(
+      <StaffCompensationSection businessId="7" staffId={9} labels={labels} />,
+    );
+    const hourly = screen.getByLabelText("Hourly rate");
+    await waitFor(() => expect(hourly).toHaveValue("20"));
+
+    fireEvent.change(hourly, { target: { value: "1.500" } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Invalid amount")).toBeInTheDocument();
+
+    fireEvent.change(hourly, { target: { value: "18,50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(update.mock.calls[0][2]).toMatchObject({ hourly_rate: 18.5 }),
     );
   });
 });

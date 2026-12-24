@@ -46,7 +46,7 @@
     "description": "Upload your PDF menu and let AI automatically extract all items, prices, and descriptions. Save hours of manual data entry!",
     "dropzone": {
       "title": "Drop your menu PDF or image here",
-      "subtitle": "Supports PDF, PNG, JPG (up to 12 pages)"
+      "subtitle": "Supports PDF, PNG, JPG, WebP (up to 12 pages)"
     },
     "processing": {
       "loadingPdf": "Loading PDF library...",
@@ -62,7 +62,7 @@
     "error": {
       "title": "Processing Failed",
       "tryAgain": "Try Again",
-      "invalidFile": "Please upload a PDF or image file",
+      "invalidFile": "Please upload a PDF, PNG, JPG or WebP file",
       "fileTooLarge": "That file is too large. Please upload a menu under {max} MB.",
       "tooManyPages": "That PDF has too many pages. Please upload a menu with {max} pages or fewer.",
       "parseExtractedMenu": "Failed to parse extracted menu",
@@ -132,7 +132,8 @@
     },
     "errors": {
       "generateImage": "Failed to generate image",
-      "importMenu": "Failed to import menu"
+      "importMenu": "Failed to import menu",
+      "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500 or 1500.50."
     },
     "deleteTypes": {
       "category": "category",

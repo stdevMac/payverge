@@ -9,6 +9,7 @@ import {
   generateMenuImage,
   regenerateMenuItemImage,
   importExtractedMenu,
+  uploadMenuPage,
   type Business,
   type CreateBusinessRequest,
 } from "@/api/business";
@@ -30,6 +31,17 @@ jest.mock("@/utils/errorLogger", () => ({
 describe("business api", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it.each([
+    ["image/png", "menu-page-2.png"],
+    ["image/webp", "menu-page-2.webp"],
+    ["image/jpeg", "menu-page-2.jpg"],
+  ])("names a menu page of type %s so the server takes it", async (type, name) => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { image_id: 1 } });
+    await uploadMenuPage(7, 3, new Blob(["x"], { type }), 2);
+    const form = (axiosInstance.post as jest.Mock).mock.calls[0][1] as FormData;
+    expect((form.get("file") as File).name).toBe(name);
   });
 
   it("creates a workspace directly without a registration checkout payload", async () => {

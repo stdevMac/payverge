@@ -156,7 +156,7 @@ export function PrintMenuStudio({
   onClose,
   business,
   categories,
-  defaultCurrency: _defaultCurrency,
+  defaultCurrency,
   languages,
   supportedLanguages = [],
   currentViewLanguage,
@@ -330,8 +330,13 @@ export function PrintMenuStudio({
   );
   const sourceModel = useMemo(
     () =>
-      normalizeMenuForPrint(categoriesForLanguage, businessInput, baseOptions),
-    [baseOptions, businessInput, categoriesForLanguage],
+      normalizeMenuForPrint(
+        categoriesForLanguage,
+        businessInput,
+        baseOptions,
+        defaultCurrency,
+      ),
+    [baseOptions, businessInput, categoriesForLanguage, defaultCurrency],
   );
   const imageUrls = useMemo(
     () =>
@@ -466,8 +471,9 @@ export function PrintMenuStudio({
         categoriesForLanguage,
         businessInput,
         normalizedOptions,
+        defaultCurrency,
       ),
-    [businessInput, categoriesForLanguage, normalizedOptions],
+    [businessInput, categoriesForLanguage, defaultCurrency, normalizedOptions],
   );
   const audit = useMemo(
     () => auditMenuForPrint(model, auditMeasurements),

@@ -14,6 +14,9 @@ interface ZoneEditorProps {
   // Pre-derived currency prefix ("$", "€", "AED"). Passed in by the
   // parent so we don't re-derive it per zone row.
   currencyPrefix?: string;
+  currency?: string;
+  /** An amount here cannot be read, so saving would keep the old one. */
+  onMoneyInvalidChange?: (invalid: boolean) => void;
 }
 
 function parseIntInput(raw: string): number {
@@ -44,6 +47,8 @@ export function ZoneEditor({
   onChange,
   tString,
   currencyPrefix = "$",
+  currency = "",
+  onMoneyInvalidChange,
 }: ZoneEditorProps) {
   const patch = (partial: Partial<DeliveryZoneDto>) => {
     onChange({ ...zone, ...partial });
@@ -145,10 +150,15 @@ export function ZoneEditor({
   };
 
   const feeInvalid =
-    feeText.trim() !== "" && tryParseLocaleDecimal(feeText) === null;
+    feeText.trim() !== "" && tryParseLocaleDecimal(feeText, { currency }) === null;
   const minimumInvalid =
-    minimumText.trim() !== "" && tryParseLocaleDecimal(minimumText) === null;
+    minimumText.trim() !== "" && tryParseLocaleDecimal(minimumText, { currency }) === null;
   const moneyError = tString("focused.zones.invalidMoney");
+  const anyMoneyInvalid = feeInvalid || minimumInvalid;
+  useEffect(() => {
+    onMoneyInvalidChange?.(anyMoneyInvalid);
+    return () => onMoneyInvalidChange?.(false);
+  }, [anyMoneyInvalid, onMoneyInvalidChange]);
 
   return (
     <div className="space-y-3 pt-2">
@@ -177,6 +187,7 @@ export function ZoneEditor({
           min={0}
           step={0.01}
           maxFractionDigits={2}
+          currency={currency}
           value={feeText}
           onValueChange={setFeeText}
           onParsedChange={(n) => {
@@ -196,6 +207,7 @@ export function ZoneEditor({
           min={0}
           step={0.01}
           maxFractionDigits={2}
+          currency={currency}
           value={minimumText}
           onValueChange={setMinimumText}
           onParsedChange={(n) => {

@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "할인을 적용하기에는 포인트가 부족합니다.",
   "no_loyalty_discount": "이 계산서에 취소할 로열티 할인이 없습니다.",
   "cash_session_required": "현금을 받기 전에 계산대를 연 다음 다시 시도해 주세요.",
-  "payment_request_expired": "이 결제 요청은 만료되어 확인할 수 없습니다."
+  "payment_request_expired": "이 결제 요청은 만료되어 확인할 수 없습니다.",
+  "image_dimensions_too_large": "이미지의 픽셀 수가 너무 많습니다. 한 변이 {max_side}픽셀 이하이고 {max_megapixels}메가픽셀 이하인 이미지를 사용하세요."
 }

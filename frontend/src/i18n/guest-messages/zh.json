@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "您的份额（含税）",
     "splitSelectedItemsTotal": "已选项目",
     "splitAmountOverRemaining": "超过剩余金额——您的份额已限制为余额。",
+    "amountUnclear": "请输入不带千位分隔符的金额，例如 1500 或 1500.50。",
     "splitAmountNonPositive": "请输入正数金额以预留。",
     "splitPeopleOutOfRange": "请输入 {min} 到 {max} 人。",
     "splitSharesOutOfRange": "您可承担 {min} 到 {max} 份。",

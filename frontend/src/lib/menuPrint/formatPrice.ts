@@ -24,7 +24,7 @@ export function formatMenuPrice(
   const { minimumFractionDigits, maximumFractionDigits } =
     resolveFractionDigits(price, fractionDigits, spec.decimals);
 
-  if (spec.symbol === "off") {
+  if (spec.symbol === "off" || !/^[A-Z]{3}$/.test(currencyCode)) {
     return new Intl.NumberFormat(locale, {
       style: "decimal",
       minimumFractionDigits,

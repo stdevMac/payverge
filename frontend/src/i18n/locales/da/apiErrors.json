@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Det er ikke point nok til at give en rabat.",
   "no_loyalty_discount": "Der er ingen loyalitetsrabat at fortryde på denne regning.",
   "cash_session_required": "Åbn kassen, før du modtager kontanter, og prøv igen.",
-  "payment_request_expired": "Denne betalingsanmodning er udløbet og kan ikke bekræftes."
+  "payment_request_expired": "Denne betalingsanmodning er udløbet og kan ikke bekræftes.",
+  "image_dimensions_too_large": "Billedet har for mange pixels. Brug et på højst {max_side} pixels pr. side og {max_megapixels} megapixels."
 }

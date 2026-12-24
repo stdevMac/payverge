@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 import React, { useEffect, useState, useRef } from "react";
 import { uploadFile } from "@/api/uploads";
@@ -102,7 +102,7 @@ export default function ImageUpload({
       if (mounted.current) onImageUploaded(result.location);
     } catch (err) {
       setError(
-        getSafeApiErrorMessage(err, tString("errors.uploadFailed")),
+        uploadErrorMessage(err, currentLocale, tString("errors.uploadFailed")),
       );
     } finally {
       setUploading(false);

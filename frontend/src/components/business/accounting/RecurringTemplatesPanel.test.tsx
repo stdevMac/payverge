@@ -73,7 +73,7 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
       target: { value: "Monthly rent" },
     });
     fireEvent.change(getFieldInput("entryForm.amount"), {
-      target: { value: "1200" },
+      target: { value: "1200,50" },
     });
     fireEvent.change(getFieldInput("entryForm.notes"), {
       target: { value: "Lease building A" },
@@ -92,7 +92,7 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     const payload = createTemplate.mock.calls[0][1];
     expect(payload).toMatchObject({
       description: "Monthly rent",
-      amount: 1200,
+      amount: 1200.5,
       notes: "Lease building A",
       reference: "INV-9",
       category: "rent",

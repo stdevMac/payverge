@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "No hay puntos suficientes para aplicar un descuento.",
   "no_loyalty_discount": "No hay un descuento de lealtad para anular en esta cuenta.",
   "cash_session_required": "Abrí la caja registradora antes de cobrar en efectivo e intentá de nuevo.",
-  "payment_request_expired": "Esta solicitud de pago venció y no se puede confirmar."
+  "payment_request_expired": "Esta solicitud de pago venció y no se puede confirmar.",
+  "image_dimensions_too_large": "Esta imagen tiene demasiados píxeles. Usá una de hasta {max_side} píxeles por lado y {max_megapixels} megapíxeles."
 }

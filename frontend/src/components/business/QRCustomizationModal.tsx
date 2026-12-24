@@ -23,6 +23,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { uploadFile } from "@/api/uploads";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import QRCodeWithText from "./QRCodeWithText";
 
 interface Table {
@@ -128,7 +129,11 @@ export default function QRCustomizationModal({
       setLogoUrl(data.location);
     } catch (error) {
       console.error("Logo upload error:", error);
-      toast.error(t("uploadFailed"));
+      toast.error(
+        getApiErrorCode(error) === "image_dimensions_too_large"
+          ? getLocalizedApiError(error, locale)
+          : t("uploadFailed"),
+      );
     } finally {
       setUploading(false);
     }

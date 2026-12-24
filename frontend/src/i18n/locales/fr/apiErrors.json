@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Ce n'est pas assez de points pour appliquer une remise.",
   "no_loyalty_discount": "Il n'y a pas de remise fidélité à annuler sur cette addition.",
   "cash_session_required": "Ouvrez la caisse avant d'encaisser des espèces, puis réessayez.",
-  "payment_request_expired": "Cette demande de paiement a expiré et ne peut pas être confirmée."
+  "payment_request_expired": "Cette demande de paiement a expiré et ne peut pas être confirmée.",
+  "image_dimensions_too_large": "Cette image contient trop de pixels. Utilisez une image de {max_side} pixels maximum par côté et {max_megapixels} mégapixels maximum."
 }

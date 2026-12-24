@@ -196,7 +196,7 @@ function renderEditor(locale: OperatorLocale = "en") {
   mockLocale = locale;
   return render(
     <MenuReviewEditor
-      businessId={7}
+      businessId={7} currency="USD"
       extractedMenu={extractedMenu}
       onImport={jest.fn()}
       onCancel={jest.fn()}
@@ -249,12 +249,11 @@ describe("MenuReviewEditor accessible names (#575)", () => {
     );
   });
 
-  it("shows the delete-category button on touch screens and on keyboard focus", () => {
+  it("always shows the delete-category button, not only on hover", () => {
     renderEditor("en");
-    expect(screen.getByRole("button", { name: /delete category/i })).toHaveClass(
-      "focus-visible:opacity-100",
-      "[@media(hover:none)]:opacity-100",
-    );
+    expect(
+      screen.getByRole("button", { name: /delete category/i }),
+    ).not.toHaveClass("opacity-0");
   });
 
   it("does not leave Spanish review fields named only as a space", () => {

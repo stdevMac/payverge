@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Số điểm này không đủ để áp dụng giảm giá.",
   "no_loyalty_discount": "Hóa đơn này không có giảm giá thành viên để hoàn tác.",
   "cash_session_required": "Hãy mở két trước khi nhận tiền mặt, rồi thử lại.",
-  "payment_request_expired": "Yêu cầu thanh toán này đã hết hạn và không thể xác nhận."
+  "payment_request_expired": "Yêu cầu thanh toán này đã hết hạn và không thể xác nhận.",
+  "image_dimensions_too_large": "Hình ảnh này có quá nhiều điểm ảnh. Hãy dùng ảnh tối đa {max_side} điểm ảnh mỗi cạnh và {max_megapixels} megapixel."
 }

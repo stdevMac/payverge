@@ -504,6 +504,17 @@ func GetMenuExtractionJob(c *gin.Context) {
 	c.JSON(http.StatusOK, job)
 }
 
+// stampMenuCurrency sets the venue currency on imported items. What the AI
+// returns is the symbol printed on the menu, and prices are charged in the
+// venue currency anyway.
+func stampMenuCurrency(categories []database.MenuCategory, currency string) {
+	for i := range categories {
+		for j := range categories[i].Items {
+			categories[i].Items[j].Currency = currency
+		}
+	}
+}
+
 // ImportExtractedMenu imports an extracted menu to the database
 // POST /api/business/:id/ai/import-extracted-menu
 func ImportExtractedMenu(c *gin.Context) {
@@ -534,6 +545,7 @@ func ImportExtractedMenu(c *gin.Context) {
 		})
 		return
 	}
+	stampMenuCurrency(sanitized, business.DefaultCurrency)
 	newVersion, err := database.AppendMenuCategories(business.ID, sanitized)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})
@@ -804,6 +816,7 @@ func ImportWizardMenu(c *gin.Context) {
 		})
 		return
 	}
+	stampMenuCurrency(sanitized, business.DefaultCurrency)
 	newVersion, err := database.AppendMenuCategories(business.ID, sanitized)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})

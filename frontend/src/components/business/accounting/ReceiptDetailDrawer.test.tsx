@@ -475,14 +475,14 @@ describe("ReceiptDetailDrawer", () => {
     expect(ids()[1]).toBe(ids()[0]);
   });
 
-  it("explains an amount above the invoice total instead of ignoring it", async () => {
+  it.each(["9999", "1.500"])("explains the credit amount %p instead of guessing", async (typed) => {
     renderDrawer();
     fireEvent.click(screen.getByTestId("receipt-detail-credit"));
     fireEvent.change(await screen.findByTestId("credit-reason"), {
       target: { value: "customer refund" },
     });
     fireEvent.change(screen.getByTestId("credit-amount"), {
-      target: { value: "9999" },
+      target: { value: typed },
     });
     fireEvent.click(screen.getByTestId("credit-confirm"));
     expect(

@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Dat zijn niet genoeg punten om korting toe te passen.",
   "no_loyalty_discount": "Er staat geen loyaliteitskorting op deze rekening om ongedaan te maken.",
   "cash_session_required": "Open de kassa voordat je contant geld aanneemt en probeer het opnieuw.",
-  "payment_request_expired": "Dit betaalverzoek is verlopen en kan niet worden bevestigd."
+  "payment_request_expired": "Dit betaalverzoek is verlopen en kan niet worden bevestigd.",
+  "image_dimensions_too_large": "Deze afbeelding heeft te veel pixels. Gebruik er een van maximaal {max_side} pixels per zijde en {max_megapixels} megapixels."
 }

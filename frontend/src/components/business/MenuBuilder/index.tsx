@@ -50,7 +50,7 @@ import ConfirmationModal from "../modals/ConfirmationModal";
 import { MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
-import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { interpolateTranslatedViewNotice } from "./translatedViewNotice";
 import { interpolateEditBlockedTooltip } from "./editBlockedTooltip";
 import toast from "react-hot-toast";
@@ -593,6 +593,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         onEditItemOpen();
     };
 
+    // The same reading the item modals validate against; null blocks the save.
+    const parseTypedMoney = (text: string) =>
+        tryParseLocaleDecimal(text, { currency: defaultCurrency });
+
     const onAddItemSubmit = async () => {
         // Keep the singular `image` in sync with the first entry of `images`
         // so consumers that only read one or the other still see the upload.
@@ -601,16 +605,15 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // must clear too — otherwise a stale legacy `itemImage` resurrects the
         // just-removed photo (R3-MB-6).
         const primaryImage = itemImages[0] || "";
-        const parsedCogs = parseLocaleDecimal(itemCogs);
+        const price = parseTypedMoney(itemPrice);
+        if (price === null) return;
+        const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
         const newItem = {
             name: itemName,
             description: itemDescription,
-            // parseLocaleDecimal (not parseFloat) so a comma-decimal operator
-            // ("5,50" in es/es-AR) saves $5.50 — parseFloat("5,50") === 5 would
-            // truncate the cents. Matches what the modal validates against.
-            price: asDollars(parseLocaleDecimal(itemPrice)),
+            price: asDollars(price),
             cogs:
-                itemCogs.trim() !== "" && Number.isFinite(parsedCogs) && parsedCogs > 0
+                parsedCogs > 0
                     ? asDollars(parsedCogs)
                     : asDollars(0),
             image: primaryImage,
@@ -632,17 +635,16 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // Solely from itemImages[0] — see onAddItemSubmit (R3-MB-6). Removing all
         // photos must clear the singular `image`, not fall back to the legacy one.
         const primaryImage = itemImages[0] || "";
-        const parsedCogs = parseLocaleDecimal(itemCogs);
+        const price = parseTypedMoney(itemPrice);
+        if (price === null) return;
+        const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
         const updatedItem = {
             ...editingItem!,
             name: itemName,
             description: itemDescription,
-            // parseLocaleDecimal (not parseFloat) so a comma-decimal operator
-            // ("5,50" in es/es-AR) saves $5.50 — parseFloat("5,50") === 5 would
-            // truncate the cents. Matches what the modal validates against.
-            price: asDollars(parseLocaleDecimal(itemPrice)),
+            price: asDollars(price),
             cogs:
-                itemCogs.trim() !== "" && Number.isFinite(parsedCogs) && parsedCogs > 0
+                parsedCogs > 0
                     ? asDollars(parsedCogs)
                     : asDollars(0),
             image: primaryImage,
@@ -789,12 +791,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // Item Option Handlers
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
-        // surfaces inline feedback. This stays as a defensive backstop (locale-
-        // tolerant: comma-decimal locales type "5,50"); parseLocaleDecimal mirrors
-        // what the modal validated against, so a slipped-through "-5" still no-ops.
+        // surfaces inline feedback. This stays as a defensive backstop.
         if (!newOptionName.trim() || !newOptionPrice.trim()) return;
-        const price = parseLocaleDecimal(newOptionPrice);
-        if (!Number.isFinite(price) || price < 0) return;
+        const price = parseTypedMoney(newOptionPrice);
+        if (price === null || price < 0) return;
         const option: MenuItemOption = {
             id: `option-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
             name: newOptionName.trim(),
@@ -1098,6 +1098,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 isOpen={aiOnboardingOpen}
                 onClose={() => setAiOnboardingOpen(false)}
                 businessId={businessId}
+                currency={defaultCurrency}
                 onImportComplete={() => {
                     loadMenu();
                     setSelectedTab("menu");

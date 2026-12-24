@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Non sono punti sufficienti per applicare uno sconto.",
   "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto.",
   "cash_session_required": "Apri la cassa prima di incassare contanti, poi riprova.",
-  "payment_request_expired": "Questa richiesta di pagamento è scaduta e non può essere confermata."
+  "payment_request_expired": "Questa richiesta di pagamento è scaduta e non può essere confermata.",
+  "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel."
 }

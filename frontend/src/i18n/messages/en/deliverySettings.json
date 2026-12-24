@@ -482,7 +482,7 @@
       "freeAboveMinimum": "Free delivery threshold",
       "freeAboveHelp": "Set 0 to never waive the fee",
       "minimumOrder": "Minimum order amount",
-      "invalidMoney": "Enter a valid amount (for example 0 or 12.50).",
+      "invalidMoney": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
       "estimatedPrep": "Estimated prep time",
       "maxConcurrent": "Max concurrent deliveries",
       "minutes": "min"
@@ -511,7 +511,7 @@
       "operatingHours": "Operating hours override (optional)",
       "activationNeedsName": "Name the zone before activating it.",
       "activationNeedsGeography": "Add postal codes or cities before activating the zone.",
-      "invalidMoney": "Enter a valid amount (for example 0 or 12.50).",
+      "invalidMoney": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
       "activateConfirmTitle": "Activate this zone?",
       "activateConfirmBody": "Active zones turn on in-house delivery. Confirm this zone is ready to take orders.",
       "activateConfirm": "Activate zone",

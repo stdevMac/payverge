@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -487,6 +488,40 @@ func TestUploadFile_AcceptsTinyButRealImages(t *testing.T) {
 
 			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.True(t, uploaded)
+		})
+	}
+}
+
+// A photo the browser compressed below the byte limit can still have too many
+// pixels. Saying "not a valid image" sent owners looking for a broken file.
+func TestUploadFile_NamesTheLimitForOversizedDimensions(t *testing.T) {
+	setupStaffHandlerTestDB(t)
+	owner := createOwnedBusiness(t, "0xOwnerA", "biz-upload-dimensions")
+
+	for _, tc := range []struct{ width, height uint32 }{
+		{9000, 10},   // over the side limit
+		{8000, 6000}, // 48 megapixels
+	} {
+		t.Run(fmt.Sprintf("%dx%d", tc.width, tc.height), func(t *testing.T) {
+			rejectingPublicUploader(t, "an oversized image must be refused")
+			body := encodePNGBytes(1, 1)
+			// Only the header is read, so patch IHDR instead of encoding 48 MP.
+			binary.BigEndian.PutUint32(body[16:], tc.width)
+			binary.BigEndian.PutUint32(body[20:], tc.height)
+			binary.BigEndian.PutUint32(body[29:], crc32.ChecksumIEEE(body[12:29]))
+
+			req := newUploadContractRequest(t, map[string]string{
+				"business_id": fmt.Sprintf("%d", owner.ID),
+				"folder":      "images",
+			}, "photo.png", "image/png", body)
+			c, w := newUploadFileContext(t, "0xOwnerA", req)
+			UploadFile(c)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
+			assert.Equal(t, "image_dimensions_too_large", payload["code"])
+			assert.Equal(t, map[string]any{"max_side": float64(8192), "max_megapixels": float64(33)}, payload["params"])
 		})
 	}
 }

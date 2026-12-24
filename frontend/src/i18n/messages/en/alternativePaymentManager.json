@@ -27,7 +27,7 @@
     "rejectError": "Failed to reject the payment request. Please try again.",
     "validation": {
       "amountRequired": "Please fill in all fields",
-      "amountInvalid": "Amount must be greater than 0",
+      "amountInvalid": "Enter an amount greater than 0. Write it without a thousands separator, for example 1500 or 1500.50.",
       "amountTooHigh": "Amount cannot exceed bill total"
     }
   },

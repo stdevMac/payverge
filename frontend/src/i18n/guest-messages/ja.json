@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "あなたの負担額（税込）",
     "splitSelectedItemsTotal": "選択した商品",
     "splitAmountOverRemaining": "残額を超えています。お支払い分は残額までに制限されます。",
+    "amountUnclear": "桁区切りを付けずに金額を入力してください（例：1500 または 1500.50）。",
     "splitAmountNonPositive": "正の金額を入力してください。",
     "splitPeopleOutOfRange": "{min}〜{max}人で入力してください。",
     "splitSharesOutOfRange": "{min}〜{max}口まで分担できます。",

@@ -1,6 +1,8 @@
 "use client";
 
-import { Input } from "@nextui-org/react";
+import { useState } from "react";
+import { DecimalInput } from "@/components/ui/DecimalInput";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import type { LaborPreview } from "@/api/schedule";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { WarningChips, type WarningLabels } from "./WarningChips";
@@ -74,6 +76,14 @@ export function LaborPreviewFooter({
   onPostedLateAction,
   postedLateActionLabel,
 }: LaborPreviewFooterProps) {
+  const parseTarget = (text: string) =>
+    tryParseLocaleDecimal(text, { currency }) ?? undefined;
+  // What was typed, kept until the builder sets another target.
+  const [typedTarget, setTypedTarget] = useState("");
+  const targetText =
+    parseTarget(typedTarget) === salesTarget
+      ? typedTarget
+      : String(salesTarget ?? "");
   const showDollars = canViewFinancials && preview.can_see_dollars;
   // Labor-% is pay divided by sales, so it is financial data: the server only
   // sends it to financial callers. With no sales target there is no
@@ -123,15 +133,21 @@ export function LaborPreviewFooter({
         ) : null}
 
         {showDollars ? (
-          <Input
-            type="number"
+          <DecimalInput
             min={0}
+            currency={currency}
             size="sm"
             variant="bordered"
             label={labels.salesTarget}
             placeholder={labels.salesTargetPlaceholder}
-            value={salesTarget != null ? String(salesTarget) : ""}
-            onValueChange={(v) => onSalesTargetChange(v === "" ? undefined : Number(v))}
+            value={targetText}
+            onValueChange={(text) => {
+              setTypedTarget(text);
+              onSalesTargetChange(parseTarget(text));
+            }}
+            isInvalid={
+              targetText.trim() !== "" && parseTarget(targetText) === undefined
+            }
             startContent={
               <span className="text-sm text-ink-500">{currencySymbol(currency, locale)}</span>
             }

@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "Phần của bạn (có thuế)",
     "splitSelectedItemsTotal": "Món đã chọn",
     "splitAmountOverRemaining": "Nhiều hơn số dư còn lại — phần của bạn bị giới hạn ở số còn lại.",
+    "amountUnclear": "Nhập số tiền không có dấu phân cách hàng nghìn, ví dụ 1500 hoặc 1500,50.",
     "splitAmountNonPositive": "Nhập số tiền dương để giữ chỗ.",
     "splitPeopleOutOfRange": "Nhập từ {min} đến {max} người.",
     "splitSharesOutOfRange": "Bạn có thể trả từ {min} đến {max} phần.",

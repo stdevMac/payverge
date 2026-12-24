@@ -103,6 +103,15 @@ describe("L3-5 EditItemModal locale decimal inputs (parity with AddItemModal)", 
     ).toBeDisabled();
   });
 
+  it.each([
+    ["0", "validation.priceAboveZero"],
+    ["15.000", "validation.invalidPrice"],
+  ])("refuses the price %p with a reason", (price, message) => {
+    render(<EditItemModal {...baseProps} itemPrice={price} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
   it("enables Save for a valid non-negative price", () => {
     render(<EditItemModal {...baseProps} itemPrice="12.50" itemName="Burger" />);
     expect(saveButton()).not.toBeDisabled();

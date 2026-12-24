@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "حصتك (مع الضريبة)",
     "splitSelectedItemsTotal": "العناصر المحددة",
     "splitAmountOverRemaining": "هذا أكثر من الرصيد المتبقي — تُحدَّد حصتك بما تبقّى.",
+    "amountUnclear": "اكتب المبلغ بدون فاصلة للآلاف، مثل 1500 أو 1500.50.",
     "splitAmountNonPositive": "أدخل مبلغًا موجبًا للحجز.",
     "splitPeopleOutOfRange": "أدخل بين {min} و{max} أشخاص.",
     "splitSharesOutOfRange": "يمكنك تغطية بين {min} و{max} حصص.",

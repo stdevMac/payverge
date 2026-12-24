@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 import React, { useRef, useState } from "react";
 import { uploadFile } from "@/api/uploads";
@@ -91,7 +91,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
       );
     } catch (err) {
       const errorMessage =
-        getSafeApiErrorMessage(err, tString("errors.uploadFailed"));
+        uploadErrorMessage(err, currentLocale, tString("errors.uploadFailed"));
       setError(errorMessage);
       showError(tString("errors.uploadFailedTitle"), errorMessage, 5000);
     } finally {

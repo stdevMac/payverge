@@ -308,6 +308,7 @@
     "splitYourShareWithTax": "Din del (med skatt)",
     "splitSelectedItemsTotal": "Valgte varer",
     "splitAmountOverRemaining": "Det er mer enn den gjenstående saldoen — din del begrenses til det som er igjen.",
+    "amountUnclear": "Skriv beløpet uten tusenskilletegn, for eksempel 1500 eller 1500,50.",
     "splitAmountNonPositive": "Skriv inn et positivt beløp for å reservere.",
     "splitPeopleOutOfRange": "Skriv inn mellom {min} og {max} personer.",
     "splitSharesOutOfRange": "Du kan dekke mellom {min} og {max} andeler.",

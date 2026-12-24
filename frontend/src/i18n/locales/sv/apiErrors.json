@@ -80,5 +80,6 @@
   "loyalty_points_too_small": "Det räcker inte med poäng för att ge rabatt.",
   "no_loyalty_discount": "Det finns ingen lojalitetsrabatt att ångra på den här notan.",
   "cash_session_required": "Öppna kassan innan du tar emot kontanter och försök igen.",
-  "payment_request_expired": "Den här betalningsförfrågan har gått ut och kan inte bekräftas."
+  "payment_request_expired": "Den här betalningsförfrågan har gått ut och kan inte bekräftas.",
+  "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar."
 }

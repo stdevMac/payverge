@@ -273,7 +273,7 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 								Type: llm.TypeObject,
 								Properties: map[string]*llm.JSONSchema{
 									"name":        {Type: llm.TypeString},
-									"price":       {Type: llm.TypeString},
+									"price":       {Type: llm.TypeString, Description: extractedPriceFormat},
 									"description": {Type: llm.TypeString},
 									"category":    {Type: llm.TypeString},
 									"allergens": {
@@ -292,7 +292,7 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 											Type: llm.TypeObject,
 											Properties: map[string]*llm.JSONSchema{
 												"name":  {Type: llm.TypeString},
-												"price": {Type: llm.TypeString},
+												"price": {Type: llm.TypeString, Description: extractedPriceFormat},
 											},
 										},
 									},
@@ -1104,6 +1104,10 @@ func (s *MenuAIService) EnhanceItemImage(
 
 // Helper functions
 
+// extractedPriceFormat keeps "$12.000" (twelve thousand pesos) from coming back
+// with a separator that reads as a decimal point.
+const extractedPriceFormat = `Write the price as a plain number: no currency symbol, no thousands separator, "." before decimals. "$12.000" on a menu in pesos is "12000"; "R$ 45,50" is "45.50". Keep the minus sign of an add-on that lowers the price: "-$3" is "-3".`
+
 func buildExtractionPrompt(pageCount int) string {
 	var pageChecklist strings.Builder
 	for i := 0; i < pageCount; i++ {
@@ -1114,8 +1118,9 @@ func buildExtractionPrompt(pageCount int) string {
             2. Preserve the menu's original language: copy dish names and descriptions verbatim in the language printed on the menu. Do NOT translate.
             3. DISH PHOTOS: For every dish that has a clear photograph, you MUST provide 'imageBox' as [page_index, ymin, xmin, ymax, xmax].
             4. Note: page_index refers to which of the %d images the photo is on (0 to %d).
-            5. Be extremely precise with bounding boxes. Do not include labels or text in the crop.`,
-		pageCount, pageChecklist.String(), pageCount, pageCount-1)
+            5. Be extremely precise with bounding boxes. Do not include labels or text in the crop.
+            6. PRICES: %s`,
+		pageCount, pageChecklist.String(), pageCount, pageCount-1, extractedPriceFormat)
 }
 
 func getOrDefault(m map[string]string, key, defaultVal string) string {
