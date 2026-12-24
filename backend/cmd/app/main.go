@@ -623,13 +623,16 @@ func main() {
 	// here would race initialization (the ensure would see "storage not
 	// initialized" and skip the photography self-heal).
 
-	// Start hourly cleanup of expired sessions
+	// Start hourly cleanup of expired sessions and idempotency keys
 	logger.SafeGo(func() {
 		ticker := time.NewTicker(1 * time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
 			if err := session.GlobalStore.CleanExpired(); err != nil {
 				logger.Logger.Warnf("Failed to clean expired sessions: %v", err)
+			}
+			if err := middleware.PurgeExpiredIdempotencyKeys(database.GetDB()); err != nil {
+				logger.Logger.Warnf("Failed to clean expired idempotency keys: %v", err)
 			}
 		}
 	})
