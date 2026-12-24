@@ -2751,6 +2751,7 @@ func main() {
 		protectedRoutes.POST("/businesses/:id/documents", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Create)
 		protectedRoutes.PUT("/businesses/:id/documents/:docId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Update)
 		protectedRoutes.POST("/businesses/:id/documents/:docId/ack", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:read"), documentHandler.Ack)
+		protectedRoutes.GET("/businesses/:id/documents/:docId/acks", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("doc:manage"), documentHandler.Acks)
 
 		// Staff Engagement (Slice 9): recognition/shoutouts. Both list + send are
 		// recognition:send (all-staff). GET is intentionally gated on

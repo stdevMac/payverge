@@ -190,21 +190,10 @@ var (
 	ErrChecklistRunNotFound      = errors.New("checklist run not found")
 	ErrChecklistItemNotFound     = errors.New("checklist item not found")
 	// ErrInvalidChecklistAssignment is returned when a run's assigned staff or
-	// shift does not belong to the business (handler → 400).
+	// shift does not belong to the business, or the person is no longer active
+	// (handler → 400).
 	ErrInvalidChecklistAssignment = errors.New("checklist assignment target not in business")
 )
-
-// staffInBusiness reports whether a staff row with that id belongs to the
-// business (count-based; does not load the row).
-func (d *DB) staffInBusiness(businessID, staffID uint) (bool, error) {
-	var n int64
-	if err := d.GetGorm().Model(&Staff{}).
-		Where("id = ? AND business_id = ?", staffID, businessID).
-		Limit(1).Count(&n).Error; err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
 
 // shiftInBusiness reports whether a shift row with that id belongs to the
 // business (count-based; does not load the row).
@@ -220,7 +209,12 @@ func (d *DB) shiftInBusiness(businessID, shiftID uint) (bool, error) {
 
 // InstantiateChecklistRun materializes a template into a run + one completion
 // row per item, all in one transaction. Onboarding callers pass assignedStaffID;
-// opening/closing callers pass shiftID. The run starts pending.
+// opening/closing callers pass shiftID. The run starts pending. forDate names a
+// calendar day in its own location and is stored as that day's UTC midnight.
+//
+// A repeated call returns the existing run instead of a duplicate: per shift,
+// once per person for onboarding, and otherwise the person's unfinished run of
+// the same day.
 func (d *DB) InstantiateChecklistRun(businessID, templateID uint, assignedStaffID, shiftID *uint, forDate time.Time) (*ChecklistRun, error) {
 	var tpl ChecklistTemplate
 	if err := d.GetGorm().
@@ -231,14 +225,14 @@ func (d *DB) InstantiateChecklistRun(businessID, templateID uint, assignedStaffI
 		}
 		return nil, err
 	}
+	forDate = NormalizeWeekStart(forDate)
 	// Reject assignment targets that do not belong to the business.
 	if assignedStaffID != nil {
-		ok, err := d.staffInBusiness(businessID, *assignedStaffID)
-		if err != nil {
+		if err := d.assertActiveStaffInBusiness(businessID, *assignedStaffID); err != nil {
+			if errors.Is(err, ErrStaffNotFound) {
+				return nil, ErrInvalidChecklistAssignment
+			}
 			return nil, err
-		}
-		if !ok {
-			return nil, ErrInvalidChecklistAssignment
 		}
 	}
 	if shiftID != nil {
@@ -250,13 +244,15 @@ func (d *DB) InstantiateChecklistRun(businessID, templateID uint, assignedStaffI
 			return nil, ErrInvalidChecklistAssignment
 		}
 	}
-	// Idempotency: an existing run for the same (template, assignee) or (template,
-	// shift) is returned as-is rather than creating a duplicate run + completions.
 	if assignedStaffID != nil {
 		var existing ChecklistRun
-		err := d.GetGorm().
-			Where("business_id = ? AND template_id = ? AND assigned_staff_id = ?", businessID, templateID, *assignedStaffID).
-			First(&existing).Error
+		q := d.GetGorm().
+			Where("business_id = ? AND template_id = ? AND assigned_staff_id = ?", businessID, templateID, *assignedStaffID)
+		if tpl.Kind != ChecklistKindOnboarding {
+			// A range, because older runs were stored with a time of day.
+			q = q.Where("for_date >= ? AND for_date < ? AND status <> ?", forDate, forDate.AddDate(0, 0, 1), ChecklistRunComplete)
+		}
+		err := q.First(&existing).Error
 		if err == nil {
 			return &existing, nil
 		}
@@ -430,8 +426,6 @@ func (d *DB) ListChecklistTemplates(businessID uint, limit int) ([]ChecklistTemp
 	return out, err
 }
 
-// ListChecklistRunsForStaff returns a staff member's own runs (onboarding
-// assigned to them) — bounded, narrow projection, newest first.
 // CountPendingChecklistRuns returns how many of a staff member's own runs are not
 // yet complete (pending + in_progress) — the badge count for the buried checklists
 // surface. One indexed COUNT over idx_checklist_runs_assigned, tenant-scoped.
@@ -446,15 +440,32 @@ func (d *DB) CountPendingChecklistRuns(businessID, staffID uint) (int64, error) 
 	return n, err
 }
 
-func (d *DB) ListChecklistRunsForStaff(businessID, staffID uint, limit int) ([]ChecklistRun, error) {
+// StaffChecklistRun is a run with the name and kind of its template (empty when
+// the template is gone), so staff can tell their checklists apart.
+type StaffChecklistRun struct {
+	ChecklistRun
+	TemplateName string `json:"template_name"`
+	TemplateKind string `json:"template_kind"`
+}
+
+// staffChecklistRuns is the narrow run + template read behind StaffChecklistRun.
+func (d *DB) staffChecklistRuns() *gorm.DB {
+	return d.GetGorm().Table("checklist_runs AS r").
+		Select("r.id, r.business_id, r.template_id, r.assigned_staff_id, r.shift_id, r.for_date, r.status, r.completed_at, r.created_at, r.updated_at, " +
+			"COALESCE(t.name, '') AS template_name, COALESCE(t.kind, '') AS template_kind").
+		Joins("LEFT JOIN checklist_templates t ON t.id = r.template_id AND t.business_id = r.business_id")
+}
+
+// ListChecklistRunsForStaff returns a staff member's own runs — bounded, narrow
+// projection, newest first.
+func (d *DB) ListChecklistRunsForStaff(businessID, staffID uint, limit int) ([]StaffChecklistRun, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
-	var out []ChecklistRun
-	err := d.GetGorm().
-		Select("id", "business_id", "template_id", "assigned_staff_id", "shift_id", "for_date", "status", "completed_at", "created_at", "updated_at").
-		Where("business_id = ? AND assigned_staff_id = ?", businessID, staffID).
-		Order("for_date desc, id desc").Limit(limit).Find(&out).Error
+	out := []StaffChecklistRun{}
+	err := d.staffChecklistRuns().
+		Where("r.business_id = ? AND r.assigned_staff_id = ?", businessID, staffID).
+		Order("r.for_date desc, r.id desc").Limit(limit).Scan(&out).Error
 	return out, err
 }
 
@@ -521,7 +532,7 @@ type ChecklistRunItem struct {
 
 // ChecklistRunDetail is a run plus its items + completion state, in sort order.
 type ChecklistRunDetail struct {
-	Run   ChecklistRun       `json:"run"`
+	Run   StaffChecklistRun  `json:"run"`
 	Items []ChecklistRunItem `json:"items"`
 }
 
@@ -529,15 +540,14 @@ type ChecklistRunDetail struct {
 // plus its items + completion state in ONE join query (no per-item reload). Items
 // come back in sort order, bounded. Ownership is enforced in the HANDLER.
 func (d *DB) GetChecklistRunDetail(businessID, runID uint) (*ChecklistRunDetail, error) {
-	var run ChecklistRun
-	if err := d.GetGorm().
-		Select("id", "business_id", "template_id", "assigned_staff_id", "shift_id", "for_date", "status", "completed_at", "created_at", "updated_at").
-		Where("id = ? AND business_id = ?", runID, businessID).
-		First(&run).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrChecklistRunNotFound
-		}
+	var run StaffChecklistRun
+	if err := d.staffChecklistRuns().
+		Where("r.id = ? AND r.business_id = ?", runID, businessID).
+		Limit(1).Scan(&run).Error; err != nil {
 		return nil, err
+	}
+	if run.ID == 0 {
+		return nil, ErrChecklistRunNotFound
 	}
 	var items []ChecklistRunItem
 	if err := d.GetGorm().
@@ -710,27 +720,72 @@ func (d *DB) AckDocument(businessID, documentID, staffID uint) error {
 	}).Create(&ack).Error
 }
 
+// DocumentAckStatus names who has confirmed the CURRENT version of a document and
+// who still has to.
+type DocumentAckStatus struct {
+	DocumentID uint                         `json:"document_id"`
+	Version    int                          `json:"version"`
+	Acked      []AnnouncementAudienceMember `json:"acked"`
+	Pending    []AnnouncementAudienceMember `json:"pending"`
+}
+
+// GetDocumentAckStatus covers the active staff in the document's audience, by
+// name, in the document fetch plus one bounded LEFT JOIN (no N+1).
+func (d *DB) GetDocumentAckStatus(businessID, documentID uint) (*DocumentAckStatus, error) {
+	var doc Document
+	if err := d.GetGorm().Select("id", "version", "audience_filter").
+		Where("id = ? AND business_id = ? AND is_active = ?", documentID, businessID, true).
+		First(&doc).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrDocumentNotFound
+		}
+		return nil, err
+	}
+	var rows []struct {
+		AnnouncementAudienceMember
+		Acked bool
+	}
+	q := d.GetGorm().Table("staff AS s").
+		Select("s.id AS staff_id, s.name AS name, (a.staff_id IS NOT NULL) AS acked").
+		Joins("LEFT JOIN document_acks a ON a.document_id = ? AND a.staff_id = s.id AND a.version = ?", doc.ID, doc.Version).
+		Where("s.business_id = ? AND s.is_active = ?", businessID, true)
+	if err := whereStaffInAudience(q, businessID, doc.AudienceFilter).
+		Order("s.name ASC, s.id ASC").Limit(chatAnnouncementAudienceMax).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := &DocumentAckStatus{DocumentID: doc.ID, Version: doc.Version,
+		Acked: []AnnouncementAudienceMember{}, Pending: []AnnouncementAudienceMember{}}
+	for _, r := range rows {
+		if r.Acked {
+			out.Acked = append(out.Acked, r.AnnouncementAudienceMember)
+		} else {
+			out.Pending = append(out.Pending, r.AnnouncementAudienceMember)
+		}
+	}
+	return out, nil
+}
+
 // ---- Slice 9.8: shoutouts (recognition) service ----
 
 var (
 	// ErrShoutoutSelf is returned when a staff member shouts out themselves.
 	ErrShoutoutSelf = errors.New("cannot shout out yourself")
-	// ErrShoutoutRecipient is returned when the recipient is not in the business.
+	// ErrShoutoutRecipient is returned when the recipient is not active in the
+	// business.
 	ErrShoutoutRecipient = errors.New("shoutout recipient not in business")
 )
 
-// CreateShoutout rejects a self-shoutout and a recipient outside the business
+// CreateShoutout rejects a self-shoutout and a recipient not active in the business
 // (both → 400 at the handler), then persists.
 func (d *DB) CreateShoutout(s *Shoutout) error {
 	if s.ToStaffID == s.FromStaffID {
 		return ErrShoutoutSelf
 	}
-	ok, err := d.staffInBusiness(s.BusinessID, s.ToStaffID)
-	if err != nil {
+	if err := d.assertActiveStaffInBusiness(s.BusinessID, s.ToStaffID); err != nil {
+		if errors.Is(err, ErrStaffNotFound) {
+			return ErrShoutoutRecipient
+		}
 		return err
-	}
-	if !ok {
-		return ErrShoutoutRecipient
 	}
 	return d.GetGorm().Create(s).Error
 }
@@ -817,7 +872,10 @@ func (d *DB) ListPolls(businessID, staffID uint, role string, isManager bool, li
 		q = q.Where("audience_filter IN ?", audiences)
 	}
 	var out []Poll
-	if err := q.Order("status asc, created_at desc").Limit(limit).Find(&out).Error; err != nil {
+	// Polls that still take votes first (effectivePollStatus in SQL), then newest.
+	votable := clause.Expr{SQL: "CASE WHEN status = ? AND (closes_at IS NULL OR closes_at >= ?) THEN 0 ELSE 1 END, created_at DESC, id DESC",
+		Vars: []interface{}{PollStatusOpen, time.Now().UTC()}}
+	if err := q.Clauses(clause.OrderBy{Expression: votable}).Limit(limit).Find(&out).Error; err != nil {
 		return nil, err
 	}
 	// A poll past its close time reads as closed without a write.
