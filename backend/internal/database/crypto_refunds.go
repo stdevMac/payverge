@@ -1001,15 +1001,17 @@ func refundBillPaymentTx(tx *gorm.DB, billID, paymentID uint, actor, reason stri
 	}
 
 	eventDetails := map[string]interface{}{
-		"payment_id":      payment.ID,
-		"payment_method":  payment.PaymentMethod,
-		"amount":          payment.Amount,
-		"tip_amount":      payment.TipAmount,
-		"paid_before":     bill.PaidAmount,
-		"paid_after":      newPaid,
-		"status_before":   string(bill.Status),
-		"status_after":    string(newStatus),
-		"crypto_on_chain": true,
+		"payment_id":     payment.ID,
+		"payment_method": payment.PaymentMethod,
+		// Dollars — BillHistoryEvent.Details has no MarshalJSON conversion.
+		"amount":                float64(payment.Amount) / 100.0,
+		"tip_amount":            float64(payment.TipAmount) / 100.0,
+		"paid_before":           float64(bill.PaidAmount) / 100.0,
+		"paid_after":            float64(newPaid) / 100.0,
+		"status_before":         string(bill.Status),
+		"status_after":          string(newStatus),
+		"crypto_on_chain":       true,
+		historyAmountsInDollars: true,
 	}
 	event := BillHistoryEvent{
 		BillID:     bill.ID,
@@ -1032,6 +1034,26 @@ func refundBillPaymentTx(tx *gorm.DB, billID, paymentID uint, actor, reason stri
 		return nil, nil, err
 	}
 	return &refreshedBill, &refreshedPayment, nil
+}
+
+// historyAmountsInDollars marks an on-chain refund event whose amounts are in
+// dollars. Releases up to 1.1.0 wrote cents and no marker.
+const historyAmountsInDollars = "amounts_in_dollars"
+
+// AfterFind converts the cents amounts of on-chain refund events written by
+// releases up to 1.1.0, so every reader sees dollars like in all other events.
+func (e *BillHistoryEvent) AfterFind(*gorm.DB) error {
+	if e.EventType != BillHistoryEventPaymentRefunded ||
+		e.Details["crypto_on_chain"] != true || e.Details[historyAmountsInDollars] == true {
+		return nil
+	}
+	for _, key := range []string{"amount", "tip_amount", "paid_before", "paid_after"} {
+		if cents, ok := e.Details[key].(float64); ok {
+			e.Details[key] = cents / 100.0
+		}
+	}
+	e.Details[historyAmountsInDollars] = true
+	return nil
 }
 
 // commonChecksumOrRaw normalizes 0x addresses to a stable lower-hex form.
