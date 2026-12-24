@@ -198,6 +198,11 @@ decides. It returns true only for:
   10:30pm?"), a request for advice ("what should I order?") or a question
   about a dish ("what do you put in the burger?").
 
+If the model makes no cart call for such a request, the finalizer adds the
+dishes the guest named itself, with their quantities ("2 burgers and a coke"),
+and names any it could not place
+([ai_waiter_cart_names.go](../../backend/internal/server/ai_waiter_cart_names.go)).
+
 Everything else is answered by the deterministic finalizer from the
 snapshot: the full menu, sold-out lists, opening hours and visit facts, bill
 splits and tips, tables, service calls, wait times, categories,
@@ -264,7 +269,9 @@ hermetic contract suite tests the production code path. See
 - **Allergen answers come only from menu data.** `FinalizeWaiterV2` routes
   an allergen intent to `finalizeWaiterAllergen` before it looks at any model
   output. For one matched dish it lists the allergens recorded on that dish.
-  For "I can't eat X" it suggests dishes not tagged with X. When it cannot
+  For "I can't eat X" it suggests dishes not tagged with X. If any allergen
+  the guest names has no dietary tag (shellfish, egg, soy, sesame and so on),
+  it suggests nothing and refers the guest to staff. When it cannot
   tell which dish is meant, it asks. Every allergen answer includes a
   localized disclaimer and the `allergen-staff-confirmation` warning notice,
   which tells the guest to confirm with staff.

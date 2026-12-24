@@ -75,6 +75,23 @@ func TestFinalizeWaiterV2_DishQuestionsAreNotCartRequests(t *testing.T) {
 		{"es", "¿Qué le pone a la empanada de carne?", "Empanada de carne"},
 		{"en", "What do you put in the burger?", "Burger"},
 		{"en", "Should I order the burger or the chicken wings?", "Chicken Wings"},
+		{"es", "¿Le agregan sal a la empanada de carne?", "Empanada de carne"},
+		{"es", "¿A la empanada de carne le agregan picante?", "Empanada de carne"},
+		{"es", "La empanada de carne, ¿le agregás picante?", "Empanada de carne"},
+		{"es", "¿Agregan sal a la empanada de carne?", "Empanada de carne"},
+		{"es", "¿Se le puede agregar queso a la empanada de carne?", "Empanada de carne"},
+		{"es", "¿Por qué le agregan azúcar a la empanada de carne?", "Empanada de carne"},
+		{"es", "Hola, ¿y cómo es la empanada de carne para agregar?", "Empanada de carne"},
+		{"en", "Do you put onions in the burger?", "Burger"},
+		{"en", "Do you add sugar to the burger?", "Burger"},
+		{"en", "Hi do they add sugar to the burger", "Burger"},
+		{"en", "Is the burger made to order?", "Burger"},
+		{"en", "The burger is made to order, right?", "Burger"},
+		{"en", "Why do people order the burger?", "Burger"},
+		{"en", "How do you order the burger?", "Burger"},
+		{"en", "I'd like to know how much the burger is", "12.00"},
+		{"en", "I would like to ask if you put onions in the burger", "Burger"},
+		{"en", "Do most people order the burger or the chicken wings?", "Chicken Wings"},
 	} {
 		t.Run(tc.locale+" "+tc.message, func(t *testing.T) {
 			response := askCartWords(t, tc.locale, tc.message)
@@ -91,6 +108,9 @@ func TestFinalizeWaiterV2_SpanishCartVerbsStillOrder(t *testing.T) {
 		"Añádeme una empanada de carne", "Sumame una empanada de carne", "Sumá una empanada de carne",
 		"¿Me podés sumar una empanada de carne?", "Quiero que me agregues una empanada de carne",
 		"¿Cuánto sale la empanada de carne? Agregame una", "Qué tal, sumame una empanada de carne",
+		"Como entrada agregame una empanada de carne", "Como plato principal quiero pedir una empanada de carne",
+		"¿Me podés sumar una empanada de carne?", "¿Me agregan una empanada de carne?", "Hola qué tal sumame una empanada de carne",
+		"A mi pedido le agregás una empanada de carne?",
 	} {
 		t.Run(message, func(t *testing.T) {
 			assert.Equal(t, []string{"empanada"}, cartTargets(askCartWords(t, "es-AR", message)))
@@ -130,6 +150,18 @@ func TestFinalizeWaiterV2_AdviceWithOrderWordsRecommends(t *testing.T) {
 	assert.Equal(t, assistantcontract.StatusNeedsClarification, response.Status)
 }
 
+func TestFinalizeWaiterV2_EnglishCartRequestsStillOrder(t *testing.T) {
+	for _, message := range []string{
+		"Can I order the burger?", "Could you add a burger please", "I'd like the burger", "I would like to order a burger",
+		"Please get me a burger", "How much is the burger? Add one", "Is the burger spicy? Add a burger anyway",
+		"Can I get an order of the burger", "Put a burger on my order", "How about you add a burger",
+	} {
+		t.Run(message, func(t *testing.T) {
+			assert.Equal(t, []string{"burger"}, cartTargets(askCartWords(t, "en", message)))
+		})
+	}
+}
+
 // Advice must not list dishes past an allergy the menu cannot filter on.
 func TestFinalizeWaiterV2_AdviceKeepsUnfilterableAllergyRefusal(t *testing.T) {
 	for _, message := range []string{
@@ -139,6 +171,95 @@ func TestFinalizeWaiterV2_AdviceKeepsUnfilterableAllergyRefusal(t *testing.T) {
 		response := askCartWords(t, "en", message)
 		assert.Empty(t, response.Entities, message)
 		assert.NotEmpty(t, response.Notices, message)
+	}
+}
+
+// A nut-free dish is no answer to "allergic to nuts and shellfish".
+func TestFinalizeWaiterV2_OneUnfilterableAllergenIsEnough(t *testing.T) {
+	item := func(id, name string, tags, allergens []string) database.MenuItem {
+		return database.MenuItem{ID: id, Name: name, Price: 12, Currency: "USD", IsAvailable: true, DietaryTags: tags, Allergens: allergens}
+	}
+	categories := []database.MenuCategory{{ID: "mains", Name: "Mains", Items: []database.MenuItem{
+		item("satay", "Satay", nil, []string{"treenuts"}),
+		item("prawn-curry", "Prawn Curry", []string{"nut-free"}, []string{"crustaceans"}),
+	}}}
+	ask := func(locale, message string) assistantcontract.Response {
+		snapshot, err := BuildWaiterMenuSnapshot(WaiterMenuSnapshotInput{
+			Business: &database.Business{ID: 9, DefaultLanguage: "en", IsActive: true, KitchenEnabled: true, OrdersEnabled: true},
+			Locale:   locale, Mode: "ordering", BusinessOpen: true,
+			Categories: categories, SourceCategories: categories, HiddenItemIDs: map[string]bool{},
+		})
+		require.NoError(t, err)
+		response, err := FinalizeWaiterV2(WaiterFinalizeInput{ResponseID: "waiter-two-allergens", Locale: locale, Mode: "ordering", UserMessage: message, Snapshot: snapshot})
+		require.NoError(t, err)
+		requireValidWaiterV2(t, response)
+		return response
+	}
+	for _, tc := range []struct{ locale, message string }{
+		{"en", "I'm allergic to nuts and shellfish, what should I order?"},
+		{"en", "I'm allergic to nuts and shellfish, what do you recommend?"},
+		{"en", "I'm allergic to nuts and shellfish"},
+		{"en", "I'm allergic to nuts and soy, what should I order?"},
+		{"en", "I have a nut and egg allergy, what can I eat?"},
+		{"es", "Soy alérgico a las nueces y a los mariscos, ¿qué me recomiendas?"},
+		{"es", "Soy alérgica al maní y al sésamo, ¿qué puedo pedir?"},
+		{"de", "Ich bin allergisch gegen Erdnüsse und Krebstiere, was empfehlen Sie?"},
+		{"zh", "我对花生和虾过敏，有什么推荐？"},
+	} {
+		response := ask(tc.locale, tc.message)
+		assert.Empty(t, response.Entities, tc.message)
+		assert.NotContains(t, response.Answer.Content, "Prawn", tc.message)
+		assert.NotEmpty(t, response.Notices, tc.message)
+	}
+	// Nuts alone can be filtered.
+	assert.Contains(t, ask("en", "I'm allergic to nuts, what should I order?").Answer.Content, "Prawn Curry")
+	assert.Contains(t, ask("es", "Soy alérgico al maní, ¿qué me recomiendas?").Answer.Content, "Prawn Curry")
+	assert.False(t, waiterNamesUntaggedAllergen("no", "Jeg er allergisk mot nøtter, vis meg menyen"))
+}
+
+func TestFinalizeWaiterV2_ShortAndPluralNamesInACartRequest(t *testing.T) {
+	quantities := func(response assistantcontract.Response) map[string]int {
+		out := map[string]int{}
+		for _, action := range response.Actions {
+			out[action.Target.ID] = *action.Target.Quantity
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		locale, message string
+		want            map[string]int
+		unclear         string
+	}{
+		{"es", "Agregame una empanada y una coke", map[string]int{"empanada": 1, "coke": 1}, ""},
+		{"es", "Agregame dos empanadas y tres cokes", map[string]int{"empanada": 2, "coke": 3}, ""},
+		{"en", "Add the wings and a coke", map[string]int{"wings": 1, "coke": 1}, ""},
+		{"en", "Add wings, coke", map[string]int{"wings": 1, "coke": 1}, ""},
+		{"en", "Add 2 burgers and a coke", map[string]int{"burger": 2, "coke": 1}, ""},
+		{"en", "Add 2 burgers", map[string]int{"burger": 2}, ""},
+		{"en", "Add a burger with a coke for table 4", map[string]int{"burger": 1, "coke": 1}, ""},
+		{"en", "Add the coke to the order", map[string]int{"coke": 1}, ""},
+		{"en", "How much is the burger? Add a coke", map[string]int{"coke": 1}, ""},
+		{"en", "When you get a chance add a burger", map[string]int{"burger": 1}, ""},
+		{"en", "Add a burger and a coke, and make it quick", map[string]int{"burger": 1, "coke": 1}, ""},
+		{"en", "Add a burger and cheese", map[string]int{"burger": 1}, "cheese"},
+		{"en", "Add a malbec and a coke", map[string]int{"coke": 1}, "malbec"},
+		{"en", "Add a malbec by the glass and a coke", map[string]int{"malbec-glass": 1, "coke": 1}, ""},
+		{"en", "Add a chicken burger and a coke", map[string]int{"coke": 1}, "chicken burger"},
+		{"en", "Add 2 pizzas and a coke", map[string]int{"coke": 1}, "pizzas"},
+		{"en", "Add 50 burgers and a coke", map[string]int{"coke": 1}, "burgers"},
+		{"es-AR", "Sumame una pizza y una coke", map[string]int{"coke": 1}, "pizza"},
+	} {
+		t.Run(tc.message, func(t *testing.T) {
+			response := askCartWords(t, tc.locale, tc.message)
+			assert.Equal(t, tc.want, quantities(response))
+			if tc.unclear == "" {
+				assert.Equal(t, assistantcontract.StatusComplete, response.Status)
+				assert.NotContains(t, response.Answer.Content, "\n")
+				return
+			}
+			assert.Equal(t, assistantcontract.StatusNeedsClarification, response.Status)
+			assert.Contains(t, response.Answer.Content, waiterUnclearDishAnswer(tc.locale, tc.unclear))
+		})
 	}
 }
 

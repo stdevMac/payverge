@@ -83,38 +83,6 @@ func waiterEntitiesShareADisplayName(entities []WaiterMenuEntity) bool {
 	return false
 }
 
-// waiterCartNamedEntities picks the dishes a cart request names. Every one of
-// them is put in the cart without a second question, so with several matches
-// each needs a clear name of its own: "add a malbec" matches the glass and the
-// bottle, and "add a chicken burger" also matches Chicken Wings. Those return
-// nothing, which asks the guest which one they mean.
-func waiterCartNamedEntities(snapshot WaiterMenuSnapshot, userMessage string, matched []WaiterMenuEntity) []WaiterMenuEntity {
-	named := waiterDistinctlyNamedEntities(snapshot, userMessage, matched)
-	if len(named) < 2 {
-		return named
-	}
-	padded := waiterPaddedSearchText(userMessage)
-	exact := make(map[string]int, len(named))
-	for _, entity := range named {
-		exact[normalizeWaiterSearchText(entity.DisplayName)]++
-	}
-	seen := make(map[string]struct{}, len(named))
-	kept := make([]WaiterMenuEntity, 0, len(named))
-	for _, entity := range named {
-		phrase := waiterMatchedNamePhrase(snapshot, padded, entity)
-		isExact := phrase == normalizeWaiterSearchText(entity.DisplayName)
-		if !isExact && exact[phrase] > 0 {
-			continue // "a burger" is the dish called Burger, not Cheese Burger
-		}
-		if _, shared := seen[phrase]; shared || (!isExact && !strings.Contains(phrase, " ")) {
-			return nil
-		}
-		seen[phrase] = struct{}{}
-		kept = append(kept, entity)
-	}
-	return kept
-}
-
 // waiterPhraseIsFragmentOfAnother reports whether the phrase was typed only as
 // part of a longer matched name. "a burger and a cheese burger" names both.
 func waiterPhraseIsFragmentOfAnother(phrases []string, index int, padded string) bool {
