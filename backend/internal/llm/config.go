@@ -94,8 +94,8 @@ var featureTimeouts = map[string]time.Duration{
 	"waiter":          20 * time.Second,
 	"waiter_whatsapp": 20 * time.Second,
 	"director":        35 * time.Second,
-	"wizard":          30 * time.Second,
-	"extraction":      60 * time.Second,
+	"wizard":          3 * time.Minute, // a whole menu is up to 16k output tokens
+	"extraction":      5 * time.Minute, // a dense multi-page menu; same as the job limit
 	"image":           60 * time.Second,
 	"guardrail":       2 * time.Second,
 	"ops_assistant":   30 * time.Second,
@@ -109,4 +109,11 @@ func FeatureTimeout(feature string) time.Duration {
 		return d
 	}
 	return DefaultFeatureTimeout
+}
+
+// ProviderDeadline bounds one provider request whose caller set no deadline of
+// its own. It never goes below DefaultFeatureTimeout, so slow self-hosted
+// models keep the time they had.
+func ProviderDeadline(feature string) time.Duration {
+	return max(FeatureTimeout(feature), DefaultFeatureTimeout)
 }

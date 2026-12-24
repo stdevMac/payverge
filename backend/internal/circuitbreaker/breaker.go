@@ -12,6 +12,13 @@ import (
 // ErrOpen is returned when the breaker is open and the call is short-circuited.
 var ErrOpen = errors.New("circuitbreaker: upstream temporarily unavailable")
 
+// ignoredError marks a failure that says nothing about the upstream.
+type ignoredError struct{ error }
+
+// Ignore wraps an error returned from a Do callback so that it neither counts
+// as a failure nor closes the breaker. Do returns the original error.
+func Ignore(err error) error { return ignoredError{err} }
+
 // Config holds tunables for a Breaker.
 type Config struct {
 	Threshold int           // consecutive failures before opening (default 5)
@@ -67,6 +74,9 @@ func (b *Breaker) Do(fn func() error) error {
 	b.mu.Unlock()
 
 	err := fn()
+	if ignored, ok := err.(ignoredError); ok {
+		return ignored.error // a half-open breaker stays half-open: the next call probes
+	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
