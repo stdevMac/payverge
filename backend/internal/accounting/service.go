@@ -1547,12 +1547,14 @@ func (s *Service) GetSummaryWithEntryDates(businessID uint, startDate, endDate, 
 
 	// Voided bills carry no collection expectation (VoidBill preserves
 	// total_amount for audit but the money was never owed), so they must not
-	// inflate billed_total. Live open/partial checks still count toward billed
+	// inflate billed_total; nor does the bill of a delivery that never took
+	// place. Live open/partial checks still count toward billed
 	// activity. collection_gap is leftover remainings on the same non-void set.
 	if err := db.Table("bills").
 		Select("COALESCE(SUM(total_amount), 0) / 100.0").
 		Where("business_id = ? AND status != ? AND created_at >= ? AND created_at < ?",
 			businessID, database.BillStatusVoided, start, end).
+		Where(notCalledOffDelivery(""), calledOffDeliveryArgs(businessID)...).
 		Scan(&summary.BilledTotal).Error; err != nil {
 		return nil, fmt.Errorf("failed to summarize billed totals: %w", err)
 	}

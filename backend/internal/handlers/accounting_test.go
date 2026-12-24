@@ -39,6 +39,7 @@ func setupAccountingHandlerDB(t *testing.T) *gorm.DB {
 		&database.StaffPermissionDeny{},
 		&database.Table{},
 		&database.Bill{},
+		&database.DeliveryOrder{},
 		&database.Payment{},
 		&database.WithdrawalHistory{},
 		&database.AlternativePayment{},
