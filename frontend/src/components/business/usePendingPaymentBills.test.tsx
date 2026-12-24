@@ -59,6 +59,39 @@ describe("usePendingPaymentBills", () => {
     expect(result.current.has(7)).toBe(false);
   });
 
+  it("keeps the badge while another request of the bill still waits", () => {
+    const { result } = renderHook(() => usePendingPaymentBills(42, true));
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 17 } });
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 18 } });
+    emit({
+      type: "payment.request.resolved",
+      data: { bill_id: 7, request_id: 17, status: "rejected" },
+    });
+    expect(result.current.has(7)).toBe(true);
+    // An online payment answers no request.
+    emit({ type: "payment.received", data: { bill_id: 7, method: "crypto" } });
+    expect(result.current.has(7)).toBe(true);
+    emit({ type: "payment.received", data: { bill_id: 7, request_id: 18 } });
+    expect(result.current.has(7)).toBe(false);
+  });
+
+  it("expires each request on its own", () => {
+    const { result } = renderHook(() => usePendingPaymentBills(42, true));
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 17 } });
+    act(() => {
+      jest.advanceTimersByTime(6 * 60 * 1000);
+    });
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 18 } });
+    act(() => {
+      jest.advanceTimersByTime(6 * 60 * 1000);
+    });
+    expect(result.current.has(7)).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(5 * 60 * 1000);
+    });
+    expect(result.current.has(7)).toBe(false);
+  });
+
   it("clears the badge when the bill transitions to a paid status via bill.updated", () => {
     const { result } = renderHook(() => usePendingPaymentBills(42, true));
     emit({ type: "payment.pending", data: { bill_id: 7 } });

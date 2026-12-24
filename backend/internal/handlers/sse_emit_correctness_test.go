@@ -66,7 +66,10 @@ func TestRequestAlternativePayment_EmitsPendingNotReceived(t *testing.T) {
 		})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	types, _ := collectHubEventTypes(ch, 250*time.Millisecond)
+	types, payloads := collectHubEventTypes(ch, 250*time.Millisecond)
+	var request database.AlternativePayment
+	require.NoError(t, database.GetDB().Where("bill_id = ?", bill.ID).First(&request).Error)
+	require.Contains(t, payloads["payment.pending"][0], fmt.Sprintf(`"request_id":%d`, request.ID))
 	require.NotContains(t, types, "payment.received",
 		"a pending guest payment request must not announce a received payment")
 	require.Contains(t, types, "payment.pending",
@@ -155,7 +158,8 @@ func TestMarkAlternativePayment_RequestConfirm_EmitsPaymentReceived(t *testing.T
 		})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	types, _ := collectHubEventTypes(ch, 250*time.Millisecond)
+	types, payloads := collectHubEventTypes(ch, 250*time.Millisecond)
+	require.Contains(t, payloads["payment.received"][0], fmt.Sprintf(`"request_id":%d`, pending.ID))
 	require.Contains(t, types, "payment.received",
 		"pending-request confirmation records money and must emit payment.received")
 	require.Contains(t, types, "bill.updated")
