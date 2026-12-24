@@ -102,4 +102,8 @@ UPDATE public.plugin_notification_deliveries
 SET last_error_message = regexp_replace(last_error_message, '/bot[0-9]+:[A-Za-z0-9_-]+', '/bot[redacted]', 'g')
 WHERE last_error_message ~ '/bot[0-9]+:[A-Za-z0-9_-]+';
 
+UPDATE public.plugin_notification_delivery_attempts
+SET error_message = regexp_replace(error_message, '/bot[0-9]+:[A-Za-z0-9_-]+', '/bot[redacted]', 'g')
+WHERE error_message ~ '/bot[0-9]+:[A-Za-z0-9_-]+';
+
 COMMIT;

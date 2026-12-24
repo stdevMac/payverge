@@ -153,6 +153,9 @@ func seedMigration002Rows(t *testing.T, exec func(string, ...any) error) {
 		(1, 'telegram', 'order.created', 'clean', 'failed', now(), 'Forbidden: bot was blocked by the user'),
 		(1, 'telegram', 'order.created', 'none', 'pending', now(), NULL)`,
 		`Post "https://api.telegram.org/bot`+migration002Token+`/sendMessage": EOF`))
+	// 1.1.0 stored the same text again for every attempt.
+	require.NoError(t, exec(`INSERT INTO plugin_notification_delivery_attempts (delivery_id, attempt_number, status, error_message, attempted_at)
+		SELECT id, 1, status, last_error_message, now() FROM plugin_notification_deliveries`))
 	require.NoError(t, exec(`INSERT INTO cash_register_sessions (id, business_id, status, opened_at) VALUES (1, 1, 'open', now()), (2, 1, 'closed', now())`))
 	require.NoError(t, exec(`INSERT INTO cash_register_movements (business_id, session_id, movement_type, amount_cents, reason, occurred_at) VALUES
 		(1, 1, 'cash_in', 500, 'same', now()), (1, 1, 'cash_in', 500, 'same', now())`))
@@ -199,11 +202,16 @@ func requireMigration002DataKept(t *testing.T, db *gorm.DB) {
 	require.Equal(t, []string{fmt.Sprintf(migration002Config, "[redacted]", "[redacted]"), `{"note":"/bottle"}`}, configs)
 	require.True(t, json.Valid([]byte(configs[0])))
 
-	var errorsStored []string
-	require.NoError(t, db.Raw(`SELECT COALESCE(last_error_message, 'NULL') FROM plugin_notification_deliveries ORDER BY event_id`).Scan(&errorsStored).Error)
-	require.Equal(t, []string{
-		"Forbidden: bot was blocked by the user",
-		`Post "https://api.telegram.org/bot[redacted]/sendMessage": EOF`,
-		"NULL",
-	}, errorsStored)
+	for _, query := range []string{
+		`SELECT COALESCE(last_error_message, 'NULL') FROM plugin_notification_deliveries ORDER BY event_id`,
+		`SELECT COALESCE(a.error_message, 'NULL') FROM plugin_notification_delivery_attempts a JOIN plugin_notification_deliveries d ON d.id = a.delivery_id ORDER BY d.event_id`,
+	} {
+		var errorsStored []string
+		require.NoError(t, db.Raw(query).Scan(&errorsStored).Error)
+		require.Equal(t, []string{
+			"Forbidden: bot was blocked by the user",
+			`Post "https://api.telegram.org/bot[redacted]/sendMessage": EOF`,
+			"NULL",
+		}, errorsStored)
+	}
 }
