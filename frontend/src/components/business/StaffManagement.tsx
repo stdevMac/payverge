@@ -171,6 +171,7 @@ export default function StaffManagement({
     can(permission) && outranks(member);
   const canManageMember = (member: Staff) =>
     canViewAudit ||
+    can("schedule:write") ||
     canChange(member, "staff:role") ||
     canChange(member, "staff:permissions") ||
     canChange(
@@ -977,6 +978,7 @@ export default function StaffManagement({
           canDeactivate={canChange(selectedStaff, "staff:deactivate")}
           canReactivate={canChange(selectedStaff, "staff:reactivate")}
           canViewAudit={canViewAudit}
+          canAssignPositions={can("schedule:write")}
           grantablePermissions={grantablePermissions}
           teamMembers={staff.map((s) => ({
             id: s.id,

@@ -879,6 +879,9 @@
         }
       },
       "rbac": {
+        "staffPositions": {
+          "saveError": "No se pudo guardar el cambio. Intentá de nuevo."
+        },
         "changeRole": {
           "placeholder": "Seleccioná un rol",
           "reasonPlaceholder": "Ingresá la razón para cambiar el rol...",

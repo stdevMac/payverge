@@ -323,6 +323,15 @@ describe("StaffManagement controls follow the backend permission map", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the staff detail to whoever may assign positions", async () => {
+    signInAs("manager", ["staff:read", "schedule:write"]);
+    renderTeam();
+    expect(await screen.findByText("Dana")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /manageStaffNamed/ }),
+    ).toHaveLength(2);
+  });
+
   it("keeps the owner's controls on everyone", async () => {
     renderTeam();
     expect(await screen.findByText("Dana")).toBeInTheDocument();

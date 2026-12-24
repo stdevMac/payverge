@@ -1,0 +1,279 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Checkbox, Chip, Input, Spinner } from "@nextui-org/react";
+import { toast } from "react-hot-toast";
+import { positionsApi, type Position } from "@/api/positions";
+import { asDollars } from "@/types/money";
+
+export interface StaffPositionsSectionProps {
+  businessId: string;
+  staffId: number;
+  /** Pay rates are payroll:write on the server, so owners only. */
+  canSetRate?: boolean;
+  labels: {
+    title: string;
+    subtitle: string;
+    empty: string;
+    primary: string;
+    makePrimary: string;
+    rate: string;
+    saveRate: string;
+    rateSaved: string;
+    ratedError: string;
+    saveError: string;
+    loadError: string;
+    retry: string;
+    loading: string;
+  };
+}
+
+function errStatus(err: unknown): number | undefined {
+  return (err as { response?: { status?: number } })?.response?.status;
+}
+
+/**
+ * The positions one staff member works. Open shifts, swaps, department chat and
+ * department notices only reach people linked to a position here.
+ */
+export default function StaffPositionsSection({
+  businessId,
+  staffId,
+  canSetRate = false,
+  labels,
+}: StaffPositionsSectionProps) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+
+  // Same key as PositionsManager's consumers; a change there refreshes both.
+  const positionsQuery = useQuery({
+    queryKey: ["positions", businessId],
+    queryFn: () => positionsApi.list(businessId),
+  });
+  const linksKey = ["positions", businessId, "staff", staffId];
+  const linksQuery = useQuery({
+    queryKey: linksKey,
+    queryFn: () => positionsApi.listForStaff(businessId, staffId),
+  });
+
+  const positions = positionsQuery.data ?? [];
+  const links = linksQuery.data ?? [];
+  const assigned = positions.filter((p) =>
+    links.some((l) => l.position_id === p.id),
+  );
+  // A link to a retired position is not listed, so it does not count as primary.
+  const primaryId = assigned.find((p) =>
+    links.some((l) => l.position_id === p.id && l.is_primary),
+  )?.id;
+
+  const change = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      toast.error(
+        errStatus(err) === 403 ? labels.ratedError : labels.saveError,
+      );
+    } finally {
+      // Also after a failure: the first of two calls may have been saved.
+      await linksQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["coverage", businessId] });
+      void queryClient.invalidateQueries({ queryKey: ["chat", businessId] });
+      setBusy(false);
+    }
+  };
+
+  const toggle = (position: Position, checked: boolean) =>
+    change(async () => {
+      if (checked) {
+        await positionsApi.assign(
+          businessId,
+          staffId,
+          position.id,
+          primaryId === undefined,
+        );
+        return;
+      }
+      await positionsApi.unassign(businessId, staffId, position.id);
+      const next = assigned.find((p) => p.id !== position.id);
+      if (position.id === primaryId && next) {
+        await positionsApi.assign(businessId, staffId, next.id, true);
+      }
+    });
+
+  const loading = positionsQuery.isLoading || linksQuery.isLoading;
+  const failed = positionsQuery.isError || linksQuery.isError;
+
+  return (
+    <div className="mt-4 rounded-xl border border-gray-200 p-4">
+      <p className="text-sm font-semibold text-gray-900">{labels.title}</p>
+      <p className="text-[11px] text-gray-500">{labels.subtitle}</p>
+      {loading ? (
+        <div className="mt-3 flex justify-center">
+          <Spinner size="sm" role="status" aria-label={labels.loading} />
+        </div>
+      ) : failed ? (
+        <div className="mt-3 flex items-center justify-between">
+          <p className="text-xs text-rose-600" role="alert">
+            {labels.loadError}
+          </p>
+          <Button
+            size="sm"
+            variant="light"
+            onPress={() => {
+              void positionsQuery.refetch();
+              void linksQuery.refetch();
+            }}
+          >
+            {labels.retry}
+          </Button>
+        </div>
+      ) : positions.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500">{labels.empty}</p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2">
+          {positions.map((position) => {
+            const isAssigned = assigned.includes(position);
+            return (
+              <li
+                key={position.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2"
+              >
+                <Checkbox
+                  size="sm"
+                  isSelected={isAssigned}
+                  isDisabled={busy}
+                  onValueChange={(checked) => void toggle(position, checked)}
+                >
+                  {position.name}
+                  {position.department ? ` (${position.department})` : ""}
+                </Checkbox>
+                {isAssigned ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {position.id === primaryId ? (
+                      <Chip size="sm" variant="flat" color="primary">
+                        {labels.primary}
+                      </Chip>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="light"
+                        isDisabled={busy}
+                        aria-label={`${labels.makePrimary}: ${position.name}`}
+                        onPress={() =>
+                          void change(() =>
+                            positionsApi.assign(
+                              businessId,
+                              staffId,
+                              position.id,
+                              true,
+                            ),
+                          )
+                        }
+                      >
+                        {labels.makePrimary}
+                      </Button>
+                    )}
+                    {canSetRate ? (
+                      <PositionRate
+                        businessId={businessId}
+                        staffId={staffId}
+                        position={position}
+                        labels={labels}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function PositionRate({
+  businessId,
+  staffId,
+  position,
+  labels,
+}: {
+  businessId: string;
+  staffId: number;
+  position: Position;
+  labels: StaffPositionsSectionProps["labels"];
+}) {
+  const [rate, setRate] = useState("");
+  // Until the stored rate is known, saving could overwrite it with nothing.
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    positionsApi
+      .getRate(businessId, staffId, position.id)
+      .then((value) => {
+        if (cancelled) return;
+        setRate(value ? String(value) : "");
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error(labels.loadError);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [businessId, staffId, position.id, labels.loadError]);
+
+  const amount = Number(rate);
+  const valid = Number.isFinite(amount) && amount >= 0;
+
+  const save = useCallback(async () => {
+    setSaving(true);
+    try {
+      await positionsApi.setRate(
+        businessId,
+        staffId,
+        position.id,
+        asDollars(amount),
+      );
+      toast.success(labels.rateSaved);
+    } catch {
+      toast.error(labels.saveError);
+    } finally {
+      setSaving(false);
+    }
+  }, [businessId, staffId, position.id, amount, labels]);
+
+  return (
+    <>
+      <Input
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="0.01"
+        size="sm"
+        className="w-28"
+        aria-label={`${labels.rate}: ${position.name}`}
+        placeholder={labels.rate}
+        value={rate}
+        onValueChange={setRate}
+        isInvalid={!valid}
+        isDisabled={!loaded}
+      />
+      <Button
+        size="sm"
+        variant="flat"
+        aria-label={`${labels.saveRate}: ${position.name}`}
+        isLoading={saving}
+        isDisabled={!loaded || !valid}
+        onPress={() => void save()}
+      >
+        {labels.saveRate}
+      </Button>
+    </>
+  );
+}
