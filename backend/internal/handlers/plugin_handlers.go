@@ -112,6 +112,9 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 		stringFromConfigMap(config, "environment") == "sandbox" && isLiveServer() {
 		return false
 	}
+	if strings.EqualFold(strings.TrimSpace(pluginName), "stripe") && isLiveServer() && stripeUsesOwnTestKey(config) {
+		return false
+	}
 	if value, exists := config["enabled"]; exists {
 		switch typed := value.(type) {
 		case bool:
@@ -127,6 +130,25 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 }
 
 func isLiveServer() bool { return config.IsProductionMode(false) }
+
+// stripeUsesOwnTestKey reports a venue whose own secret key is a test key, which
+// the Stripe plugin refuses to charge with on a live server. The secret key is
+// encrypted in the guest listing, so it is only read when the publishable key,
+// stored in the clear, is a test key. That key alone does not block a charge.
+func stripeUsesOwnTestKey(config map[string]interface{}) bool {
+	if strings.EqualFold(stringFromConfigMap(config, "connection_mode"), "oauth") ||
+		!strings.HasPrefix(stringFromConfigMap(config, "publishable_key"), "pk_test_") {
+		return false
+	}
+	secret := stringFromConfigMap(config, "secret_key")
+	if strings.HasPrefix(secret, "v1:") {
+		var err error
+		if secret, err = security.DecryptSecret(secret); err != nil {
+			return false
+		}
+	}
+	return strings.HasPrefix(secret, "sk_test_") || strings.HasPrefix(secret, "rk_test_")
+}
 
 // configFieldIsEncryptedSecret reports whether one of the charge credentials
 // is already ciphertext. GetBusinessPaymentPluginConfigs does not decrypt, so

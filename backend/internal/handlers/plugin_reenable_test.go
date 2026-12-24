@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/security"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -109,4 +110,30 @@ func TestPayPalSandboxHiddenFromGuestsInProduction(t *testing.T) {
 	require.False(t, evalPaymentPluginConfigEnabled("paypal", config))
 	config["environment"] = "live"
 	require.True(t, evalPaymentPluginConfigEnabled("paypal", config))
+}
+
+// The guest list sees the secret key encrypted, so the test covers that form.
+func TestStripeTestKeyHiddenFromGuestsInProduction(t *testing.T) {
+	t.Setenv("PLUGIN_SECRET_KEY", "0123456789abcdef0123456789abcdef")
+	encrypt := func(secret string) string {
+		out, err := security.EncryptSecret(secret)
+		require.NoError(t, err)
+		return out
+	}
+	testKey := map[string]interface{}{"secret_key": encrypt("rk_test_123456789"), "publishable_key": "pk_test_123456789"}
+	require.True(t, evalPaymentPluginConfigEnabled("stripe", testKey))
+	t.Setenv("ENV", "production")
+	require.False(t, evalPaymentPluginConfigEnabled("stripe", testKey))
+
+	for name, config := range map[string]map[string]interface{}{
+		"live keys": {"secret_key": encrypt("sk_live_123456789"), "publishable_key": "pk_live_123456789"},
+		// Charges with this one work, because only the secret key is used.
+		"live secret with a test publishable key": {"secret_key": encrypt("sk_live_123456789"), "publishable_key": "pk_test_123456789"},
+		"connected account with old test keys": {
+			"connection_mode": "oauth", "access_token": encrypt("sk_live_grant_123"),
+			"secret_key": encrypt("sk_test_123456789"), "publishable_key": "pk_test_123456789",
+		},
+	} {
+		require.True(t, evalPaymentPluginConfigEnabled("stripe", config), name)
+	}
 }
