@@ -599,9 +599,8 @@ func TestCancelOrder_DeliveryLinkedRoutesThroughLifecycle(t *testing.T) {
 	t.Cleanup(func() { SetDeliveryService(nil) })
 
 	business := createOwnedBusiness(t, "0xOwnerDlv", "Delivery Cancel Biz")
-	table := &database.Table{BusinessID: business.ID, Name: "TD", TableCode: "tc-dlv-1", IsActive: true}
-	require.NoError(t, database.GetDB().Create(table).Error)
-	bill := createCancelTestBill(t, business.ID, table.ID)
+	// A delivery's own bill has no table; a table's check would stay open.
+	bill := createCancelTestBill(t, business.ID, 0)
 	order := createCancelTestOrder(t, business.ID, bill.ID, database.OrderStatusPending)
 
 	delivery := &database.DeliveryOrder{

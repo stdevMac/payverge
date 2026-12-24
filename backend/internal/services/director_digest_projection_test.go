@@ -300,7 +300,7 @@ func TestDigestProjection_LoadActiveBusinesses(t *testing.T) {
 	db, recorder := setupDigestProjectionTestDB(t)
 
 	require.NoError(t, db.Model(&database.Business{}).Where("1 = 1").
-		Updates(map[string]any{"display_currency": "EUR", "default_currency": "USD"}).Error)
+		Updates(map[string]any{"display_currency": "USD", "default_currency": "EUR"}).Error)
 	recorder.reset()
 	scheduler := &DirectorDigestScheduler{db: db}
 	businesses, err := scheduler.loadActiveBusinesses()
