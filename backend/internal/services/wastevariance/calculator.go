@@ -118,7 +118,9 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 		return sold[r.MenuItemName]
 	}
 	theoretical := make(map[uint]float64)
+	inRecipe := make(map[uint]bool, len(recipeRows))
 	for _, r := range recipeRows {
+		inRecipe[r.InventoryItemID] = true
 		if q := soldQty(r); q > 0 {
 			theoretical[r.InventoryItemID] += r.QuantityRequired * q
 		}
@@ -181,7 +183,8 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 		if l == nil {
 			l = &ledger{}
 		}
-		theo, hasRecipe := theoretical[id]
+		// In a recipe but no such dish sold: 0 expected use, so any use is loss.
+		theo, hasRecipe := theoretical[id], inRecipe[id]
 		iv := IngredientVariance{
 			InventoryItemID:  id,
 			Name:             d.Name,
