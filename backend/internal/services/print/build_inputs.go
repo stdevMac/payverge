@@ -29,10 +29,10 @@ func buildBillInputFromBill(ctx context.Context, db *gorm.DB, billID uint, busin
 		return formatters.BillInput{}, fmt.Errorf("load bill %d: %w", billID, err)
 	}
 
-	return billInputFromLoadedBill(bill, lang)
+	return billInputFromLoadedBill(ctx, db, bill, lang)
 }
 
-func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillInput, error) {
+func billInputFromLoadedBill(ctx context.Context, db *gorm.DB, bill database.Bill, lang string) (formatters.BillInput, error) {
 	items, err := decodeBillItems(bill.Items)
 	if err != nil {
 		return formatters.BillInput{}, err
@@ -44,17 +44,24 @@ func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillIn
 	a := bill.Business.Address
 	address := strings.TrimSpace(strings.Join([]string{a.Street, a.City, a.State}, " "))
 
+	place := loadTicketPlace(ctx, db, bill)
+	fee, tip := place.charges(&bill)
+
 	return formatters.BillInput{
 		BusinessName:     bill.Business.Name,
 		BusinessAddress:  address,
-		TableName:        bill.Table.Name,
+		TableName:        place.table,
+		CounterName:      place.counter,
+		Delivery:         place.deliveryInfo(),
 		BillNumber:       bill.BillNumber,
 		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt, database.ResolveBusinessLocation(&bill.Business)),
 		Items:            items,
 		Subtotal:         centsToDollars(bill.Subtotal),
 		TaxAmount:        centsToDollars(bill.TaxAmount),
 		ServiceFeeAmount: centsToDollars(bill.ServiceFeeAmount),
-		LoyaltyDiscount:  centsToDollars(printedLoyaltyDiscountCents(bill)),
+		DeliveryFee:      centsToDollars(fee),
+		DriverTip:        centsToDollars(tip),
+		LoyaltyDiscount:  centsToDollars(printedLoyaltyDiscountCents(bill, fee+tip)),
 		Total:            centsToDollars(bill.TotalAmount),
 		PaidAmount:       centsToDollars(bill.PaidAmount),
 		AmountDue:        centsToDollars(max(bill.TotalAmount-bill.PaidAmount, 0)),
@@ -65,12 +72,13 @@ func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillIn
 
 // printedLoyaltyDiscountCents is what the redeemed points took off the total.
 // It can be less than the stored discount, which may exceed what is left on the
-// bill after lines were voided.
-func printedLoyaltyDiscountCents(bill database.Bill) int64 {
+// bill after lines were voided. deliveryCents is the delivery fee and driver tip
+// in the total.
+func printedLoyaltyDiscountCents(bill database.Bill, deliveryCents int64) int64 {
 	if bill.LoyaltyDiscountCents <= 0 {
 		return 0
 	}
-	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount + deliveryCents
 	return max(gross-bill.TotalAmount, 0)
 }
 
@@ -100,7 +108,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		Order("id DESC").
 		Find(&alts).Error
 
-	base, err := billInputFromLoadedBill(bill, lang)
+	base, err := billInputFromLoadedBill(ctx, db, bill, lang)
 	if err != nil {
 		return formatters.ReceiptInput{}, err
 	}
@@ -291,20 +299,20 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 	// rather than block the kitchen on a menu lookup).
 	allergensByItemID := loadAllergenIndex(ctx, db, order.BusinessID)
 
-	tableName := ""
-	if order.Bill.Table.ID != 0 {
-		tableName = order.Bill.Table.Name
-	}
+	place := loadTicketPlace(ctx, db, order.Bill)
 
 	return formatters.KitchenTicketInput{
-		BusinessName: order.Business.Name,
-		TableName:    tableName,
-		BillNumber:   order.Bill.BillNumber,
-		OrderNumber:  order.OrderNumber,
-		CreatedAt:    formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
-		OrderNotes:   formatters.LocalizeOrderNote(lang, order.Notes),
-		Items:        kitchenLineItems(orderItems, allergensByItemID, lang),
-		Language:     lang,
+		BusinessName:   order.Business.Name,
+		TableName:      place.table,
+		CounterName:    place.counter,
+		DeliveryNumber: place.delivery.DeliveryNumber,
+		CustomerName:   place.delivery.CustomerName,
+		BillNumber:     order.Bill.BillNumber,
+		OrderNumber:    order.OrderNumber,
+		CreatedAt:      formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
+		OrderNotes:     formatters.LocalizeOrderNote(lang, order.Notes),
+		Items:          kitchenLineItems(orderItems, allergensByItemID, lang),
+		Language:       lang,
 	}, nil
 }
 

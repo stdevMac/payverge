@@ -8,10 +8,7 @@ import (
 
 var receiptTemplateCompiled = template.Must(template.New("receipt").Funcs(template.FuncMap{
 	"money": formatMoney,
-	// #825: the label column already prints the type word; the value must
-	// not repeat it ("Table" | "Table 4").
-	"entityValue": EntityValue,
-}).Parse(receiptTemplate))
+}).Funcs(locationFuncs).Parse(receiptTemplate))
 
 // ReceiptInput extends BillInput with payment-side fields.
 type ReceiptInput struct {
@@ -55,10 +52,8 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 	if in.Fiscal != nil {
 		fiscalExtraMM = 62 // 6 identity/CAE lines + RG 5614 block + 22mm QR
 	}
-	height := 108 + fiscalExtraMM
-	if in.LoyaltyDiscount > 0 {
-		height += extraRowMM
-	}
+	labels := labelsFor(in.Language)
+	height := 108 + fiscalExtraMM + optionalRowsMM(in.BillInput, labels, paperWidthMM)
 	var buf bytes.Buffer
 	buf.Grow(1024 + len(in.Items)*96)
 	if err := receiptTemplateCompiled.Execute(&buf, struct {
@@ -72,7 +67,7 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 		PageWidthMM:  paperWidthMM,
 		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, height, in.BusinessAddress, in.TransactionID),
 		PaddingMM:    thermalPadding(paperWidthMM),
-		L:            labelsFor(in.Language),
+		L:            labels,
 	}); err != nil {
 		return "", err
 	}
@@ -116,14 +111,16 @@ const receiptTemplate = `<!doctype html>
 <div class="document-type">{{.L.Receipt}}</div>
 <div class="sep"></div>
 <div class="row"><span class="label">{{.L.Bill}}</span><span class="value">{{.BillNumber}}</span></div>
-<div class="row"><span class="label">{{.L.Table}}</span><span class="value">{{entityValue .L.Table .TableName}}</span></div>
-<div class="row"><span class="label">{{.L.Date}}</span><span class="value">{{.CreatedAt}}</span></div>
+{{range locationRows .L .ReceiptInput.BillInput}}<div class="row"><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></div>
+{{end}}<div class="row"><span class="label">{{.L.Date}}</span><span class="value">{{.CreatedAt}}</span></div>
 <div class="sep"></div>
 {{range .Items}}{{if eq .Kind "detail"}}<div class="row detail"><span class="item-name">{{.Quantity}}× {{.Name}}</span></div>{{else}}<div class="row item{{if eq .Kind "discount"}} discount{{end}}"><span class="item-name">{{if ne .Kind "discount"}}{{.Quantity}}× {{end}}{{.Name}}</span><span class="item-amount">{{money $.Currency .Subtotal}}</span></div>{{end}}
 {{end}}<div class="sep"></div>
 <div class="row"><span class="label">{{.L.Subtotal}}</span><span class="amount">{{money .Currency .Subtotal}}</span></div>
 {{if gt .TaxAmount 0.0}}<div class="row"><span class="label">{{.L.Tax}}</span><span class="amount">{{money .Currency .TaxAmount}}</span></div>{{end}}
-{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .Currency .ServiceFeeAmount}}</span></div>{{end}}{{if gt .LoyaltyDiscount 0.0}}
+{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .Currency .ServiceFeeAmount}}</span></div>{{end}}{{if gt .DeliveryFee 0.0}}
+<div class="row"><span class="label">{{.L.DeliveryFee}}</span><span class="amount">{{money .Currency .DeliveryFee}}</span></div>{{end}}{{if gt .DriverTip 0.0}}
+<div class="row"><span class="label">{{.L.DriverTip}}</span><span class="amount">{{money .Currency .DriverTip}}</span></div>{{end}}{{if gt .LoyaltyDiscount 0.0}}
 <div class="row discount"><span class="label">{{.L.Loyalty}}</span><span class="amount">-{{money .Currency .LoyaltyDiscount}}</span></div>{{end}}
 {{if gt .TipAmount 0.0}}<div class="row"><span class="label">{{.L.Tip}}</span><span class="amount">{{money .Currency .TipAmount}}</span></div>{{end}}
 <div class="row total"><span>{{.L.TotalPaid}} {{.Currency}}</span><span class="amount">{{money .Currency .TotalPaid}}</span></div>

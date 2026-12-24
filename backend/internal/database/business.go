@@ -5109,6 +5109,21 @@ func GetBusinessCounters(businessID uint) ([]Counter, error) {
 	return counters, nil
 }
 
+// CounterName returns the name of a business's counter, or "" when there is none.
+func CounterName(db *gorm.DB, businessID uint, counterID *uint) (string, error) {
+	if counterID == nil {
+		return "", nil
+	}
+	var names []string
+	err := db.Model(&Counter{}).
+		Where("id = ? AND business_id = ?", *counterID, businessID).
+		Limit(1).Pluck("name", &names).Error
+	if err != nil || len(names) == 0 {
+		return "", err
+	}
+	return names[0], nil
+}
+
 // GetAvailableCounters retrieves counters that don't have active bills
 func GetAvailableCounters(businessID uint) ([]Counter, error) {
 	var counters []Counter

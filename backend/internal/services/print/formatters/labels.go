@@ -80,6 +80,18 @@ type printLabels struct {
 	Total    string // "Total" (bill grand total)
 	Loyalty  string // "Loyalty discount"
 
+	// Orders without a table.
+	Counter     string // "Counter"
+	Delivery    string // "Delivery"
+	Customer    string // "Customer"
+	Phone       string // "Phone"
+	Address     string // "Address"
+	DropNotes   string // "Instructions"
+	Contactless string // "Contactless"
+	LeaveAtDoor string // "Leave at door"
+	DeliveryFee string // "Delivery fee"
+	DriverTip   string // "Driver tip"
+
 	// Receipt-only.
 	Receipt   string // "RECEIPT"
 	Tip       string // "Tip"
@@ -121,6 +133,16 @@ var printLabelBundles = map[printLang]printLabels{
 		Service:     "Service",
 		Total:       "Total",
 		Loyalty:     "Loyalty discount",
+		Counter:     "Counter",
+		Delivery:    "Delivery",
+		Customer:    "Customer",
+		Phone:       "Phone",
+		Address:     "Address",
+		DropNotes:   "Instructions",
+		Contactless: "Contactless",
+		LeaveAtDoor: "Leave at door",
+		DeliveryFee: "Delivery fee",
+		DriverTip:   "Driver tip",
 		Receipt:     "RECEIPT",
 		Tip:         "Tip",
 		TotalPaid:   "Total Paid",
@@ -150,6 +172,16 @@ var printLabelBundles = map[printLang]printLabels{
 		Service:     "Servicio",
 		Total:       "Total",
 		Loyalty:     "Descuento de fidelidad",
+		Counter:     "Mostrador",
+		Delivery:    "Entrega",
+		Customer:    "Cliente",
+		Phone:       "Teléfono",
+		Address:     "Dirección",
+		DropNotes:   "Instrucciones",
+		Contactless: "Sin contacto",
+		LeaveAtDoor: "Dejar en la puerta",
+		DeliveryFee: "Gastos de envío",
+		DriverTip:   "Propina del repartidor",
 		Receipt:     "RECIBO",
 		Tip:         "Propina",
 		TotalPaid:   "Total pagado",
@@ -179,6 +211,16 @@ var printLabelBundles = map[printLang]printLabels{
 		Service:     "Servicio",
 		Total:       "Total",
 		Loyalty:     "Descuento de fidelidad",
+		Counter:     "Mostrador",
+		Delivery:    "Delivery",
+		Customer:    "Cliente",
+		Phone:       "Teléfono",
+		Address:     "Dirección",
+		DropNotes:   "Instrucciones",
+		Contactless: "Sin contacto",
+		LeaveAtDoor: "Dejar en la puerta",
+		DeliveryFee: "Costo de envío",
+		DriverTip:   "Propina del repartidor",
 		Receipt:     "RECIBO",
 		Tip:         "Propina",
 		TotalPaid:   "Total pagado",
@@ -199,6 +241,13 @@ var printLabelBundles = map[printLang]printLabels{
 		Remaining:   "SIGUE EN EL PEDIDO",
 		Reason:      "Motivo",
 	},
+}
+
+// ChargeLabels names the amounts that a receipt email lists between the items
+// and the total, as they are named on the printed receipt.
+func ChargeLabels(language string) (tax, service, deliveryFee, driverTip, loyalty string) {
+	l := labelsFor(language)
+	return l.Tax, l.Service, l.DeliveryFee, l.DriverTip, l.Loyalty
 }
 
 // labelsFor resolves a raw locale tag to its label bundle, falling back to

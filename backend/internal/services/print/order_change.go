@@ -34,7 +34,7 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 	var order database.Order
 	if err := db.WithContext(ctx).
 		Select("id", "business_id", "bill_id", "order_number", "items").
-		Preload("Bill", selectColumns("id", "table_id", "bill_number")).
+		Preload("Bill", selectColumns("id", "business_id", "table_id", "counter_id", "bill_number")).
 		Preload("Bill.Table", selectColumns("id", "name")).
 		Preload("Business", selectColumns("id", "name", "timezone")).
 		Where("business_id = ?", p.BusinessID).
@@ -51,16 +51,20 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 		cancelled, remaining = removed, current
 	}
 	allergens := loadAllergenIndex(ctx, db, p.BusinessID)
+	place := loadTicketPlace(ctx, db, order.Bill)
 	return formatters.OrderChangeTicketInput{
-		BusinessName: order.Business.Name,
-		TableName:    order.Bill.Table.Name,
-		BillNumber:   order.Bill.BillNumber,
-		OrderNumber:  order.OrderNumber,
-		ChangedAt:    formatters.FormatTicketTime(p.Language, event.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
-		Reason:       event.Reason,
-		Cancelled:    kitchenLineItems(cancelled, allergens, p.Language),
-		Remaining:    kitchenLineItems(remaining, allergens, p.Language),
-		Language:     p.Language,
+		BusinessName:   order.Business.Name,
+		TableName:      place.table,
+		CounterName:    place.counter,
+		DeliveryNumber: place.delivery.DeliveryNumber,
+		CustomerName:   place.delivery.CustomerName,
+		BillNumber:     order.Bill.BillNumber,
+		OrderNumber:    order.OrderNumber,
+		ChangedAt:      formatters.FormatTicketTime(p.Language, event.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
+		Reason:         event.Reason,
+		Cancelled:      kitchenLineItems(cancelled, allergens, p.Language),
+		Remaining:      kitchenLineItems(remaining, allergens, p.Language),
+		Language:       p.Language,
 	}, nil
 }
 
