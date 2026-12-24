@@ -428,6 +428,19 @@ describe("usePostComposer", () => {
       act(() => composer.current.resetCreative());
       expect(saved()).toBe("https://media.example.test/old.jpg");
     });
+
+    it("stays when 'use this photo' chooses that same photo", async () => {
+      const kept = "https://media.example.test/old.jpg";
+      draft(kept);
+      const composer = open();
+      await act(async () => {}); // the opening caption request
+      act(() => composer.current.setPhoto(kept, "generated"));
+      expect(saved()).toBe(kept);
+      act(() => composer.current.setPhoto("https://x.test/real.jpg", "upload"));
+      expect(saved()).toBeNull();
+      act(() => composer.current.setPhoto(kept, "generated"));
+      expect(saved()).toBe(kept);
+    });
   });
 
   it("never overwrites or cleans a user edit made before bootstrap resolves", async () => {

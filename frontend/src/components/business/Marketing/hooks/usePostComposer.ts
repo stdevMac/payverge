@@ -1352,15 +1352,22 @@ export function usePostComposer({
   const setPhoto = useCallback(
     (url: string, source: CreativeImageSource) => {
       if (editorLockedRef.current) return;
-      // Another photo was chosen, so the generated one must stop covering it.
-      removeGeneratedImageDraft(draftBusinessId, draftId);
+      // Another photo must not stay covered by the generated one, but "use this
+      // photo" can choose the generated one itself.
+      if (openingDraft && url === openingDraft.url) {
+        persistGeneratedImageDraft(openingDraft);
+      } else if (
+        url !== loadGeneratedImageDraft(draftBusinessId, draftId)?.url
+      ) {
+        removeGeneratedImageDraft(draftBusinessId, draftId);
+      }
       updateWorkingCreative((current) => ({
         ...current,
         photoUrl: url,
         imageSource: url ? source : "none",
       }));
     },
-    [updateWorkingCreative, draftBusinessId, draftId],
+    [updateWorkingCreative, openingDraft, draftBusinessId, draftId],
   );
   const setPhotoUrl = useCallback(
     (url: string) => setPhoto(url, url ? "upload" : "none"),
