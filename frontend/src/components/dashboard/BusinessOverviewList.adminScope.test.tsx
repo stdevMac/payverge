@@ -267,3 +267,22 @@ describe("BusinessOverviewList admin-scoped venues (issue 832)", () => {
     expect(pageSrc).toMatch(/viewerUserId=\{oauthData\?\.userId \?\? null\}/);
   });
 });
+
+describe("suspended venue", () => {
+  it("is marked in the list", () => {
+    render(
+      <BusinessOverviewList
+        businesses={[biz(1, "Open Cafe"), biz(2, "Locked Cafe", { is_active: false })]}
+        stats={{}}
+        statsLoading={false}
+        onManage={jest.fn()}
+        navigatingBusinessId={null}
+        t={t}
+        viewerUserId={null}
+      />,
+      { wrapper },
+    );
+    expect(screen.getAllByTestId("portfolio-row-suspended-chip")).toHaveLength(1);
+    expect(screen.getByTestId("combined-overview-panel")).toHaveTextContent(/^1$/);
+  });
+});

@@ -8,6 +8,7 @@
 const ADMIN_ACTION_LABELS: Record<string, string> = {
   suspend_business: "Suspended business",
   reactivate_business: "Reactivated business",
+  owner_deleted_business: "Deleted by owner",
   close_account: "Closed account",
   reset_password: "Reset password",
 };

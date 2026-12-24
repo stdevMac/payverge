@@ -108,6 +108,7 @@
       "adminChip": "Vista admin",
       "combinedNote": "Los totales incluyen solo tus negocios. Otros {count} aparecen porque eres administrador de plataforma."
     },
+    "suspendedChip": "Suspendido",
     "businessMetrics": "Métricas del negocio",
     "portfolioSubtitle": "Rendimiento combinado de tus negocios.",
     "todayRevenue": "Ingresos de hoy",

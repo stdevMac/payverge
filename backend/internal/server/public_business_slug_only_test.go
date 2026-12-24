@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -65,4 +67,15 @@ func TestBusinessPublicLookup_UnknownSlugIs404(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, performGetBusinessByCustomURL(t, "no-such-slug").Code)
 	assert.Equal(t, http.StatusNotFound, performGetBusinessByCustomURL(t, "999999").Code)
+}
+
+func TestBusinessPublicLookup_ClosedAccountIsNotFound(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupBusinessPublicSlugOnlyTest(t)
+	business := createPublicBusinessRouteTestBusiness(t, "closed-account", true, true)
+	require.Equal(t, http.StatusOK, performGetBusinessByCustomURL(t, "closed-account").Code)
+
+	require.NoError(t, database.GetDB().Model(business).Update("closed_at", time.Now()).Error)
+
+	assert.Equal(t, http.StatusNotFound, performGetBusinessByCustomURL(t, "closed-account").Code)
 }

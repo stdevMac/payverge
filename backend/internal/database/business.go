@@ -273,6 +273,38 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 	return &business, nil
 }
 
+// ListSuspendedBusinessesForOwner returns the venues of an owner (by account id,
+// or by wallet address when userID is 0) that a platform admin has suspended, so
+// the owner sees them as suspended and not as gone. Suspension and deletion by
+// the owner both leave is_active=false; the latest lifecycle action in the admin
+// log tells them apart, and a venue without one stays hidden.
+func ListSuspendedBusinessesForOwner(userID uint, ownerAddress string) ([]Business, error) {
+	q := db.Where("is_active = ?", false)
+	switch {
+	case userID != 0:
+		q = q.Where("user_id = ? OR demo_owner_user_id = ?", userID, userID)
+	case ownerAddress != "":
+		q = q.Where("owner_address = ?", ownerAddress)
+	default:
+		return nil, nil
+	}
+	var inactive []Business
+	if err := q.Order("id").Find(&inactive).Error; err != nil {
+		return nil, fmt.Errorf("failed to get inactive businesses: %w", err)
+	}
+	var suspended []Business
+	for _, business := range inactive {
+		latest, err := latestBusinessLifecycleAction(business.ID)
+		if err != nil {
+			return nil, err
+		}
+		if latest == AdminActionSuspendBusiness {
+			suspended = append(suspended, business)
+		}
+	}
+	return suspended, nil
+}
+
 // GetBusinessByOwnerAddress retrieves businesses owned by a specific address
 func GetBusinessByOwnerAddress(ownerAddress string) ([]Business, error) {
 	var businesses []Business
@@ -396,11 +428,34 @@ func UpdateBusinessDesignOnly(business *Business) error {
 // DeleteBusiness soft deletes a business and releases its workspace-creation
 // replay ledger. Keeping that ledger after an owner explicitly abandons a
 // workspace would make the original idempotency key replay the now-inactive
-// tenant forever instead of allowing a deliberate fresh attempt.
+// tenant forever instead of allowing a deliberate fresh attempt. The public
+// address is released for the same reason. An admin suspension must not come
+// through here: it keeps both.
 func DeleteBusiness(id uint) error {
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Business{}).Where("id = ?", id).Update("is_active", false).Error; err != nil {
+		var business Business
+		if err := tx.Select("id", "name", "user_id", "is_active").Where("id = ?", id).Take(&business).Error; err != nil {
 			return err
+		}
+		if err := tx.Model(&Business{}).Where("id = ?", id).
+			Updates(map[string]interface{}{"is_active": false, "custom_url": ""}).Error; err != nil {
+			return err
+		}
+		// Suspension and deletion both read is_active=false. Record a deletion
+		// that follows a suspension, or the venue would stay in its owner's list
+		// as suspended (listSuspendedBusinesses).
+		if !business.IsActive {
+			ownerID := uint(0)
+			if business.UserID != nil {
+				ownerID = *business.UserID
+			}
+			details, err := json.Marshal(map[string]interface{}{"business_id": id, "business_name": business.Name})
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&AdminAction{AdminUserID: ownerID, TargetUserID: ownerID, ActionType: AdminActionOwnerDeletedBusiness, Details: details}).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Where("business_id = ?", id).Delete(&BusinessCreationRequest{}).Error
 	}); err != nil {
@@ -5330,7 +5385,7 @@ func ListPublishedStorefrontSlugs(limit int) ([]StorefrontSlug, error) {
 	var out []StorefrontSlug
 	err := db.Model(&Business{}).
 		Select("custom_url", "updated_at").
-		Where("business_page_enabled = ? AND is_active = ? AND custom_url <> ''", true, true).
+		Where("business_page_enabled = ? AND is_active = ? AND closed_at IS NULL AND custom_url <> ''", true, true).
 		Where("(kind IS NULL OR kind = '' OR kind <> ?)", BusinessKindTest).
 		Order("updated_at DESC").
 		Limit(limit).

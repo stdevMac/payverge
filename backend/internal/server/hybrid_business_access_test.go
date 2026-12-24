@@ -262,3 +262,59 @@ func TestGetMyBusinesses_RegularUserDoesNotListOthersDemo(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
 	assert.Empty(t, listed)
 }
+
+// A suspension is not a deletion: the owner keeps seeing the venue, marked
+// inactive, until the owner deletes it.
+func TestGetMyBusinesses_ListsSuspendedVenueToItsOwner(t *testing.T) {
+	for _, wallet := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wallet=%v", wallet), func(t *testing.T) {
+			gdb := setupHybridBusinessAccessDB(t)
+			require.NoError(t, gdb.AutoMigrate(&database.AdminAction{}, &database.BusinessCreationRequest{}))
+			ownerID := uint(8)
+			seed := func(slug string, active bool) database.Business {
+				b := database.Business{BusinessId: slug, Name: slug, CustomURL: slug, OwnerAddress: "0xowner8", UserID: &ownerID, IsActive: true}
+				require.NoError(t, gdb.Create(&b).Error)
+				require.NoError(t, gdb.Model(&b).Update("is_active", active).Error)
+				return b
+			}
+			log := func(b database.Business, actions ...string) {
+				for _, action := range actions {
+					require.NoError(t, database.CreateAdminAction(1, ownerID, action, map[string]interface{}{"business_id": b.ID}))
+				}
+			}
+			list := func(userID uint, address string) map[string]bool {
+				c, w := makeTestContext(http.MethodGet, "/api/v1/inside/businesses", nil)
+				if wallet {
+					c.Set("token_type", "web3")
+					c.Set("address", address)
+				} else {
+					c.Set("token_type", "user")
+					c.Set("user_id", float64(userID))
+					c.Set("role", string(structs.RoleUser))
+				}
+				GetMyBusinesses(c)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				var rows []database.Business
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+				got := map[string]bool{}
+				for _, row := range rows {
+					got[row.Name] = row.IsActive
+				}
+				return got
+			}
+
+			seed("open", true)
+			suspended := seed("suspended", false)
+			log(suspended, "reactivate_business", "suspend_business")
+			seed("deleted", false)
+			deletedLater := seed("deleted-later", false)
+			log(deletedLater, "suspend_business", "reactivate_business")
+
+			assert.Equal(t, map[string]bool{"open": true, "suspended": false}, list(ownerID, "0xowner8"))
+			assert.Empty(t, list(99, "0xstranger"))
+
+			require.NoError(t, database.DeleteBusiness(suspended.ID))
+			assert.Equal(t, map[string]bool{"open": true}, list(ownerID, "0xowner8"))
+		})
+	}
+}

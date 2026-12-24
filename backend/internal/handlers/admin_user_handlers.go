@@ -172,6 +172,8 @@ func (h *AdminUserHandler) AdminCloseAccount(c *gin.Context) {
 		return
 	}
 
+	forgetPublicBusiness(&business)
+
 	logAdminActionBestEffort(adminUserID, uint(userID), "close_account", map[string]interface{}{
 		"reason":      req.Reason,
 		"business_id": business.ID,

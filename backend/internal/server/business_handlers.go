@@ -804,12 +804,13 @@ func CreateBusiness(c *gin.Context) {
 
 // GetMyBusinesses retrieves businesses the actor may open. Owners and demo
 // owners see their venues; platform admins also see active demos so list and
-// GET /inside/businesses/:id share one rule.
+// GET /inside/businesses/:id share one rule. Venues a platform admin suspended
+// are listed too, with is_active=false.
 func GetMyBusinesses(c *gin.Context) {
 	// Check token type to determine how to look up businesses
 	tokenType, _ := c.Get("token_type")
 
-	var businesses []database.Business
+	var businesses, suspended []database.Business
 	var err error
 
 	switch tokenType {
@@ -823,6 +824,9 @@ func GetMyBusinesses(c *gin.Context) {
 			return
 		}
 		businesses, err = database.ListBusinessesForInsideUser(userID, hasPlatformAdminRole(c))
+		if err == nil {
+			suspended, err = database.ListSuspendedBusinessesForOwner(userID, "")
+		}
 	case "web3":
 		// Web3 user - look up by wallet address
 		userAddress, exists := c.Get("address")
@@ -831,6 +835,9 @@ func GetMyBusinesses(c *gin.Context) {
 			return
 		}
 		businesses, err = database.GetBusinessByOwnerAddress(userAddress.(string))
+		if err == nil {
+			suspended, err = database.ListSuspendedBusinessesForOwner(0, userAddress.(string))
+		}
 	default:
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
@@ -841,7 +848,7 @@ func GetMyBusinesses(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, businesses)
+	c.JSON(http.StatusOK, append(businesses, suspended...))
 }
 
 // GetBusiness retrieves a specific business by ID or businessId

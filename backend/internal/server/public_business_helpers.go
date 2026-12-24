@@ -38,10 +38,11 @@ func loadPublicBusinessByCustomURL(customURL string) (*database.Business, error)
 	return gatePublicBusiness(business)
 }
 
-// gatePublicBusiness applies the storefront publish gates: only published (business_page_enabled) AND active
-// businesses are publicly resolvable.
+// gatePublicBusiness applies the storefront publish gates: only published
+// (business_page_enabled), active and not permanently closed businesses are
+// publicly resolvable. Guests at a table use the table code, not this gate.
 func gatePublicBusiness(business *database.Business) (*database.Business, error) {
-	if !business.BusinessPageEnabled || !business.IsActive {
+	if !business.BusinessPageEnabled || database.AdminLocked(business) {
 		return nil, errPublicBusinessNotFound
 	}
 	return business, nil
