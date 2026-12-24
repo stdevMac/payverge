@@ -209,7 +209,8 @@
       "rejectFailed": "No se pudo rechazar el reembolso crypto",
       "invalidTxHash": "Ingresá un hash de transacción 0x válido",
       "submitFailed": "No se pudo enviar el hash de transacción"
-    }
+    },
+    "cancelConfirm": "Cancelá solo si no se enviaron USDC. Si ya los enviaste, enviá el hash de la transacción: un reembolso cancelado no se puede vincular a una transferencia."
   },
   "messages": {
     "closeBillError": "No se pudo cerrar la cuenta. Intentalo de nuevo.",

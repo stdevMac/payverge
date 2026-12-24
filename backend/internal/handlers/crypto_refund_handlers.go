@@ -222,6 +222,7 @@ func (h *PaymentHandler) RequestCryptoRefund(c *gin.Context) {
 		respondCryptoRefundError(c, err)
 		return
 	}
+	auditCryptoRefund(c, row, row.Reason)
 	c.JSON(http.StatusOK, gin.H{"refund": toCryptoRefundView(row)})
 }
 
@@ -241,6 +242,7 @@ func (h *PaymentHandler) ApproveCryptoRefund(c *gin.Context) {
 		respondCryptoRefundError(c, err)
 		return
 	}
+	auditCryptoRefund(c, row, row.Reason)
 	c.JSON(http.StatusOK, gin.H{"refund": toCryptoRefundView(row)})
 }
 
@@ -264,6 +266,7 @@ func (h *PaymentHandler) RejectCryptoRefund(c *gin.Context) {
 		respondCryptoRefundError(c, err)
 		return
 	}
+	auditCryptoRefund(c, row, req.Reason)
 	c.JSON(http.StatusOK, gin.H{"refund": toCryptoRefundView(row)})
 }
 
@@ -435,7 +438,26 @@ func (h *PaymentHandler) SubmitCryptoRefundTx(c *gin.Context) {
 		"status":    string(row.Status),
 		"tx_hash":   canonicalTxHash,
 	})
+	auditCryptoRefund(c, row, row.Reason)
 	c.JSON(http.StatusOK, gin.H{"refund": toCryptoRefundView(row)})
+}
+
+// auditCryptoRefund points the manager-PIN audit row at the refunded payment,
+// which is how the bill's void/refund log finds it. The amount is the payment's,
+// in the bill's currency; the refund row only holds USDC base units.
+func auditCryptoRefund(c *gin.Context, row *database.PaymentRefund, reason string) {
+	server.UpdateCompVoidAudit(c, func(entry *database.CompVoidAudit) {
+		entry.TargetType = "payment"
+		entry.TargetID = strconv.FormatUint(uint64(row.PaymentID), 10)
+		entry.Reason = strings.TrimSpace(reason)
+		var payment database.Payment
+		if err := database.GetDB().Select("id", "amount", "tip_amount").First(&payment, row.PaymentID).Error; err != nil {
+			c.Error(err) //nolint:errcheck // the log entry is still useful without its amount
+			return
+		}
+		amount := payment.Amount + payment.TipAmount
+		entry.AmountCents = &amount
+	})
 }
 
 func parseBusinessAndRefundID(c *gin.Context) (businessID, refundID uint, ok bool) {

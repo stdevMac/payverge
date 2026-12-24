@@ -140,6 +140,30 @@ it("refunds a confirmed alternative payment by alternative_payment_id", async ()
   );
 });
 
+it("names the steps of a crypto refund in the log", async () => {
+  (getBillAudit as jest.Mock).mockResolvedValueOnce({
+    entries: ["request", "approve", "reject", "submit"].map((action, id) => ({
+      id,
+      action,
+      target_type: "payment",
+      created_at: "2026-06-13T12:00:00Z",
+    })),
+  });
+  render(
+    <BillVoidRefundActions
+      bill={makeBill()}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+  for (const action of ["request", "approve", "reject", "submit"]) {
+    expect(
+      await screen.findByText(`billManager.voidRefund.audit.${action}`),
+    ).toBeInTheDocument();
+  }
+});
+
 it("offers an interrupted card refund again and explains a refusal", async () => {
   const toast = (await import("react-hot-toast")).default;
   const showError = jest.spyOn(toast, "error").mockReturnValue("");

@@ -329,7 +329,9 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
         ? t("voidRefund.audit.refund")
         : action === "void"
           ? t("voidRefund.audit.void")
-          : action || t("voidRefund.audit.action");
+          : ["request", "approve", "reject", "submit"].includes(action)
+            ? t(`voidRefund.audit.${action}`)
+            : action || t("voidRefund.audit.action");
     return (
       <Chip size="sm" variant="flat" color={color}>
         {label}
@@ -378,6 +380,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
             billId={billRow.id}
             payment={payment}
             onRefresh={onRefresh}
+            onAction={() => void loadAudit()}
           />
         ))}
 

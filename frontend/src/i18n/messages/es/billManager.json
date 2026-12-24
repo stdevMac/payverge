@@ -85,7 +85,11 @@
         "title": "No se pudieron cargar las anulaciones y reembolsos",
         "message": "Pueden faltar aquí acciones anteriores de esta cuenta. Intenta de nuevo.",
         "retry": "Reintentar"
-      }
+      },
+      "request": "Reembolso solicitado",
+      "approve": "Reembolso aprobado",
+      "reject": "Reembolso rechazado",
+      "submit": "Hash de reembolso enviado"
     },
     "voidModal": {
       "title": "Anular cuenta n.º {billNumber}",
@@ -483,7 +487,15 @@
       "orderApprovedDescription": "{count} artículo(s) pasaron a la cuenta en vivo.",
       "orderApprovedAlreadyBilledDescription": "Los artículos ya estaban en la cuenta; la aprobación los envió a cocina.",
       "orderCancelled": "Pedido #{orderNumber} cancelado",
-      "orderCancelledDescription": "El pedido se marcó como cancelado."
+      "orderCancelledDescription": "El pedido se marcó como cancelado.",
+      "paymentRefunded": "Pago reembolsado",
+      "paymentRefundedDescription": "Se reembolsaron {amount} ({method}).",
+      "billVoided": "Cuenta anulada",
+      "billVoidedCleared": "La mesa se liberó en la vista en vivo.",
+      "billVoidedMerged": "Se unió a otra mesa en la vista en vivo.",
+      "billAbandoned": "Cuenta cerrada sin pago",
+      "billAbandonedDescription": "La cuenta se cerró sin recibir un pago.",
+      "unknown": "Actividad de la cuenta"
     }
   },
   "splitSummary": {
@@ -582,7 +594,10 @@
       "approve": "Aprobar",
       "reject": "Rechazar",
       "submitTx": "Enviar hash de transacción",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "cancel": "Cancelar reembolso",
+      "confirmCancel": "Sí, cancelarlo",
+      "keep": "Mantener reembolso"
     },
     "pin": {
       "requestTitle": "Confirmar solicitud de reembolso crypto",
@@ -592,13 +607,16 @@
       "rejectTitle": "Rechazar reembolso crypto",
       "rejectDescription": "Rechazar esta solicitud (el ledger no cambia)",
       "submitTitle": "Enviar transacción de reembolso",
-      "submitDescription": "Vincular el hash de la transferencia en cadena para verificación"
+      "submitDescription": "Vincular el hash de la transferencia en cadena para verificación",
+      "cancelTitle": "Cancelar reembolso crypto",
+      "cancelDescription": "Cancelar este reembolso aprobado (no se enviaron USDC)"
     },
     "toasts": {
       "requested": "Reembolso crypto solicitado — pendiente de aprobación",
       "approved": "Reembolso crypto aprobado — envía un hash de transacción",
       "rejected": "Reembolso crypto rechazado — ledger sin cambios",
-      "submitted": "Transacción enviada — esperando confirmación en cadena (aún no reembolsado)"
+      "submitted": "Transacción enviada — esperando confirmación en cadena (aún no reembolsado)",
+      "cancelled": "Reembolso crypto cancelado"
     },
     "errors": {
       "loadFailed": "No se pudo cargar el estado del reembolso crypto",
@@ -622,7 +640,9 @@
       "failed": "Fallido",
       "rejected": "Rechazado",
       "cancelled": "Cancelado"
-    }
+    },
+    "cancelConfirm": "Cancela solo si no se enviaron USDC. Si ya los enviaste, envía el hash de la transacción: un reembolso cancelado no se puede vincular a una transferencia.",
+    "cancelReason": "Cancelado antes de enviar USDC"
   },
   "copyBillNumber": "Copiar número de cuenta para soporte",
   "copiedBillNumber": "Copiado",

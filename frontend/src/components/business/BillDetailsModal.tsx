@@ -63,6 +63,7 @@ import {
   resolveBundleGroupKey,
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
+import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
 
 interface BillDetailsModalProps {
   isOpen: boolean;
@@ -694,10 +695,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             tString("history.events.orderCancelledDescription"),
         };
       default:
-        return {
-          title: entry.event_type,
-          body: "",
-        };
+        return moneyHistoryCopy(entry, tString, formatCurrency);
     }
   };
 

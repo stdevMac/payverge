@@ -8,7 +8,7 @@
  * The owner sends the USDC from their own wallet and submits the tx hash.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Chip, Input, Textarea } from "@nextui-org/react";
 import { StatusChip, type StatusTone } from "@/components/ui/StatusChip";
 import toast from "react-hot-toast";
@@ -42,7 +42,12 @@ interface CryptoRefundPanelProps {
   billId: number;
   payment: Payment;
   onRefresh: () => void;
+  /** Runs after each recorded step, for example to reload the audit log. */
+  onAction?: () => void;
 }
+
+// The worker checks a submitted hash about every 15 seconds.
+const POLL_INTERVAL_MS = 15_000;
 
 const formatUsdc = (baseUnits: number): string => {
   // USDC 6 decimals — integer base units only.
@@ -162,6 +167,7 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   billId,
   payment,
   onRefresh,
+  onAction,
 }) => {
   const { withManagerPin } = useWithManagerPin();
   // Approve, reject, transfer details and hash submission all need this.
@@ -208,15 +214,23 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
+  // Only the newest load may write its result: a background poll that answers
+  // late must not undo what an action has just loaded.
+  const loadSeqRef = useRef(0);
+
+  const load = useCallback(async (background = false) => {
+    const seq = ++loadSeqRef.current;
     try {
-      setLoadError(null);
+      if (!background) setLoadError(null);
       const [d, list] = await Promise.all([
         getPaymentRefundDestination(businessId, payment.id),
         // Scope the fetch to this payment server-side (was a business-wide
         // fetch filtered client-side, which the 100-cap could truncate).
         listCryptoRefunds(businessId, payment.id),
       ]);
+      if (seq !== loadSeqRef.current) return;
+      setLoadError(null);
       setDest(d);
       setRefunds(list);
       if (!canApproveCryptoRefund) return;
@@ -234,8 +248,10 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
             }
           }),
       );
+      if (seq !== loadSeqRef.current) return;
       setTransfers(Object.fromEntries(details));
     } catch {
+      if (background || seq !== loadSeqRef.current) return;
       setLoadError(t("errors.loadFailed"));
     }
   }, [businessId, canApproveCryptoRefund, payment.id, t]);
@@ -243,6 +259,26 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The worker decides the outcome of a submitted hash without telling the
+  // panel, so look again while one is being checked.
+  const checking = refunds.some((r) =>
+    ["submitted", "confirming"].includes(r.status),
+  );
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load(true);
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [checking, load]);
+  const wasCheckingRef = useRef(false);
+  useEffect(() => {
+    if (wasCheckingRef.current && !checking) onRefreshRef.current();
+    wasCheckingRef.current = checking;
+  }, [checking]);
 
   const active = refunds.find(
     (r) =>
@@ -286,6 +322,7 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
         { title: t("pin.requestTitle"), description: t("pin.requestDescription") },
       );
       toast.success(t("toasts.requested"));
+      onAction?.();
       setReason("");
       await load();
     } catch (error) {
@@ -308,6 +345,7 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
         { title: t("pin.approveTitle"), description: t("pin.approveDescription") },
       );
       toast.success(t("toasts.approved"));
+      onAction?.();
       await load();
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
@@ -318,19 +356,30 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
     }
   };
 
-  const handleReject = async (refundId: number) => {
+  // cancel: the refund was already approved, but no USDC has been sent.
+  const handleReject = async (refundId: number, cancel = false) => {
     const idempotencyKey = randomUUID();
     setBusy(true);
     try {
       await withManagerPin(
         (pin) =>
-          rejectCryptoRefund(businessId, refundId, reason || "rejected", {
+          rejectCryptoRefund(businessId, refundId, cancel ? t("cancelReason") : "", {
             pin,
             idempotencyKey,
           }),
-        { title: t("pin.rejectTitle"), description: t("pin.rejectDescription") },
+        cancel
+          ? {
+              title: t("pin.cancelTitle"),
+              description: t("pin.cancelDescription"),
+            }
+          : {
+              title: t("pin.rejectTitle"),
+              description: t("pin.rejectDescription"),
+            },
       );
-      toast.success(t("toasts.rejected"));
+      toast.success(t(cancel ? "toasts.cancelled" : "toasts.rejected"));
+      setCancellingId(null);
+      onAction?.();
       await load();
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
@@ -363,6 +412,7 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
       );
       toast.success(t("toasts.submitted"));
       setTxHash("");
+      onAction?.();
       await load();
       onRefresh();
     } catch (error) {
@@ -455,7 +505,11 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
             </p>
           )}
           {r.last_error && (
-            <p className="text-xs text-rose-700">{r.last_error}</p>
+            <p
+              className={`text-xs ${r.status === "rejected" ? "text-ink-600" : "text-rose-700"}`}
+            >
+              {r.last_error}
+            </p>
           )}
 
           {canApproveCryptoRefund && r.status === "requested" && (
@@ -518,6 +572,45 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
                 {t("actions.submitTx")}
               </Button>
               <p className="text-xs text-ink-500">{t("irreversibleNotice")}</p>
+              {["approved", "awaiting_signature"].includes(r.status) &&
+                (cancellingId === r.id ? (
+                  <div
+                    role="alert"
+                    className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2"
+                  >
+                    <p className="text-sm text-amber-900">
+                      {t("cancelConfirm")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        color="danger"
+                        isDisabled={busy}
+                        onPress={() => void handleReject(r.id, true)}
+                      >
+                        {t("actions.confirmCancel")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="flat"
+                        isDisabled={busy}
+                        onPress={() => setCancellingId(null)}
+                      >
+                        {t("actions.keep")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="flat"
+                    color="danger"
+                    isDisabled={busy}
+                    onPress={() => setCancellingId(r.id)}
+                  >
+                    {t("actions.cancel")}
+                  </Button>
+                ))}
             </div>
           )}
         </div>

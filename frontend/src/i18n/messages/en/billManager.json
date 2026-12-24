@@ -85,7 +85,11 @@
         "title": "Voids and refunds could not be loaded",
         "message": "Earlier actions on this bill may be missing here. Try again.",
         "retry": "Try again"
-      }
+      },
+      "request": "Refund requested",
+      "approve": "Refund approved",
+      "reject": "Refund rejected",
+      "submit": "Refund hash submitted"
     },
     "voidModal": {
       "title": "Void bill #{billNumber}",
@@ -483,7 +487,15 @@
       "orderApprovedDescription": "{count} item(s) moved into the live bill.",
       "orderApprovedAlreadyBilledDescription": "Items were already on the bill; approval sent them to the kitchen.",
       "orderCancelled": "Cancelled order #{orderNumber}",
-      "orderCancelledDescription": "Order was marked as cancelled."
+      "orderCancelledDescription": "Order was marked as cancelled.",
+      "paymentRefunded": "Payment refunded",
+      "paymentRefundedDescription": "{amount} refunded ({method}).",
+      "billVoided": "Bill voided",
+      "billVoidedCleared": "The table was cleared in Live View.",
+      "billVoidedMerged": "Merged into another table in Live View.",
+      "billAbandoned": "Bill closed unpaid",
+      "billAbandonedDescription": "The bill was closed without a payment.",
+      "unknown": "Bill activity"
     }
   },
   "splitSummary": {
@@ -582,7 +594,10 @@
       "approve": "Approve",
       "reject": "Reject",
       "submitTx": "Submit transaction hash",
-      "retry": "Try again"
+      "retry": "Try again",
+      "cancel": "Cancel refund",
+      "confirmCancel": "Yes, cancel it",
+      "keep": "Keep refund"
     },
     "pin": {
       "requestTitle": "Confirm crypto refund request",
@@ -592,13 +607,16 @@
       "rejectTitle": "Reject crypto refund",
       "rejectDescription": "Reject this refund request (ledger stays unchanged)",
       "submitTitle": "Submit refund transaction",
-      "submitDescription": "Bind the on-chain transfer hash for verification"
+      "submitDescription": "Bind the on-chain transfer hash for verification",
+      "cancelTitle": "Cancel crypto refund",
+      "cancelDescription": "Cancel this approved refund (no USDC was sent)"
     },
     "toasts": {
       "requested": "Crypto refund requested — awaiting approval",
       "approved": "Crypto refund approved — submit a transaction hash",
       "rejected": "Crypto refund rejected — ledger unchanged",
-      "submitted": "Transaction submitted — awaiting on-chain confirmation (not refunded yet)"
+      "submitted": "Transaction submitted — awaiting on-chain confirmation (not refunded yet)",
+      "cancelled": "Crypto refund cancelled"
     },
     "errors": {
       "loadFailed": "Could not load crypto refund status",
@@ -622,7 +640,9 @@
       "failed": "Failed",
       "rejected": "Rejected",
       "cancelled": "Cancelled"
-    }
+    },
+    "cancelConfirm": "Cancel only if no USDC has been sent. If you already sent it, submit the transaction hash instead: a cancelled refund cannot be linked to a transfer.",
+    "cancelReason": "Cancelled before any USDC was sent"
   },
   "copyBillNumber": "Copy bill number for support",
   "copiedBillNumber": "Copied",
