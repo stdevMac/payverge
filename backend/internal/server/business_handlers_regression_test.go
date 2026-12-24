@@ -133,6 +133,9 @@ func TestGetUserList_SearchesBusinessName(t *testing.T) {
 	assert.Equal(t, aiProUser.ID, response.Users[0].ID)
 	assert.Equal(t, "Needle Bistro", response.Users[0].BusinessName)
 	assert.Equal(t, int64(1), response.Total)
+	assert.Equal(t, "AI Owner", response.Users[0].Name)
+	assert.Equal(t, "ai-owner@example.com", response.Users[0].Email)
+	assert.NotEqual(t, "0001-01-01T00:00:00Z", response.Users[0].JoinedAt)
 }
 
 func TestGetPaymentHistory_RejectsCrossBusinessStaffAccess(t *testing.T) {

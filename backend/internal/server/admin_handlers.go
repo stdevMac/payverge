@@ -11,6 +11,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // AdminStats represents comprehensive admin dashboard statistics
@@ -560,7 +561,9 @@ func GetUserList(c *gin.Context) {
 	var total int64
 	countQuery := query
 	if joinBusinesses {
-		countQuery = query.Distinct("users.id")
+		// A separate session: Distinct on query itself would stay on it and turn
+		// the list below into SELECT DISTINCT users.id, which Postgres refuses.
+		countQuery = query.Session(&gorm.Session{}).Distinct("users.id")
 	}
 	if err := countQuery.Count(&total).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count users"})
