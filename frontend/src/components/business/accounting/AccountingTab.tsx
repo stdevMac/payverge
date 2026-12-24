@@ -46,7 +46,7 @@ import {
   formatMoney,
   formatPeriod,
 } from "@/components/business/accounting/format";
-import { serviceDateKey } from "@/utils/businessTime";
+import { businessDateKey, serviceDateKey } from "@/utils/businessTime";
 import TimeRangePresets, {
   detectPreset,
   rangeFor,
@@ -163,6 +163,13 @@ export function AccountingTab({
         service_day_start_minute: serviceDayStartMinute,
       }),
     [businessTimezone, serviceDayStartMinute],
+  );
+  // Invoices are dated by the calendar. After midnight a range that ends on the
+  // current service date must still show the ones just issued.
+  const invoicesEndFor = useCallback(
+    (end: string) =>
+      end === today() ? businessDateKey(new Date(), businessTimezone) : end,
+    [today, businessTimezone],
   );
   const { start: defaultStart, end: defaultEnd } = rangeFor("30d", today());
 
@@ -287,7 +294,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   page: 1,
                   page_size: ACTIVITY_PAGE_SIZE,
                 })
@@ -302,7 +309,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   status: "pending",
                   page: 1,
                   page_size: 1,
@@ -316,7 +323,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   status: INVOICE_FAILURE_STATUSES.join(","),
                   page: 1,
                   page_size: 1,
@@ -361,7 +368,7 @@ export function AccountingTab({
         }
       }
     },
-    [businessId, t],
+    [businessId, t, invoicesEndFor],
   );
 
   useEffect(() => {
@@ -776,6 +783,7 @@ export function AccountingTab({
               locale={locale}
               currency={reportingCurrency}
               businessTimezone={businessTimezone}
+              today={today}
               canWrite={canWriteEntries}
               t={t}
               tWith={tWith}
@@ -800,7 +808,7 @@ export function AccountingTab({
             <InvoicesTab
               businessId={businessId}
               start={startDate}
-              end={endDate}
+              end={invoicesEndFor(endDate)}
               locale={locale}
               currency={reportingCurrency}
               canIssue={canIssueInvoices}
