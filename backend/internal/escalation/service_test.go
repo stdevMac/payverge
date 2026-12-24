@@ -3,8 +3,11 @@ package escalation
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/agents"
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -82,4 +85,33 @@ func TestTelegramNotifierDarkWhenUnconfigured(t *testing.T) {
 	_, total, err := database.ListEscalations(10, 0)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
+}
+
+func TestEscalationTitle_CutsBetweenLetters(t *testing.T) {
+	got := escalationTitle(agents.EscalationEvent{Issue: strings.Repeat("a", 59) + "ñandú sin papel"})
+	if want := strings.Repeat("a", 59) + "ñ…"; got != want {
+		t.Fatalf("title = %q, want %q", got, want)
+	}
+}
+
+func TestTelegramText_StaysUnderTelegramLimit(t *testing.T) {
+	units := func(s string) int { return len(utf16.Encode([]rune(s))) }
+	row := &database.Escalation{ID: 7}
+	for name, ev := range map[string]agents.EscalationEvent{
+		"long transcript": {Issue: "Sin papel", Transcript: strings.Repeat("ñ", 9000)},
+		"long issue":      {Issue: strings.Repeat("ñ", 9000), Transcript: "corto"},
+		"emoji":           {Issue: strings.Repeat("🚨", 9000), Transcript: strings.Repeat("🚨", 9000)},
+	} {
+		text := telegramText(ev, row)
+		if n := units(text); n > 4096 {
+			t.Errorf("%s: %d UTF-16 units, Telegram takes 4096", name, n)
+		}
+		if !utf8.ValidString(text) || !strings.Contains(text, telegramCutNote) || !strings.Contains(text, "Escalation #7") {
+			t.Errorf("%s: want valid text with the cut note and the record number", name)
+		}
+	}
+	short := telegramText(agents.EscalationEvent{Issue: "Sin papel", Transcript: "corto"}, row)
+	if strings.Contains(short, telegramCutNote) || !strings.Contains(short, "Issue: Sin papel\nTranscript: corto\n") {
+		t.Errorf("short text changed: %q", short)
+	}
 }
