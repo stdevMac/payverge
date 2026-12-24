@@ -537,18 +537,26 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 		origOut = existing.ClockOutAt.UTC().Format(time.RFC3339)
 	}
 	now := time.Now().UTC()
+	inUTC, outUTC := clockIn.UTC(), clockOut.UTC()
 	newNote := strings.TrimSpace(note)
 	if newNote == "" {
 		newNote = existing.Note
 	}
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
+		overlaps, oerr := timeEntryOverlaps(tx, businessID, existing.StaffID, entryID, inUTC, outUTC)
+		if oerr != nil {
+			return oerr
+		}
+		if overlaps {
+			return ErrTimeEntryOverlap
+		}
 		// Guard on non-approved status inside the tx so a concurrent approval can't
 		// be silently overwritten by an edit.
 		res := tx.Model(&TimeEntry{}).
 			Where("id = ? AND business_id = ? AND status <> ?", entryID, businessID, TimeEntryStatusApproved).
 			Updates(map[string]interface{}{
-				"clock_in_at":   clockIn.UTC(),
-				"clock_out_at":  clockOut.UTC(),
+				"clock_in_at":   inUTC,
+				"clock_out_at":  outUTC,
 				"break_minutes": breakMinutes,
 				"note":          newNote,
 				// A corrected entry becomes reviewable again (a rejected one returns
@@ -581,6 +589,18 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	return d.getTimeEntry(businessID, entryID)
 }
 
+// timeEntryOverlaps reports whether another entry of the staff member that is not
+// rejected shares time with [clockIn, clockOut). A still open punch has no end.
+func timeEntryOverlaps(tx *gorm.DB, businessID, staffID, exceptEntryID uint, clockIn, clockOut time.Time) (bool, error) {
+	var n int64
+	err := tx.Model(&TimeEntry{}).
+		Where("business_id = ? AND staff_id = ? AND id <> ? AND status IN ?", businessID, staffID, exceptEntryID,
+			[]string{TimeEntryStatusOpen, TimeEntryStatusPendingReview, TimeEntryStatusApproved}).
+		Where("clock_in_at < ? AND (clock_out_at IS NULL OR clock_out_at > ?)", clockOut, clockIn).
+		Count(&n).Error
+	return n > 0, err
+}
+
 // CreateManualEntry inserts a manager-authored entry (source=manager_manual)
 // straight into pending_review — used when a staff member forgot to punch. The
 // staff member must be active in the business; clock_out must be present and after
@@ -611,20 +631,13 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 	if open > 0 {
 		return nil, ErrTimeEntryOpenPunchBlocksManual
 	}
-	// Interval overlap: existing.start < new.end AND (existing.end IS NULL OR existing.end > new.start)
-	// for non-rejected statuses. Open rows have null end and are already blocked above;
-	// still include them here for belt-and-braces if the open check races.
 	inUTC := clockIn.UTC()
 	outUTC := clockOut.UTC()
-	var overlapping int64
-	if err := d.GetGorm().Model(&TimeEntry{}).
-		Where("business_id = ? AND staff_id = ? AND status IN ?", businessID, staffID,
-			[]string{TimeEntryStatusOpen, TimeEntryStatusPendingReview, TimeEntryStatusApproved}).
-		Where("clock_in_at < ? AND (clock_out_at IS NULL OR clock_out_at > ?)", outUTC, inUTC).
-		Count(&overlapping).Error; err != nil {
+	overlaps, err := timeEntryOverlaps(d.GetGorm(), businessID, staffID, 0, inUTC, outUTC)
+	if err != nil {
 		return nil, err
 	}
-	if overlapping > 0 {
+	if overlaps {
 		return nil, ErrTimeEntryOverlap
 	}
 	e := &TimeEntry{
