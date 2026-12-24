@@ -146,8 +146,9 @@ Limits enforced by the compute functions:
   on purpose.
 
 If the owner's message says "don't change anything" or "preview only" (see
-`directorFreezeWrites`), the price and availability tools return a preview
-without storing a proposal. Any proposal created in that turn is dismissed
+`directorFreezeWrites`), the propose tools return a preview without storing a
+proposal. "Raise mains by 10% but don't change the desserts" is a normal
+request. Any proposal created in that turn is dismissed
 after the loop.
 
 ### Apply
@@ -204,10 +205,12 @@ Briefing, proactive insights, threads, feedback, the action rail and
 model.
 
 When a provider **is** configured but fails, `runLoopOrFallback` returns a
-deterministic answer instead of an error. `buildSetupResponse` covers a
-business that has not finished setup, and `buildFallbackResponse` covers the
-rest. The answer is built from the same context payload and stored with
-model name `fallback` or `fallback_error`.
+short answer instead of an error: `buildUnansweredResponse` says that the
+question could not be answered and to try again. It is stored with model name
+`fallback_error`. Two cases still get a plan built from the context payload:
+`buildSetupResponse` for a business that has not finished setup, and
+`buildFallbackResponse` (model name `fallback`) when the service runs without
+a provider or tools.
 
 ## Known limitations
 

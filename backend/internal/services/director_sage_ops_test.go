@@ -608,3 +608,31 @@ func newSageOpsService(t *testing.T, db *database.DB, prov llm.Provider) *Direct
 	reg.Register(&director_tools.RevenueSummaryTool{})
 	return NewDirectorConsoleService(db, analytics.NewAnalyticsService(db), ai, reg)
 }
+
+// Sparing one dish or category from a change is part of the request, not a
+// request to change nothing.
+func TestDirectorFreezeWrites_SparingOneDishKeepsTheRequest(t *testing.T) {
+	for _, msg := range []string{
+		"Raise mains by 10% but don't change the desserts",
+		"Raise mains by 10% but don’t change the desserts.",
+		"Do not change the price of the Cola, raise the other drinks by 5%",
+		"Subí los principales 10% pero no cambies los postres",
+		"Sube los principales un 10%, no cambies el precio del agua",
+	} {
+		assert.False(t, directorFreezeWrites(msg), msg)
+	}
+	for _, msg := range []string{
+		"Raise mains by 10%, but don't change anything yet",
+		"Raise mains by 10% but don’t change it",
+		"What if I raise mains by 10%? Do not change the menu.",
+		"What if I raise mains by 10%? Don't change the prices yet",
+		"How are the desserts doing? Don't change the desserts",
+		"Mostrame cómo quedaría si subo 10%, no cambies nada",
+		"Subí los postres 5% pero no cambies el menú todavía",
+		"Raise mains by 10%, don't change",
+		"Raise mains by 10% but don't change the desserts, and do not apply it",
+		"Show me a raise of 10% but don't make any changes",
+	} {
+		assert.True(t, directorFreezeWrites(msg), msg)
+	}
+}

@@ -125,6 +125,8 @@ func TestRegenerate_GenerationErrorPreservesTrailingAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "fallback_error", res.Usage.Model,
 		"scenario sanity: the loop must have failed into the fallback path")
+	require.Contains(t, res.Response.Summary, "could not answer",
+		"a failed answer must say so instead of offering an unrelated plan")
 
 	msgs, err := database.ListDirectorConsoleMessages(business.ID, thread.ID, 50)
 	require.NoError(t, err)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1415,16 +1416,15 @@ func directorRewriteSuffix(title, tab, locale string) string {
 // marketing/integration questions invite plugin recommendations. Anything else
 // (staffing, kitchen, a slow daypart) gets none unless the action plan is sparse.
 func directorFreezeWrites(message string) bool {
-	q := strings.ToLower(strings.TrimSpace(message))
+	q := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(message)), "’", "'")
 	if q == "" {
 		return false
 	}
 	for _, phrase := range []string{
-		"no cambies nada",
 		"no lo cambies",
-		"no cambies",
-		"do not change",
-		"don't change",
+		"no hagas cambios",
+		"don't make any change",
+		"do not make any change",
 		"do not apply",
 		"don't apply",
 		"no lo apliques",
@@ -1446,8 +1446,27 @@ func directorFreezeWrites(message string) bool {
 			return true
 		}
 	}
+	// "don't change X" is about the whole request unless it only spares one
+	// dish or category from a change asked for in the same message ("raise
+	// mains 10% but don't change the desserts"). When in doubt, stay frozen.
+	rest := directorDontChangeRe.ReplaceAllString(q, " ")
+	for _, m := range directorDontChangeRe.FindAllStringSubmatch(q, -1) {
+		object := strings.TrimSpace(m[1])
+		if object == "" || directorWholeRequestRe.MatchString(object) || !directorChangeRequestRe.MatchString(rest) {
+			return true
+		}
+	}
 	return false
 }
+
+var (
+	// The phrase and what it is about, up to the end of the clause.
+	directorDontChangeRe = regexp.MustCompile(`(?:do not change|don't change|no cambies)([^.,;:!?\n]*)`)
+	// Objects that mean everything: "anything", "it", "the menu", "los precios".
+	directorWholeRequestRe = regexp.MustCompile(`^(?:(?:anything|any|nothing|it|this|that|them|these|those|yet|now|nada|esto|eso|ning[uú]n\w*|todav[ií]a|a[uú]n|ahora)(?:\s|$)|(?:(?:the|my|our|el|la|los|las|mi|mis)\s+)?(?:menu|menú|carta|prices?|precios?)(?:\s+(?:yet|now|todav[ií]a|a[uú]n|ahora))?$)`)
+	// A change asked for in the rest of the message.
+	directorChangeRequestRe = regexp.MustCompile(`(?:^|[^\p{L}])(?:raise|increase|lower|reduce|decrease|bump|cut|mark|86|sub[ií]|sube|suban?|subir|baj[aáe]|bajar|aument[aáe]|aumentar|reduc[eií]|reducir|marc[aá]|marcar)(?:$|[^\p{L}])`)
+)
 
 func directorIsLiveOpsQuestion(question string) bool {
 	q := strings.ToLower(question)
@@ -1700,6 +1719,10 @@ func (s *DirectorConsoleService) runLoopOrFallback(ctx context.Context, req Dire
 			partial := s.buildPartialProgressResponse(req.BusinessID, req.Locale, payload, timedOut.CompletedSummaries)
 			return sanitizeStructuredResponse(partial), "partial_timeout", time.Since(loopStart).Milliseconds(), nil, nil
 		}
+		// The general plan would read as the answer to a question it ignores.
+		if payload == nil || payload.DataReadiness.State != "setup" {
+			fallback = sanitizeStructuredResponse(s.buildUnansweredResponse(req.BusinessID, req.Locale))
+		}
 		return fallback, "fallback_error", 0, nil, nil
 	}
 
@@ -1843,6 +1866,34 @@ func (s *DirectorConsoleService) buildPartialProgressResponse(businessID uint, l
 		ExpectedImpact: "Re-ask the question to get a complete diagnosis and plan.",
 		FollowUps:      defaultFollowUps(locale),
 	}
+}
+
+// buildUnansweredResponse is returned when the model failed: it says that the
+// question was not answered instead of offering unrelated advice.
+func (s *DirectorConsoleService) buildUnansweredResponse(businessID uint, locale string) DirectorStructuredResponse {
+	resp := DirectorStructuredResponse{
+		Summary:   "I could not answer this question. Please try again in a moment.",
+		Diagnosis: "Something went wrong while I was working on the answer. Nothing was changed.",
+		Evidence:  []string{},
+		ActionPlan: []DirectorAction{{
+			Title:       "Check your analytics meanwhile",
+			Description: "Your sales and menu figures are there.",
+			DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+			Priority:    "medium",
+		}},
+		FollowUps: []string{},
+	}
+	if directorUsesSpanishCopy(locale) {
+		resp.Summary = "No pude responder esta pregunta. Vuelve a intentarlo en un momento."
+		resp.Diagnosis = "Algo falló mientras preparaba la respuesta. No se cambió nada."
+		resp.ActionPlan[0].Title = "Mira los análisis mientras tanto"
+		resp.ActionPlan[0].Description = "Ahí están tus cifras de ventas y del menú."
+		if resolvePromptLocale(locale).PromptFamily == "es_ar" {
+			resp.Summary = "No pude responder esta pregunta. Volvé a intentarlo en un momento."
+			resp.ActionPlan[0].Title = "Mirá los análisis mientras tanto"
+		}
+	}
+	return resp
 }
 
 func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale string, payload *directorContext) DirectorStructuredResponse {
