@@ -180,6 +180,28 @@ export function polygonPath(points: Point[]): string {
   );
 }
 
+/** Whether the centre of a table lies inside a drawn region. */
+export function tableIsInRegion(
+  table: { x_mm: number; y_mm: number; width_mm: number; height_mm: number },
+  region: { polygon_mm?: Point[] },
+): boolean {
+  const x = table.x_mm + table.width_mm / 2;
+  const y = table.y_mm + table.height_mm / 2;
+  const points = region.polygon_mm ?? [];
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i];
+    const b = points[j];
+    if (
+      a.y > y !== b.y > y &&
+      x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 export function hitTestRect(
   p: Point,
   r: OrientedRect,
