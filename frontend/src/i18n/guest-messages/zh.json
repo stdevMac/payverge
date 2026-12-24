@@ -786,6 +786,9 @@
       "readMore": "阅读更多",
       "viewOriginal": "查看原文",
       "viewOnGoogle": "在 Google 上查看",
+      "previousReview": "上一条评价",
+      "nextReview": "下一条评价",
+      "goToReview": "转到第 {n} 条评价",
       "viewAllReviews": "查看所有评价"
     },
     "reviewsBadge": "顾客评价",

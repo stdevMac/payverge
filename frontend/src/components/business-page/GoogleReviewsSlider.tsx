@@ -414,13 +414,14 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
         <div className="flex items-center justify-between mt-6">
           <button
             onClick={prevSlide}
+            aria-label={t("businessPage.reviews.previousReview")}
             className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors duration-200"
           >
             <ChevronLeft className="w-5 h-5 text-gray-600 rtl:rotate-180" />
           </button>
 
           {/* Dots Indicator - Show dots for each possible position */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {safeReviews.length > 0 &&
               visibleReviews > 0 &&
               Array.from(
@@ -434,22 +435,32 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
                   <button
                     key={index}
                     onClick={() => setCurrentIndex(index)}
-                    // Fixed-size pill (w-6) whose inactive width is achieved by a
-                    // GPU-composited scaleX transform, not by animating the
-                    // layout `width` property (which forces reflow per frame).
-                    className={`h-2 w-6 origin-center rounded-full transition-[transform,background-color] duration-200 ${index === currentIndex ? "scale-x-100" : "scale-x-[0.333] hover:bg-gray-400"
-                      }`}
-                    style={{
-                      // eslint-disable-next-line no-restricted-syntax -- dynamic user primaryColor / CSS gray fallback (#d1d5db)
-                      backgroundColor: index === currentIndex ? designSettings.primaryColor : "#d1d5db",
-                    }}
-                  />
+                    aria-label={t("businessPage.reviews.goToReview", {
+                      n: index + 1,
+                    })}
+                    aria-current={index === currentIndex ? "true" : undefined}
+                    // 24px tall and wide, so the thin pill can be tapped.
+                    className="group flex h-6 w-6 items-center"
+                  >
+                    {/* Fixed-size pill (w-6) whose inactive width is achieved by a
+                        GPU-composited scaleX transform, not by animating the
+                        layout `width` property (which forces reflow per frame). */}
+                    <span
+                      className={`h-2 w-6 origin-center rounded-full transition-[transform,background-color] duration-200 ${index === currentIndex ? "scale-x-100" : "scale-x-[0.333] group-hover:bg-gray-400"
+                        }`}
+                      style={{
+                        // eslint-disable-next-line no-restricted-syntax -- dynamic user primaryColor / CSS gray fallback (#d1d5db)
+                        backgroundColor: index === currentIndex ? designSettings.primaryColor : "#d1d5db",
+                      }}
+                    />
+                  </button>
                 ),
               )}
           </div>
 
           <button
             onClick={nextSlide}
+            aria-label={t("businessPage.reviews.nextReview")}
             className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors duration-200"
           >
             <ChevronRight className="w-5 h-5 text-gray-600 rtl:rotate-180" />

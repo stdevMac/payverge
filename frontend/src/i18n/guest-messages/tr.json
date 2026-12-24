@@ -786,6 +786,9 @@
       "readMore": "Devamını Oku",
       "viewOriginal": "Orijinali Görüntüle",
       "viewOnGoogle": "Google'da Görüntüle",
+      "previousReview": "Önceki yorum",
+      "nextReview": "Sonraki yorum",
+      "goToReview": "{n}. yoruma git",
       "viewAllReviews": "Tüm Yorumları Görüntüle"
     },
     "reviewsBadge": "Görüşler",

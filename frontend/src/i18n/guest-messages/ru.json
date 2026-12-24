@@ -786,6 +786,9 @@
       "readMore": "Читать дальше",
       "viewOriginal": "Посмотреть оригинал",
       "viewOnGoogle": "Посмотреть в Google",
+      "previousReview": "Предыдущий отзыв",
+      "nextReview": "Следующий отзыв",
+      "goToReview": "Перейти к отзыву {n}",
       "viewAllReviews": "Посмотреть все отзывы"
     },
     "reviewsBadge": "Отзывы",

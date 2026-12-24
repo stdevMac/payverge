@@ -786,6 +786,9 @@
       "readMore": "더 보기",
       "viewOriginal": "원문 보기",
       "viewOnGoogle": "Google에서 보기",
+      "previousReview": "이전 리뷰",
+      "nextReview": "다음 리뷰",
+      "goToReview": "리뷰 {n}(으)로 이동",
       "viewAllReviews": "모든 리뷰 보기"
     },
     "reviewsBadge": "후기",

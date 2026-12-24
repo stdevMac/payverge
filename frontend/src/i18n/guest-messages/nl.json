@@ -786,6 +786,9 @@
       "readMore": "Lees meer",
       "viewOriginal": "Origineel bekijken",
       "viewOnGoogle": "Bekijk op Google",
+      "previousReview": "Vorige review",
+      "nextReview": "Volgende review",
+      "goToReview": "Ga naar review {n}",
       "viewAllReviews": "Alle reviews bekijken"
     },
     "reviewsBadge": "Testimonials",

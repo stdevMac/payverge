@@ -786,6 +786,9 @@
       "readMore": "Mehr lesen",
       "viewOriginal": "Original ansehen",
       "viewOnGoogle": "Auf Google ansehen",
+      "previousReview": "Vorherige Bewertung",
+      "nextReview": "Nächste Bewertung",
+      "goToReview": "Zu Bewertung {n}",
       "viewAllReviews": "Alle Bewertungen ansehen"
     },
     "reviewsBadge": "Erfahrungsberichte",

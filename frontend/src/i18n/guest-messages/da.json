@@ -786,6 +786,9 @@
       "readMore": "Læs mere",
       "viewOriginal": "Se original",
       "viewOnGoogle": "Se på Google",
+      "previousReview": "Forrige anmeldelse",
+      "nextReview": "Næste anmeldelse",
+      "goToReview": "Gå til anmeldelse {n}",
       "viewAllReviews": "Se alle anmeldelser"
     },
     "reviewsBadge": "Udtalelser",

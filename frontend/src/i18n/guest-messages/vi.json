@@ -786,6 +786,9 @@
       "readMore": "Xem thêm",
       "viewOriginal": "Xem bản gốc",
       "viewOnGoogle": "Xem trên Google",
+      "previousReview": "Đánh giá trước",
+      "nextReview": "Đánh giá tiếp theo",
+      "goToReview": "Đến đánh giá {n}",
       "viewAllReviews": "Xem tất cả đánh giá"
     },
     "reviewsBadge": "Lời chứng thực",

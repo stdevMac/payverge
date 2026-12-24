@@ -786,6 +786,9 @@
       "readMore": "もっと読む",
       "viewOriginal": "原文を見る",
       "viewOnGoogle": "Google で見る",
+      "previousReview": "前のレビュー",
+      "nextReview": "次のレビュー",
+      "goToReview": "レビュー{n}へ移動",
       "viewAllReviews": "すべてのレビューを見る"
     },
     "reviewsBadge": "お客様の声",

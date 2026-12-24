@@ -786,6 +786,9 @@
       "readMore": "Läs mer",
       "viewOriginal": "Visa original",
       "viewOnGoogle": "Visa på Google",
+      "previousReview": "Föregående omdöme",
+      "nextReview": "Nästa omdöme",
+      "goToReview": "Gå till omdöme {n}",
       "viewAllReviews": "Visa alla omdömen"
     },
     "reviewsBadge": "Omdömen",
