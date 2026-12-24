@@ -323,6 +323,7 @@ export default function EntryFormDrawer({
     category,
     occurredAt,
     businessTimezone,
+    currency,
     today,
     description,
     notes,
