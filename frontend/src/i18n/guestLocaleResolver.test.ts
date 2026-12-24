@@ -121,7 +121,7 @@ describe("resolveGuestRequestLocale (PG-21 / PG-12)", () => {
 });
 
 describe("guest locale cookie helpers (node-safe)", () => {
-  it("exports the cookie name used by middleware", () => {
+  it("exports the cookie name used by proxy.ts", () => {
     expect(GUEST_LOCALE_COOKIE).toBe("payverge_guest_locale");
   });
 

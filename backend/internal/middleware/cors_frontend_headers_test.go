@@ -49,7 +49,7 @@ func frontendHeaderNames(t *testing.T) map[string]string {
 			return nil
 		}
 		isSource := strings.HasSuffix(rel, ".ts") || strings.HasSuffix(rel, ".tsx")
-		if !isSource || strings.Contains(rel, ".test.") || rel == "middleware.ts" {
+		if !isSource || strings.Contains(rel, ".test.") || rel == "proxy.ts" {
 			return nil
 		}
 		source, err := os.ReadFile(path)

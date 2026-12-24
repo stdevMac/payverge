@@ -321,7 +321,7 @@ export default function StaffLogin({
       setGoogleLoading(true);
       if (typeof window !== "undefined") {
         // Persist the post-login destination across the Google OAuth round-trip.
-        // Prefer the `redirect` query param set by middleware/AuthGate; fall back
+        // Prefer the `redirect` query param set by proxy.ts/AuthGate; fall back
         // to the current pathname only when it's not the login page itself.
         const params = new URLSearchParams(window.location.search);
         const redirectParam = params.get("redirect") ?? "";

@@ -4,7 +4,7 @@ import { type Locale } from './localeRegistry';
 
 // Locales whose public instance pages (`/`, `/business/register`,
 // `/staff/login`) carry a URL of their own: `en` unprefixed, `es` + `es-AR`
-// prefixed (middleware rewrites `/es/*` and `/es-ar/*` to the English base).
+// prefixed (proxy.ts rewrites `/es/*` and `/es-ar/*` to the English base).
 export const PUBLIC_PAGE_LOCALES: Locale[] = ['en', 'es', 'es-AR'];
 
 /** Locale-aware href for a public path (`/es/...`, `/es-ar/...`, or unprefixed). */

@@ -62,7 +62,7 @@ async function fetchStorefrontSlugs(): Promise<StorefrontSlug[]> {
 
 /**
  * Public, indexable non-venue pages. Each ships real `/es` + `/es-ar` URLs
- * (middleware rewrites the prefix to the English base) so it carries the
+ * (proxy.ts rewrites the prefix to the English base) so it carries the
  * en/es/es-AR hreflang cluster. The legal pages are absent on purpose: they
  * render the generic template, which is `noindex` (lib/instance/legalPage).
  */

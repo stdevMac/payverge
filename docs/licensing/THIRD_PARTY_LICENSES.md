@@ -148,7 +148,7 @@ A deployment installs only the ones for its own platform. Licences come from
 the lockfile, then the installed `package.json`, then
 `scripts/licenses/npm-overrides.tsv`.
 
-696 distinct packages (name@version).
+709 distinct packages (name@version).
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -220,15 +220,27 @@ the lockfile, then the installed `package.json`, then
 | [@napi-rs/canvas-linux-x64-musl](https://www.npmjs.com/package/@napi-rs/canvas-linux-x64-musl/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-win32-arm64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-arm64-msvc/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-win32-x64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-x64-msvc/v/1.2.0) | 1.2.0 | MIT |
-| [@next/env](https://www.npmjs.com/package/@next/env/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-darwin-arm64](https://www.npmjs.com/package/@next/swc-darwin-arm64/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-darwin-x64](https://www.npmjs.com/package/@next/swc-darwin-x64/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-arm64-gnu](https://www.npmjs.com/package/@next/swc-linux-arm64-gnu/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-arm64-musl](https://www.npmjs.com/package/@next/swc-linux-arm64-musl/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-x64-gnu](https://www.npmjs.com/package/@next/swc-linux-x64-gnu/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-x64-musl](https://www.npmjs.com/package/@next/swc-linux-x64-musl/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-win32-arm64-msvc](https://www.npmjs.com/package/@next/swc-win32-arm64-msvc/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-win32-x64-msvc](https://www.npmjs.com/package/@next/swc-win32-x64-msvc/v/15.5.29) | 15.5.29 | MIT |
+| [@next/env](https://www.npmjs.com/package/@next/env/v/16.5.3) | 16.5.3 | MIT |
+| [@next/safe-image-optimization](https://www.npmjs.com/package/@next/safe-image-optimization/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-darwin-arm64](https://www.npmjs.com/package/@next/safe-image-optimization-darwin-arm64/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-darwin-x64](https://www.npmjs.com/package/@next/safe-image-optimization-darwin-x64/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-freebsd-wasm](https://www.npmjs.com/package/@next/safe-image-optimization-freebsd-wasm/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-arm64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-arm64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-arm64-musl](https://www.npmjs.com/package/@next/safe-image-optimization-linux-arm64-musl/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-riscv64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-riscv64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-x64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-x64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-x64-musl](https://www.npmjs.com/package/@next/safe-image-optimization-linux-x64-musl/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-webcontainers-wasm](https://www.npmjs.com/package/@next/safe-image-optimization-webcontainers-wasm/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-win32-arm64-msvc](https://www.npmjs.com/package/@next/safe-image-optimization-win32-arm64-msvc/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-win32-x64-msvc](https://www.npmjs.com/package/@next/safe-image-optimization-win32-x64-msvc/v/0.0.5) | 0.0.5 | MIT |
+| [@next/swc-darwin-arm64](https://www.npmjs.com/package/@next/swc-darwin-arm64/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-darwin-x64](https://www.npmjs.com/package/@next/swc-darwin-x64/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-arm64-gnu](https://www.npmjs.com/package/@next/swc-linux-arm64-gnu/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-arm64-musl](https://www.npmjs.com/package/@next/swc-linux-arm64-musl/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-x64-gnu](https://www.npmjs.com/package/@next/swc-linux-x64-gnu/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-x64-musl](https://www.npmjs.com/package/@next/swc-linux-x64-musl/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-win32-arm64-msvc](https://www.npmjs.com/package/@next/swc-win32-arm64-msvc/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-win32-x64-msvc](https://www.npmjs.com/package/@next/swc-win32-x64-msvc/v/16.5.3) | 16.5.3 | MIT |
 | [@nextui-org/accordion](https://www.npmjs.com/package/@nextui-org/accordion/v/2.2.7) | 2.2.7 | MIT |
 | [@nextui-org/alert](https://www.npmjs.com/package/@nextui-org/alert/v/2.2.9) | 2.2.9 | MIT |
 | [@nextui-org/aria-utils](https://www.npmjs.com/package/@nextui-org/aria-utils/v/2.2.7) | 2.2.7 | MIT |
@@ -470,8 +482,8 @@ the lockfile, then the installed `package.json`, then
 | [@sentry/vercel-edge](https://www.npmjs.com/package/@sentry/vercel-edge/v/11.29.0) | 11.29.0 | MIT |
 | [@spectrum-icons/ui](https://www.npmjs.com/package/@spectrum-icons/ui/v/3.7.2) | 3.7.2 | Apache-2.0 |
 | [@spectrum-icons/workflow](https://www.npmjs.com/package/@spectrum-icons/workflow/v/4.3.2) | 4.3.2 | Apache-2.0 |
-| [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.15) | 0.5.15 | Apache-2.0 |
 | [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.18) | 0.5.18 | Apache-2.0 |
+| [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.24) | 0.5.24 | Apache-2.0 |
 | [@tanstack/query-core](https://www.npmjs.com/package/@tanstack/query-core/v/5.108.9) | 5.108.9 | MIT |
 | [@tanstack/react-query](https://www.npmjs.com/package/@tanstack/react-query/v/5.108.9) | 5.108.9 | MIT |
 | [@tanstack/react-virtual](https://www.npmjs.com/package/@tanstack/react-virtual/v/3.11.2) | 3.11.2 | MIT |
@@ -509,6 +521,7 @@ the lockfile, then the installed `package.json`, then
 | [bail](https://www.npmjs.com/package/bail/v/2.0.2) | 2.0.2 | MIT |
 | [balanced-match](https://www.npmjs.com/package/balanced-match/v/4.0.4) | 4.0.4 | MIT |
 | [base64-arraybuffer](https://www.npmjs.com/package/base64-arraybuffer/v/1.0.2) | 1.0.2 | MIT |
+| [baseline-browser-mapping](https://www.npmjs.com/package/baseline-browser-mapping/v/2.11.27) | 2.11.27 | Apache-2.0 |
 | [binary-extensions](https://www.npmjs.com/package/binary-extensions/v/2.3.0) | 2.3.0 | MIT |
 | [boolbase](https://www.npmjs.com/package/boolbase/v/2.0.0) | 2.0.0 | ISC |
 | [brace-expansion](https://www.npmjs.com/package/brace-expansion/v/5.1.6) | 5.1.6 | MIT |
@@ -712,7 +725,7 @@ the lockfile, then the installed `package.json`, then
 | [ms](https://www.npmjs.com/package/ms/v/2.1.3) | 2.1.3 | MIT |
 | [mz](https://www.npmjs.com/package/mz/v/2.7.0) | 2.7.0 | MIT |
 | [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.18) | 3.3.18 | MIT |
-| [next](https://www.npmjs.com/package/next/v/15.5.29) | 15.5.29 | MIT |
+| [next](https://www.npmjs.com/package/next/v/16.5.3) | 16.5.3 | MIT |
 | [normalize-path](https://www.npmjs.com/package/normalize-path/v/3.0.0) | 3.0.0 | MIT |
 | [nth-check](https://www.npmjs.com/package/nth-check/v/3.0.1) | 3.0.1 | BSD-2-Clause |
 | [object-assign](https://www.npmjs.com/package/object-assign/v/4.1.1) | 4.1.1 | MIT |

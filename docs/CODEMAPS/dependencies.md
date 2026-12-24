@@ -41,7 +41,7 @@ skip2/go-qrcode + fogleman/gg + golang/freetype  QR + image gen
 
 ## Frontend (Node 26.15.1 release toolchain; Node 20.18+ package minimum) — key libs
 ```
-next 15.5                  App Router
+next 16.5                  App Router
 react 19.3
 @nextui-org/react 2.4      UI
 tailwindcss 3.4

@@ -1,11 +1,11 @@
 <!-- Generated: 2026-05-22 | Files scanned: ~400 | Token estimate: ~900 -->
 
-# Frontend (Next.js 15 App Router)
+# Frontend (Next.js 16 App Router)
 
 ## Entry
 - `frontend/src/app/layout.tsx` — root layout, fonts, providers
 - `frontend/src/app/providers.tsx` — Wagmi, React Query, NextUI, i18n, AuthContext, Toast
-- `frontend/src/middleware.ts` — locale cookies and prefixes, guest locale on `/`, invite links on `/` → `/dashboard`
+- `frontend/src/proxy.ts` — locale cookies and prefixes, guest locale on `/`, invite links on `/` → `/dashboard`
 
 ## Page Tree
 ```

@@ -47,7 +47,7 @@ describe("resolveOperatorRequestLocale — path source of truth (#37)", () => {
     ).toBe("en");
   });
 
-  it("keeps the /es* locale when the rewritten bare path runs middleware again", () => {
+  it("keeps the /es* locale when the rewritten bare path runs proxy.ts again", () => {
     expect(
       resolveOperatorRequestLocale({
         pathname: "/privacy-policy",

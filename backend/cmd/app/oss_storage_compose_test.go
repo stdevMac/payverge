@@ -90,7 +90,7 @@ func TestComposeRoutesMediaThroughTheFrontend(t *testing.T) {
 // the frontend origin, so each image request reaches the Next server. That
 // works only when the frontend has a /media route handler that proxies to
 // the backend, and the middleware matcher leaves /media/* to it (otherwise
-// the locale middleware redirects /media/x to /<locale>/media/x). Both come
+// the locale proxy redirects /media/x to /<locale>/media/x). Both come
 // from fe-runtime. On the storage branch alone this test fails by design:
 // it ships uploads whose URLs 404.
 func TestComposeMediaURLsHaveAFrontendRoute(t *testing.T) {
@@ -110,7 +110,7 @@ func TestComposeMediaURLsHaveAFrontendRoute(t *testing.T) {
 		}
 	}
 
-	mw := filepath.Join("frontend", "src", "middleware.ts")
+	mw := filepath.Join("frontend", "src", "proxy.ts")
 	mwSrc, err := os.ReadFile(filepath.Join(root, mw))
 	if err != nil {
 		t.Fatalf("read %s: %v", mw, err)
@@ -122,7 +122,7 @@ func TestComposeMediaURLsHaveAFrontendRoute(t *testing.T) {
 	matcher, _, _ = strings.Cut(matcher, "]")
 	excludesMedia := regexp.MustCompile(`\(\?!(?:[^"]*\|)?media/(?:\||\))`)
 	if !excludesMedia.MatchString(matcher) {
-		t.Errorf("%s matcher does not exclude media/, so the locale middleware intercepts /media/<key>: %s", mw, hint)
+		t.Errorf("%s matcher does not exclude media/, so the locale proxy intercepts /media/<key>: %s", mw, hint)
 	}
 }
 

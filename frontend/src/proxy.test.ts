@@ -1,13 +1,13 @@
 import { NextRequest } from "next/server";
-import { config, middleware } from "@/middleware";
+import { config, proxy } from "@/proxy";
 import { getRequestLocale } from "@/utils/requestLocale";
 
-describe("middleware", () => {
+describe("proxy", () => {
   it("builds the CSP from runtime config: MEDIA_ORIGINS in img-src, no baked-in hosts", async () => {
     const saved = process.env.MEDIA_ORIGINS;
     process.env.MEDIA_ORIGINS = "https://media.restaurant.example";
     try {
-      const response = await middleware(
+      const response = await proxy(
         new NextRequest("https://payverge.io/business/42/dashboard"),
       );
       const csp = response.headers.get("Content-Security-Policy") ?? "";
@@ -22,7 +22,8 @@ describe("middleware", () => {
   });
 
   it("runs on the Node.js runtime and keeps the API/media proxies out of the matcher", () => {
-    expect(config.runtime).toBe("nodejs");
+    // Next 16 refuses a runtime option here: a proxy is always Node.js.
+    expect(config).not.toHaveProperty("runtime");
     const matcher = new RegExp(`^${config.matcher[0]}$`);
     expect(matcher.test("/business/42/dashboard")).toBe(true);
     expect(matcher.test("/t/demo-table/menu")).toBe(true);
@@ -33,7 +34,7 @@ describe("middleware", () => {
   });
 
   it("allows images.unsplash.com in img-src so guest offer photos load (issue 346)", async () => {
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/demo-table/menu"),
     );
     const csp = response.headers.get("Content-Security-Policy") ?? "";
@@ -42,7 +43,7 @@ describe("middleware", () => {
 
   it("passes public routes through without a session cookie", async () => {
     const request = new NextRequest("https://app.payverge.test/staff/login");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -50,7 +51,7 @@ describe("middleware", () => {
 
   it("allows Next's local dev runtime to hydrate under the nonce CSP", async () => {
     const request = new NextRequest("https://app.payverge.test/");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     const csp = response.headers.get("Content-Security-Policy") ?? "";
     expect(csp).toContain("script-src");
@@ -62,7 +63,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/images/PayvergeLogo.png",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -73,7 +74,7 @@ describe("middleware", () => {
   // means payverge.io never sees session_token — a cookie bounce 307s admins.
   it("passes /admin through without a frontend-host session cookie (SEC-5 host-only)", async () => {
     const request = new NextRequest("https://payverge.io/admin");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -82,7 +83,7 @@ describe("middleware", () => {
 
   it("passes nested /admin/* through without a frontend-host session cookie", async () => {
     const request = new NextRequest("https://payverge.io/admin/users");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -92,7 +93,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/register?next=https://evil.example",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(307);
     const location = response.headers.get("location") ?? "";
@@ -102,7 +103,7 @@ describe("middleware", () => {
   });
 
   it("keeps style-src unsafe-inline exception documented for NextUI (#289)", async () => {
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/business/42/dashboard"),
     );
     const csp = response.headers.get("Content-Security-Policy") ?? "";
@@ -112,7 +113,7 @@ describe("middleware", () => {
 
   it("passes /dashboard through without a session cookie because AuthGate handles it", async () => {
     const request = new NextRequest("https://app.payverge.test/dashboard");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -124,7 +125,7 @@ describe("middleware", () => {
     const request = new NextRequest("https://payverge.io/admin", {
       headers: { cookie: "session_token=abc" },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -133,13 +134,13 @@ describe("middleware", () => {
   // PG-1: a blind edge 308 of /business/<segment> → /b/<segment> 404s whenever
   // the path segment is not the canonical custom_url (e.g. an operator alias or
   // legacy demo slug). The Route Handler at app/business/[businessId]/route.ts
-  // does the SSR fetch and returns 308/404 — middleware must pass single-segment
+  // does the SSR fetch and returns 308/404 — proxy.ts must pass single-segment
   // /business/* through so that handler can run.
   it("passes /business/<slug> through (no edge 308) so the route can resolve custom_url (PG-1)", async () => {
     const request = new NextRequest(
       "https://app.payverge.test/business/mara-core-demo",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -150,7 +151,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/business/mara-core-kitchen",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -160,7 +161,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/business/register",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -170,7 +171,7 @@ describe("middleware", () => {
     const successRequest = new NextRequest(
       "https://app.payverge.test/business/register/success?session_id=cs_test_123",
     );
-    const successResponse = await middleware(successRequest);
+    const successResponse = await proxy(successRequest);
 
     expect(successResponse.headers.get("location")).toBeNull();
     expect(successResponse.headers.get("x-middleware-next")).toBe("1");
@@ -178,7 +179,7 @@ describe("middleware", () => {
     const legacyRequest = new NextRequest(
       "https://app.payverge.test/business/register/dashboard?session_id=cs_test_123&tab=success",
     );
-    const legacyResponse = await middleware(legacyRequest);
+    const legacyResponse = await proxy(legacyRequest);
 
     expect(legacyResponse.headers.get("location")).toBeNull();
     expect(legacyResponse.headers.get("x-middleware-next")).toBe("1");
@@ -188,7 +189,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/business/mara-core-demo/menu",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(307);
     const location = response.headers.get("location") ?? "";
@@ -202,7 +203,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/business/mara-core-demo/crm",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(307);
     const location = response.headers.get("location") ?? "";
@@ -220,7 +221,7 @@ describe("middleware", () => {
       "https://app.payverge.test/privacy-policy",
       { headers: { cookie: "payverge_locale=es-AR" } },
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -229,7 +230,7 @@ describe("middleware", () => {
     const request = new NextRequest("https://app.payverge.test/es/refund", {
       headers: { cookie: "payverge_locale=es-AR" },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("es");
   });
@@ -238,7 +239,7 @@ describe("middleware", () => {
     const request = new NextRequest("https://app.payverge.test/privacy-policy", {
       headers: { "accept-language": "es-AR,es;q=0.9,en;q=0.8" },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -247,7 +248,7 @@ describe("middleware", () => {
     const request = new NextRequest("https://app.payverge.test/terms-and-conditions", {
       headers: { cookie: "payverge_locale=es" },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -256,7 +257,7 @@ describe("middleware", () => {
     const request = new NextRequest("https://app.payverge.test/dashboard", {
       headers: { "accept-language": "es-AR,es;q=0.9,en;q=0.8" },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -268,7 +269,7 @@ describe("middleware", () => {
         "Next-Router-Prefetch": "1",
       },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
     expect(response.cookies.get("payverge_locale")).toBeUndefined();
     expect(forwardedLocale(response)).toBe("es");
   });
@@ -283,7 +284,7 @@ describe("middleware", () => {
         },
       },
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -295,14 +296,14 @@ describe("middleware", () => {
     const request = new NextRequest("https://app.payverge.test/dashboard", {
       headers: { cookie },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("es");
   });
 
   it("serves bare /es as the Spanish marketing homepage (no blog redirect) (#12)", async () => {
     const request = new NextRequest("https://app.payverge.test/es");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(200);
     expect(forwardedLocale(response)).toBe("es");
@@ -311,10 +312,10 @@ describe("middleware", () => {
   });
 
   it("persists payverge_locale when entering through /es or /es-ar (#402)", async () => {
-    const es = await middleware(new NextRequest("https://app.payverge.test/es"));
+    const es = await proxy(new NextRequest("https://app.payverge.test/es"));
     expect(es.cookies.get("payverge_locale")?.value).toBe("es");
 
-    const esAr = await middleware(
+    const esAr = await proxy(
       new NextRequest("https://app.payverge.test/es-ar"),
     );
     expect(esAr.cookies.get("payverge_locale")?.value).toBe("es-AR");
@@ -328,12 +329,12 @@ describe("middleware", () => {
     const request = new NextRequest(`https://app.payverge.test${path}`, {
       headers: { cookie: "payverge_locale=es" },
     });
-    expect(forwardedLocale(await middleware(request))).toBe("es");
+    expect(forwardedLocale(await proxy(request))).toBe("es");
   });
 
   it("rewrites /es/terms-and-conditions to the English tools page while keeping locale es (#11)", async () => {
     const request = new NextRequest("https://app.payverge.test/es/terms-and-conditions");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(200);
     expect(forwardedLocale(response)).toBe("es");
@@ -344,11 +345,11 @@ describe("middleware", () => {
     ["/es-ar/terms-and-conditions", "es-AR"],
     ["/es/refund", "es"],
   ])("keeps the locale of %s when Next proxies the rewrite", async (path, locale) => {
-    const first = await middleware(
+    const first = await proxy(
       new NextRequest(`https://app.payverge.test${path}`),
     );
     // A proxied rewrite is a fresh request: only the rewritten URL survives.
-    const second = await middleware(
+    const second = await proxy(
       new NextRequest(first.headers.get("x-middleware-rewrite")!),
     );
     expect(forwardedLocale(second)).toBe(locale);
@@ -356,7 +357,7 @@ describe("middleware", () => {
 
   it("redirects bare /business to /business/register so the URL is not a 404", async () => {
     const request = new NextRequest("https://app.payverge.test/business");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
@@ -366,7 +367,7 @@ describe("middleware", () => {
 
   it("redirects bare /staff to /staff/login so the URL is not a 404", async () => {
     const request = new NextRequest("https://app.payverge.test/staff");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
@@ -376,7 +377,7 @@ describe("middleware", () => {
 
   it("does NOT redirect /staff/login (existing public route)", async () => {
     const request = new NextRequest("https://app.payverge.test/staff/login");
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -384,7 +385,7 @@ describe("middleware", () => {
 
   it("no longer redirects the retired /profile path", async () => {
     for (const path of ["/profile", "/profile?tab=notifications", "/profile/42"]) {
-      const response = await middleware(
+      const response = await proxy(
         new NextRequest(`https://app.payverge.test${path}`),
       );
       expect(response.headers.get("location")).toBeNull();
@@ -397,12 +398,12 @@ describe("middleware", () => {
     response.headers.get("x-middleware-request-x-payverge-locale");
 
   it("rewrites /es/app and /es-ar/app instead of 404 (#914)", async () => {
-    const es = await middleware(new NextRequest("https://payverge.io/es/app"));
+    const es = await proxy(new NextRequest("https://payverge.io/es/app"));
     expect(es.status).not.toBe(404);
     expect(es.headers.get("x-middleware-request-x-payverge-locale")).toBe("es");
     expect(es.headers.get("x-middleware-rewrite") ?? "").toMatch(/\/app\?lang=es$/);
 
-    const esAr = await middleware(
+    const esAr = await proxy(
       new NextRequest("https://payverge.io/es-ar/app"),
     );
     expect(esAr.status).not.toBe(404);
@@ -417,12 +418,12 @@ describe("middleware", () => {
   it("forwards es and es-AR on marketing locale prefixes (#26)", async () => {
     expect(
       forwardedLocale(
-        await middleware(new NextRequest("https://app.payverge.test/es")),
+        await proxy(new NextRequest("https://app.payverge.test/es")),
       ),
     ).toBe("es");
     expect(
       forwardedLocale(
-        await middleware(new NextRequest("https://app.payverge.test/es-ar/privacy-policy")),
+        await proxy(new NextRequest("https://app.payverge.test/es-ar/privacy-policy")),
       ),
     ).toBe("es-AR");
   });
@@ -431,7 +432,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/b/mara-core-kitchen?lang=ar",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     // No redirect — the guest page renders; only the SSR locale header changes.
     expect(response.headers.get("location")).toBeNull();
@@ -442,7 +443,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/b/mara-core-kitchen?lang=es-ar",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("es-AR");
   });
@@ -451,7 +452,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/t/table-42?lang=ar",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("ar");
   });
@@ -460,7 +461,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/b/mara-core-kitchen",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -475,7 +476,7 @@ describe("middleware", () => {
         cookie: "payverge_locale=es-AR",
       },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -485,7 +486,7 @@ describe("middleware", () => {
       "https://app.payverge.test/b/mara-core-kitchen",
       { headers: { cookie: "payverge_guest_locale=ja" } },
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("ja");
   });
@@ -497,7 +498,7 @@ describe("middleware", () => {
         "accept-language": "en-US,en;q=0.9",
       },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("es");
   });
@@ -509,7 +510,7 @@ describe("middleware", () => {
         "accept-language": "en-US,en;q=0.9",
       },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("fr");
   });
@@ -521,7 +522,7 @@ describe("middleware", () => {
         "accept-language": "en-US,en;q=0.9",
       },
     });
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -531,7 +532,7 @@ describe("middleware", () => {
       "https://app.payverge.test/t/table-42",
       { headers: { "accept-language": "es-AR,es;q=0.9,en;q=0.8" } },
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("es-AR");
   });
@@ -541,7 +542,7 @@ describe("middleware", () => {
       "https://app.payverge.test/b/mara-core-kitchen?lang=fr",
       { headers: { cookie: "payverge_guest_locale=ja" } },
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("fr");
   });
@@ -550,7 +551,7 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/b/mara-core-kitchen?lang=zz",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
@@ -561,13 +562,13 @@ describe("middleware", () => {
     const request = new NextRequest(
       "https://app.payverge.test/dashboard?lang=ar",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
 
     expect(forwardedLocale(response)).toBe("en");
   });
 });
 
-describe("middleware — unknown storefront 404 (#609)", () => {
+describe("proxy — unknown storefront 404 (#609)", () => {
   const realFetch = global.fetch;
   const originalPublicApi = process.env.API_URL;
   const originalInternalApi = process.env.INTERNAL_API_URL;
@@ -588,7 +589,7 @@ describe("middleware — unknown storefront 404 (#609)", () => {
       json: async () => ({ error: "Business not found" }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/b/demo-75-ai-pro"),
     );
     expect(response.status).toBe(404);
@@ -605,7 +606,7 @@ describe("middleware — unknown storefront 404 (#609)", () => {
       json: async () => ({ id: 1, custom_url: "aurora" }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/b/aurora"),
     );
     expect(response.status).not.toBe(404);
@@ -623,7 +624,7 @@ describe("middleware — unknown storefront 404 (#609)", () => {
       }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/b/parrilla-quebracho-azul"),
     );
     expect(response.status).not.toBe(404);
@@ -644,14 +645,14 @@ describe("middleware — unknown storefront 404 (#609)", () => {
       }),
     }) as unknown as typeof fetch;
 
-    const pathResponse = await middleware(
+    const pathResponse = await proxy(
       new NextRequest("https://payverge.io/es/b/parrilla-quebracho-azul"),
     );
     expect(
       pathResponse.headers.get("x-middleware-request-x-payverge-locale"),
     ).toBe("es");
 
-    const cookieResponse = await middleware(
+    const cookieResponse = await proxy(
       new NextRequest("https://payverge.io/b/parrilla-quebracho-azul", {
         headers: { cookie: "payverge_guest_locale=ja" },
       }),
@@ -667,7 +668,7 @@ describe("middleware — unknown storefront 404 (#609)", () => {
     const request = new NextRequest(
       "https://payverge.io/es/b/payverge-ai-pro-demo-lounge",
     );
-    const response = await middleware(request);
+    const response = await proxy(request);
     expect(response.status).not.toBe(404);
     expect(response.headers.get("x-middleware-request-x-payverge-locale")).toBe(
       "es",
@@ -675,7 +676,7 @@ describe("middleware — unknown storefront 404 (#609)", () => {
   });
 });
 
-describe("middleware — unknown guest table 404", () => {
+describe("proxy — unknown guest table 404", () => {
   const realFetch = global.fetch;
   const originalPublicApi = process.env.API_URL;
 
@@ -693,7 +694,7 @@ describe("middleware — unknown guest table 404", () => {
       json: async () => ({ error: "Table not found" }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/zzzz-nonexistent-9999"),
     );
     expect(response.status).toBe(404);
@@ -711,7 +712,7 @@ describe("middleware — unknown guest table 404", () => {
       json: async () => ({ error: "Table not found" }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/zzzz-nonexistent-9999/menu"),
     );
     expect(response.status).toBe(404);
@@ -726,7 +727,7 @@ describe("middleware — unknown guest table 404", () => {
       json: async () => ({ business: { name: "Demo Kitchen" } }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/EFDJQQ9J5B"),
     );
     expect(response.status).not.toBe(404);
@@ -743,7 +744,7 @@ describe("middleware — unknown guest table 404", () => {
       }),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/FV214XU12D"),
     );
     expect(response.status).not.toBe(404);
@@ -760,7 +761,7 @@ describe("middleware — unknown guest table 404", () => {
       json: async () => ({}),
     }) as unknown as typeof fetch;
 
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/t/EFDJQQ9J5B"),
     );
     expect(response.status).not.toBe(404);
@@ -780,14 +781,14 @@ describe("uppercase / mixed-case locale prefixes alias to lowercase (#789)", () 
     ["https://payverge.io/Es-Ar/business/register", "/es-ar/business/register"],
     ["https://payverge.io/ES-AR", "/es-ar"],
   ])("308-redirects %s to the canonical lowercase path", async (input, expectedPath) => {
-    const response = await middleware(new NextRequest(input));
+    const response = await proxy(new NextRequest(input));
     expect(response.status).toBe(308);
     const location = new URL(response.headers.get("location") ?? "", "https://payverge.io");
     expect(location.pathname).toBe(expectedPath);
   });
 
   it("preserves the query string across the case-canonicalizing redirect", async () => {
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/es-AR/privacy-policy?utm_source=share"),
     );
     expect(response.status).toBe(308);
@@ -797,14 +798,14 @@ describe("uppercase / mixed-case locale prefixes alias to lowercase (#789)", () 
   });
 
   it("does not redirect non-locale segments that merely start with es", async () => {
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/escape-room"),
     );
     expect(response.status).not.toBe(308);
   });
 
   it("leaves canonical lowercase prefixes untouched", async () => {
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://payverge.io/es-ar/privacy-policy"),
     );
     expect(response.status).not.toBe(308);

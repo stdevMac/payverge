@@ -42,7 +42,7 @@ export function hasExplicitGuestLocalePreference(opts: {
   );
 }
 
-/** Resolve a guest `?lang=` once for middleware and server page bootstrap. */
+/** Resolve a guest `?lang=` once for proxy.ts and server page bootstrap. */
 export function resolveGuestLocale(
   raw: string | null | undefined,
 ): ResolvedGuestLocale {
@@ -53,7 +53,7 @@ export function resolveGuestLocale(
 }
 
 /**
- * Full guest request locale for middleware + SSR storefront bootstrap (PG-21).
+ * Full guest request locale for proxy.ts + SSR storefront bootstrap (PG-21).
  * Priority: explicit `?lang=` → guest cookie (user pick) → Accept-Language → en.
  * Never reads the operator `payverge_locale` cookie.
  *

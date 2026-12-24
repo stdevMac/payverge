@@ -35,7 +35,7 @@ const optimizeCss = process.env.NEXT_OPTIMIZE_CSS === "1";
 // debugability of a deployed bundle is needed.
 const emitProdSourceMaps = process.env.NEXT_PROD_SOURCEMAPS === "1";
 
-// CSP is now set dynamically per-request in middleware.ts with a nonce.
+// CSP is now set dynamically per-request in proxy.ts with a nonce.
 // The connect-src origins helper moved there as well.
 
 const nextConfig = {
@@ -84,9 +84,6 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: relaxedBuild,
   },
-  eslint: {
-    ignoreDuringBuilds: relaxedBuild,
-  },
   trailingSlash: false,
   async redirects() {
     return [
@@ -99,8 +96,8 @@ const nextConfig = {
       {
         source: "/(.*)",
         headers: [
-          // Content-Security-Policy is now set dynamically in middleware.ts
-          // with a per-request nonce for script-src. See src/middleware.ts.
+          // Content-Security-Policy is now set dynamically in proxy.ts
+          // with a per-request nonce for script-src. See src/proxy.ts.
           {
             key: "X-Frame-Options",
             value: "DENY",

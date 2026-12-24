@@ -44,7 +44,7 @@ describe("business register layout metadata (MIN-2)", () => {
     expect(meta.title).toBe("Registrá tu restaurante — Payverge");
   });
 
-  it("uses Rioplatense document title for middleware casing es-AR", async () => {
+  it("uses Rioplatense document title for proxy.ts casing es-AR", async () => {
     const meta = await loadMetadata("es-AR");
     expect(meta.title).toBe("Registrá tu restaurante — Payverge");
   });

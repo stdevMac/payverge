@@ -3,9 +3,9 @@
 // layout.tsx (a server component) can call them at first paint — before any
 // client effect (GuestTranslationProvider / SimpleTranslationProvider) runs.
 //
-// The middleware writes `x-payverge-locale`. For operator routes this is one of
+// proxy.ts writes `x-payverge-locale`. For operator routes this is one of
 // en|es|es-ar (see utils/requestLocale). For a guest storefront URL carrying a
-// shared/crawled `?lang=` (e.g. /b/slug?lang=ar) the middleware now writes the
+// shared/crawled `?lang=` (e.g. /b/slug?lang=ar) proxy.ts now writes the
 // canonical storefront code (ar, es-AR, fr, …) so the SSR first paint reflects
 // the right language and direction (and RTL) immediately, instead of waiting for
 // GuestTranslationProvider's post-hydration effect to correct it.

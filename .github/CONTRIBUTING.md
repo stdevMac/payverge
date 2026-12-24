@@ -55,7 +55,7 @@ make quick-test     # -short suite, no race detector (fast loop)
 make test           # -short suite with -race, as CI runs it (no Docker)
 make test-docker    # every test, including Testcontainers suites (needs Docker)
 
-# Frontend (Next.js 15)
+# Frontend (Next.js 16)
 cd frontend
 npm ci
 npm run dev         # :3000

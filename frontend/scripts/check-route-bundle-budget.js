@@ -6,8 +6,11 @@
  * fails CI when a watched route exceeds its KiB budget. Evidence lives under
  * docs/performance/ — never summary.md (backend-only).
  *
- * Metric (in-repo, disk-honest): after `npm run build`, read
- * `.next/app-build-manifest.json` and `statSync` each chunk listed for a route.
+ * Metric (in-repo, disk-honest): after `npm run build`, take the shared entry
+ * from `.next/build-manifest.json` plus the chunks of every client module in a
+ * page's own entry (`page_client-reference-manifest.js`), and `statSync` each.
+ * Next 16 no longer writes app-build-manifest.json; on a Next 15 build this
+ * gives the same chunks for the dashboard and the same median page as that file.
  * Sums are raw (ungzipped) on-disk bytes — the same shape the 2026-08-06 scout
  * used (dashboard ~5.7 MiB / 46 chunks). We deliberately do NOT try to
  * reproduce Next's "First Load JS" reporter number (that de-dups shared chunks
@@ -27,7 +30,6 @@ const path = require("path");
 
 const FRONTEND_DIR = path.join(__dirname, "..");
 const NEXT_DIR = path.join(FRONTEND_DIR, ".next");
-const MANIFEST = path.join(NEXT_DIR, "app-build-manifest.json");
 const BUDGET_FILE = path.join(FRONTEND_DIR, "route-bundle-budget.json");
 
 /** Headroom applied when (re)seeding budgets with --write. */
@@ -40,7 +42,7 @@ const DASHBOARD_ROUTE =
 /**
  * Measure one route's full referenced chunk graph.
  * @param {string} nextDir  path to .next
- * @param {string[]} files  relative paths from app-build-manifest pages[route]
+ * @param {string[]} files  chunk paths relative to nextDir
  * @returns {{ totalBytes: number, chunkCount: number, missing: number, files: string[] }}
  */
 function measureRouteFiles(nextDir, files) {
@@ -67,8 +69,56 @@ function measureRouteFiles(nextDir, files) {
   };
 }
 
+/** Every page_client-reference-manifest.js under a directory. */
+function findPageManifests(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) return findPageManifests(p);
+    return entry.name === "page_client-reference-manifest.js" ? [p] : [];
+  });
+}
+
 /**
- * Load app-build-manifest and measure every page route.
+ * The chunk files each page route loads up front.
+ * @param {string} nextDir
+ * @returns {Record<string, string[]>} route id -> chunk paths relative to nextDir
+ */
+function readPageChunks(nextDir) {
+  const buildManifest = path.join(nextDir, "build-manifest.json");
+  const appDir = path.join(nextDir, "server", "app");
+  if (!fs.existsSync(buildManifest) || !fs.existsSync(appDir)) {
+    throw new Error(
+      `no build-manifest.json or server/app in ${nextDir} — run \`npm run build\` first`,
+    );
+  }
+  const { rootMainFiles = [] } = JSON.parse(
+    fs.readFileSync(buildManifest, "utf8"),
+  );
+  const pages = {};
+  for (const file of findPageManifests(appDir)) {
+    // The file assigns globalThis.__RSC_MANIFEST[route] = {...}.
+    const scope = {};
+    new Function("globalThis", fs.readFileSync(file, "utf8"))(scope);
+    for (const [route, manifest] of Object.entries(scope.__RSC_MANIFEST)) {
+      const ownChunk = `static/chunks/app${route}-`;
+      const files = new Set(rootMainFiles);
+      for (const { chunks } of Object.values(manifest.clientModules)) {
+        const js = chunks
+          .filter((c) => c.endsWith(".js"))
+          .map((c) => decodeURIComponent(c).replace(/^\/_next\//, ""));
+        // Modules of layouts and error pages are listed too; skip them.
+        if (js.some((c) => c.startsWith(ownChunk))) {
+          js.forEach((c) => files.add(c));
+        }
+      }
+      pages[route] = [...files];
+    }
+  }
+  return pages;
+}
+
+/**
+ * Measure every page route.
  * @param {string} [nextDir]
  * @returns {{
  *   routes: Array<{ route: string, totalBytes: number, totalKiB: number, chunkCount: number, missing: number }>,
@@ -78,18 +128,8 @@ function measureRouteFiles(nextDir, files) {
  * }}
  */
 function measureAllRoutes(nextDir = NEXT_DIR) {
-  const manifestPath = path.join(nextDir, "app-build-manifest.json");
-  if (!fs.existsSync(manifestPath)) {
-    throw new Error(
-      `no app-build-manifest at ${manifestPath} — run \`npm run build\` first`,
-    );
-  }
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const pages = manifest.pages || {};
   const routes = [];
-  for (const [route, files] of Object.entries(pages)) {
-    // Page + root routes only (skip layouts/loading/error for median).
-    if (!(route.endsWith("/page") || route === "/page")) continue;
+  for (const [route, files] of Object.entries(readPageChunks(nextDir))) {
     const m = measureRouteFiles(nextDir, files);
     routes.push({
       route,
@@ -134,14 +174,14 @@ function main(argv = process.argv.slice(2)) {
 
   if (!measured.dashboard) {
     fail(
-      `dashboard route ${DASHBOARD_ROUTE} missing from app-build-manifest — unexpected Next output shape`,
+      `dashboard route ${DASHBOARD_ROUTE} missing from the build — unexpected Next output shape`,
     );
   }
 
   if (argv.includes("--write")) {
     const budget = {
       _comment:
-        "Per-route raw KiB budgets from app-build-manifest + statSync. Enforced by scripts/check-route-bundle-budget.js. Reseed with --write ONLY after intentional size change. Sibling to scripts/check-bundle-budget.js (gzip totals).",
+        "Per-route raw KiB budgets (chunk sizes on disk). Enforced by scripts/check-route-bundle-budget.js. Reseed with --write ONLY after intentional size change. Sibling to scripts/check-bundle-budget.js (gzip totals).",
       dashboardRoute: DASHBOARD_ROUTE,
       dashboardTotalKiB: Math.ceil(measured.dashboard.totalKiB * HEADROOM),
       dashboardChunkCountMax: Math.ceil(

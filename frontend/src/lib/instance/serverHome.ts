@@ -5,7 +5,7 @@
  *   - mode "directory": several published storefronts
  *   - mode "empty":     nothing published yet → "/" sends visitors to /dashboard
  *
- * Read by middleware (guest locale + empty redirect), the "/" page and the
+ * Read by proxy.ts (guest locale + empty redirect), the "/" page and the
  * /b/[customUrl] page (so the primary venue canonicalizes to the site root).
  * Cached like serverInstance: a good answer is reused for HOME_TTL_MS and
  * kept as the fallback when a refresh fails; with no answer at all the

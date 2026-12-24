@@ -122,7 +122,7 @@ function BusinessRegisterPageInner() {
 
   // The escape hatch leads to the operator dashboard ("/" is a venue page
   // now). #720: Spanish operators keep their locale via ?lang=, which the
-  // middleware honours on operator routes.
+  // proxy.ts honours on operator routes.
   const homeHref =
     locale === "en" ? "/dashboard" : `/dashboard?lang=${locale.toLowerCase()}`;
 

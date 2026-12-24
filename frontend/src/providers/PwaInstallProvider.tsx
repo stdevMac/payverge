@@ -98,7 +98,7 @@ function registerServiceWorkerOnce(
   return registration;
 }
 
-/** Guest pages have their own language, resolved as the middleware does. */
+/** Guest pages have their own language, resolved as proxy.ts does. */
 function resolveOfflineLocale(
   operatorLocale: string,
   pathname: string | null,

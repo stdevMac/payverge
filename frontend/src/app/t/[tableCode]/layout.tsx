@@ -44,7 +44,7 @@ export async function generateMetadata({
 /**
  * PG-21: seed guest messages on the server so PersistentGuestNav labels
  * (Table / Menu / Bill) render in the diner locale on first paint — not English
- * SSR followed by a hydration flip. Locale comes from middleware's
+ * SSR followed by a hydration flip. Locale comes from proxy.ts's
  * x-payverge-locale (?lang= → guest cookie → Accept-Language).
  */
 export default async function TableLayout({

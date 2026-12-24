@@ -16,7 +16,7 @@
  *     total client JS the deployed app can ship. Best single regression signal.
  *
  * We deliberately do NOT try to reproduce Next's per-route "First Load JS"
- * number: app-build-manifest lists a route's full referenced chunk graph
+ * number: the manifests list a route's full referenced chunk graph
  * (async + shared, de-dup only in Next's own reporter), so summing it
  * over-counts. The two metrics above correspond to quantities we can measure
  * exactly on disk.

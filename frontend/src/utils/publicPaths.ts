@@ -2,7 +2,7 @@
  * Single source of truth for public (unauthenticated) path prefixes consumed
  * by `frontend/src/components/auth/AuthGate.tsx` (client render-gate) and
  * `frontend/src/providers/HybridAuthProvider.tsx` (session bootstrap guard).
- * NOTE: `frontend/src/middleware.ts` does NOT consume these lists — it only
+ * NOTE: `frontend/src/proxy.ts` does NOT consume these lists — it only
  * does route rewriting + CSP; there is no edge cookie-gate today.
  *
  * Two lists exist because the layers have different responsibilities:

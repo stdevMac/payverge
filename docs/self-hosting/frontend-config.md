@@ -278,10 +278,10 @@ The plan's motivation applies here: same-origin is effectively mandatory,
 because backend cookies are host-only with `SameSite=Lax`, and PaaS default
 domains sit on the Public Suffix List.
 
-## Middleware and CSP
+## Proxy (`src/proxy.ts`) and CSP
 
-`src/middleware.ts` runs on the **Node.js runtime** (`config.runtime =
-"nodejs"`), so it reads the runtime environment on every request. It mints a
+`src/proxy.ts` (a Next.js 16 proxy, called middleware before) always runs on the
+**Node.js runtime**, so it reads the runtime environment on every request. It mints a
 nonce and sets a `Content-Security-Policy` built by `src/lib/security/csp.ts`
 from:
 

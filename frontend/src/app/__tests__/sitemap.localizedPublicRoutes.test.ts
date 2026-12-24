@@ -13,7 +13,7 @@ jest.mock("@/lib/instance/serverHome", () => ({
  * neither their `/es` + `/es-ar` siblings nor an hreflang cluster on the
  * English entry.
  *
- * Those locale URLs are real: middleware rewrites `/es/<route>` to the English
+ * Those locale URLs are real: proxy.ts rewrites `/es/<route>` to the English
  * base for every entry in EDGE_PUBLIC_PREFIXES, which includes it.
  *
  * Drives the real `sitemap()` export — only the storefront fetch is stubbed so

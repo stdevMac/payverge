@@ -100,7 +100,7 @@ function applyVenueDefaultLocale(
 // The business dashboard renders all of its sub-views as in-page tabs
 // keyed by `?tab=…` on /business/:id/dashboard. Direct URLs like
 // /business/:id/menu (an intuitive deep-link) have no matching Next.js
-// route file and fall through to 404. This middleware rewrites those
+// route file and fall through to 404. This proxy rewrites those
 // three-segment URLs to the canonical dashboard with the tab in the
 // query string, so bookmarks and shared links keep working.
 //
@@ -110,7 +110,7 @@ function applyVenueDefaultLocale(
 // same-origin installs keep AuthGate + the backend as the only boundary.
 // An edge cookie-presence bounce would redirect every logged-in user —
 // including real admins — to /dashboard or /staff/login. Keeping this
-// middleware concerned only with route rewriting + CSP avoids that
+// file concerned only with route rewriting + CSP avoids that
 // regression while still fixing the 404 deep-links.
 //
 // Routes that already own a real page under /business/:id/ (dashboard,
@@ -217,7 +217,7 @@ function canonicalizeLocalePrefixCase(request: NextRequest): NextResponse | null
   return NextResponse.redirect(url, 308);
 }
 
-export async function middleware(
+export async function proxy(
   request: NextRequest,
 ): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
@@ -444,7 +444,7 @@ function finishMiddleware(
       // from the server's own origin (request.nextUrl reports localhost
       // while `next start -H`/HOSTNAME binds another host), Next proxies the
       // rewrite as a fresh request: overridden request headers are dropped
-      // and middleware runs again on the bare path, so /es rendered English
+      // and proxy.ts runs again on the bare path, so /es rendered English
       // under a canonical that advertises it as Spanish. ?lang= survives
       // both paths; an explicit ?lang= on the original URL still wins.
       if (!url.searchParams.has("lang")) {
@@ -481,15 +481,14 @@ function finishMiddleware(
 }
 
 export const config = {
-  // Node.js runtime: the CSP and locale logic read the runtime environment
-  // (PUBLIC_URL, MEDIA_ORIGINS, ...) per request instead of build-time
-  // inlined values, so one image serves any deployment.
-  runtime: "nodejs",
+  // A Next 16 proxy always runs on the Node.js runtime. The CSP and locale
+  // logic depend on that: they read the runtime environment (PUBLIC_URL,
+  // MEDIA_ORIGINS, ...) per request, so one image serves any deployment.
   matcher: [
     // Every page path except static assets, images, the same-origin API
     // proxy (/api/*) and uploads (/media/*). Keeping the proxies out of
-    // middleware means request bodies stream straight to the route handler
-    // instead of being buffered (and size-capped) for middleware.
+    // proxy.ts means request bodies stream straight to the route handler
+    // instead of being buffered (and size-capped) for proxy.ts.
     "/((?!_next/static|_next/image|api/|media/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

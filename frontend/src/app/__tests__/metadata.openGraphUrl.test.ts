@@ -9,7 +9,7 @@ import {
 } from "@/lib/seo/openGraphImages";
 
 function expectSiteOgDefaults(og: {
-  url?: string | URL;
+  url?: string | URL | null;
   siteName?: string;
   type?: string;
   images?: unknown;

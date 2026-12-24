@@ -13,7 +13,7 @@ proposes changes they preview and apply. Payments go through Stripe, PayPal,
 MercadoPago or USDC on-chain, and Argentine venues can issue ARCA (AFIP)
 fiscal receipts (beta).
 
-It is a Go/Gin + PostgreSQL 18 backend and a Next.js 15 frontend, shipped as
+It is a Go/Gin + PostgreSQL 18 backend and a Next.js 16 frontend, shipped as
 Docker images with a one-command installer.
 
 To try it without installing anything, use the **[live demo](https://demo.payverge.io/)**:
@@ -116,7 +116,7 @@ or any OpenAI-compatible endpoint).
 ```
 browser ──> Caddy (TLS, one origin)
               ├── /api/v1/*, /media/*  ──> backend  (Go, Gin, GORM) ──> PostgreSQL 18
-              └── everything else      ──> frontend (Next.js 15)  ──(server-side)──> backend
+              └── everything else      ──> frontend (Next.js 16)  ──(server-side)──> backend
 ```
 
 - [docs/architecture/overview.md](docs/architecture/overview.md), then

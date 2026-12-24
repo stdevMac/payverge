@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
-import { middleware } from "@/middleware";
+import { proxy } from "@/proxy";
 import { resetServerHomeCacheForTests } from "@/lib/instance/serverHome";
 import { resetServerInstanceCacheForTests } from "@/lib/instance/serverInstance";
 
@@ -44,10 +44,10 @@ afterEach(() => {
   else process.env.INTERNAL_API_URL = savedApi;
 });
 
-describe("middleware instance root", () => {
+describe("proxy instance root", () => {
   it("sends visitors to /dashboard when no venue is published, keeping the query", async () => {
     mockBackend({ mode: "empty", primary: null, venues: [] });
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/?invite_code=abc123"),
     );
     expect(response.status).toBe(307);
@@ -58,7 +58,7 @@ describe("middleware instance root", () => {
 
   it("sends an invite link to /dashboard even when a venue is served at /", async () => {
     mockBackend({ mode: "venue", primary: VENUE, venues: [VENUE] }, "es");
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/?invite_code=abc123"),
     );
     expect(response.status).toBe(307);
@@ -69,7 +69,7 @@ describe("middleware instance root", () => {
 
   it("serves the primary venue at / in the venue's default language", async () => {
     mockBackend({ mode: "venue", primary: VENUE, venues: [VENUE] }, "es");
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/"),
     );
     expect(response.headers.get("location")).toBeNull();
@@ -79,7 +79,7 @@ describe("middleware instance root", () => {
 
   it("lets an explicit ?lang= win over the venue default", async () => {
     mockBackend({ mode: "venue", primary: VENUE, venues: [VENUE] }, "es");
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/?lang=fr"),
     );
     expect(response.headers.get("x-middleware-request-x-payverge-locale")).toBe("fr");
@@ -87,7 +87,7 @@ describe("middleware instance root", () => {
 
   it("renders the directory in place for several venues", async () => {
     mockBackend({ mode: "directory", primary: null, venues: [VENUE, OTHER] });
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/"),
     );
     expect(response.headers.get("location")).toBeNull();
@@ -95,7 +95,7 @@ describe("middleware instance root", () => {
 
   it("rewrites /es to the instance home with the Spanish locale", async () => {
     mockBackend({ mode: "directory", primary: null, venues: [VENUE, OTHER] });
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/es"),
     );
     // The locale rides in the rewritten URL as well as the request header:
@@ -109,13 +109,13 @@ describe("middleware instance root", () => {
 
   it("rewrites /es-ar with lang=es-ar and keeps an explicit ?lang=", async () => {
     mockBackend({ mode: "directory", primary: null, venues: [VENUE, OTHER] });
-    const esAr = await middleware(
+    const esAr = await proxy(
       new NextRequest("https://pos.restaurant.example/es-ar"),
     );
     expect(esAr.headers.get("x-middleware-rewrite")).toBe(
       "https://pos.restaurant.example/?lang=es-ar",
     );
-    const explicit = await middleware(
+    const explicit = await proxy(
       new NextRequest("https://pos.restaurant.example/es?lang=fr"),
     );
     expect(explicit.headers.get("x-middleware-rewrite")).toBe(
@@ -125,7 +125,7 @@ describe("middleware instance root", () => {
 
   it("does not redirect when the backend never answered (the page decides)", async () => {
     mockBackend(null);
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest("https://pos.restaurant.example/"),
     );
     expect(response.headers.get("location")).toBeNull();

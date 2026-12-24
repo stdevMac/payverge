@@ -16,7 +16,7 @@ import path from "path";
  * The source-level assertions below are intentionally co-located with
  * the existing `page.ordering.test.ts` static-analysis style, which is
  * how this page is tested today (the component itself is a client tree
- * with dynamic imports + i18n providers + Next 15 params Promises, so a
+ * with dynamic imports + i18n providers + Next 16 params Promises, so a
  * full render test buys little for a deletion fix).
  */
 describe("/t/[tableCode]/menu offers stack is not duplicated", () => {

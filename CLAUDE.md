@@ -110,7 +110,7 @@ Production self-hosting is a separate compose file under `deploy/` (Caddy, relea
 - **Admin CLI**: the backend binary has `admin`, `demo` and `invite` subcommands (`cmd/app/cli.go` and `cli_*.go`); see `docs/self-hosting/admin.md`.
 
 ### Frontend (`frontend/src/`)
-- **Next.js 15 App Router** with route groups: `(home)` (the instance root), `(shop)` (operator sign-in at `/dashboard`, account, legal pages), `admin/`, `business/`, `b/`, `t/`.
+- **Next.js 16 App Router** with route groups: `(home)` (the instance root), `(shop)` (operator sign-in at `/dashboard`, account, legal pages), `admin/`, `business/`, `b/`, `t/`.
 - **URL map**: `/` serves the published venue (`PRIMARY_VENUE`, else the only published one, else a directory of `/b/<slug>` links, else a redirect to `/dashboard`; see `docs/api/home.md`). `/b/<slug>` is a venue page, `/t/<code>` a table (with `/menu`, `/bill`, `/signin`, `/profile`), `/dashboard` the operator sign-in and venue list, `/business/<id>/dashboard` a venue's dashboard, `/admin` the platform admin. The project's landing page (payverge.io) is the separate static site in `site/`, not part of the app.
 - **API client layer**: Typed API functions in `src/api/` (one file per domain, paired `*.test.ts`).
 - **State**: Zustand stores (`src/store/`) for global state, React Query for server state.

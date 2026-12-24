@@ -8,7 +8,7 @@ AI-powered restaurant management platform with Web3 (USDC) payment support. Mono
 ## Tech Stack
 | Layer | Technology | Notes |
 |---|---|---|
-| Frontend | Next.js 15.5 (App Router) + React 19 | package name `payverge-frontend` |
+| Frontend | Next.js 16.5 (App Router) + React 19 | package name `payverge-frontend` |
 | UI | NextUI 2.4 + Tailwind 3.4 + lucide-react | DM Serif Display headings, DM Sans body |
 | Web3 | Wagmi 3 + Viem 2 | USDC reads only; `ethers` is **not** a direct dependency |
 | State | Zustand + TanStack Query | |
@@ -23,7 +23,7 @@ AI-powered restaurant management platform with Web3 (USDC) payment support. Mono
 
 ```
 payverge/
-├── frontend/   Next.js 15 App Router — operator dashboard + guest flows
+├── frontend/   Next.js 16 App Router — operator dashboard + guest flows
 ├── backend/    Go/Gin API — handlers → services → GORM/PG
 ├── deploy/     Self-hosting compose, Caddy, install.sh
 └── docs/       Plain Markdown — self-hosting, AI, architecture, runbooks, codemaps (no build)

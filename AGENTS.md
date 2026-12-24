@@ -31,7 +31,7 @@ The codebase lives in a monorepo with three main workspaces:
 | Workspace | Technology | Purpose |
 |-----------|-----------|---------|
 | `backend/` | Go 1.26 + Gin (Go 1.27.5 toolchain) | REST API, business logic, blockchain integration |
-| `frontend/` | Next.js 15 + React 19 | Web application (App Router) |
+| `frontend/` | Next.js 16 + React 19 | Web application (App Router) |
 | `docs/` | Plain Markdown (no build step) | Self-hosting, AI, architecture, ADRs, runbooks, codemaps |
 | `deploy/` | Docker Compose + Caddy + shell | Self-hosting stack and `install.sh` |
 | `tools/` | Node / shell | Admin MCP server, public-repo export tooling, screenshot extension |
@@ -57,7 +57,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Testing**: `stretchr/testify`, race detector enabled
 
 ### Frontend
-- **Framework**: Next.js 15.5 with App Router
+- **Framework**: Next.js 16.5 with App Router
 - **Language**: TypeScript 6.0
 - **Styling**: Tailwind CSS 3.4 + NextUI 2.4
 - **State**: Zustand + React Query (`@tanstack/react-query`)
@@ -128,7 +128,7 @@ payverge/
 │   │   ├── constants/           # Constant values
 │   │   ├── styles/              # Global styles
 │   │   ├── __tests__/           # Jest tests (component-level)
-│   │   └── middleware.ts        # Next.js middleware: locale prefixes, CSP, guest table/storefront lookups, invite links on / → /dashboard, bare-path redirects
+│   │   └── proxy.ts             # Next.js proxy (formerly middleware): locale prefixes, CSP, guest table/storefront lookups, invite links on / → /dashboard, bare-path redirects
 │   ├── public/                  # Static assets
 │   ├── Dockerfile
 │   ├── next.config.mjs

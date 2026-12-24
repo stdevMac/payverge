@@ -7,7 +7,7 @@ import { stripOperatorLocalePrefix } from "@/utils/requestLocale";
  * /delivery/<…> and /reservations/<…>. A leading operator locale prefix (/es, /es-ar) is
  * stripped first.
  *
- * Shared by the middleware (which locale the SSR <html lang> carries) and
+ * Shared by proxy.ts (which locale the SSR <html lang> carries) and
  * SimpleTranslationProvider (which must not write <html lang> over the guest
  * language), so the two can never disagree about which paths are guest.
  */
