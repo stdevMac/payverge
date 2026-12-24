@@ -193,6 +193,8 @@ export default function SimpleLanguageSwitcher({
         confirmLabel={t("changeLanguage", "Change language")}
         cancelLabel={getTranslation("businessDashboard.unsavedChanges.keepEditing", locale) as string}
         isDanger
+        // Above the dashboard's phone menu (z-150), which holds this switcher.
+        zIndexClass="z-[210]"
         onConfirm={() => void handleChangeLanguage(pendingLocale)}
       />
     )}
