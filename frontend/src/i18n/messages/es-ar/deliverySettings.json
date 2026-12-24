@@ -84,6 +84,7 @@
       "nameRequired": "Escribí el nombre del proveedor.",
       "urlInvalid": "Escribí un enlace completo que empiece con https://.",
       "urlWrongProvider": "Escribí un enlace de {provider}. Para otro sitio, elegí un ícono personalizado.",
+      "urlHidden": "Los clientes no van a ver este enlace. Escribí el enlace a tu propia página de {provider}.",
       "iconRequired": "Elegí un proveedor o agregá un ícono.",
       "incomplete": "Completá los enlaces de socios marcados antes de guardar."
     },

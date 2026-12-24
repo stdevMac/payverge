@@ -26,6 +26,7 @@ const labels = {
   nameRequired: "Name required",
   urlInvalid: "Bad URL",
   urlWrongProvider: "Not a {provider} link",
+  urlHidden: "Hidden: use your {provider} page",
   iconRequired: "Icon required",
 };
 

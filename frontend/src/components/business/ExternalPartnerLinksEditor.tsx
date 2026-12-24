@@ -17,6 +17,7 @@ import { isOwnMediaUrl } from "@/lib/media/ownMedia";
 import {
   PROVIDER_CATALOG,
   PROVIDER_CATALOG_BY_KEY,
+  isProviderPlaceholderUrl,
   type ProviderCatalogItem,
 } from "@/constants/providerCatalog";
 
@@ -108,6 +109,8 @@ interface ExternalPartnerLinksEditorLabels {
   urlInvalid: string;
   /** Contains a {provider} placeholder. */
   urlWrongProvider: string;
+  /** Contains a {provider} placeholder. */
+  urlHidden: string;
   iconRequired: string;
 }
 
@@ -340,6 +343,16 @@ const ExternalPartnerLinksEditor = React.memo(
                       PROVIDER_CATALOG_BY_KEY[selectedProviderKey]?.name ?? "",
                     )
                   : undefined;
+              // A hint, not an error: venues that already have such a link must
+              // still be able to save their other settings.
+              const urlHint =
+                link.provider_key &&
+                isProviderPlaceholderUrl(link.provider_key, link.url.trim())
+                  ? labels.urlHidden.replace(
+                      "{provider}",
+                      PROVIDER_CATALOG_BY_KEY[link.provider_key]?.name ?? "",
+                    )
+                  : undefined;
 
               return (
                 <div
@@ -365,6 +378,11 @@ const ExternalPartnerLinksEditor = React.memo(
                       }
                       isInvalid={!!urlError}
                       errorMessage={urlError}
+                      description={
+                        urlHint && (
+                          <span className="text-amber-800">{urlHint}</span>
+                        )
+                      }
                       variant="bordered"
                     />
                   </div>

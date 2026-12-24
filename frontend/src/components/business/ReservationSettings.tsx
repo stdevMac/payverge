@@ -749,6 +749,7 @@ export default function ReservationSettings({
             nameRequired: t("partnerLinks.nameRequired"),
             urlInvalid: t("partnerLinks.urlInvalid"),
             urlWrongProvider: t("partnerLinks.urlWrongProvider"),
+            urlHidden: t("partnerLinks.urlHidden"),
             iconRequired: t("partnerLinks.iconRequired"),
           }}
         />

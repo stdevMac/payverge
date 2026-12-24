@@ -634,6 +634,31 @@ describe("normalizeExternalPartnerLinks — unit tests (Task 7)", () => {
     expect(result).toEqual([]);
   });
 
+  it("keeps a custom link to a whole site or to a path ending in -demo", () => {
+    const result = normalizeExternalPartnerLinks([
+      { name: "Order", url: "https://order.marios.com", icon_url: "/media/a.png" },
+      { name: "Book", url: "https://book.test/marios-demo", icon_url: "/media/b.png" },
+    ]);
+    expect(result.map((link) => link.name)).toEqual(["Order", "Book"]);
+  });
+
+  it("keeps a branded link to a venue's own subdomain of the provider", () => {
+    expect(
+      normalizeExternalPartnerLinks([
+        { name: "Deliveroo", url: "https://marios.deliveroo.co.uk/", provider_key: "deliveroo" },
+        { name: "Deliveroo", url: "https://www.deliveroo.co.uk/", provider_key: "deliveroo" },
+      ]).map((link) => link.url),
+    ).toEqual(["https://marios.deliveroo.co.uk/"]);
+  });
+
+  it("never keeps a custom link that is not http or https", () => {
+    expect(
+      normalizeExternalPartnerLinks([
+        { name: "X", url: "javascript:alert(1)", icon_url: "/media/a.png" },
+      ]),
+    ).toEqual([]);
+  });
+
   it("drops links with no provider_key and no icon_url", () => {
     const result = normalizeExternalPartnerLinks([
       { name: "Resy", url: "https://resy.com/x" },

@@ -642,6 +642,7 @@
         "nameRequired": "Escribe el nombre del proveedor.",
         "urlInvalid": "Escribe un enlace completo que empiece con https://.",
         "urlWrongProvider": "Escribe un enlace de {provider}. Para otro sitio, elige un ícono personalizado.",
+        "urlHidden": "Los clientes no verán este enlace. Escribe el enlace a tu propia página de {provider}.",
         "iconRequired": "Elige un proveedor o agrega un ícono.",
         "incomplete": "Completa los enlaces de socios marcados antes de guardar.",
         "fallbackNote": "Las reservas directas siguen siendo la opción principal. Los socios externos se muestran como respaldo cuando no podemos atender la solicitud."
