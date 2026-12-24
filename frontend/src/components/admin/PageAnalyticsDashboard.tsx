@@ -164,7 +164,7 @@ export const PageAnalyticsDashboard: React.FC = () => {
       </div>
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
           <CardBody>
             <p className="text-sm text-default-500">Total Page Views</p>
@@ -189,18 +189,10 @@ export const PageAnalyticsDashboard: React.FC = () => {
             </p>
           </CardBody>
         </Card>
-        <Card>
-          <CardBody>
-            <p className="text-sm text-default-500">Conversions</p>
-            <p className="text-3xl font-bold">
-              {summary.total_conversions.toLocaleString()}
-            </p>
-          </CardBody>
-        </Card>
       </div>
 
       {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
           <CardBody>
             <p className="text-sm text-default-500">Avg Session Time</p>
@@ -214,14 +206,6 @@ export const PageAnalyticsDashboard: React.FC = () => {
             <p className="text-sm text-default-500">Bounce Rate</p>
             <p className="text-2xl font-bold">
               {formatPercentage(summary.bounce_rate)}
-            </p>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardBody>
-            <p className="text-sm text-default-500">Conversion Rate</p>
-            <p className="text-2xl font-bold text-success-600">
-              {formatPercentage(summary.conversion_rate)}
             </p>
           </CardBody>
         </Card>
@@ -244,8 +228,9 @@ export const PageAnalyticsDashboard: React.FC = () => {
                   <div className="flex-1">
                     <p className="font-medium">{page.page}</p>
                     <p className="text-sm text-default-500">
-                      {page.unique_visitors} unique visitors · Avg{" "}
-                      {formatDuration(Math.round(page.average_duration))}
+                      {page.unique_visitors} unique visitors
+                      {page.average_duration > 0 &&
+                        ` · Avg ${formatDuration(Math.round(page.average_duration))}`}
                     </p>
                   </div>
                   <Chip color="primary" variant="flat">
