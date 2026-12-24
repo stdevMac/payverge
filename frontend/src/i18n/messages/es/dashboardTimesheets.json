@@ -49,5 +49,11 @@
   "editError": "No pudimos guardarlo. Revisa las horas e inténtalo de nuevo.",
   "pageStatus": "Mostrando {from}–{to} de {total}",
   "pagePrev": "Anterior",
-  "pageNext": "Siguiente"
+  "pageNext": "Siguiente",
+  "viewPending": "Por revisar",
+  "viewRejected": "Rechazados",
+  "rejectedHint": "Edita un registro para corregirlo y devolverlo a revisión.",
+  "rejectedReason": "Motivo: {reason}",
+  "rejectedEmptyTitle": "No hay registros rechazados",
+  "rejectedEmptySubtitle": "Las horas que rechazas quedan aquí hasta que las corrijas."
 }

@@ -49,5 +49,11 @@
   "editError": "We couldn't save that. Check the times and try again.",
   "pageStatus": "Showing {from}–{to} of {total}",
   "pagePrev": "Previous",
-  "pageNext": "Next"
+  "pageNext": "Next",
+  "viewPending": "To review",
+  "viewRejected": "Rejected",
+  "rejectedHint": "Edit an entry to correct it and send it back to review.",
+  "rejectedReason": "Reason: {reason}",
+  "rejectedEmptyTitle": "No rejected entries",
+  "rejectedEmptySubtitle": "Hours you reject stay here until you correct them."
 }

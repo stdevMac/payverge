@@ -11,5 +11,7 @@
   "rejectConfirmBody": "Esto devuelve el registro a la atención del empleado. Agregá un motivo para que sepa qué corregir.",
   "editError": "No pudimos guardarlo. Revisá las horas e intentá de nuevo.",
   "rejectError": "No pudimos rechazarlo. Volvé a intentarlo en un momento.",
+  "rejectedHint": "Editá un registro para corregirlo y devolverlo a revisión.",
+  "rejectedEmptySubtitle": "Las horas que rechazás quedan acá hasta que las corrijas.",
   "editHint": "Ajustá el fichaje; los valores originales quedan en el registro de auditoría."
 }

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { timeclockApi, type TimeEntry } from "@/api/timeclock";
 import { SkeletonList } from "@/components/ui/skeletons";
 import { localDateKey } from "@/lib/localDate";
+import { rejectionReason } from "@/utils/timeEntryNote";
 import StaffLoadError from "./StaffLoadError";
 
 interface HoursHistoryLabels {
@@ -16,6 +17,7 @@ interface HoursHistoryLabels {
   hoursUnit: string;
   statusPending: string;
   statusApproved: string;
+  statusRejected: string;
 }
 
 interface HoursHistoryProps {
@@ -51,7 +53,8 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
       const key = isoWeekKey(new Date(e.clock_in_at));
       const bucket = byWeek.get(key) || { entries: [], minutes: 0 };
       bucket.entries.push(e);
-      bucket.minutes += e.worked_minutes || 0;
+      // Rejected hours do not count until a manager corrects and approves them.
+      if (e.status !== "rejected") bucket.minutes += e.worked_minutes || 0;
       byWeek.set(key, bucket);
     }
     return Array.from(byWeek.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1));
@@ -85,15 +88,31 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
               </div>
               <ul className="space-y-1">
                 {bucket.entries.map((e) => (
-                  <li key={e.id} className="flex items-center justify-between text-sm text-gray-700">
-                    <span>{new Date(e.clock_in_at).toLocaleDateString(locale)}</span>
-                    <span className="flex items-center gap-2">
+                  <li
+                    key={e.id}
+                    className="flex items-start justify-between gap-3 text-sm text-gray-700"
+                  >
+                    <span className="min-w-0">
+                      {new Date(e.clock_in_at).toLocaleDateString(locale)}
+                      {e.status === "rejected" && rejectionReason(e.note) ? (
+                        <span className="block break-words text-xs text-gray-500">
+                          {rejectionReason(e.note)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
                       <span>
                         {((e.worked_minutes || 0) / 60).toFixed(1)}
                         {labels.hoursUnit}
                       </span>
-                      <span className="text-xs text-gray-500">
-                        {e.status === "approved" ? labels.statusApproved : labels.statusPending}
+                      <span
+                        className={`text-xs ${e.status === "rejected" ? "font-medium text-red-600" : "text-gray-500"}`}
+                      >
+                        {e.status === "approved"
+                          ? labels.statusApproved
+                          : e.status === "rejected"
+                            ? labels.statusRejected
+                            : labels.statusPending}
                       </span>
                     </span>
                   </li>

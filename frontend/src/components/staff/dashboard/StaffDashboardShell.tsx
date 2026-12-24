@@ -705,6 +705,7 @@ export default function StaffDashboardShell() {
                   hoursUnit: th("hoursUnit"),
                   statusPending: th("statusPending"),
                   statusApproved: th("statusApproved"),
+                  statusRejected: th("statusRejected"),
                 }}
               />
             )}
