@@ -586,6 +586,10 @@ func (q *Queue) ReclaimExpiredBrowserLeases(ctx context.Context, now time.Time) 
 	return res.RowsAffected, nil
 }
 
+// printerDisabledReason is the last_error of a job that was taken off a disabled
+// printer. The retry worker tells it apart from a job that never had one by it.
+const printerDisabledReason = "the printer was disabled"
+
 // ReleaseFromDisabledPrinters takes the jobs that wait on a disabled printer off
 // it, so that the retry worker routes them to another one. A job a station is
 // printing right now stays, until its lease runs out: that station is gone, and
@@ -611,7 +615,7 @@ func (q *Queue) ReleaseFromDisabledPrinters(ctx context.Context, printerID uint,
 			"attempt_count":    attempts,
 			"retries":          attempts,
 			"next_attempt_at":  now,
-			"last_error":       "the printer was disabled",
+			"last_error":       printerDisabledReason,
 			"updated_at":       now,
 		})
 	return res.RowsAffected, res.Error

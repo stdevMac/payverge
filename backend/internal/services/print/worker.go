@@ -260,17 +260,30 @@ func (w *RetryWorker) routeWaiting(ctx context.Context, job database.PrintJob) {
 	case errors.Is(err, ErrOrderCancelled):
 		updates = map[string]interface{}{"status": database.PrintJobStatusCancelled}
 	default:
-		next := now.Add(routeRetryInterval)
-		// Without a bill printer every paid bill leaves a receipt here. Adding
-		// one must not print them all, so those wait for staff.
-		if next.After(giveUpAt) || (errors.Is(err, ErrNoPrinterForRole) && !isKitchenSideKind(job.Kind)) {
+		next, reason := now.Add(routeRetryInterval), err.Error()
+		if errors.Is(err, ErrNoPrinterForRole) {
+			if releasedFromPrinter(job) {
+				// It had a printer, so it prints once that one or another is back.
+				reason = printerDisabledReason
+			} else if !isKitchenSideKind(job.Kind) {
+				// Without a bill printer every paid bill leaves a receipt here.
+				// Adding one must not print them all, so those wait for staff.
+				next = giveUpAt
+			}
+		}
+		if next.After(giveUpAt) {
 			next = giveUpAt
 		}
-		updates = map[string]interface{}{"next_attempt_at": next, "last_error": err.Error()}
+		updates = map[string]interface{}{"next_attempt_at": next, "last_error": reason}
 	}
 	if _, uErr := w.queue.UpdateWaiting(ctx, job.ID, updates); uErr != nil {
 		log.Printf("[print-retry] update waiting job_id=%d failed: %v", job.ID, uErr)
 	}
+}
+
+// releasedFromPrinter reports whether the job had a printer that was disabled.
+func releasedFromPrinter(job database.PrintJob) bool {
+	return job.LastError != nil && *job.LastError == printerDisabledReason
 }
 
 // giveUpWaiting raises the alert before it closes the job, so that a database
@@ -280,10 +293,18 @@ func (w *RetryWorker) giveUpWaiting(ctx context.Context, job database.PrintJob) 
 	if job.LastError != nil && *job.LastError != "" {
 		reason = *job.LastError
 	}
-	// A venue without a bill printer is no news on every receipt.
-	_, routeErr := w.service.router.routeForKind(job.BusinessID, job.LocationID, job.Kind)
-	noPrinter := errors.Is(routeErr, ErrNoPrinterForRole) || reason == ErrNoPrinterForRole.Error()
-	if isKitchenSideKind(job.Kind) || !noPrinter {
+	alert := isKitchenSideKind(job.Kind)
+	if !alert && releasedFromPrinter(job) {
+		// Retries never run past the give-up time, so a later one means that the
+		// job was already too old when its printer was disabled. A pile of old
+		// receipts must not raise an alert each.
+		alert = job.NextAttemptAt == nil || !job.NextAttemptAt.After(job.CreatedAt.Add(routeGiveUpAfter))
+	} else if !alert {
+		// A venue without a bill printer is no news on every receipt.
+		_, routeErr := w.service.router.routeForKind(job.BusinessID, job.LocationID, job.Kind)
+		alert = !errors.Is(routeErr, ErrNoPrinterForRole) && reason != ErrNoPrinterForRole.Error()
+	}
+	if alert {
 		if err := w.alertNotPrinted(ctx, job, reason); err != nil {
 			log.Printf("[print-retry] raise alert for job_id=%d failed: %v", job.ID, err)
 			return
