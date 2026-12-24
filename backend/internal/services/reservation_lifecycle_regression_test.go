@@ -70,6 +70,33 @@ func TestReservationReminderWithoutTable(t *testing.T) {
 	assert.Len(t, provider.recipients, 2)
 }
 
+// Turning reservations off stops new bookings. Guests who already hold one
+// still get their reminder.
+func TestReservationReminderSentAfterReservationsAreTurnedOff(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	seed := func(name string, email string, reminders bool) {
+		business := createTestHospitalityBusiness(t, db, name)
+		settings := configureReservationSettings(t, business.ID, nil)
+		require.NoError(t, db.Model(settings).Updates(map[string]any{
+			"enabled": false, "send_reminder_email": reminders, "reminder_hours_before": 24,
+		}).Error)
+		row := seedReminderReservation(t, business.ID, nil, name, time.Now().Add(2*time.Hour))
+		require.NoError(t, db.Model(&row).Update("customer_email", email).Error)
+	}
+	seed("OFFVENUE0001", "due@example.com", true)
+	seed("NOREMINDERS1", "off@example.com", false)
+	seed("NOADDRESS001", "", true)
+
+	provider := &reminderTestProvider{}
+	service := newReminderTestService(t, provider)
+	require.NoError(t, service.ProcessUpcomingReservations())
+	assert.Equal(t, []string{"[due@example.com]"}, provider.recipients)
+
+	due, err := service.getBusinessesWithRemindersDue()
+	require.NoError(t, err)
+	assert.Empty(t, due, "a venue with nothing left to remind about is not loaded")
+}
+
 // The outbox retries for a day, so the reminder must carry the moment it stops
 // being useful.
 func TestReservationReminderExpiresAtTheReservationTime(t *testing.T) {
