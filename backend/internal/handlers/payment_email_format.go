@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
@@ -49,4 +50,44 @@ func receiptEmailMoney(cents int64, currency string) string {
 		c = "USD"
 	}
 	return c + " " + money.MajorUnitString(cents, c)
+}
+
+// receiptEmailItems builds the receipt lines from bill items. Item.Price leaves
+// out paid options and bundle contents keep their full menu price, so each line
+// shows its subtotal and bundle contents are left out: the lines then add up to
+// the bill subtotal.
+func receiptEmailItems(items []database.BillItem, currency string) []map[string]interface{} {
+	lines := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		if money.IsInformationalBillLine(item.ItemType) {
+			continue
+		}
+		lineCents := money.CentsFromMajor(item.Subtotal)
+		if lineCents == 0 {
+			// Old rows may not carry a subtotal.
+			options := make([]money.OptionSurcharge, len(item.Options))
+			for i, option := range item.Options {
+				options[i].PriceChange = option.PriceChange
+			}
+			lineCents = money.LineSubtotalCents(item.ItemType, item.Price, item.Quantity, options, item.Subtotal)
+		}
+		lines = append(lines, map[string]interface{}{
+			"name":       item.Name,
+			"quantity":   item.Quantity,
+			"line_total": receiptEmailMoney(lineCents, currency),
+		})
+	}
+	return lines
+}
+
+// receiptPaymentTime is when the bill was paid, for a receipt that is asked for
+// later.
+func receiptPaymentTime(bill *database.Bill) time.Time {
+	switch {
+	case bill.SettledAt != nil:
+		return *bill.SettledAt
+	case bill.ClosedAt != nil:
+		return *bill.ClosedAt
+	}
+	return time.Now()
 }
