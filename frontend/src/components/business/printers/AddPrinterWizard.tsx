@@ -74,7 +74,7 @@ export default function AddPrinterWizard({
   }
 
   return (
-    <Modal isOpen={open} onClose={onClose}>
+    <Modal scrollBehavior="inside" isOpen={open} onClose={onClose}>
       <ModalContent>
         <ModalHeader>{t("wizard.title")}</ModalHeader>
         <ModalBody className="space-y-4">

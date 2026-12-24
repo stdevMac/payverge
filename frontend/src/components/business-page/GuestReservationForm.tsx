@@ -1382,6 +1382,7 @@ export default function GuestReservationForm({
       </div>
 
       <Modal
+        scrollBehavior="inside"
         isOpen={showConfirmation}
         onClose={() => {
           setShowConfirmation(false);

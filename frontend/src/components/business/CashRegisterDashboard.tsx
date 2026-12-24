@@ -1781,12 +1781,16 @@ export default function CashRegisterDashboard({
       {/* Fix 15: the close-session dialog is now a NextUI Modal (focus trap,
           Esc/backdrop close, aria-modal) instead of the hand-rolled fixed div. */}
       <Modal
+        scrollBehavior="inside"
         isOpen={closeModalOpen}
         onClose={() => setCloseModalOpen(false)}
         size="md"
       >
         <ModalContent>
-          <form onSubmit={submitClose}>
+          <form
+            onSubmit={submitClose}
+            className="flex min-h-0 flex-1 flex-col"
+          >
             <ModalHeader className={sectionHeadingClass}>
               {t("closeSession")}
             </ModalHeader>

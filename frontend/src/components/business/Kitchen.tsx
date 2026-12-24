@@ -1551,6 +1551,7 @@ const Kitchen: React.FC<KitchenProps> = ({
 
       {/* Order Detail Modal */}
       <Modal
+        scrollBehavior="inside"
         isOpen={showOrderModal}
         onClose={() => setShowOrderModal(false)}
         size="2xl"

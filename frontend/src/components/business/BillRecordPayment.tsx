@@ -699,6 +699,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       ) : null}
 
       <Modal
+        scrollBehavior="inside"
         isOpen={isOpen}
         onClose={onClose}
         size="md"

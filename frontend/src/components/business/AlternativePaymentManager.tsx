@@ -502,7 +502,7 @@ const AlternativePaymentManager = React.memo(
         ) : null}
 
         {/* Manual Payment Modal */}
-        <Modal isOpen={isOpen} onClose={onClose} size="lg">
+        <Modal scrollBehavior="inside" isOpen={isOpen} onClose={onClose} size="lg">
           <ModalContent>
             <ModalHeader>{tString("modal.title")}</ModalHeader>
             <ModalBody>

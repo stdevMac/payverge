@@ -589,7 +589,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
         </div>
       )}
 
-      <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="3xl">
+      <Modal scrollBehavior="inside" isOpen={isOpen} onOpenChange={onOpenChange} size="3xl">
         <ModalContent>
           {() => (
             <>

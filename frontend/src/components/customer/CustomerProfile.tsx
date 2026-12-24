@@ -584,6 +584,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
 
       {/* Preferences Modal */}
       <Modal
+        scrollBehavior="inside"
         isOpen={preferencesModal}
         onClose={() => !saving && setPreferencesModal(false)}
       >

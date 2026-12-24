@@ -361,7 +361,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
         {t("chargeButton")}
       </Button>
 
-      <Modal isOpen={isOpen} onClose={handleClose} size="md">
+      <Modal scrollBehavior="inside" isOpen={isOpen} onClose={handleClose} size="md">
         <ModalContent>
           <ModalHeader className="border-b border-warm-200">
             {t("modalTitle")}

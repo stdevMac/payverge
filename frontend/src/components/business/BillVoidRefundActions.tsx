@@ -546,6 +546,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
 
       {/* Refund confirmation modal — pick a payment row + reason */}
       <Modal
+        scrollBehavior="inside"
         isOpen={refundOpen}
         onClose={() => setRefundOpen(false)}
         size="md"

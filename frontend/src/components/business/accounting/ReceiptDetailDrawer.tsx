@@ -633,6 +633,7 @@ export default function ReceiptDetailDrawer({
       </DetailDrawer>
 
       <Modal
+        scrollBehavior="inside"
         isOpen={confirmCredit && !!receipt}
         onOpenChange={(open) => {
           if (!open && !creditMutation.isPending) closeCredit();
