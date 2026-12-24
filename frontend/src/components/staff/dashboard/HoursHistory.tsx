@@ -95,7 +95,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
                     <span className="min-w-0">
                       {new Date(e.clock_in_at).toLocaleDateString(locale)}
                       {e.status === "rejected" && rejectionReason(e.note) ? (
-                        <span className="block break-words text-xs text-gray-500">
+                        <span className="block break-words text-xs text-ink-500">
                           {rejectionReason(e.note)}
                         </span>
                       ) : null}

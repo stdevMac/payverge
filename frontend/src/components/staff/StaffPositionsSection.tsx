@@ -106,9 +106,9 @@ export default function StaffPositionsSection({
   const failed = positionsQuery.isError || linksQuery.isError;
 
   return (
-    <div className="mt-4 rounded-xl border border-gray-200 p-4">
-      <p className="text-sm font-semibold text-gray-900">{labels.title}</p>
-      <p className="text-[11px] text-gray-500">{labels.subtitle}</p>
+    <div className="mt-4 rounded-xl border border-warm-200 p-4">
+      <p className="text-sm font-semibold text-ink-950">{labels.title}</p>
+      <p className="text-[11px] text-ink-500">{labels.subtitle}</p>
       {loading ? (
         <div className="mt-3 flex justify-center">
           <Spinner size="sm" role="status" aria-label={labels.loading} />
@@ -130,7 +130,7 @@ export default function StaffPositionsSection({
           </Button>
         </div>
       ) : positions.length === 0 ? (
-        <p className="mt-3 text-sm text-gray-500">{labels.empty}</p>
+        <p className="mt-3 text-sm text-ink-500">{labels.empty}</p>
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
           {positions.map((position) => {
@@ -138,7 +138,7 @@ export default function StaffPositionsSection({
             return (
               <li
                 key={position.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warm-50 px-3 py-2"
               >
                 <Checkbox
                   size="sm"
