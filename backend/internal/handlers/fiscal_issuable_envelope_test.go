@@ -45,6 +45,9 @@ func (m *listIssuableMock) IssueReceiptWithReceiver(ctx context.Context, busines
 func (m *listIssuableMock) ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *fiscal.ReceiverOverride) error {
 	panic("unexpected call")
 }
+func (m *listIssuableMock) ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	panic("unexpected call")
+}
 func (m *listIssuableMock) RetryFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
 	panic("unexpected call")
 }

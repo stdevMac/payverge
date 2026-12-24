@@ -32,12 +32,18 @@ func (m *retryReissueMock) RetryFailedJob(_ context.Context, _, jobID uint, _ st
 	return m.err
 }
 
+func (m *retryReissueMock) ResolveFailedJob(_ context.Context, _, jobID uint, _ string) error {
+	m.jobID = jobID
+	return m.err
+}
+
 func postFiscal(mock *retryReissueMock, path, body string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	h := &FiscalHandlers{svc: mock}
 	r := gin.New()
 	r.POST("/businesses/:id/fiscal/receipts/issue", h.IssueReceipt)
 	r.POST("/businesses/:id/fiscal/jobs/:jobId/retry", h.RetryFailedJob)
+	r.POST("/businesses/:id/fiscal/jobs/:jobId/resolve", h.ResolveFailedJob)
 	req := httptest.NewRequest(http.MethodPost, "/businesses/7/fiscal/"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -74,14 +80,21 @@ func TestFiscalHandlersRetryFailedJob(t *testing.T) {
 		{nil, http.StatusAccepted},
 		{gorm.ErrRecordNotFound, http.StatusNotFound},
 		{fiscal.ErrReceiptNotRetryable, http.StatusConflict},
+		{fiscal.ErrBillNotPaid, http.StatusBadRequest},
 		{fiscal.ErrCreditNoteExceedsReceipt, http.StatusConflict},
 		{errors.New("dial tcp 10.0.0.1"), http.StatusInternalServerError},
 	} {
 		mock := &retryReissueMock{listIssuableMock: listIssuableMock{err: tc.err}}
-		w := postFiscal(mock, "jobs/31/retry", `{}`)
-		require.Equal(t, tc.want, w.Code, "%v", tc.err)
-		require.NotContains(t, w.Body.String(), "10.0.0.1")
-		require.Equal(t, uint(31), mock.jobID)
+		for _, action := range []string{"retry", "resolve"} {
+			mock.jobID = 0
+			w := postFiscal(mock, "jobs/31/"+action, `{}`)
+			require.Equal(t, tc.want, w.Code, "%s: %v", action, tc.err)
+			require.NotContains(t, w.Body.String(), "10.0.0.1")
+			require.Equal(t, uint(31), mock.jobID)
+			if tc.err == fiscal.ErrBillNotPaid {
+				require.Contains(t, w.Body.String(), "fiscal_bill_not_paid")
+			}
+		}
 	}
 	require.Equal(t, http.StatusBadRequest, postFiscal(&retryReissueMock{}, "jobs/x/retry", `{}`).Code)
 }

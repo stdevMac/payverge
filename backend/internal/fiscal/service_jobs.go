@@ -131,10 +131,10 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 		return outcome, nil
 	}
 
-	// A corrected invoice is only for money the bill still holds. A refund found
-	// the earlier invoice credited, so nothing would credit this one.
-	replaces := job.ReissueOfReceiptID != nil
-	if owesNothing(jobCtx.Bill) || (replaces && jobCtx.Bill.Status != database.BillStatusPaid) {
+	// An invoice is only for money the bill still holds. A partial refund is
+	// taken off by its credit note, which waits for this invoice.
+	refunded := jobCtx.Bill.PaidAmount <= 0
+	if refunded && (nothingSold(jobCtx.Bill) || job.ReissueOfReceiptID != nil || attemptedProviderReceiptID(job) == "") {
 		return s.closeEmptyIssueJob(ctx, job, jobCtx.Settings, provider)
 	}
 
@@ -143,7 +143,18 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 	input.UnverifiedAttempt = unverifiedAttempt(job, jobCtx.Settings)
 	input.OnAttempt, input.VoucherClaimed = s.attemptCallbacks(job, jobCtx.Settings)
 	input.LockSeries = s.lockFiscalSeries
+	notIssued := false
+	if refunded {
+		// The number already sent is looked up and adopted, but never replaced.
+		input.OnAttempt = func(string) error {
+			notIssued = true
+			return errors.New("the bill holds no money, so no new invoice is requested")
+		}
+	}
 	result, err := provider.IssueReceipt(ctx, input)
+	if notIssued {
+		return nothingToInvoice(), nil
+	}
 	// Delivery intent is enqueued inside SaveReceiptForJob's transaction when
 	// the authorized receipt is persisted (Wave 4 durable tasks). The delivery
 	// worker executes artifact/email/print with retries — no inline single-shot
@@ -278,21 +289,18 @@ func nothingSold(bill database.Bill) bool {
 	return bill.TotalAmount <= 0
 }
 
-// owesNothing reports a bill whose dishes were all cancelled and refunded
-// before it was invoiced.
-func owesNothing(bill database.Bill) bool {
-	return nothingSold(bill) && bill.PaidAmount <= 0
-}
+// codeNothingToInvoice marks a job closed because its bill was refunded in full.
+const codeNothingToInvoice = "nothing_to_invoice"
 
 func nothingToInvoice() *JobOutcome {
 	return &JobOutcome{
 		TerminalStatus: database.FiscalStatusCancelled,
-		ErrorCode:      "nothing_to_invoice",
-		ErrorMessage:   "the bill was refunded and owes nothing",
+		ErrorCode:      codeNothingToInvoice,
+		ErrorMessage:   "the bill was refunded in full, so there is nothing to invoice",
 	}
 }
 
-// closeEmptyIssueJob ends the issue job of a bill that owes nothing. An earlier
+// closeEmptyIssueJob ends the issue job of a bill that holds no money. An earlier
 // try may have reached the tax authority without its answer being saved, so a
 // recorded attempt is looked up first: an invoice that exists there needs a
 // person, and one that cannot be confirmed is retried until the worker gives up
@@ -330,7 +338,7 @@ func (s *Service) closeEmptyIssueJob(ctx context.Context, job database.FiscalJob
 	return &JobOutcome{
 		Retryable:    true,
 		ErrorCode:    "attempt_unconfirmed",
-		ErrorMessage: fmt.Sprintf("the bill owes nothing, but the tax authority did not confirm what became of invoice %s; reconcile manually", attempted),
+		ErrorMessage: fmt.Sprintf("the bill was refunded in full, but the tax authority did not confirm what became of invoice %s; reconcile manually", attempted),
 	}, nil
 }
 
@@ -422,7 +430,8 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 			First(&original).Error
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				if nothingSold(jobCtx.Bill) && attemptedProviderReceiptID(job) == "" {
+				// A bill that holds no money gets no invoice any more.
+				if (nothingSold(jobCtx.Bill) || jobCtx.Bill.PaidAmount <= 0) && attemptedProviderReceiptID(job) == "" {
 					waiting, err := s.invoiceMayExist(ctx, job.BusinessID, job.BillID)
 					if err != nil {
 						return &JobOutcome{Retryable: true, ErrorCode: "issue_job_lookup_failed", ErrorMessage: err.Error()}, nil

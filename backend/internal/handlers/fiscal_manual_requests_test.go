@@ -64,6 +64,13 @@ func TestFiscalHandlersManualRequestsReportWhenNothingIsQueued(t *testing.T) {
 	check(http.StatusAccepted, "", "51/credit", `{"reason":"dish 2","amount_cents":1000,"request_id":"b"}`)
 	check(http.StatusConflict, server.ErrCodeFiscalCreditNoteAlreadyQueued, "51/credit", `{"reason":"dish 2","amount_cents":1000}`)
 	check(http.StatusBadRequest, "", "51/credit", `{"reason":"x","request_id":"`+strings.Repeat("a", 65)+`"}`)
+	for environment, code := range map[string]string{
+		"sandbox": server.ErrCodeFiscalTestInvoice, "production": server.ErrCodeFiscalInvoiceOtherIssuer,
+	} {
+		require.NoError(t, db.Model(&database.FiscalReceipt{}).Where("id = 51").
+			Updates(map[string]any{"environment": environment, "issuer_tax_id": "20111111112"}).Error)
+		check(http.StatusConflict, code, "51/credit", `{"reason":"dish 3","amount_cents":100,"request_id":"c"}`)
+	}
 	var jobs int64
 	require.NoError(t, db.Model(&database.FiscalJob{}).Count(&jobs).Error)
 	require.Equal(t, int64(2), jobs)

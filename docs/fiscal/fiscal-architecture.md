@@ -331,13 +331,15 @@ GET  /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/pdf   (fiscal:read
 POST /api/v1/inside/businesses/:id/fiscal/receipts/issue
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/retry
 POST /api/v1/inside/businesses/:id/fiscal/jobs/:jobId/retry   (fiscal:retry; a job of failed_jobs)
+POST /api/v1/inside/businesses/:id/fiscal/jobs/:jobId/resolve (fiscal:retry; settled by hand, issues nothing)
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/credit   (fiscal:credit; send one request_id per confirmation)
 ```
 
 `issue` and `credit` answer 202 only when a job was queued. Otherwise the error
 code says why: `fiscal_not_configured`, `fiscal_bill_not_paid`,
-`fiscal_receipt_already_issued`, `fiscal_reissue_not_allowed` or
-`fiscal_credit_note_already_queued`.
+`fiscal_receipt_already_issued`, `fiscal_reissue_not_allowed`,
+`fiscal_credit_note_already_queued`, `fiscal_test_invoice` (a test invoice needs no
+credit note) or `fiscal_invoice_other_issuer` (issued under an earlier setup).
 Crediting the amount of a credit note that failed for good retries that one.
 
 In `issue`, leave the customer fields out to use what the bill has. An empty
@@ -350,6 +352,11 @@ returns those jobs as `failed_jobs` and `failed_jobs_total` (not part of `total`
 when it is filtered by `needs_attention` or by status `failed_permanent`. The
 Invoices tab, the Accounting overview and the sidebar count them. The retry keeps
 the number that was last sent, so it is looked up before another one is requested.
+An invoice that was never sent is only retried while its bill is paid
+(`fiscal_bill_not_paid`). Once the bill was refunded in full, neither that invoice
+nor the credit note waiting for it is listed, and the worker requests no new number
+for it. `resolve` cancels the job of a document that was settled at the authority by
+hand and writes a `failed_job_resolved` audit event.
 
 **Corrected invoice.** After a full credit note, `issue` with
 `reissue_of_receipt_id` queues a new invoice for the same bill. It must name the

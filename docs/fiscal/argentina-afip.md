@@ -235,7 +235,8 @@ suite, so CI never needs AFIP connectivity.
 - **`FECAESolicitar` rejects (e.g. 10016)** → the point of sale isn't registered for
   web services, or a field is malformed. The job ends as
   `failed_permanent` with the AFIP code/message, and is listed under **Needs
-  attention** on the Invoices tab, where it can be retried.
+  attention** on the Invoices tab, where it can be retried. If you settled it at ARCA
+  by hand, use **Mark as resolved** there.
 - **An authorized invoice is wrong (customer or letter)** → issue a full
   credit note, then use **Issue corrected invoice** on the bill in **Issue
   invoice**.

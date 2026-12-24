@@ -32,8 +32,11 @@ type FailedJob struct {
 	FailedAt  time.Time `json:"failed_at"`
 }
 
-// eventFailedJobRetried records who put a failed job back in the queue.
-const eventFailedJobRetried = "failed_job_retried"
+// These events record who put a failed job back in the queue, or settled it by hand.
+const (
+	eventFailedJobRetried  = "failed_job_retried"
+	eventFailedJobResolved = "failed_job_resolved"
+)
 
 // listsFailedJobs reports whether the filters ask for documents that failed for
 // good. A job has no receipt type yet.
@@ -54,7 +57,8 @@ func (p ListReceiptsParams) listsFailedJobs() bool {
 
 // listFailedJobs returns the page's failed jobs and how many there are. A failed
 // job is left out once its document exists after all: the bill got an invoice, or
-// the invoice was credited in full.
+// the invoice was credited in full. It is also left out when the bill was refunded
+// in full and no document of it can exist: nothing is to be invoiced or credited.
 func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int) ([]FailedJob, int64, error) {
 	query := r.db.Table("fiscal_jobs j").
 		Where("j.business_id = ? AND j.status = ? AND j.produced_receipt_id IS NULL",
@@ -66,7 +70,22 @@ func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int
 			OR (j.action = ? AND NOT EXISTS (
 				SELECT 1 FROM fiscal_receipts r WHERE r.id = j.receipt_id AND r.status = ?)))`,
 			ActionIssueReceipt, ActionIssueReceipt, InvoiceStatuses,
-			ActionCreditNote, database.FiscalStatusCredited)
+			ActionCreditNote, database.FiscalStatusCredited).
+		Where(`NOT (j.receipt_id IS NULL AND j.attempted_provider_receipt_id IS NULL
+			AND EXISTS (
+				SELECT 1 FROM bills b WHERE b.id = j.bill_id AND (b.paid_amount <= 0 OR b.status = ?))
+			AND (j.action = ? OR (
+				NOT EXISTS (
+					SELECT 1 FROM fiscal_receipts r
+					WHERE r.bill_id = j.bill_id AND r.action = ? AND r.status = ?)
+				AND NOT EXISTS (
+					SELECT 1 FROM fiscal_jobs i
+					WHERE i.bill_id = j.bill_id AND i.action = ?
+					  AND (i.status IN ? OR (i.status = ? AND i.attempted_provider_receipt_id IS NOT NULL))))))`,
+			database.BillStatusVoided, ActionIssueReceipt,
+			ActionIssueReceipt, database.FiscalStatusAuthorized, ActionIssueReceipt,
+			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusFailedRetryable},
+			database.FiscalStatusFailedPermanent)
 	if params.Start != nil {
 		query = query.Where("j.created_at >= ?", params.Start.UTC())
 	}
@@ -173,9 +192,53 @@ func forUpdate(tx *gorm.DB) *gorm.DB {
 	return tx
 }
 
+// failedJob loads an invoice or credit note of the venue that failed for good.
+func failedJob(tx *gorm.DB, businessID, jobID uint) (database.FiscalJob, error) {
+	var job database.FiscalJob
+	if err := tx.Where("id = ? AND business_id = ? AND action IN ?",
+		jobID, businessID, []string{ActionIssueReceipt, ActionCreditNote}).
+		First(&job).Error; err != nil {
+		return job, err
+	}
+	if job.Status != database.FiscalStatusFailedPermanent || job.ProducedReceiptID != nil {
+		return job, ErrReceiptNotRetryable
+	}
+	return job, nil
+}
+
+// ResolveFailedJob closes a failed invoice or credit note that the operator
+// settled at the tax authority by hand, so that it needs no attention any more.
+// It issues nothing. The job keeps the number it last sent: if the document is
+// requested again later, that number is still looked up first.
+func (s *Service) ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		job, err := failedJob(forUpdate(tx), businessID, jobID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&database.FiscalJob{}).Where("id = ?", job.ID).
+			Update("status", database.FiscalStatusCancelled).Error; err != nil {
+			return err
+		}
+		return tx.Create(&database.FiscalAuditEvent{
+			BusinessID: businessID,
+			ReceiptID:  job.ReceiptID,
+			JobID:      &job.ID,
+			Actor:      defaultActor(actor),
+			EventType:  eventFailedJobResolved,
+			Message:    fmt.Sprintf("operator marked a failed %s job as resolved", job.Action),
+			Metadata: map[string]interface{}{
+				"error_code": strValue(job.LastErrorCode),
+				"voucher":    attemptedProviderReceiptID(job),
+			},
+		}).Error
+	})
+}
+
 // RetryFailedJob puts an invoice or credit note that failed for good back in the
 // queue, once its cause is fixed. The number it last sent stays on the job, so
-// the worker looks it up before it asks for another one.
+// the worker looks it up before it asks for another one. An invoice that was never
+// sent needs a paid bill, as in IssueReceipt.
 func (s *Service) RetryFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
 	settings, err := s.repo.GetActiveSettings(businessID)
 	if err != nil {
@@ -185,24 +248,44 @@ func (s *Service) RetryFailedJob(ctx context.Context, businessID, jobID uint, ac
 		return ErrFiscalNotConfigured
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var job database.FiscalJob
-		if err := forUpdate(tx).Where("id = ? AND business_id = ? AND action IN ?",
-			jobID, businessID, []string{ActionIssueReceipt, ActionCreditNote}).
-			First(&job).Error; err != nil {
+		job, err := failedJob(tx, businessID, jobID)
+		if err != nil {
 			return err
 		}
-		if job.Status != database.FiscalStatusFailedPermanent || job.ProducedReceiptID != nil {
-			return ErrReceiptNotRetryable
+		// The bill or the invoice is locked before the job, in the same order as
+		// IssueReceipt and IssueManualCreditNote.
+		var amount int64
+		if job.CreditAmountCents != nil {
+			amount = *job.CreditAmountCents
 		}
-		if job.Action == ActionCreditNote && job.ReceiptID != nil {
-			var amount int64
-			if job.CreditAmountCents != nil {
-				amount = *job.CreditAmountCents
-			}
-			receipt, err := lockCreditableReceipt(tx, businessID, *job.ReceiptID, amount)
-			if err != nil {
+		var receipt database.FiscalReceipt
+		creditsInvoice := job.Action == ActionCreditNote && job.ReceiptID != nil
+		if creditsInvoice {
+			if receipt, err = lockCreditableReceipt(tx, businessID, *job.ReceiptID, amount); err != nil {
 				return err
 			}
+		}
+		if job.Action == ActionIssueReceipt {
+			var bill database.Bill
+			if err := forUpdate(tx).Select("id", "status", "paid_amount").
+				Where("id = ? AND business_id = ?", job.BillID, businessID).First(&bill).Error; err != nil {
+				return err
+			}
+			sent := job
+			dropTestAttempt(&sent, issuerOf(*settings))
+			if attemptedProviderReceiptID(sent) == "" &&
+				(bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0) {
+				return ErrBillNotPaid
+			}
+		}
+		unlocked := job
+		if job, err = failedJob(forUpdate(tx), businessID, jobID); err != nil {
+			return err
+		}
+		if !job.UpdatedAt.Equal(unlocked.UpdatedAt) {
+			return ErrReceiptNotRetryable // someone else retried it meanwhile
+		}
+		if creditsInvoice {
 			if amount == 0 {
 				amount = receipt.TotalAmountCents
 			}

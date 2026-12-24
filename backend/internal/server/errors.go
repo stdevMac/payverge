@@ -93,6 +93,8 @@ const (
 	ErrCodeFiscalNotConfigured           = "fiscal_not_configured"
 	ErrCodeFiscalBillNotPaid             = "fiscal_bill_not_paid"
 	ErrCodeFiscalCreditNoteAlreadyQueued = "fiscal_credit_note_already_queued"
+	ErrCodeFiscalTestInvoice             = "fiscal_test_invoice"
+	ErrCodeFiscalInvoiceOtherIssuer      = "fiscal_invoice_other_issuer"
 
 	// Operator-tier codes for failures the operator can act on. The accounting
 	// drawers and the Mercado Pago charge dialogs translate them (en/es/es-AR).

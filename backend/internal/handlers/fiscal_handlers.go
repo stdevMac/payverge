@@ -33,6 +33,7 @@ type fiscalService interface {
 	ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *fiscal.ReceiverOverride) error
 	RetryReceipt(ctx context.Context, businessID, receiptID uint, actor string) error
 	RetryFailedJob(ctx context.Context, businessID, jobID uint, actor string) error
+	ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error
 	ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error
 	IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error
 	SetCredentials(ctx context.Context, businessID uint, certPEM, keyPEM string) error
@@ -399,6 +400,16 @@ func (h *FiscalHandlers) RetryReceipt(c *gin.Context) {
 // requeues an invoice or credit note that failed for good (failed_jobs of the
 // receipts page).
 func (h *FiscalHandlers) RetryFailedJob(c *gin.Context) {
+	h.changeFailedJob(c, h.svc.RetryFailedJob, "Could not retry the invoice")
+}
+
+// ResolveFailedJob handles POST /businesses/:id/fiscal/jobs/:jobId/resolve. It
+// takes a document that was settled at the tax authority by hand off the list.
+func (h *FiscalHandlers) ResolveFailedJob(c *gin.Context) {
+	h.changeFailedJob(c, h.svc.ResolveFailedJob, "Could not mark the invoice as resolved")
+}
+
+func (h *FiscalHandlers) changeFailedJob(c *gin.Context, change func(ctx context.Context, businessID, jobID uint, actor string) error, failure string) {
 	businessID, ok := businessIDFromCtx(c)
 	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
@@ -409,7 +420,7 @@ func (h *FiscalHandlers) RetryFailedJob(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid job id"})
 		return
 	}
-	err = h.svc.RetryFailedJob(c.Request.Context(), businessID, uint(jobID), actorFromCtx(c))
+	err = change(c.Request.Context(), businessID, uint(jobID), actorFromCtx(c))
 	switch {
 	case err == nil:
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "business_id": businessID})
@@ -418,11 +429,14 @@ func (h *FiscalHandlers) RetryFailedJob(c *gin.Context) {
 	case errors.Is(err, fiscal.ErrFiscalNotConfigured):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeFiscalNotConfigured,
 			"E-invoicing is not set up for this venue.")
+	case errors.Is(err, fiscal.ErrBillNotPaid):
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeFiscalBillNotPaid,
+			"Only fully paid bills can be invoiced.")
 	case errors.Is(err, fiscal.ErrReceiptNotRetryable), errors.Is(err, fiscal.ErrReceiptNotCreditable),
 		errors.Is(err, fiscal.ErrCreditNoteExceedsReceipt):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
-		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not retry the invoice")
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, failure)
 	}
 }
 
@@ -483,6 +497,16 @@ func (h *FiscalHandlers) CreditNote(c *gin.Context) {
 			server.RespondWithError(c, http.StatusConflict,
 				server.ErrCodeFiscalCreditNoteAlreadyQueued,
 				"A credit note for this invoice is already being processed.")
+			return
+		}
+		if errors.Is(err, fiscal.ErrTestInvoice) {
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeFiscalTestInvoice,
+				"This invoice was issued in the test environment, so it needs no credit note.")
+			return
+		}
+		if errors.Is(err, fiscal.ErrInvoiceOfOtherIssuer) {
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeFiscalInvoiceOtherIssuer,
+				"This invoice was issued under an earlier invoice setup. Issue its credit note at the tax authority.")
 			return
 		}
 		if errors.Is(err, fiscal.ErrReceiptNotCreditable) || errors.Is(err, fiscal.ErrCreditNoteExceedsReceipt) {

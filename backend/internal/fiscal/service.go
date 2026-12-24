@@ -66,6 +66,14 @@ var ErrCreditNoteAmountInvalid = errors.New("credit amount must be positive and 
 // note is still being processed, so the operator's request queued nothing.
 var ErrCreditNoteAlreadyQueued = errors.New("a credit note for this receipt is already being processed")
 
+// ErrTestInvoice and ErrInvoiceOfOtherIssuer are returned by IssueManualCreditNote
+// for an invoice that was issued before the invoice setup changed: in the test
+// system, so that it needs no credit note, or under another tax id.
+var (
+	ErrTestInvoice          = errors.New("a test invoice needs no credit note")
+	ErrInvoiceOfOtherIssuer = errors.New("the invoice was issued under another invoice setup")
+)
+
 // ErrFiscalNotConfigured is returned by the manual issue path when the business
 // has no fiscal settings or its fiscal mode is off.
 var ErrFiscalNotConfigured = errors.New("fiscal invoicing is not set up for this business")
@@ -696,6 +704,8 @@ func jobsRevivedByRequest(tx *gorm.DB, receiptID uint, requestID string) (map[ui
 //   - a credit note of the same amount that failed for good is revived rather
 //     than issued next to the old one, which may exist at the authority.
 //   - ErrCreditNoteAlreadyQueued says nothing new was queued.
+//   - an invoice of an earlier setup is refused (ErrTestInvoice,
+//     ErrInvoiceOfOtherIssuer).
 //
 // amountCents 0 credits the full receipt.
 func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receiptID uint, amountCents int64, requestID, actor string) error {
@@ -703,6 +713,18 @@ func (s *Service) IssueManualCreditNote(ctx context.Context, businessID, receipt
 		receipt, err := lockCreditableReceipt(tx, businessID, receiptID, amountCents)
 		if err != nil {
 			return err
+		}
+		// The worker would refuse these too, but after the operator was told that
+		// the credit note is on its way.
+		settings, err := NewRepository(tx).GetActiveSettings(businessID)
+		if err != nil {
+			return err
+		}
+		if settings != nil && issuerOf(*settings).match(receipt.Environment, receipt.IssuerTaxID) == issuerOther {
+			if isTestVoucher(receipt.Environment) {
+				return ErrTestInvoice
+			}
+			return ErrInvoiceOfOtherIssuer
 		}
 		requested := amountCents
 		if requested == 0 {
@@ -1132,10 +1154,24 @@ func (s *Service) enqueueIssueJob(
 	}
 	// Automatic enqueue must never resurrect a permanently failed job (it
 	// would retry forever); an explicit operator action may.
-	if !reviveTerminal || job == nil || !isDeadJob(*job) {
+	if !reviveTerminal {
+		return reviveRepaidIssueJob(s.db, job, actor)
+	}
+	if job == nil || !isDeadJob(*job) {
 		return nil
 	}
 	return s.db.Model(&database.FiscalJob{}).
+		Where("id = ? AND status = ?", job.ID, job.Status).
+		Updates(revivedJobColumns(*job, actor)).Error
+}
+
+// reviveRepaidIssueJob queues the invoice of a paid bill again when its job was
+// closed only because the bill had been refunded before it was invoiced.
+func reviveRepaidIssueJob(db *gorm.DB, job *database.FiscalJob, actor string) error {
+	if job == nil || job.Status != database.FiscalStatusCancelled || strValue(job.LastErrorCode) != codeNothingToInvoice {
+		return nil
+	}
+	return db.Model(&database.FiscalJob{}).
 		Where("id = ? AND status = ?", job.ID, job.Status).
 		Updates(revivedJobColumns(*job, actor)).Error
 }

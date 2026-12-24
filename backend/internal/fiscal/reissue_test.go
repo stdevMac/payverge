@@ -156,6 +156,36 @@ func TestReissueReceipt_RefundedBeforeItIsIssued(t *testing.T) {
 	require.Zero(t, open, "neither the invoice nor its credit note is left waiting")
 }
 
+// One payment is refunded while the corrected invoice waits. The venue still
+// holds the rest, so the invoice goes out and its credit note takes the refund off.
+func TestReissueReceipt_PartlyRefundedBeforeItIsIssued(t *testing.T) {
+	ctx := context.Background()
+	w, db, _, svc := newInvoicedBill(t, true)
+	require.NoError(t, svc.ReissueReceipt(ctx, 1, 1, 1, "manager", nil))
+	bill := database.Bill{ID: 1, BusinessID: 1}
+	require.NoError(t, db.Model(&bill).Updates(map[string]interface{}{"paid_amount": 9100, "status": database.BillStatusPartial}).Error)
+	require.NoError(t, EnqueueRefundCreditNoteInTx(db, &bill, &database.Payment{Amount: 3000}, "payment:7", "manager"))
+	drain(t, w)
+	require.NoError(t, db.Model(&database.FiscalJob{}).Where("status = ?", database.FiscalStatusFailedRetryable).Update("next_attempt_at", nil).Error)
+	drain(t, w)
+
+	invoices := billInvoices(t, db)
+	require.Len(t, invoices, 2)
+	require.Equal(t, database.FiscalStatusAuthorized, invoices[1].Status)
+	credited, err := svc.repo.SumAuthorizedCreditCents(invoices[1].ID, invoices[1].TotalAmountCents)
+	require.NoError(t, err)
+	require.Equal(t, int64(9100), invoices[1].TotalAmountCents-credited, "what the venue still holds")
+}
+
+// A refund in full leaves a paid bill's status as it is.
+func TestReissueReceipt_RefundedPaidBillIsNotInvoiced(t *testing.T) {
+	w, db, _, svc := newInvoicedBill(t, true)
+	require.NoError(t, svc.ReissueReceipt(context.Background(), 1, 1, 1, "manager", nil))
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = 1").Update("paid_amount", 0).Error)
+	drain(t, w)
+	require.Len(t, billInvoices(t, db), 1)
+}
+
 func TestIssueReceipt_CustomerName(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {

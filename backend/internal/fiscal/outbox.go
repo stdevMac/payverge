@@ -60,7 +60,7 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 	if settings.Mode == database.FiscalModeManual {
 		return nil
 	}
-	_, err = repo.CreateJobIfNotExists(CreateJobInput{
+	job, err := repo.CreateJobIfNotExists(CreateJobInput{
 		BusinessID:           bill.BusinessID,
 		SettingsID:           settings.ID,
 		BillID:               bill.ID,
@@ -76,7 +76,10 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 		// fiscal backstop must never kill a payment settlement.
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return reviveRepaidIssueJob(tx, job, actor)
 }
 
 // EnqueueRefundCreditNoteInTx writes the credit-note intent on the caller's
