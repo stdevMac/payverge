@@ -7,6 +7,7 @@ import type {
   PlannedMenuBlock,
   PlannedRect,
   PrintMenuItem,
+  PrintMenuModel,
   PrintMenuSection,
   RegisteredMenuDesignFamily,
 } from "../types";
@@ -22,9 +23,13 @@ export interface SectionPlanInput {
 }
 
 export interface SemanticMarker {
+  /** Identity: two markers are the same thing only when source and id match. */
+  id: string;
   mark: string;
   label: string;
   source: "dietary" | "allergen";
+  /** The mark is the full name, so it needs no line in the legend. */
+  spelledOut?: boolean;
 }
 
 export interface SectionPlan {
@@ -56,38 +61,144 @@ export function validateImageSelectionRoles(
 
 const roundMm = (value: number): number => Number(value.toFixed(2));
 
-function allergenMark(label: string): string {
-  return label
-    .trim()
-    .split(/[\s-]+/)
-    .map((part) => part.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "")
-    .filter(Boolean)
-    .join("");
-}
+/**
+ * One fixed code per allergen the product knows. No two entries may share a
+ * code, with each other or with SEMANTIC_MARKERS: the printed legend is what a
+ * guest with an allergy relies on.
+ */
+export const ALLERGEN_MARKS = Object.freeze({
+  celery: "CE",
+  crustaceans: "CR",
+  dairy: "DA",
+  eggs: "EG",
+  fish: "FI",
+  gluten: "GL",
+  lupin: "LU",
+  mollusc: "MO",
+  mustard: "MU",
+  peanut: "PN",
+  sesame: "SE",
+  so2: "SU",
+  soya: "SO",
+  treenuts: "TN",
+} as const);
+
+const RESERVED_MARKS: ReadonlySet<string> = new Set([
+  ...Object.values(SEMANTIC_MARKERS),
+  ...Object.values(ALLERGEN_MARKS),
+]);
 
 export function normalizeSemanticMarkers(
   item: PrintMenuItem,
 ): SemanticMarker[] {
   const markers: SemanticMarker[] = [];
   const seen = new Set<string>();
+  const add = (marker: SemanticMarker): void => {
+    const key = `${marker.source}:${marker.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    markers.push(marker);
+  };
   for (const rawLabel of item.dietaryTags) {
     const label = rawLabel.trim();
-    const mark =
-      SEMANTIC_MARKERS[label.toLowerCase() as keyof typeof SEMANTIC_MARKERS];
-    if (mark && !seen.has(mark)) {
-      seen.add(mark);
-      markers.push({ mark, label, source: "dietary" });
-    }
+    const id = label.toLowerCase();
+    if (!Object.hasOwn(SEMANTIC_MARKERS, id)) continue;
+    const mark = SEMANTIC_MARKERS[id as keyof typeof SEMANTIC_MARKERS];
+    add({ id, mark, label, source: "dietary" });
   }
   for (const rawLabel of item.allergens) {
-    const label = rawLabel.trim();
-    const mark = allergenMark(label);
-    if (mark && !seen.has(mark)) {
-      seen.add(mark);
-      markers.push({ mark, label, source: "allergen" });
+    const label = rawLabel.trim().replace(/\s+/g, " ");
+    if (!label) continue;
+    const id = label.toLowerCase();
+    if (Object.hasOwn(ALLERGEN_MARKS, id)) {
+      const mark = ALLERGEN_MARKS[id as keyof typeof ALLERGEN_MARKS];
+      add({ id, mark, label, source: "allergen" });
+      continue;
     }
+    // An allergen the product does not know has no code a guest could look up,
+    // so its name is printed in full. Quotes keep a very short name ("Mu")
+    // apart from a code.
+    const mark = RESERVED_MARKS.has(label.toUpperCase()) ? `"${label}"` : label;
+    add({ id, mark, label, source: "allergen", spelledOut: true });
   }
   return markers;
+}
+
+/** Name of a marker in the language of the printed menu. */
+export function semanticMarkerLabel(
+  marker: SemanticMarker,
+  labels: PrintMenuModel["markerLabels"],
+): string {
+  if (marker.spelledOut) return marker.label;
+  const label =
+    (labels && Object.hasOwn(labels, marker.id) && labels[marker.id]) ||
+    marker.label;
+  return label.charAt(0).toLocaleUpperCase() + label.slice(1);
+}
+
+/** Every coded marker of the menu, once, in first-appearance order. */
+export function collectLegendEntries(
+  model: PrintMenuModel,
+): Array<{ mark: string; label: string }> {
+  const entries = new Map<string, { mark: string; label: string }>();
+  for (const section of model.sections) {
+    for (const item of section.items) {
+      for (const marker of normalizeSemanticMarkers(item)) {
+        const key = `${marker.source}:${marker.id}`;
+        if (marker.spelledOut || entries.has(key)) continue;
+        entries.set(key, {
+          mark: marker.mark,
+          label: semanticMarkerLabel(marker, model.markerLabels),
+        });
+      }
+    }
+  }
+  return [...entries.values()];
+}
+
+/** `.semantic-markers` and `.footer-marker-legend` share this type size. */
+export const MARKER_FONT_PT = 6.3;
+export const MARKER_LINE_HEIGHT = 1.35;
+
+/** Average advance of the uppercase, .14em tracked marker type, in em. */
+export function markerGlyphWidthFactor(text: string): number {
+  return (
+    (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
+      text,
+    )
+      ? 1
+      : 0.74) + 0.14
+  );
+}
+
+/** Lines the wrapping marker row of a dish takes at a given width. */
+function estimateMarkerLines(
+  markers: readonly SemanticMarker[],
+  widthMm: number,
+): number {
+  const emMm = MARKER_FONT_PT * PT_TO_MM;
+  let lines = 0;
+  let usedMm = Number.POSITIVE_INFINITY;
+  for (const { mark } of markers) {
+    const text = mark.toLocaleUpperCase();
+    const factor = markerGlyphWidthFactor(text);
+    // Between marks: a .7em gap, then the dot (.3em + tracking) and its margin.
+    const separatorMm = (0.7 + 0.44 + 0.7) * emMm;
+    const markMm = [...text].length * factor * emMm + separatorMm;
+    if (usedMm + markMm <= widthMm) {
+      usedMm += markMm;
+      continue;
+    }
+    lines += estimateTextBox({
+      text,
+      widthMm: Math.max(1, widthMm - separatorMm),
+      fontPt: MARKER_FONT_PT,
+      lineHeight: MARKER_LINE_HEIGHT,
+      glyphWidthFactor: factor,
+    }).lines;
+    usedMm = markMm;
+  }
+  return lines;
 }
 
 interface CompositionContext extends SectionPlanInput {
@@ -298,6 +409,17 @@ const ITEM_NAME_EM: Readonly<Record<string, number>> = {
 const DEFAULT_ITEM_NAME_EM = 1.06;
 
 /**
+ * Extra advance of families that set the dish name in tracked capitals. Without
+ * it a long name takes one line more than planned and pushes the allergen marks,
+ * which print last, out of the dish's box.
+ */
+const ITEM_NAME_TRACKING_EM: Readonly<Record<string, number>> = {
+  maison: 0.28,
+  street: 0.2,
+  field: 0.28,
+};
+
+/**
  * Rendered `.item-price` font-size per family for column mode; the price
  * inherits the item's 1.35 leading, so on short names its line box — not the
  * name's — governs the baseline row height.
@@ -333,10 +455,11 @@ export function estimatePlannedItemHeight(
     fontPt: namePt,
     floorPt: namePt,
     lineHeight: 1.18,
-    glyphWidthFactor: resolveTextGlyphWidthFactor(
-      input.family.typography.body,
-      input.item.name,
-    ),
+    glyphWidthFactor:
+      resolveTextGlyphWidthFactor(
+        input.family.typography.body,
+        input.item.name,
+      ) + (ITEM_NAME_TRACKING_EM[input.family.id] ?? 0),
   });
   const nameLineMm = name.heightMm / name.lines;
   const priceMode = PRINT_PRICE_TREATMENTS[input.family.id].mode;
@@ -367,13 +490,19 @@ export function estimatePlannedItemHeight(
   const descriptionLines = description.lines;
   const lineHeightMm =
     description.lines > 0 ? description.heightMm / description.lines : 0;
-  const hasMarkerRow = normalizeSemanticMarkers(input.item).length > 0;
+  // 8mm covers the widest inline inset a family puts around a dish.
+  const markerLines = estimateMarkerLines(
+    normalizeSemanticMarkers(input.item),
+    Math.max(1, input.widthMm - 8),
+  );
   // Nested price treatments render the price as its own 0.9em block under the
   // copy with a 1mm block-start margin; the 1.6mm reserve keeps headroom.
   const nestedPriceMm =
     priceMode === "nested" ? fontPt * 0.9 * 1.35 * PT_TO_MM + 1.6 : 0;
-  const verticalReserveMm = hasMarkerRow
-    ? 4.5 + (input.treatment === "compact" ? 0 : 1.5)
+  const verticalReserveMm = markerLines
+    ? 4.5 +
+      (markerLines - 1) * MARKER_FONT_PT * PT_TO_MM * MARKER_LINE_HEIGHT +
+      (input.treatment === "compact" ? 0 : 1.5)
     : input.treatment === "compact"
       ? 1.8
       : 3;

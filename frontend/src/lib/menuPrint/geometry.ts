@@ -5,6 +5,12 @@ import {
   type PrintGeometry,
 } from "./types";
 
+/** Formats whose masthead fills a whole cover panel. */
+export const FOLDED_COVER_FORMATS: readonly MenuOutputFormat[] = [
+  "folded-booklet",
+  "takeaway-trifold",
+];
+
 const FORMAT_PROFILE: Record<
   MenuOutputFormat,
   {

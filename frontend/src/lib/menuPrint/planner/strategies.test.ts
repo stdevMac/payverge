@@ -1,3 +1,4 @@
+import { ALLERGENS } from "@/constants/menu-tags";
 import { resolvePrintPalette } from "../palette";
 import {
   atelierFamily,
@@ -19,6 +20,7 @@ import type {
 import {
   SEMANTIC_MARKERS,
   estimatePlannedItemHeight,
+  ALLERGEN_MARKS,
   normalizeSemanticMarkers,
   planBalancedSection,
   planCompactSection,
@@ -41,7 +43,7 @@ const section: PrintMenuSection = {
       price: 12,
       imageCandidates: ["guessed.jpg"],
       dietaryTags: ["Vegan", "spicy"],
-      allergens: ["tree nuts"],
+      allergens: ["treenuts"],
     },
     {
       id: "two",
@@ -207,7 +209,7 @@ describe("section planners", () => {
     ).toThrow("Menu family gallery does not support image role compact-tile");
   });
 
-  it("exports fixed monochrome semantic marks and allergen initials", () => {
+  it("exports fixed monochrome semantic marks and allergen codes", () => {
     expect(SEMANTIC_MARKERS).toEqual({
       vegetarian: "V",
       vegan: "VG",
@@ -220,13 +222,45 @@ describe("section planners", () => {
     expect(JSON.stringify(markers)).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
   });
 
-  it("extracts Unicode allergen initials and skips emoji-only labels", () => {
+  it("gives every known allergen its own mark, apart from the dietary marks", () => {
+    const marks = [
+      ...Object.values(SEMANTIC_MARKERS),
+      ...ALLERGENS.map(({ id }) => ALLERGEN_MARKS[id as "celery"]),
+    ];
+    expect(marks.every(Boolean)).toBe(true);
+    expect(new Set(marks).size).toBe(marks.length);
+  });
+
+  it("never merges, drops or shortens an allergen", () => {
+    const custom = ["🔥 sesame", "سمسم", "魚", "Mu", "Kiwi", "Kumquat", "🦐"];
     const markers = normalizeSemanticMarkers({
       ...section.items[0],
-      dietaryTags: [],
-      allergens: ["🔥", "🔥 sesame", "سمسم", "魚"],
+      dietaryTags: ["spicy"],
+      allergens: [...ALLERGENS.map(({ id }) => id), ...custom, " kiwi "],
     });
-    expect(markers.map(({ mark }) => mark)).toEqual(["S", "س", "魚"]);
+    expect(markers).toHaveLength(1 + ALLERGENS.length + custom.length);
+    expect(
+      new Set(markers.map(({ mark }) => mark.toUpperCase())).size,
+    ).toBe(markers.length);
+    expect(
+      markers.filter(({ spelledOut }) => spelledOut).map(({ mark }) => mark),
+    ).toEqual(["🔥 sesame", "سمسم", "魚", '"Mu"', "Kiwi", "Kumquat", "🦐"]);
+  });
+
+  it("reserves a line for every wrapped row of allergens", () => {
+    const height = (allergens: string[]) =>
+      estimatePlannedItemHeight({
+        item: { ...section.items[0], dietaryTags: [], allergens },
+        widthMm: 60,
+        family: atelierFamily,
+        treatment: "compact",
+      }).heightMm;
+    const longName =
+      "May contain traces of kiwi, mango, buckwheat and pollen-related fruit";
+    expect(height([longName]) - height(["fish"])).toBeGreaterThan(5.9);
+    expect(
+      height(ALLERGENS.map(({ id }) => id)) - height(["fish"]),
+    ).toBeGreaterThanOrEqual(3);
   });
 
   it("sizes atomic item blocks from measured content at the family floor", () => {

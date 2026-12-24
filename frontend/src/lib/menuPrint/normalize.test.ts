@@ -315,7 +315,7 @@ describe("normalizeMenuForPrint", () => {
   it("maps hand-typed tag spellings onto the canonical menu-tag ids", () => {
     // Print markers are keyed off the ids in constants/menu-tags.ts. Operators
     // type whatever the kitchen says, and the same allergen arriving as
-    // "Shellfish" on one dish and "crustaceans" on the next used to print two
+    // "Prawns" on one dish and "crustaceans" on the next used to print two
     // different marks for one thing.
     const model = normalizeMenuForPrint(
       [
@@ -328,7 +328,7 @@ describe("normalizeMenuForPrint", () => {
               name: "Ceviche",
               price: 12,
               dietary_tags: ["Veggie", "GLUTEN FREE"],
-              allergens: ["Shellfish", "Sulphites", "tree nuts", "Milk"],
+              allergens: ["Prawns", "Sulphites", "tree nuts", "Milk"],
             }),
             item({
               id: "2",
@@ -353,6 +353,29 @@ describe("normalizeMenuForPrint", () => {
     ]);
     // An id the registry does not know still has to reach the printed sheet.
     expect(second.allergens).toEqual(["soya", "そば"]);
+  });
+
+  it("keeps an ambiguous allergen in the operator's own words", () => {
+    // Mussels are shellfish but not crustaceans, and "nuts" may mean peanuts.
+    const model = normalizeMenuForPrint(
+      [
+        category({
+          id: "c",
+          name: "Plates",
+          items: [
+            item({
+              id: "1",
+              name: "Mussels",
+              price: 12,
+              allergens: ["Shellfish", "Nuts"],
+            }),
+          ],
+        }),
+      ],
+      business,
+      options(),
+    );
+    expect(model.sections[0].items[0].allergens).toEqual(["Shellfish", "Nuts"]);
   });
 
   it("omits item descriptions when showDescriptions is false", () => {
