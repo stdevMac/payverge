@@ -1,11 +1,15 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/emails"
+
+	"gorm.io/gorm"
 )
 
 // BroadcastRecipientSampleSize is how many deliverable addresses the admin
@@ -113,6 +117,91 @@ func ResolveBroadcastRecipients(recipients []string) (map[string]string, error) 
 
 	return emailMap, nil
 }
+
+// DropMarketingOptOuts removes the recipients who do not want marketing mail and
+// returns how many it removed. A person opts out for the address itself or, for a
+// venue's contact address, with the account that owns the venue. recipients is
+// what ResolveBroadcastRecipients returned.
+func DropMarketingOptOuts(ctx context.Context, recipients map[string]string) (int, error) {
+	db := database.GetDB()
+	if db == nil {
+		return 0, fmt.Errorf("database not available")
+	}
+	addresses := make([]string, 0, len(recipients))
+	for address := range recipients {
+		addresses = append(addresses, strings.ToLower(strings.TrimSpace(address)))
+	}
+	optedOut, err := marketingOptOuts(ctx, db, addresses)
+	if err != nil {
+		return 0, err
+	}
+	skipped := 0
+	for address := range recipients {
+		if optedOut[strings.ToLower(strings.TrimSpace(address))] {
+			delete(recipients, address)
+			skipped++
+		}
+	}
+	return skipped, nil
+}
+
+// marketingOptOuts returns which of the lower-cased addresses opted out.
+func marketingOptOuts(ctx context.Context, db *gorm.DB, addresses []string) (map[string]bool, error) {
+	const batch = 1000
+	db = db.WithContext(ctx)
+	owners := make(map[string][]string) // owner's login address -> venue addresses
+	optedOut := make(map[string]bool)
+	for start := 0; start < len(addresses); start += batch {
+		chunk := addresses[start:min(start+batch, len(addresses))]
+		var switchedOff []string
+		if err := db.Model(&database.User{}).
+			Where("LOWER(email) IN ?", chunk).Where(accountOptedOutSQL).
+			Pluck("LOWER(email)", &switchedOff).Error; err != nil {
+			return nil, fmt.Errorf("load account email preferences: %w", err)
+		}
+		for _, address := range switchedOff {
+			optedOut[address] = true
+		}
+		var venues []struct {
+			Venue    string
+			Owner    string
+			OptedOut bool
+		}
+		if err := db.Table("businesses").
+			Select("LOWER(TRIM(businesses.email)) AS venue, LOWER(users.email) AS owner, COALESCE("+accountOptedOutSQL+", FALSE) AS opted_out").
+			Joins("JOIN users ON users.id = businesses.user_id").
+			Where("LOWER(TRIM(businesses.email)) IN ?", chunk).
+			Scan(&venues).Error; err != nil {
+			return nil, fmt.Errorf("load venue owners: %w", err)
+		}
+		for _, venue := range venues {
+			if venue.OptedOut {
+				optedOut[venue.Venue] = true
+			}
+			owners[venue.Owner] = append(owners[venue.Owner], venue.Venue)
+		}
+	}
+	lookup := append([]string(nil), addresses...)
+	for owner := range owners {
+		lookup = append(lookup, owner)
+	}
+	unsubscribed, err := emails.MarketingOptOuts(ctx, db, lookup)
+	if err != nil {
+		return nil, err
+	}
+	for address := range unsubscribed {
+		optedOut[address] = true
+		for _, venue := range owners[address] {
+			optedOut[venue] = true
+		}
+	}
+	return optedOut, nil
+}
+
+// accountOptedOutSQL matches an account whose owner switched platform updates
+// off. New accounts start with both switches off without anybody choosing it (see
+// structs.NewAccountNotificationPreferences), so both off together says nothing.
+const accountOptedOutSQL = "(users.email_enabled <> users.updates_enabled)"
 
 // BroadcastableBusiness is a kind=real business with a deliverable email,
 // suitable for the admin compose/confirm preview list.

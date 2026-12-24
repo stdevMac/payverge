@@ -36,10 +36,13 @@ func TestDirectorDigestHonoursTheReportsSwitch(t *testing.T) {
 		// What the account page and the unsubscribe page save for such an account.
 		{"never chosen, then turned off", structs.NotificationPreferences{SecurityEnabled: true}, database.Business{UserID: &uid}, false},
 		{"no owner account", reportsOff, database.Business{UserID: &missing}, true},
+		{"no owner account, address unsubscribed", reportsOff, database.Business{UserID: &missing, Email: "gone@example.com"}, false},
+		{"reports on again after an unsubscribe", allOn, database.Business{UserID: &uid, Email: "gone@example.com"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupTestDB(t)
-			require.NoError(t, db.AutoMigrate(&database.User{}))
+			require.NoError(t, db.AutoMigrate(&database.User{}, &emails.EmailDeliveryEvent{}))
+			require.NoError(t, emails.RecordMarketingOptOut(db, "gone@example.com"))
 			provider := installCaptureEmailServer(t)
 			require.NoError(t, db.Create(&database.User{
 				ID: uid, Email: "owner@example.com", Address: "0xabc", NotificationPreferences: tc.prefs,

@@ -34,6 +34,10 @@ interface EmailResponse {
   message: string;
   success_count: number;
   failed_count: number;
+  /** Platform updates only: people who unsubscribed. */
+  skipped_count?: number;
+  /** Missing on older servers, which means unknown, not off. */
+  email_enabled?: boolean;
   total: number;
 }
 
@@ -54,6 +58,8 @@ export default function EmailManagementPage() {
   const [recipientSample, setRecipientSample] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingBusinesses, setLoadingBusinesses] = useState(true);
+  // The server only writes email to its log (EMAIL_PROVIDER=log).
+  const [emailOff, setEmailOff] = useState(false);
   const [result, setResult] = useState<EmailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const confirmModal = useDisclosure();
@@ -68,6 +74,7 @@ export default function EmailManagementPage() {
       const response = await axiosInstance.get("/admin/emails/business-list");
       const list: Business[] = response.data.businesses || [];
       setBusinesses(list);
+      setEmailOff(response.data.email_enabled === false);
       const count =
         typeof response.data.recipient_count === "number"
           ? response.data.recipient_count
@@ -124,6 +131,11 @@ export default function EmailManagementPage() {
       });
 
       setResult(response.data);
+      if (response.data.email_enabled === false) {
+        // Nobody gets it: keep the text for when email is set up.
+        setEmailOff(true);
+        return;
+      }
 
       // Clear form on success
       setUpdateTitle("");
@@ -174,6 +186,23 @@ export default function EmailManagementPage() {
           Send operational updates and platform announcements to businesses
         </p>
       </div>
+
+      {emailOff && (
+        <Card className="border-2 border-warning mb-6" role="alert">
+          <CardBody>
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-6 h-6 text-warning flex-shrink-0 mt-1" />
+              <div>
+                <p className="font-semibold">Email is off on this server</p>
+                <p className="text-sm text-default-500">
+                  Nobody would receive this message. Set EMAIL_PROVIDER on the
+                  server, then send it.
+                </p>
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Form */}
@@ -331,7 +360,9 @@ export default function EmailManagementPage() {
                 size="lg"
                 onPress={handleRequestSend}
                 isLoading={loading}
-                isDisabled={!updateTitle || !updateIntro || !updateBody}
+                isDisabled={
+                  emailOff || !updateTitle || !updateIntro || !updateBody
+                }
                 startContent={!loading && <Send className="w-4 h-4" />}
                 className="w-full"
               >
@@ -341,7 +372,7 @@ export default function EmailManagementPage() {
           </Card>
 
           {/* Result */}
-          {result && (
+          {result && result.email_enabled !== false && (
             <Card
               className={`border-2 ${
                 result.failed_count > 0 ? "border-warning" : "border-success"
@@ -362,11 +393,16 @@ export default function EmailManagementPage() {
                     </p>
                     <div className="flex gap-4 text-sm">
                       <span className="text-success-700">
-                        ✓ {result.success_count} sent
+                        ✓ {result.success_count} queued
                       </span>
                       {result.failed_count > 0 && (
                         <span className="text-danger-600">
                           ✗ {result.failed_count} failed
+                        </span>
+                      )}
+                      {!!result.skipped_count && (
+                        <span className="text-default-500">
+                          {result.skipped_count} unsubscribed
                         </span>
                       )}
                       <span className="text-default-500">

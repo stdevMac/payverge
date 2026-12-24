@@ -584,7 +584,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 			title, body = localizedAcceptedCODMessage(delivery.DeliveryNumber, total, locale)
 		}
 	}
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }
 
 // notifyDeliveryTerminated sends the guest a localized email when an order ends
@@ -617,7 +617,7 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 		default:
 			title, body = localizedExpiredMessage(delivery.DeliveryNumber, locale)
 		}
-		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+		s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 		return
 	}
 	s.notifyCancellation(delivery)

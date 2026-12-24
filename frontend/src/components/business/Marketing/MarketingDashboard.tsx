@@ -49,7 +49,10 @@ import type {
   MarketingCreativeSnapshot,
 } from "@/api/marketing";
 import DashboardTabShell from "../shared/DashboardTabShell";
-import { applyGeneratedImageDrafts } from "./generatedImageAcceptance";
+import {
+  applyGeneratedImageDrafts,
+  removeGeneratedImageDraft,
+} from "./generatedImageAcceptance";
 
 interface Props {
   business: Business;
@@ -266,6 +269,9 @@ export default function MarketingDashboard({
       },
     );
   };
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  // The editor adds and removes generated photos in localStorage, so closing it
+  // (drawerOpen) reads them again.
   const visibleSuggestions = React.useMemo(
     () =>
       applyGeneratedImageDrafts(
@@ -276,7 +282,8 @@ export default function MarketingDashboard({
         ),
         String(business.id),
       ),
-    [rawSuggestions, locallyHidden, business.id],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+    [rawSuggestions, locallyHidden, business.id, drawerOpen],
   );
 
   const exampleSuggestions = React.useMemo(
@@ -316,7 +323,6 @@ export default function MarketingDashboard({
   }, [visibleSuggestions, showingExamples, readinessBySuggestion]);
 
   const settingsDrawer = useDisclosure();
-  const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [activeSuggestion, setActiveSuggestion] =
     React.useState<CampaignSuggestion | null>(null);
   const [activeCreative, setActiveCreative] =
@@ -415,6 +421,10 @@ export default function MarketingDashboard({
         },
         {
           onSuccess: () => {
+            removeGeneratedImageDraft(
+              String(business.id),
+              confirmedHandoff.suggestion.id,
+            );
             setHandoff(null);
             setHandoffError(null);
           },
@@ -430,7 +440,7 @@ export default function MarketingDashboard({
         },
       );
     },
-    [record],
+    [record, business.id],
   );
 
   const markHandoffReady = (selection: MarketingCreativeHandoff) => {

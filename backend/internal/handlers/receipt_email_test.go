@@ -143,7 +143,11 @@ func TestEmailBillReceiptExplainsTheTotal(t *testing.T) {
 	sendGuestReceiptEmail = func(_ []string, _, _, _, _ string, items []map[string]interface{}, _, _ string, _, _ uint) error {
 		lines = nil
 		for _, item := range items {
-			lines = append(lines, fmt.Sprintf("%v %v", item["name"], item["line_total"]))
+			if item["charge"] != nil {
+				lines = append(lines, fmt.Sprintf("%v %v", item["charge"], item["amount"]))
+			} else {
+				lines = append(lines, fmt.Sprintf("%v %v", item["name"], item["line_total"]))
+			}
 		}
 		return nil
 	}
@@ -156,13 +160,13 @@ func TestEmailBillReceiptExplainsTheTotal(t *testing.T) {
 
 	send("en")
 	assert.Equal(t, []string{
-		"Pizza EUR 40.00", "Tax EUR 4.00", "Delivery fee EUR 5.00", "Driver tip EUR 3.00", "Loyalty discount EUR -6.00",
+		"Pizza EUR 40.00", "tax EUR 4.00", "delivery_fee EUR 5.00", "driver_tip EUR 3.00", "loyalty_discount EUR -6.00",
 	}, lines)
 
 	// Called off before it was paid: the total no longer has the fee and tip.
 	require.NoError(t, db.Model(&database.Bill{}).Where("id = 5").UpdateColumn("total_amount", 3800).Error)
 	send("es")
-	assert.Equal(t, []string{"Pizza EUR 40.00", "Impuesto EUR 4.00", "Descuento de fidelidad EUR -6.00"}, lines)
+	assert.Equal(t, []string{"Pizza EUR 40.00", "tax EUR 4.00", "loyalty_discount EUR -6.00"}, lines)
 }
 
 // The guest asks for the receipt later: it shows when they paid, in venue time,

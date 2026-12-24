@@ -587,3 +587,11 @@ func TestAnalyze_DiscountsAreSharedWithIncompleteRecipes(t *testing.T) {
 		require.InDelta(t, 30.0/tc.revenue, report.BlendedFoodCostPct, 0.0001, "discount %v", tc.discount)
 	}
 }
+
+func TestAnalyze_AcceptsRolling30Days(t *testing.T) {
+	db, g := newCalcDB(t)
+	biz := database.Business{Name: "Rolling Co"}
+	require.NoError(t, g.Create(&biz).Error)
+	_, err := NewCalculator(db, &stubItemStats{}).Analyze(biz.ID, "30d", nil)
+	require.NoError(t, err)
+}

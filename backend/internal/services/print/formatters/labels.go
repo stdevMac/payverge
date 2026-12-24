@@ -243,13 +243,6 @@ var printLabelBundles = map[printLang]printLabels{
 	},
 }
 
-// ChargeLabels names the amounts that a receipt email lists between the items
-// and the total, as they are named on the printed receipt.
-func ChargeLabels(language string) (tax, service, deliveryFee, driverTip, loyalty string) {
-	l := labelsFor(language)
-	return l.Tax, l.Service, l.DeliveryFee, l.DriverTip, l.Loyalty
-}
-
 // labelsFor resolves a raw locale tag to its label bundle, falling back to
 // English for any unknown/empty tag.
 func labelsFor(language string) printLabels {

@@ -1,6 +1,9 @@
 package marketing
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Activity handoff statuses (S2-E). No due dates, no schedule, no queue clock.
 //
@@ -36,9 +39,19 @@ type HandoffTransitionError struct {
 
 func (e *HandoffTransitionError) Error() string { return e.Message }
 
+// HandoffStatus is the stored status as the handoff rules see it. A post whose
+// cooldown has passed is back in the feed as a new idea, so it counts as no row.
+func HandoffStatus(status string, postedAt *time.Time, now time.Time) string {
+	if stringsTrim(status) == ActivityStatusPosted &&
+		(postedAt == nil || !postedAt.After(now.Add(-postedSuggestionCooldown))) {
+		return ""
+	}
+	return status
+}
+
 // CanMarkReady reports whether marketing:write may set status ready.
 // Allowed from: no row (""), ready (re-save), approved (rework).
-// Not from: posted (use restore path first), dismissed (restore first).
+// Not from: posted (until HandoffStatus lets go of it), dismissed (restore first).
 func CanMarkReady(current string) bool {
 	switch stringsTrim(current) {
 	case "", ActivityStatusReady, ActivityStatusApproved:

@@ -247,6 +247,7 @@ func TestRateLimitWiring_MainGoApplication(t *testing.T) {
 	checks := []routeCheck{
 		{`GET("/email/unsubscribe"`, "publicFormLimiter"},
 		{`POST("/email/unsubscribe"`, "publicFormLimiter"},
+		{`DELETE("/email/unsubscribe"`, "publicFormLimiter"},
 		{`crmAuthRoutes.POST("/register"`, "authLimiter"},
 		{`crmAuthRoutes.POST("/login"`, "authLimiter"},
 		{`crmAuthRoutes.POST("/password/reset-request"`, "authLimiter"},

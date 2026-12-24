@@ -1487,3 +1487,27 @@ func TestGetMarketingActivity_DateFiltersCoverWholeBusinessDays(t *testing.T) {
 	// Instants keep their exact, inclusive meaning.
 	require.Equal(t, []string{"early", "day-before"}, list("to=2026-03-10T03:05:00Z"))
 }
+
+// Staff cannot post without approval, so a returning idea needs mark_ready.
+func TestMarketingActivity_MarkReadyAgainAfterTheCooldown(t *testing.T) {
+	biz := setupMarketingActivityTestDB(t)
+	markReady := func() int {
+		w := httptest.NewRecorder()
+		c := marketingActivityCtx(w, http.MethodPost,
+			`{"action":"mark_ready","suggestion":{"id":"1:offer:again","play":"offer","title":"Sale","target_name":"Brunch"},"creative_snapshot":`+validCreativeSnapshotJSON()+`}`,
+			biz.BusinessId)
+		c.Set("staff_id", uint(7))
+		RecordMarketingActivityHandler(c)
+		return w.Code
+	}
+	_, err := database.GetDBWrapper().RecordMarketingActivity(database.MarketingActivity{
+		BusinessID: biz.ID, SuggestionID: "1:offer:again", Play: "offer", Status: "posted",
+	})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusConflict, markReady(), "just posted")
+
+	require.NoError(t, database.GetDB().Model(&database.MarketingActivity{}).
+		Where("suggestion_id = ?", "1:offer:again").
+		Update("posted_at", time.Now().UTC().Add(-31*24*time.Hour)).Error)
+	require.Equal(t, http.StatusOK, markReady())
+}

@@ -20,6 +20,8 @@ const COPY = {
     invalid:
       "This unsubscribe link is invalid or has expired. You can manage all email preferences from your account settings.",
     error: "Something went wrong. Please try again.",
+    undo: "Subscribe again",
+    undone: "You're subscribed to these emails again.",
   },
   es: {
     title: "Cancelar la suscripción a los correos de marketing",
@@ -30,6 +32,8 @@ const COPY = {
     invalid:
       "Este enlace no es válido o ya venció. Puedes gestionar tus preferencias de correo desde la configuración de tu cuenta.",
     error: "Algo salió mal. Inténtalo de nuevo.",
+    undo: "Volver a suscribirme",
+    undone: "Listo, volverás a recibir estos correos.",
   },
   es_ar: {
     title: "Desuscribite de los mails de marketing",
@@ -40,6 +44,8 @@ const COPY = {
     invalid:
       "Este enlace no es válido o ya venció. Podés gestionar tus preferencias de mail desde la configuración de tu cuenta.",
     error: "Algo salió mal. Probá de nuevo.",
+    undo: "Volver a suscribirme",
+    undone: "Listo, vas a volver a recibir estos mails.",
   },
 } as const;
 
@@ -52,9 +58,10 @@ function UnsubscribeInner() {
   const copy = COPY[langParam] ?? COPY.eng;
 
   const [state, setState] = useState<
-    "loading" | "ready" | "working" | "done" | "invalid" | "error"
+    "loading" | "ready" | "working" | "done" | "undone" | "invalid" | "error"
   >("loading");
   const [email, setEmail] = useState("");
+  const [optedOut, setOptedOut] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -66,19 +73,27 @@ function UnsubscribeInner() {
         if (!res.ok) throw new Error("invalid");
         const body = await res.json();
         setEmail(body.email || "");
-        setState("ready");
+        setOptedOut(Boolean(body.unsubscribed));
+        setState(body.unsubscribed ? "done" : "ready");
       })
       .catch(() => setState("invalid"));
   }, [token]);
 
-  const confirm = useCallback(() => {
-    setState("working");
-    fetch(`${apiBase()}/email/unsubscribe?token=${encodeURIComponent(token)}`, {
-      method: "POST",
-    })
-      .then((res) => setState(res.ok ? "done" : "error"))
-      .catch(() => setState("error"));
-  }, [token]);
+  const save = useCallback(
+    (unsubscribe: boolean) => {
+      setState("working");
+      fetch(`${apiBase()}/email/unsubscribe?token=${encodeURIComponent(token)}`, {
+        method: unsubscribe ? "POST" : "DELETE",
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error("failed");
+          setOptedOut(unsubscribe);
+          setState(unsubscribe ? "done" : "undone");
+        })
+        .catch(() => setState("error"));
+    },
+    [token],
+  );
 
   return (
     <section className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center gap-6 px-6 py-16 text-center">
@@ -87,18 +102,29 @@ function UnsubscribeInner() {
       {state === "invalid" && <p className="text-ink-600">{copy.invalid}</p>}
       {state === "error" && <p className="text-rose-700">{copy.error}</p>}
       {state === "done" && <p className="text-ink-700">{copy.done}</p>}
-      {(state === "ready" || state === "working" || state === "error") && email && (
+      {state === "undone" && <p className="text-ink-700">{copy.undone}</p>}
+      {!optedOut && (state === "ready" || state === "working" || state === "error") && email && (
         <>
           <p className="text-ink-700">{copy.prompt(email)}</p>
           <button
             type="button"
-            onClick={confirm}
+            onClick={() => save(true)}
             disabled={state === "working"}
             className="rounded-md bg-brand px-5 py-2.5 font-medium text-white disabled:opacity-60"
           >
             {state === "working" ? copy.confirming : copy.confirm}
           </button>
         </>
+      )}
+      {optedOut && (
+        <button
+          type="button"
+          onClick={() => save(false)}
+          disabled={state === "working"}
+          className="text-sm text-ink-700 underline underline-offset-4 disabled:opacity-60"
+        >
+          {copy.undo}
+        </button>
       )}
     </section>
   );

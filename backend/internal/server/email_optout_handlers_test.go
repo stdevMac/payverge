@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,7 @@ func setupOptoutTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := gdb.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&database.User{}, &database.Business{}))
+	require.NoError(t, gdb.AutoMigrate(&database.User{}, &database.Business{}, &emails.EmailDeliveryEvent{}))
 	database.SetTestDB(gdb)
 	return gdb
 }
@@ -107,7 +108,7 @@ func TestGetUnsubscribeStatus_MasksEmailWithoutMutating(t *testing.T) {
 	require.Equal(t, int64(1), stillEnabled, "GET must not mutate")
 }
 
-func unsubscribeRequest(t *testing.T, email string) {
+func postOptoutChoice(t *testing.T, handler gin.HandlerFunc, email string) {
 	t.Helper()
 	token, ok := emails.SignUnsubscribeToken(email)
 	require.True(t, ok)
@@ -115,7 +116,7 @@ func unsubscribeRequest(t *testing.T, email string) {
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/email/unsubscribe?token="+token, nil)
-	UnsubscribeMarketingEmail(c)
+	handler(c)
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
@@ -126,7 +127,7 @@ func TestUnsubscribeMarketingEmail_CountsAsAChoiceOnAnUntouchedAccount(t *testin
 	db := setupOptoutTestDB(t)
 	require.NoError(t, db.Create(&database.User{ID: 1, Email: "owner@example.com"}).Error)
 
-	unsubscribeRequest(t, "owner@example.com")
+	postOptoutChoice(t, UnsubscribeMarketingEmail, "owner@example.com")
 
 	var user database.User
 	require.NoError(t, db.First(&user, 1).Error)
@@ -158,7 +159,7 @@ func TestUnsubscribeMarketingEmail_ReachesTheOwnerOfTheVenueAddress(t *testing.T
 		require.NoError(t, db.Create(&b).Error)
 	}
 
-	unsubscribeRequest(t, "info@bistro.example")
+	postOptoutChoice(t, UnsubscribeMarketingEmail, "info@bistro.example")
 
 	var stillOn []uint
 	require.NoError(t, db.Model(&database.User{}).
@@ -168,4 +169,53 @@ func TestUnsubscribeMarketingEmail_ReachesTheOwnerOfTheVenueAddress(t *testing.T
 	require.NoError(t, db.Model(&database.User{}).
 		Where("email_enabled = ? AND reports_enabled = ?", false, false).Count(&off).Error)
 	require.Equal(t, int64(2), off)
+
+	// Subscribing again reaches the same accounts.
+	postOptoutChoice(t, ResubscribeMarketingEmail, "info@bistro.example")
+	require.NoError(t, db.Model(&database.User{}).
+		Where("email_enabled = ? AND updates_enabled = ? AND reports_enabled = ?", true, true, true).Order("id").Pluck("id", &stillOn).Error)
+	require.Equal(t, []uint{1, 2, 3, 4}, stillOn)
+}
+
+// The unsubscribe page is the only screen with a way back, for an account as
+// well as for an address without one.
+func TestResubscribeMarketingEmail_UndoesTheUnsubscribe(t *testing.T) {
+	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "optout-test-secret")
+	db := setupOptoutTestDB(t)
+	// The sign-up form stores every preference as false.
+	u := database.User{Email: "Owner@example.com"}
+	require.NoError(t, db.Create(&u).Error)
+	require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).
+		Updates(map[string]any{"email_enabled": false, "updates_enabled": false}).Error)
+	token, ok := emails.SignUnsubscribeToken("owner@example.com")
+	require.True(t, ok)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/u", GetUnsubscribeStatus)
+	router.POST("/u", UnsubscribeMarketingEmail)
+	router.DELETE("/u", ResubscribeMarketingEmail)
+	call := func(method, token string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(method, "/u?token="+token, nil))
+		return rec
+	}
+	skipped := func() int {
+		n, err := services.DropMarketingOptOuts(t.Context(), map[string]string{"owner@example.com": "Owner"})
+		require.NoError(t, err)
+		return n
+	}
+
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":false`)
+	require.Equal(t, http.StatusOK, call(http.MethodPost, token).Code)
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":true`)
+	require.Equal(t, 1, skipped())
+
+	require.Equal(t, http.StatusBadRequest, call(http.MethodDelete, "garbage").Code)
+	require.Equal(t, 1, skipped())
+	require.Equal(t, http.StatusOK, call(http.MethodDelete, token).Code)
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":false`)
+	require.Zero(t, skipped())
+	require.NoError(t, db.First(&u, u.ID).Error)
+	require.True(t, u.NotificationPreferences.ReportsEnabled, "the daily briefing comes back too")
 }

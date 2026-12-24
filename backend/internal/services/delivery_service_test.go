@@ -458,7 +458,7 @@ func TestSendDeliveryNotificationToEmail_SetsLanguageSelected(t *testing.T) {
 		emailDispatcher := &mockNotificationDispatcher{}
 		svc := newDeliveryServiceWithMockDispatchers(emailDispatcher)
 
-		svc.sendDeliveryNotificationToEmail(structs.NotificationMailOrigin{}, "guest@example.com", "Guest", "title", "body", tc.locale)
+		svc.sendDeliveryCustomerEmail(newTestDeliveryOrder(), nil, "", "title", "body", tc.locale)
 
 		if len(emailDispatcher.users) == 0 {
 			t.Fatalf("locale %s: no notification dispatched", tc.locale)
@@ -466,6 +466,32 @@ func TestSendDeliveryNotificationToEmail_SetsLanguageSelected(t *testing.T) {
 		got := emailDispatcher.users[0].LanguageSelected
 		if got != tc.want {
 			t.Errorf("locale %s: LanguageSelected = %q, want %q", tc.locale, got, tc.want)
+		}
+	}
+}
+
+// A guest does not know the platform: delivery emails name the venue and link to
+// the order, also when the venue could not be loaded.
+func TestDeliveryCustomerEmail_NamesTheVenue(t *testing.T) {
+	t.Setenv("PRODUCT_NAME", "TableHost")
+	for want, business := range map[string]*database.Business{
+		"Trattoria Roma": {Name: "Trattoria Roma"},
+		"TableHost":      nil,
+	} {
+		dispatcher := &mockNotificationDispatcher{}
+		svc := newDeliveryServiceWithMockDispatchers(dispatcher)
+		delivery := newTestDeliveryOrder()
+		svc.sendDeliveryCustomerEmail(delivery, business, "", "title", "body", LocaleEN)
+		if len(dispatcher.notifications) != 1 {
+			t.Fatalf("%s: expected one email, got %d", want, len(dispatcher.notifications))
+		}
+		got := dispatcher.notifications[0]
+		if got.TemplateName != "delivery_update" || got.TemplateData["business_name"] != want ||
+			got.TemplateData["order_number"] != delivery.DeliveryNumber {
+			t.Errorf("%s: template %q data %v", want, got.TemplateName, got.TemplateData)
+		}
+		if got.MailOrigin.BusinessID != delivery.BusinessID || got.MailOrigin.DeliveryOrderID != delivery.ID {
+			t.Errorf("%s: mail origin %+v", want, got.MailOrigin)
 		}
 	}
 }

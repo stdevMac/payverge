@@ -85,9 +85,12 @@ func (p NotificationPreferences) NeverChosen() bool {
 // NewAccountNotificationPreferences is what a new account starts with. Without it
 // every preference is off, and the account page shows "Reports & analytics" off
 // while the daily briefing is sent. EmailEnabled only gates milestone emails; it
-// stays off, as it always was for a new account.
+// stays off, as it always was for a new account. UpdatesEnabled stays off with it:
+// an account where the two differ counts as opted out of platform updates
+// (services.DropMarketingOptOuts).
 func NewAccountNotificationPreferences() NotificationPreferences {
 	prefs := NewDefaultNotificationPreferences()
 	prefs.EmailEnabled = false
+	prefs.UpdatesEnabled = false
 	return prefs
 }

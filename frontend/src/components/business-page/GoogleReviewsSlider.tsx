@@ -12,7 +12,6 @@ import { Link } from "@nextui-org/react";
 import { getBusinessGoogleReviews, GoogleReview } from "@/api/googleReviews";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
 import { getLocaleDirection } from "@/i18n/localeRegistry";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { getRadiusClass, getShadowClass } from "./designClasses";
 import ReviewsEmptyState from "./ReviewsEmptyState";
 import { nameInitial } from "@/lib/nameInitial";
@@ -122,7 +121,7 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [reviews, setReviews] = useState<GoogleReview[]>([]);
   const [loading, setLoading] = useState(true);
-  const [_error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   // Plan 1.8: broken avatar URLs tracked in state so the fallback initials
   // tile renders declaratively (replacing the old document.createElement +
   // replaceChildren DOM mutation, which breaks under concurrent rendering).
@@ -130,10 +129,6 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
 
   const radiusClass = getRadiusClass(designSettings.cornerRadius || "medium");
   const shadowClass = getShadowClass(designSettings.shadowIntensity || "subtle");
-  // Depend on the translated value rather than the provider's function
-  // identity. Some providers/tests return a new `t` closure each render; the
-  // localized fallback only needs to refresh when its resulting copy changes.
-  const loadErrorFallback = String(t("googleReviews.loadError"));
 
   // Ensure reviews is always an array
   const safeReviews = Array.isArray(reviews) ? reviews : [];
@@ -204,7 +199,7 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
       }
 
       setLoading(true);
-      setError(null);
+      setFailed(false);
 
       try {
         const response = await getBusinessGoogleReviews(
@@ -214,12 +209,10 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
         // Ensure we always set a valid array
         const reviewsData = response?.reviews;
         setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+        setFailed(Boolean(response?.error_code));
       } catch (err) {
         console.error("Error fetching Google reviews:", err);
-        // FIND-058: never surface axios transport / gin dumps to guests.
-        setError(
-          getSafeApiErrorMessage(err, loadErrorFallback),
-        );
+        setFailed(true);
         setReviews([]);
       } finally {
         setLoading(false);
@@ -232,7 +225,6 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
     googlePlaceId,
     googleReviewsEnabled,
     currentLanguage,
-    loadErrorFallback,
   ]);
 
   const nextSlide = () => {
@@ -280,6 +272,26 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
             {t("businessPage.reviews.loadingReviews")}
           </span>
         </div>
+      </div>
+    );
+  }
+
+  // Google did not answer: say nothing about the number of reviews.
+  if (failed) {
+    if (!googleBusinessUrl) return null;
+    return (
+      <div className={`bg-white p-8 ${radiusClass} ${shadowClass} border border-gray-200`}>
+        <h3 className="font-title text-2xl md:text-3xl text-gray-900 mb-3">
+          {t("businessPage.reviews.customerReviews")}
+        </h3>
+        <Link
+          href={googleBusinessUrl}
+          isExternal
+          className="text-sm text-gray-500 hover:text-gray-900 inline-flex items-center gap-1"
+        >
+          {t("businessPage.reviews.viewOnGoogle")}
+          <ExternalLink className="w-3 h-3" />
+        </Link>
       </div>
     );
   }
@@ -335,7 +347,8 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
         <div
           className={`flex gap-6 ${prefersReducedMotion ? "" : "transition-transform duration-700 ease-in-out"}`}
           style={{
-            transform: `translateX(${isRtl ? "" : "-"}${visibleReviews > 0 ? currentIndex * (100 / visibleReviews) : 0}%)`,
+            // One step is a card plus the 24px gap (gap-6).
+            transform: `translateX(calc(${isRtl ? "" : "-"}${currentIndex} * (100% + 24px) / ${visibleReviews}))`,
           }}
         >
           {safeReviews.map((review, index) => (

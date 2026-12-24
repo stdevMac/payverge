@@ -30,6 +30,12 @@ type SendPlatformUpdateRequest struct {
 	Language    string   `json:"language"`
 }
 
+// emailDeliveryEnabled is false with the default "log" provider, which accepts
+// every message and delivers it to nobody.
+func emailDeliveryEnabled() bool {
+	return config.EmailProvider() != config.EmailProviderLog
+}
+
 // SendOperationalUpdate sends operational updates to specified recipients
 func SendOperationalUpdate(c *gin.Context) {
 	var req SendOperationalUpdateRequest
@@ -85,7 +91,8 @@ func SendOperationalUpdate(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":       "Operational update emails sent",
+		"message":       "Operational update emails queued",
+		"email_enabled": emailDeliveryEnabled(),
 		"success_count": successCount,
 		"failed_count":  failedCount,
 		"total":         len(recipientEmails),
@@ -122,6 +129,14 @@ func SendPlatformUpdate(c *gin.Context) {
 		return
 	}
 
+	// Operational updates are account mail and carry no unsubscribe link; platform
+	// updates do, so they honour it.
+	skipped, err := services.DropMarketingOptOuts(c.Request.Context(), recipientEmails)
+	if err != nil {
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not resolve email recipients")
+		return
+	}
+
 	// Send emails
 	successCount := 0
 	failedCount := 0
@@ -145,7 +160,9 @@ func SendPlatformUpdate(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":       "Platform update emails sent",
+		"message":       "Platform update emails queued",
+		"email_enabled": emailDeliveryEnabled(),
+		"skipped_count": skipped,
 		"success_count": successCount,
 		"failed_count":  failedCount,
 		"total":         len(recipientEmails),
@@ -171,5 +188,6 @@ func GetBusinessEmails(c *gin.Context) {
 		"recipient_count": total,
 		"sample":          sample,
 		"kind":            "real",
+		"email_enabled":   emailDeliveryEnabled(),
 	})
 }

@@ -370,10 +370,15 @@ export class MarketingCaptionUnavailableError extends Error {
   }
 }
 
+/**
+ * An empty string means the server wrote no caption: the caller keeps its own
+ * text. onNoCaption receives why, e.g. "ai_unavailable" on a server without AI.
+ */
 export const generateMarketingCaption = async (
   businessId: string | number,
   req: GenerateMarketingCaptionRequest,
   signal?: AbortSignal,
+  onNoCaption?: (code: string) => void,
 ): Promise<string> => {
   const res = await axiosInstance.post<{ caption: string; code?: string }>(
     `/inside/businesses/${businessId}/marketing/caption`,
@@ -383,6 +388,7 @@ export const generateMarketingCaption = async (
   if (res.data?.code === MARKETING_CAPTION_UNAVAILABLE_CODE) {
     throw new MarketingCaptionUnavailableError();
   }
+  if (!res.data?.caption?.trim()) onNoCaption?.(res.data?.code ?? "");
   return res.data.caption;
 };
 

@@ -9,6 +9,7 @@ func managedTemplateNames() []string {
 		"admin_new_signup",
 		"business_registered",
 		"daily_summary",
+		"delivery_update",
 		"director_digest",
 		"email_verification",
 		"fiscal_receipt",
@@ -57,6 +58,7 @@ func managedTemplateNames() []string {
 var guestTemplateNames = map[string]struct{}{
 	"payment_receipt":          {},
 	"fiscal_receipt":           {},
+	"delivery_update":          {},
 	"thank_you_guest":          {},
 	"guest_feedback":           {},
 	"reservation_confirmation": {},

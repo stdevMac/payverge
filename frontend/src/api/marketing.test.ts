@@ -279,6 +279,22 @@ describe("marketing api", () => {
     });
   });
 
+  it("reports why the server wrote no caption", async () => {
+    mockPost.mockResolvedValue({
+      data: { caption: "", ai_available: false, code: "ai_unavailable" },
+    });
+    const onNoCaption = jest.fn();
+    await expect(
+      generateMarketingCaption(
+        "42",
+        { item_name: "Steak", play: "featured_dish", tone: "warm", language: "en" } as never,
+        undefined,
+        onNoCaption,
+      ),
+    ).resolves.toBe("");
+    expect(onNoCaption).toHaveBeenCalledWith("ai_unavailable");
+  });
+
   it("posts the exact grounded caption request and returns the caption text", async () => {
     mockPost.mockResolvedValue({ data: { caption: "Hello world" } });
     const request = {

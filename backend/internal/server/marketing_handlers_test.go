@@ -1627,6 +1627,59 @@ func TestGenerateMarketingCaption_AllowsSubjectsThisVenueActuallySells(t *testin
 	}
 }
 
+// The happy-hour idea advertises the offer of the next quiet window, which is
+// usually not running when the page is opened.
+func TestGenerateMarketingCaption_HappyHourOfferOutsideItsWindow(t *testing.T) {
+	business, provider := setupMarketingCaptionMenuScopeDB(t)
+	raw, err := json.Marshal([]database.MenuCategory{{ID: "parrilla", Name: "Parrilla", Items: []database.MenuItem{
+		{ID: "p-bife", Name: "Bife de Chorizo", Price: 98, IsAvailable: true},
+		{ID: "p-out", Name: "Provoleta", Price: 42, IsAvailable: false},
+	}}})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(&database.Menu{}).
+		Where("business_id = ?", business.ID).Update("categories", string(raw)).Error)
+	services.ResetPricingCache()
+
+	now := time.Now().UTC()
+	otherDay := int16(1 << uint(now.AddDate(0, 0, 3).Weekday()))
+	start, end := 17*60, 20*60
+	lastWeek, code, soldOut := now.AddDate(0, 0, -7), "VIP20", "p-out"
+	for _, offer := range []database.Offer{
+		{Name: "Evening Deal"},
+		{Name: "Ended Deal", EndDate: &lastWeek},
+		{Name: "Secret Deal", Code: &code},
+		{Name: "Cheese Deal", ApplicableTo: "item", TargetID: &soldOut},
+		{Name: "Paused Deal"},
+	} {
+		offer.BusinessID, offer.DiscountType, offer.DiscountValue = business.ID, "percentage", 20
+		offer.IsActive, offer.WeekdayMask, offer.StartMinute, offer.EndMinute = true, otherDay, &start, &end
+		if offer.ApplicableTo == "" {
+			offer.ApplicableTo = "all"
+		}
+		require.NoError(t, database.GetDB().Create(&offer).Error)
+	}
+	require.NoError(t, database.GetDB().Model(&database.Offer{}).
+		Where("name = ?", "Paused Deal").Update("is_active", false).Error)
+
+	ask := func(subject, play string) map[string]any {
+		w := postMarketingCaption(t, business.BusinessId,
+			fmt.Sprintf(`{"item_name":%q,"play":%q,"tone":"warm","language":"es"}`, subject, play))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		return resp
+	}
+	require.NotEmpty(t, ask("Evening Deal", "happy_hour")["caption"])
+	require.Equal(t, 1, provider.calls)
+	for _, refused := range [][2]string{
+		{"Ended Deal", "happy_hour"}, {"Secret Deal", "happy_hour"}, {"Paused Deal", "happy_hour"},
+		{"Cheese Deal", "happy_hour"}, {"Evening Deal", "offer"},
+	} {
+		require.Equal(t, "item_unavailable", ask(refused[0], refused[1])["code"], refused)
+	}
+	require.Equal(t, 1, provider.calls)
+}
+
 func TestGenerateMarketingCaption_AllowsClientTruncatedLongMenuItemSubject(t *testing.T) {
 	business, provider := setupMarketingCaptionMenuScopeDB(t)
 

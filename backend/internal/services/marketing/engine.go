@@ -116,7 +116,9 @@ const maxSuggestions = 8
 // SuggestionBatch gathers signals and maps them to ranked suggestions, after
 // applying automation settings and handled-opportunity lifecycle rules.
 func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time.Location, locale string) (SuggestionBatch, error) {
-	const period = "week"
+	// Matches "in the last 30 days" in the card text. A week-to-date window made
+	// the menu ideas vanish every Monday.
+	const period = "30d"
 	empty := make([]CampaignSuggestion, 0)
 
 	// 0. Settings FIRST — a paused engine skips ALL signal queries (perf win).
@@ -184,8 +186,9 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 		return SuggestionBatch{}, fmt.Errorf("load active bundle signals: %w", err)
 	}
 
-	// 6. Active offers (single bounded query).
-	offers, err := e.activeOffers(ctx, businessID, loc)
+	// 6. Offers live now, and all current ones for the happy-hour window
+	// (single bounded query).
+	offers, currentOffers, err := e.activeOffers(ctx, businessID, loc)
 	if err != nil {
 		return SuggestionBatch{}, fmt.Errorf("load active offer signals: %w", err)
 	}
@@ -243,7 +246,8 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 	candidates := []*CampaignSuggestion{
 		featuredDishSuggestion(menuRep),
 		moveItemSuggestion(menuRep),
-		attachHappyHourOffer(happyHourSuggestion(daypart), offersNotTargetingBlocked(offers, blockedIDs), localNow),
+		attachHappyHourOffer(happyHourSuggestion(daypart), offersNotTargetingBlocked(currentOffers, blockedIDs),
+			nextWindowStart(localNow, daypart.Weekday, daypart.Hour)),
 		winBackSuggestion(marketableLapsed, lapsed, heroName),
 	}
 	for _, s := range comboSuggestions(bundles, maxPromoSuggestions, blockedIDs) {
@@ -334,6 +338,16 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 		for _, row := range rows {
 			switch row.Status {
 			case "dismissed", "ready", "approved":
+				if row.Status == "dismissed" && row.CreatedBy == inventoryActor {
+					// Hidden while the dish was sold out, not by a person. It is a
+					// candidate again, so the dish is back.
+					if _, err := e.db.RestoreMarketingActivity(businessID, row.SuggestionID); err != nil {
+						log.Printf("marketing: restore inventory-hidden %s: %v", row.SuggestionID, err)
+					}
+					if row.PostedAt == nil || !row.PostedAt.After(cutoff) {
+						continue
+					}
+				}
 				// Soft hide + S2-E handoff states: off the live feed, no cooldown clock.
 				handled[row.SuggestionID] = struct{}{}
 			case "posted":
@@ -370,6 +384,9 @@ func (e *Engine) SuggestionBatch(ctx context.Context, businessID uint, loc *time
 	return SuggestionBatch{Suggestions: out, EmptyReason: reason, InventoryBlocked: inventoryBlocked}, nil
 }
 
+// inventoryActor is the created_by of ideas the engine hid itself.
+const inventoryActor = "inventory"
+
 func (e *Engine) persistInventoryHidden(businessID uint, ideas []*CampaignSuggestion) {
 	if e == nil || e.db == nil || len(ideas) == 0 {
 		return
@@ -386,7 +403,7 @@ func (e *Engine) persistInventoryHidden(businessID uint, ideas []*CampaignSugges
 			TargetName:   s.TargetName,
 			Status:       "dismissed",
 			ImageURL:     s.ImageURL,
-			CreatedBy:    "inventory",
+			CreatedBy:    inventoryActor,
 		}); err != nil {
 			log.Printf("marketing: persist inventory-hidden %s: %v", s.ID, err)
 		}
@@ -469,7 +486,10 @@ func (e *Engine) weakestDaypart(ctx context.Context, businessID uint, loc *time.
 		return DaypartLoad{HasData: false}, nil
 	}
 	label := fmt.Sprintf("%s %s", weekdayShortLocalized(time.Weekday(weakestWD), locale), daypartLabel(weakestH, locale))
-	return DaypartLoad{HasData: true, WeakestLabel: label, PctBelowMean: pct}, nil
+	return DaypartLoad{
+		HasData: true, WeakestLabel: label, PctBelowMean: pct,
+		Weekday: time.Weekday(weakestWD), Hour: weakestH,
+	}, nil
 }
 
 // isSpanishLocale reports whether a language tag resolves to a Spanish prompt
@@ -582,30 +602,40 @@ func (e *Engine) activeBundles(ctx context.Context, businessID uint) ([]database
 	return bundles, nil
 }
 
-// activeOffers loads active, in-date, in-window offers (bounded; newest first).
+// maxLiveOffers bounds the offers live now that feed the suggestions.
+const maxLiveOffers = 5
+
+// activeOffers returns the offers live right now (at most maxLiveOffers) and all
+// active offers that are, or within a week will be, in date. The second list is
+// for the quiet window, which is usually not the hour the page is opened.
+// Both are bounded and newest first.
 // Offers that need a promo code are left out: a public post would promise a
 // discount that ordering refuses without the code.
 // Narrow projection — never selects the json:"-" Business relation. Recurring
 // weekday/minute windows are evaluated in loc (UTC when loc is nil).
-func (e *Engine) activeOffers(ctx context.Context, businessID uint, loc *time.Location) ([]database.Offer, error) {
+func (e *Engine) activeOffers(ctx context.Context, businessID uint, loc *time.Location) (live, current []database.Offer, err error) {
 	now := e.currentTime()
 	if loc == nil {
 		loc = time.UTC
 	}
 	local := now.In(loc)
-	var offers []database.Offer
 	if err := e.db.GetGorm().WithContext(ctx).
 		Select("id", "name", "image", "discount_type", "discount_value", "start_date", "end_date", "created_at", "applicable_to", "target_id", "weekday_mask", "start_minute", "end_minute").
 		Where("business_id = ? AND is_active = ?", businessID, true).
-		Where("start_date IS NULL OR start_date <= ?", now).
+		Where("start_date IS NULL OR start_date <= ?", now.AddDate(0, 0, 7)).
 		Where("end_date IS NULL OR end_date >= ?", now).
 		Where("code IS NULL OR TRIM(code) = ''").
 		Order("created_at DESC").
-		Limit(5).
-		Find(&offers).Error; err != nil {
-		return nil, err
+		Limit(50).
+		Find(&current).Error; err != nil {
+		return nil, nil, err
 	}
-	return database.FilterOffersActiveAt(offers, local, loc.String()), nil
+	for _, o := range current {
+		if len(live) < maxLiveOffers && (o.StartDate == nil || !o.StartDate.After(now)) && database.OfferActiveAt(o, local) {
+			live = append(live, o)
+		}
+	}
+	return live, current, nil
 }
 
 // UnmakeableLoaderFn returns menu item IDs that must not be promoted (recipe OOS

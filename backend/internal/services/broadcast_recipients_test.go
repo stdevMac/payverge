@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,4 +140,54 @@ func TestListBroadcastableBusinessEmails_CountAndSample(t *testing.T) {
 	for _, email := range sample {
 		assert.True(t, IsDeliverableEmail(email), "sample must only contain deliverable addresses")
 	}
+}
+
+// An unsubscribe counts for the address itself and for a venue whose owner
+// unsubscribed. Sign-up accounts have every preference stored as false, which is
+// nobody's choice.
+func TestDropMarketingOptOuts(t *testing.T) {
+	db := setupBroadcastRecipientsDB(t)
+	require.NoError(t, db.AutoMigrate(&emails.EmailDeliveryEvent{}))
+	user := func(email string, emailOn, updatesOn bool) *uint {
+		t.Helper()
+		u := database.User{Email: email}
+		u.NotificationPreferences.EmailEnabled = emailOn
+		u.NotificationPreferences.UpdatesEnabled = updatesOn
+		require.NoError(t, db.Create(&u).Error)
+		return &u.ID
+	}
+	venue := func(id, email string, owner *uint) {
+		t.Helper()
+		require.NoError(t, db.Create(&database.Business{BusinessId: id, Name: id, Email: email, UserID: owner}).Error)
+	}
+	venue("never-chose", "never@venue.com", user("signup@venue.com", false, false))
+	venue("all-on", "on@venue.com", user("on-owner@venue.com", true, true))
+	venue("owner-off", "Owner-Off@venue.com", user("off@venue.com", false, true))
+	venue("owner-link", "owner-link@venue.com", user("Link@venue.com", false, false))
+	venue("no-account", "contact@venue.com", nil)
+	user("updates-off@venue.com", true, false)
+	require.NoError(t, db.Create(&database.User{
+		Email: "new@venue.com", NotificationPreferences: structs.NewAccountNotificationPreferences(),
+	}).Error)
+	require.NoError(t, emails.RecordMarketingOptOut(db, "link@venue.com"))
+	require.NoError(t, emails.RecordMarketingOptOut(db, "Contact@venue.com"))
+	require.NoError(t, emails.RecordMarketingOptOut(db, "contact@venue.com"))
+
+	recipients := map[string]string{
+		"never@venue.com": "", "on@venue.com": "", "Owner-Off@venue.com": "",
+		"owner-link@venue.com": "", "contact@venue.com": "", "updates-off@venue.com": "", "new@venue.com": "",
+	}
+	skipped, err := DropMarketingOptOuts(t.Context(), recipients)
+	require.NoError(t, err)
+	assert.Equal(t, 4, skipped)
+	assert.Equal(t, map[string]string{"never@venue.com": "", "on@venue.com": "", "new@venue.com": ""}, recipients)
+
+	assert.True(t, marketingEmailOptedOut(&database.Business{ID: 9, Email: "contact@venue.com"}),
+		"milestone emails honour an unsubscribed venue address without an account")
+
+	require.NoError(t, emails.ClearMarketingOptOut(db, "contact@venue.com"))
+	recipients = map[string]string{"contact@venue.com": ""}
+	skipped, err = DropMarketingOptOuts(t.Context(), recipients)
+	require.NoError(t, err)
+	assert.Zero(t, skipped)
 }

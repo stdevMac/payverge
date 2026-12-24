@@ -349,3 +349,43 @@ func BenchmarkGetTipAnalyticsMidWeek(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkGetPopularItemsWindow compares the windows the marketing suggestions
+// have used, week to date and rolling 30 days, at 100 paid bills a day.
+func BenchmarkGetPopularItemsWindow(b *testing.B) {
+	now := time.Date(2026, 5, 3, 23, 0, 0, 0, time.UTC) // Sunday: a whole week to date
+	db, businessID := setupPopularItemsBenchmarkDB(b)
+	for i := range 3000 {
+		at := now.Add(-time.Duration(i%30)*24*time.Hour - time.Hour)
+		bill := database.Bill{
+			BusinessID: businessID, BillNumber: fmt.Sprintf("WINDOW-%05d", i), TotalAmount: 2500, PaidAmount: 2500,
+			Status: database.BillStatusPaid, CreatedAt: at, UpdatedAt: at,
+		}
+		if err := db.GetGorm().Create(&bill).Error; err != nil {
+			b.Fatal(err)
+		}
+		if err := db.GetGorm().Create(&database.Payment{
+			BillID: bill.ID, PayerAddr: "0xwindow", Amount: 2500, TxHash: fmt.Sprintf("window_%05d", i),
+			Status: database.PaymentStatusConfirmed, PaymentMethod: "crypto", ConfirmedAt: &at, CreatedAt: at, UpdatedAt: at,
+		}).Error; err != nil {
+			b.Fatal(err)
+		}
+		if err := db.GetGorm().Exec(
+			`INSERT INTO bill_items (id, bill_id, name, price, quantity, subtotal, created_at) VALUES (?, ?, ?, 25, 1, 25, ?)`,
+			fmt.Sprintf("window-%05d", i), bill.ID, fmt.Sprintf("Item%d", i%50), at,
+		).Error; err != nil {
+			b.Fatal(err)
+		}
+	}
+	service := NewAnalyticsService(db).WithClock(func() time.Time { return now })
+	for _, period := range []string{"week", "30d"} {
+		b.Run(period, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				if _, err := service.GetPopularItems(businessID, 0, period, time.UTC); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

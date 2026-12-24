@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"html"
 	htmltemplate "html/template"
@@ -180,7 +181,8 @@ func (s *DirectorDigestScheduler) maybeDispatch(business *database.Business, now
 
 // digestTurnedOff reports whether the owner switched off "Reports & analytics"
 // on the account page the email links to. The unsubscribe page clears the same
-// switch. When no owner account is found, or the lookup fails, the digest is sent.
+// switch. When no owner account is found, only an unsubscribe of the venue's
+// address itself stops the digest. When a lookup fails, the digest is sent.
 //
 // email_enabled is deliberately not consulted: accounts were created with it off
 // and no page can turn it on. Those accounts have every preference off, which is
@@ -205,6 +207,13 @@ func (s *DirectorDigestScheduler) digestTurnedOff(business *database.Business) b
 	}
 	if email := strings.TrimSpace(business.Email); len(owners) == 0 && email != "" {
 		owners = find("LOWER(email) = LOWER(?)", email)
+	}
+	if len(owners) == 0 {
+		optedOut, err := emails.MarketingOptOuts(context.Background(), s.db, []string{business.Email})
+		if err != nil {
+			log.Printf("[DirectorDigestScheduler] opt-out lookup failed for business %d: %v", business.ID, err)
+		}
+		return len(optedOut) > 0
 	}
 	for i := range owners {
 		prefs := owners[i].NotificationPreferences

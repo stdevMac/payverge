@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -327,6 +328,15 @@ func releaseOneShotCampaign(businessID uint, col string) {
 func marketingEmailOptedOut(business *database.Business) bool {
 	if business == nil {
 		return false
+	}
+	// An unsubscribe link from a milestone email is made for the venue's address,
+	// which may belong to no account.
+	if address := strings.ToLower(strings.TrimSpace(business.Email)); address != "" {
+		if optedOut, err := marketingOptOuts(context.Background(), database.GetDB(), []string{address}); err != nil {
+			log.Printf("marketing opt-out lookup failed for business %d: %v", business.ID, err)
+		} else if optedOut[address] {
+			return true
+		}
 	}
 	switch {
 	case business.UserID != nil && *business.UserID != 0:

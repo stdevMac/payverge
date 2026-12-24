@@ -74,7 +74,7 @@ func (s *Service) notify(ev agents.EscalationEvent, row *database.Escalation) {
 		htmlBody := emailHTML(ev, row)
 		text := fmt.Sprintf("Escalation source=%s business=%v reason=%s issue=%s",
 			ev.Source, businessLabel(ev.BusinessID), ev.Reason, ev.Issue)
-		if err := s.email.SendCustomEmail(emails.AdminsEmails, subject, htmlBody, text); err != nil {
+		if err := s.email.SendCustomAdminEmail(subject, htmlBody, text); err != nil {
 			logger.Logger.Warnf("escalation: email send failed: %v", err)
 		}
 	}

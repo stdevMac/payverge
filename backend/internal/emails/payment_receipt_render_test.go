@@ -72,3 +72,67 @@ func TestPaymentReceiptEmptyItemsRenders(t *testing.T) {
 		t.Fatalf("render with empty items: %v", err)
 	}
 }
+
+func TestPaymentReceiptListsEveryCharge(t *testing.T) {
+	names := map[string][]string{
+		"en":    {"Tax", "Service fee", "Delivery fee", "Driver tip", "Loyalty discount", "Other charges", "Tip"},
+		"es":    {"Impuestos", "Cargo por servicio", "Costo de envío", "Propina del repartidor", "Descuento de fidelidad", "Otros cargos", "Propina"},
+		"es_ar": {"Impuestos", "Cargo por servicio", "Costo de envío", "Propina del repartidor", "Descuento de fidelidad", "Otros cargos", "Propina"},
+	}
+	for lang, want := range names {
+		provider := &captureProvider{}
+		server, err := NewEmailServer(provider, "a@example.org", "b@example.org", realTemplatesRoot(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := []map[string]interface{}{{"name": "Soup", "quantity": 1, "line_total": "USD 5.00"}}
+		for i, charge := range []string{"tax", "service_fee", "delivery_fee", "driver_tip", "loyalty_discount", "other", "tip"} {
+			rows = append(rows, map[string]interface{}{"charge": charge, "amount": "USD 9" + string(rune('0'+i)) + ".00"})
+		}
+		if err := server.SendPaymentReceiptEmail([]string{"g@example.com"}, "Cafe", "today", "Card", "tx", rows, "USD 10.00", lang); err != nil {
+			t.Fatal(err)
+		}
+		body := provider.sent[0].HTMLBody
+		for i, name := range want {
+			if !strings.Contains(body, ">"+name+"</td>") || !strings.Contains(body, "USD 9"+string(rune('0'+i))+".00") {
+				t.Errorf("%s receipt misses the row %q", lang, name)
+			}
+		}
+		if strings.Count(body, "Soup") != 1 {
+			t.Errorf("%s receipt must list the item once", lang)
+		}
+	}
+}
+
+// The guest of a delivery knows the restaurant, not the platform, and has no
+// account to manage preferences in.
+func TestDeliveryUpdateComesFromTheVenue(t *testing.T) {
+	t.Setenv("PRODUCT_NAME", "TableHost")
+	for _, lang := range []string{"en", "es", "es-AR"} {
+		provider := &captureProvider{}
+		server, err := NewEmailServer(provider, "a@example.org", "b@example.org", realTemplatesRoot(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := server.SendTransactionalEmail([]string{"g@example.com"}, "delivery_update", map[string]interface{}{
+			"title": "Order received", "description": "We got it", "business_name": "Trattoria Roma",
+			"order_number": "D-77", "tracking_url": "https://example.org/delivery/D-77/track",
+		}, lang); err != nil {
+			t.Fatal(err)
+		}
+		msg := provider.sent[0]
+		for _, want := range []string{"Trattoria Roma", "D-77", "https://example.org/delivery/D-77/track", "We got it"} {
+			if !strings.Contains(msg.HTMLBody, want) {
+				t.Errorf("%s: body misses %q", lang, want)
+			}
+		}
+		if !strings.Contains(msg.Subject, "Trattoria Roma") {
+			t.Errorf("%s: subject %q does not name the venue", lang, msg.Subject)
+		}
+		for _, bad := range []string{"Payverge team", "equipo de Payverge", "/account"} {
+			if strings.Contains(msg.HTMLBody, bad) {
+				t.Errorf("%s: body contains %q", lang, bad)
+			}
+		}
+	}
+}
