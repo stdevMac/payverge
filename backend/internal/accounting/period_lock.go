@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 
 	"gorm.io/gorm"
 )
@@ -83,12 +84,28 @@ func CheckPeriodUnlocked(db *gorm.DB, businessID uint, day time.Time) error {
 	return nil
 }
 
+// CheckServiceDayUnlocked is CheckPeriodUnlocked for an instant stamped by the
+// clock (paid_at): before the venue's cutoff it belongs to the day before, which
+// is where the P&L counts it.
+func CheckServiceDayUnlocked(db *gorm.DB, businessID uint, at time.Time) error {
+	cutoff := database.ServiceDayStartMinute(db, businessID)
+	if cutoff == 0 {
+		return CheckPeriodUnlocked(db, businessID, at)
+	}
+	loc, err := businessLocation(db, businessID)
+	if err != nil {
+		return err
+	}
+	return CheckDateUnlocked(db, businessID, reporting.ServiceDayStart(at, loc, cutoff))
+}
+
 // CheckDateUnlocked returns *PeriodLockedError if the calendar date day is
 // locked. day is date-only: its year, month, and day are compared as stored,
 // with no timezone shift. Use it for values that are already a business-local
 // date at UTC midnight (a payroll period_end, a recurring template run day).
 // Shifting those into a zone west of UTC would read the previous day and lock
-// the first open day. Instants (occurred_at, paid_at) use CheckPeriodUnlocked.
+// the first open day. occurred_at uses CheckPeriodUnlocked, paid_at uses
+// CheckServiceDayUnlocked.
 func CheckDateUnlocked(db *gorm.DB, businessID uint, day time.Time) error {
 	lt, err := GetLockedThrough(db, businessID)
 	if err != nil {
@@ -141,7 +158,7 @@ func checkPayrollRunPeriodTx(tx *gorm.DB, businessID uint, run *database.Payroll
 		days = append(days, *run.PaidAt)
 	}
 	for _, day := range days {
-		if err := CheckPeriodUnlocked(tx, businessID, day); err != nil {
+		if err := CheckServiceDayUnlocked(tx, businessID, day); err != nil {
 			return err
 		}
 	}

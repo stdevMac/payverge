@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stdevmac/payverge/backend/internal/accounting"
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
@@ -94,4 +95,124 @@ func TestPreviousPeriodKeepsServiceDayCutoff(t *testing.T) {
 	prevStart, prevEnd := previousPeriodWindow(start.UTC(), end.UTC(), loc)
 	assert.True(t, prevStart.Equal(time.Date(2026, 3, 7, 4, 0, 0, 0, loc)), prevStart.In(loc).String())
 	assert.True(t, prevEnd.Equal(start))
+}
+
+// The clock stamps a payroll payment, so one made at 01:30 is part of the evening
+// before on every accounting screen, and of that day's closed books.
+func TestPayrollPaidAfterMidnightFollowsServiceDay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xPayrollServiceDay")
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	require.NoError(t, db.Model(business).Updates(map[string]any{
+		"timezone": loc.String(), "service_day_start_minute": 240,
+	}).Error)
+	addRun := func(cents int64, periodDay int, paidAt *time.Time) *database.PayrollRun {
+		t.Helper()
+		run := &database.PayrollRun{
+			BusinessID: business.ID, Currency: "USD", Status: database.PayrollRunStatusDraft,
+			PeriodStart: time.Date(2026, 8, periodDay, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 8, periodDay, 0, 0, 0, 0, time.UTC),
+			GrossTotal: cents, NetTotal: cents, PaidAt: paidAt,
+		}
+		if paidAt != nil {
+			run.Status = database.PayrollRunStatusPaid
+		}
+		require.NoError(t, db.Create(run).Error)
+		return run
+	}
+	at := func(day, hour, minute int) *time.Time {
+		v := time.Date(2026, 8, day, hour, minute, 0, 0, loc).UTC()
+		return &v
+	}
+	addRun(10000, 1, at(14, 1, 30)) // Thursday the 13th
+	addRun(20000, 2, at(15, 1, 30)) // Friday the 14th
+	addRun(40000, 3, at(15, 5, 0))  // Saturday the 15th
+	addRun(99900, 15, nil)          // a draft for Saturday stays on its calendar period
+
+	books := NewAccountingHandler(database.GetDBWrapper())
+	router := newOwnerAnalyticsTestRouter("0xPayrollServiceDay")
+	router.GET("/b/:id/summary", books.GetSummary)
+	router.GET("/b/:id/pnl", books.GetProfitLoss)
+	router.GET("/b/:id/series", books.GetTimeseries)
+	router.GET("/b/:id/runs", books.ListPayrollRuns)
+	router.GET("/b/:id/runs.csv", books.ExportPayrollRunsCSV)
+	get := func(path string, out any) string {
+		t.Helper()
+		w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/b/%d/%s", business.ID, path), nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		if out != nil {
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &struct{ Data any }{out}))
+		}
+		return w.Body.String()
+	}
+
+	const friday = "start=2026-08-14&end=2026-08-14"
+	var summary struct {
+		PayrollTotal float64 `json:"payroll_total"`
+	}
+	get("summary?"+friday, &summary)
+	assert.InDelta(t, 200, summary.PayrollTotal, 0.001)
+	var pnl struct{ Current map[string]any }
+	get("pnl?"+friday, &pnl)
+	assert.InDelta(t, 200, pnl.Current["labor"], 0.001)
+	for _, query := range []string{friday, friday + "&status=paid"} {
+		var runs struct {
+			Runs []struct {
+				NetTotal float64 `json:"net_total"`
+			}
+		}
+		get("runs?"+query, &runs)
+		require.Len(t, runs.Runs, 1, query)
+		assert.InDelta(t, 200, runs.Runs[0].NetTotal, 0.001)
+		csv := get("runs.csv?"+query, nil)
+		assert.Contains(t, csv, "200.00")
+		assert.NotContains(t, csv, "100.00")
+		assert.NotContains(t, csv, "400.00")
+		assert.NotContains(t, csv, "999.00")
+	}
+	var series struct {
+		Series []struct {
+			Date    string
+			Payroll float64
+		}
+	}
+	get("series?start=2026-08-14&end=2026-08-15", &series)
+	require.Len(t, series.Series, 2)
+	assert.InDelta(t, 200, series.Series[0].Payroll, 0.001)
+	assert.InDelta(t, 400, series.Series[1].Payroll, 0.001)
+
+	// Books closed through Friday: a payment at 01:30 on Saturday would change them.
+	through := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&database.AccountingPeriodLock{BusinessID: business.ID, LockedThrough: &through, Note: "close"}).Error)
+	svc := accounting.NewService(database.GetDBWrapper())
+	draft := addRun(5000, 16, nil)
+	_, err = svc.MarkPayrollRunPaid(business.ID, draft.ID, *at(15, 1, 30), nil, nil)
+	require.ErrorIs(t, err, accounting.ErrPeriodLocked)
+	require.ErrorIs(t, books.checkPayrollRunPeriodUnlocked(business.ID, draft.ID, *at(15, 1, 30)), accounting.ErrPeriodLocked)
+	_, err = svc.MarkPayrollRunPaid(business.ID, draft.ID, *at(15, 4, 30), nil, nil)
+	require.NoError(t, err)
+}
+
+// A preset range ends now; payroll paid earlier the same day must stay in it.
+func TestPayrollPaidTodayStaysInPresetRange(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xPayrollPreset")
+	require.NoError(t, db.Model(business).Updates(map[string]any{"timezone": "UTC", "service_day_start_minute": 240}).Error)
+	paidAt := time.Now().UTC().Add(-time.Second)
+	require.NoError(t, db.Create(&database.PayrollRun{
+		BusinessID: business.ID, Currency: "USD", Status: database.PayrollRunStatusPaid, PaidAt: &paidAt,
+		PeriodStart: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
+		GrossTotal: 12300, NetTotal: 12300,
+	}).Error)
+	books := NewAccountingHandler(database.GetDBWrapper())
+	router := newOwnerAnalyticsTestRouter("0xPayrollPreset")
+	router.GET("/b/:id/series", books.GetTimeseries)
+	router.GET("/b/:id/runs.csv", books.ExportPayrollRunsCSV)
+	for _, path := range []string{"series", "runs.csv"} {
+		w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/b/%d/%s?period=month", business.ID, path), nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "123", path)
+	}
 }

@@ -126,6 +126,7 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 	if !ok {
 		return
 	}
+	paidStart, paidEnd := start, end
 	start, end = calendarDateRange(start, end, business)
 	startStr := strings.TrimSpace(c.Query("start"))
 	endStr := strings.TrimSpace(c.Query("end"))
@@ -142,7 +143,7 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 	// Payroll periods are compared by the venue calendar days of the bounds.
 	loc := resolveBusinessLocation(business)
 	start, end = start.In(loc), end.In(loc)
-	query = applyPayrollExportFilters(query, &start, &end, status)
+	query = applyPayrollExportFilters(query, &start, &end, paidStart, paidEnd, status)
 
 	filename := fmt.Sprintf("payroll-runs-%s-%s.csv", startStr, endStr)
 	writeCSVHeaders(c, filename)
@@ -303,18 +304,18 @@ func payrollPayeeCounts(db *gorm.DB, runs []database.PayrollRun) map[uint]int {
 }
 
 // applyPayrollExportFilters mirrors accounting.applyPayrollRunsFilters so export
-// windows match the list endpoint (paid → paid_at; draft/void → period_*, by the calendar
+// windows match the list endpoint (paid → paid_at in the service-day window; draft/void → period_*, by the calendar
 // days the bounds name in their own location).
-func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, status *database.PayrollRunStatus) *gorm.DB {
+func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, paidStart, paidEnd time.Time, status *database.PayrollRunStatus) *gorm.DB {
 	if status != nil {
 		query = query.Where("status = ?", *status)
 		switch *status {
 		case database.PayrollRunStatusPaid:
 			if startDate != nil {
-				query = query.Where("paid_at IS NOT NULL AND paid_at >= ?", startDate.UTC())
+				query = query.Where("paid_at IS NOT NULL AND paid_at >= ?", paidStart.UTC())
 			}
 			if endDate != nil {
-				query = query.Where("paid_at IS NOT NULL AND paid_at < ?", endDate.UTC())
+				query = query.Where("paid_at IS NOT NULL AND paid_at < ?", paidEnd.UTC())
 			}
 		default:
 			if startDate != nil {
@@ -336,8 +337,8 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at >= ? AND paid_at < ?) OR (status IN ? AND period_end >= ? AND period_start < ?)",
 			database.PayrollRunStatusPaid,
-			startDate.UTC(),
-			endDate.UTC(),
+			paidStart.UTC(),
+			paidEnd.UTC(),
 			periodStatuses,
 			database.PayrollWindowStartDay(*startDate),
 			database.PayrollWindowEndDay(*endDate),
@@ -346,7 +347,7 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at >= ?) OR (status IN ? AND period_end >= ?)",
 			database.PayrollRunStatusPaid,
-			startDate.UTC(),
+			paidStart.UTC(),
 			periodStatuses,
 			database.PayrollWindowStartDay(*startDate),
 		)
@@ -354,7 +355,7 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 		query = query.Where(
 			"(status = ? AND paid_at IS NOT NULL AND paid_at < ?) OR (status IN ? AND period_start < ?)",
 			database.PayrollRunStatusPaid,
-			endDate.UTC(),
+			paidEnd.UTC(),
 			periodStatuses,
 			database.PayrollWindowEndDay(*endDate),
 		)
