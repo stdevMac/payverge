@@ -6,9 +6,10 @@ import (
 	"testing"
 )
 
-// A counter can hold several open bills, so nothing in the database refuses a
-// second one. A retry after a lost response must replay the first bill, and the
-// permission check has to come first so a refusal never uses up the key.
+// A table or counter holds one open bill, so without replay a retry after a lost
+// response is refused as occupied and the client never sends the kitchen order.
+// The retry must get the first bill back, and the permission check has to come
+// first so a refusal never uses up the key.
 func TestBillCreateRouteWiresIdempotencyMiddleware(t *testing.T) {
 	source, err := os.ReadFile("main.go")
 	if err != nil {

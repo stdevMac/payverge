@@ -274,8 +274,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // attempt so the retry replays instead of duplicating; cleared on success
   // and on form reset.
   const orderRequestIdRef = React.useRef<string | null>(null);
-  // The same for the bill itself: a counter can hold several bills, so nothing
-  // else stops a second one after a lost response. Another body is another bill.
+  // The same for the bill itself. The server allows one open bill per table or
+  // counter, so after a lost response a retry without the key is refused as
+  // occupied and the kitchen order is never sent. Another body is another bill.
   const billRequestRef = React.useRef<{ key: string; body: string } | null>(
     null,
   );

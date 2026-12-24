@@ -751,6 +751,22 @@ describe("BillCreator retry after a lost response", () => {
     expect(keyOf(1)).toBe(keyOf(0));
   });
 
+  it("sends the kitchen order once the retry returns the first bill", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce({ bill: { id: 55 } });
+    mockCreateOrder.mockResolvedValue({});
+    await start();
+    await press(1);
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: /billCreator\.buttons\.createBill/ }),
+    );
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalledTimes(1));
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ bill_id: 55 });
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
   it("uses a new key for a changed bill and after a refusal", async () => {
     mockCreateBill
       .mockRejectedValueOnce(new Error("Network Error"))
