@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"encoding/json"
 	"fmt"
@@ -13,12 +14,14 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logic"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type siweFixture struct {
@@ -306,4 +309,43 @@ func TestSignIn_SucceedsWhenChallengeStoreFull(t *testing.T) {
 	w := postSignIn(t, message, signSIWE(t, key, message))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, 1, ChallengeStore.Len())
+}
+
+// Sign-in stays reachable during maintenance and read-only mode so an admin can
+// end it, but an unknown wallet must not become a new account meanwhile.
+func TestSignIn_WritesPausedRefusesOnlyNewWallets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupRealmSwitchOwnerDB(t)
+	signIn := func(message, signature string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		body, err := json.Marshal(SignInRequest{Message: message, Signature: signature})
+		require.NoError(t, err)
+		c.Request = httptest.NewRequest(http.MethodPost, "/signin", bytes.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set(middleware.ContextWritesPaused, true)
+		SignIn(c)
+		return w
+	}
+
+	SetLaunchIdentityAdmission(func(ctx context.Context, _, _ string, create func(*gorm.DB) error) error {
+		return database.GetDB().WithContext(ctx).Transaction(create)
+	})
+	t.Cleanup(func() { SetLaunchIdentityAdmission(nil) })
+
+	_, message, signature := signedSIWEChallenge(t)
+	require.Equal(t, http.StatusOK, signIn(message, signature).Code)
+
+	forgetUsers := func() {
+		require.NoError(t, database.GetDB().Where("1 = 1").Delete(&database.User{}).Error)
+	}
+	forgetUsers()
+	_, message, signature = signedSIWEChallenge(t)
+	forgetUsers()
+	w := signIn(message, signature)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), middleware.PublicServerErrorRuntimeControl)
+	var after int64
+	require.NoError(t, database.GetDB().Model(&database.User{}).Count(&after).Error)
+	require.Zero(t, after)
 }

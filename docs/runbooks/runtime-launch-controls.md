@@ -15,13 +15,13 @@ should replace those bootstrap expiries with reviewed dates before launch.
 
 | Control | Disabled/enabled behavior | Owner seeded on install |
 |---|---|---|
-| `maintenance_mode` | When enabled, blocks mutations globally. Health, provider webhooks, and authenticated runtime-control recovery remain reachable. | platform on-call |
+| `maintenance_mode` | When enabled, blocks mutations globally. Health, provider webhooks, signing in and out, session renewal, and authenticated runtime-control recovery remain reachable. Registration, password reset and accepting an invitation do not. | platform on-call |
 | `read_only_mode` | When enabled, blocks mutations globally with the same recovery exclusions. | platform on-call |
 | `payments_enabled` | When disabled, blocks new payment/checkout/quote attempts. Provider webhooks remain available for reconciliation. | payments on-call |
 | `fiscal_enabled` | When disabled, blocks fiscal mutations, including saving a venue's invoice settings. Disabled on a fresh install. | security owner |
 | `ai_enabled` | When disabled, blocks AI mutations. | AI on-call |
 | `uploads_enabled` | When disabled, blocks public and authenticated upload mutations. | platform on-call |
-| `guest_orders_enabled` | When disabled, blocks guest order create, quote, and cancel mutations. | hospitality on-call |
+| `guest_orders_enabled` | When disabled, blocks guest order create, quote, and cancel mutations, including delivery orders and delivery quotes from a venue page. Staff can still handle existing orders. | hospitality on-call |
 
 All blocked operations return HTTP 503 with code
 `RUNTIME_CONTROL_DISABLED`. The server log line of the request names the
@@ -61,7 +61,7 @@ registrations cannot exceed the batch cap.
 3. Set a short expiry and the drill reason through the authenticated admin API.
 4. Verify the intended mutation returns 503. For maintenance/read-only, also
    verify `/api/v1/health/live`, `/api/v1/health/ready`, provider reconciliation
-   webhooks, and the admin runtime-control endpoint remain reachable.
+   webhooks, sign-in, and the admin runtime-control endpoint remain reachable.
 5. Restore the prior value with a new reason; never edit the database row
    directly. Confirm a second audit event exists.
 

@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logic"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/session"
 	"github.com/stdevmac/payverge/backend/internal/structs"
 	"github.com/stdevmac/payverge/backend/internal/utils"
@@ -142,6 +144,22 @@ func SignIn(c *gin.Context) {
 	if err := ChallengeStore.TryRedeem(challenge); err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Invalid or expired challenge")
 		return
+	}
+
+	// Maintenance and read-only mode let sign-in through, but not a new account.
+	if c.GetBool(middleware.ContextWritesPaused) {
+		var known int64
+		if err := database.GetDB().Model(&database.User{}).
+			Where("address = ?", strings.ToLower(strings.TrimSpace(address))).Count(&known).Error; err != nil {
+			log.Printf("[Auth] wallet identity lookup failed: %v", err)
+			RespondWithError(c, http.StatusInternalServerError, "", "Error registering user")
+			return
+		}
+		if known == 0 {
+			middleware.AllowPublicServerError(c, middleware.PublicServerErrorRuntimeControl)
+			RespondWithError(c, http.StatusServiceUnavailable, middleware.PublicServerErrorRuntimeControl, middleware.RuntimeControlDisabledMessage)
+			return
+		}
 	}
 
 	user, _, err := getOrCreateWalletUserWithInvite(c.Request.Context(), address, structs.Role("user"), req.InviteCode)
