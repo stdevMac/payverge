@@ -134,3 +134,64 @@ describe("GoogleReviewsSlider controls", () => {
     expect(dots[0]).toHaveAttribute("aria-current", "true");
   });
 });
+
+describe("GoogleReviewsSlider position", () => {
+  const show = async (googleBusinessUrl?: string) => {
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(
+        <GoogleReviewsSlider
+          businessName="x"
+          customUrl="x"
+          googlePlaceId="abc"
+          googleBusinessUrl={googleBusinessUrl}
+          googleReviewsEnabled
+          designSettings={{ primaryColor: "#000", secondaryColor: "#111" }}
+        />,
+      );
+    });
+    return view;
+  };
+
+  test.each([
+    ["en", "-"],
+    ["ar", ""],
+  ])("moves by a card and its gap in %s", async (language, sign) => {
+    mockCurrentLanguage = language;
+    window.innerWidth = 1280;
+    const { container } = await show();
+    fireEvent.click(
+      screen.getByRole("button", { name: /reviews.nextReview/ }),
+    );
+    expect(
+      container.querySelector<HTMLElement>(".flex.gap-6")?.style.transform,
+    ).toBe(`translateX(calc(${sign}1 * (100% + 24px) / 3))`);
+  });
+
+  test("does not ask for a first review when Google did not answer", async () => {
+    getBusinessGoogleReviewsMock.mockResolvedValueOnce({
+      reviews: [],
+      error_code: "upstream_unavailable",
+    });
+    await show("https://maps.example.test/venue");
+    expect(screen.queryByText(/beFirstReview/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /viewOnGoogle/ })).toHaveAttribute(
+      "href",
+      "https://maps.example.test/venue",
+    );
+  });
+
+  test("hides the section when the request fails and there is no Google link", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    getBusinessGoogleReviewsMock.mockRejectedValueOnce(new Error("down"));
+    const { container } = await show();
+    expect(container).toBeEmptyDOMElement();
+    consoleError.mockRestore();
+  });
+
+  test("still asks for a first review when there are none", async () => {
+    getBusinessGoogleReviewsMock.mockResolvedValueOnce({ reviews: [] });
+    await show("https://maps.example.test/venue");
+    expect(screen.getByText(/beFirstReview/)).toBeInTheDocument();
+  });
+});
