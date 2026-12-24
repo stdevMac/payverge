@@ -274,6 +274,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // attempt so the retry replays instead of duplicating; cleared on success
   // and on form reset.
   const orderRequestIdRef = React.useRef<string | null>(null);
+  // The same for the bill itself: a counter can hold several bills, so nothing
+  // else stops a second one after a lost response. Another body is another bill.
+  const billRequestRef = React.useRef<{ key: string; body: string } | null>(
+    null,
+  );
   useEffect(() => {
     if (!isOpen) {
       deepLinkHandledRef.current = undefined;
@@ -573,7 +578,14 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         })),
       };
 
-      const created = await createBill(businessId, billData);
+      const body = JSON.stringify(billData);
+      if (billRequestRef.current?.body !== body) {
+        billRequestRef.current = { key: randomUUID(), body };
+      }
+      const created = await createBill(businessId, billData, {
+        idempotencyKey: billRequestRef.current.key,
+      });
+      billRequestRef.current = null;
       // Past this point the bill row exists, so a failure of the kitchen order
       // is handled by sendKitchenOrder and never reported as a failed bill.
 
@@ -610,6 +622,17 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       await sendKitchenOrder(selectedLocationLabel, orderData);
       onBillCreated();
     } catch (error) {
+      // A refusal is final and the server repeats it for the same key, so the
+      // next try gets a new one. No answer, or "try again", keeps the key.
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      if (
+        status !== undefined &&
+        status < 500 &&
+        ![408, 425, 429].includes(status)
+      ) {
+        billRequestRef.current = null;
+      }
       const activeBillID = getActiveBillConflictID(error);
       if (activeBillID !== null) {
         toast.error(tString("messages.locationOccupied"));
@@ -627,6 +650,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
 
   const clearFormFields = () => {
     orderRequestIdRef.current = null;
+    billRequestRef.current = null;
     setUnsentOrder(null);
     setSelectedTable(null);
     setSelectedCounter(null);

@@ -712,3 +712,55 @@ it("keeps the cart and creates no order when the bill is refused offline", async
     await screen.findByText(/billCreator\.buttons\.createBill/),
   ).toBeEnabled();
 });
+
+describe("BillCreator retry after a lost response", () => {
+  const start = async (props = {}) => {
+    primeHappyLoad([]);
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={8}
+        {...props}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+  };
+  const press = async (times: number) => {
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /billCreator\.buttons\.createBill/,
+      }),
+    );
+    await waitFor(() => expect(mockCreateBill).toHaveBeenCalledTimes(times));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(times));
+  };
+  const keyOf = (call: number) =>
+    mockCreateBill.mock.calls[call][2].idempotencyKey;
+
+  it("repeats the same bill with the same key", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ response: { status: 503 } });
+    await start();
+    await press(1);
+    await press(2);
+    expect(keyOf(0)).toEqual(expect.any(String));
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
+  it("uses a new key for a changed bill and after a refusal", async () => {
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ response: { status: 400 } })
+      .mockRejectedValueOnce(new Error("Network Error"));
+    await start();
+    await press(1);
+    fireEvent.click(screen.getAllByText("Burger")[0]);
+    await press(2);
+    await press(3);
+    expect(new Set([keyOf(0), keyOf(1), keyOf(2)]).size).toBe(3);
+  });
+});

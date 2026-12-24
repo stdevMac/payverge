@@ -2156,7 +2156,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:read"), server.GetBusinessBills)          // All staff can read
 		protectedRoutes.GET("/businesses/:id/bills/open", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:read"), server.GetOpenBusinessBills) // All staff can read
 		protectedRoutes.GET("/bills/:bill_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:read"), server.GetBill)                          // All staff can read
-		protectedRoutes.POST("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:create"), server.CreateBill)
+		protectedRoutes.POST("/businesses/:id/bills", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("bills:create"), middleware.Idempotency(database.GetDB(), "POST /businesses/:id/bills"), server.CreateBill)
 		protectedRoutes.PUT("/bills/:bill_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:write"), server.UpdateBill)
 		// Fiscal customer identity (T22): set the recipient doc type/number, tax
 		// condition, and name on a bill so the fiscal worker emits the correct
