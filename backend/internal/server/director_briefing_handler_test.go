@@ -257,7 +257,12 @@ func TestBriefingPaceAfterMidnightUsesServiceDay(t *testing.T) {
 		TodayReport:           func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{TotalRevenue: 900}, nil },
 		WeekReport:            func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{}, nil },
 		DailyBuckets: func() ([]analyticsBucket, error) {
-			return []analyticsBucket{{Date: day(7), Revenue: 1000}, {Date: day(8), Revenue: 5000}, {Date: day(14), Revenue: 900}}, nil
+			return []analyticsBucket{{Date: day(1), Revenue: 5000}, {Date: day(7).AddDate(0, 0, -7), Revenue: 1000}, {Date: day(7), Revenue: 1000}, {Date: day(8), Revenue: 5000}, {Date: day(14), Revenue: 900}}, nil
+		},
+		OpenTimePassed: func(dayStart, dayEnd, _ time.Time) (float64, float64) {
+			assert.Equal(t, "2026-08-14T04:00", dayStart.Format("2006-01-02T15:04"), "Friday's service day")
+			assert.Equal(t, "2026-08-15T04:00", dayEnd.Format("2006-01-02T15:04"))
+			return 1, 1
 		},
 		OpenBills: func() int { return 0 },
 		Insights:  func(*foodcost.Report, *labor.Report) []proactiveInsight { return nil },

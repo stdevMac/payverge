@@ -15,27 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---- computeDayFraction --------------------------------------------------
-
-func TestComputeDayFraction(t *testing.T) {
-	loc := time.UTC
-	day := func(h, m int) time.Time { return time.Date(2026, 6, 30, h, m, 0, 0, loc) }
-
-	// At open (09:00) elapsed is 0 → clamps to the floor.
-	assert.InDelta(t, briefingMinDayFraction, computeDayFraction(day(9, 0), loc), 1e-9)
-	// 16:00 is 7h into a 14h window → exactly half.
-	assert.InDelta(t, 0.5, computeDayFraction(day(16, 0), loc), 1e-9)
-	// After close → full day.
-	assert.InDelta(t, 1.0, computeDayFraction(day(23, 30), loc), 1e-9)
-	// Before open (02:00) → floor, never the negative raw fraction.
-	assert.InDelta(t, briefingMinDayFraction, computeDayFraction(day(2, 0), loc), 1e-9)
-}
-
-func TestComputeDayFractionNilLocationIsUTC(t *testing.T) {
-	at16UTC := time.Date(2026, 6, 30, 16, 0, 0, 0, time.UTC)
-	assert.InDelta(t, 0.5, computeDayFraction(at16UTC, nil), 1e-9)
-}
-
 // ---- computePace ---------------------------------------------------------
 
 func TestComputePaceNilBaselineYieldsNilPace(t *testing.T) {
@@ -104,20 +83,21 @@ func TestTypicalDayRevenueSameWeekdayAveragesMostRecentFour(t *testing.T) {
 	assert.InDelta(t, 2500.0, *got, 1e-9)
 }
 
-func TestTypicalDayRevenueFallsBackToRecentDaysWhenNoSameWeekday(t *testing.T) {
+// A closed day, or a day before the venue opened, is not a typical day.
+func TestTypicalDayRevenueNeedsTwoSameWeekdaysWithSales(t *testing.T) {
 	loc := time.UTC
 	today := time.Date(2026, 6, 30, 18, 0, 0, 0, loc) // Tuesday
 
-	// No Tuesdays present → fall back to the average of recent full days.
-	buckets := []analyticsBucket{
-		bucket(2026, 6, 27, 100, loc), // Sat
-		bucket(2026, 6, 28, 200, loc), // Sun
-		bucket(2026, 6, 29, 300, loc), // Mon
+	secondWeek := []analyticsBucket{
+		bucket(2026, 6, 9, 0, loc), bucket(2026, 6, 16, 0, loc), // before opening
+		bucket(2026, 6, 23, 2000, loc), bucket(2026, 6, 28, 5000, loc), bucket(2026, 6, 29, 300, loc),
 	}
+	assert.Nil(t, typicalDayRevenue(secondWeek, today, loc), "one Tuesday is no baseline")
 
-	got := typicalDayRevenue(buckets, today, loc)
+	secondWeek[1].Revenue = 1000
+	got := typicalDayRevenue(secondWeek, today, loc)
 	require.NotNil(t, got)
-	assert.InDelta(t, 200.0, *got, 1e-9) // (100+200+300)/3
+	assert.InDelta(t, 1500, *got, 1e-9)
 }
 
 func TestTypicalDayRevenueEmptyIsNil(t *testing.T) {
@@ -128,6 +108,38 @@ func TestTypicalDayRevenueEmptyIsNil(t *testing.T) {
 	// Only today present → no history → nil.
 	only := []analyticsBucket{bucket(2026, 6, 30, 500, loc)}
 	assert.Nil(t, typicalDayRevenue(only, today, loc))
+}
+
+// Early in the service a projection is a guess, so none is shown.
+func TestAssembleBriefingPaceWaitsForAQuarterOfTheService(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 6, 30, 20, 0, 0, 0, loc)
+	pulse := func(day, service float64) briefingPulse {
+		return assembleBriefing(7, loc, briefingProviders{
+			Now:         func() time.Time { return now },
+			FoodCost:    func() (foodcost.Report, error) { return foodcost.Report{}, nil },
+			Labor:       func() (labor.Report, error) { return labor.Report{}, nil },
+			TodayReport: func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{TotalRevenue: 500}, nil },
+			WeekReport:  func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{}, nil },
+			DailyBuckets: func() ([]analyticsBucket, error) {
+				return []analyticsBucket{bucket(2026, 6, 16, 2000, loc), bucket(2026, 6, 23, 2000, loc)}, nil
+			},
+			OpenTimePassed: func(dayStart, dayEnd, at time.Time) (float64, float64) {
+				assert.Equal(t, 24*time.Hour, dayEnd.Sub(dayStart))
+				assert.True(t, at.Equal(now))
+				return day, service
+			},
+			OpenBills: func() int { return 0 },
+			Insights:  func(*foodcost.Report, *labor.Report) []proactiveInsight { return nil },
+		}).Pulse
+	}
+	onPace := pulse(0.25, 0.25)
+	require.NotNil(t, onPace.PacePct)
+	assert.InDelta(t, 0, *onPace.PacePct, 1e-9)
+	assert.InDelta(t, 2000, *onPace.Projected, 1e-9)
+	assert.Nil(t, pulse(0.24, 0.24).PacePct)
+	assert.Nil(t, pulse(0.3, 0).PacePct, "last night's hours alone do not start today's pace")
+	assert.Nil(t, pulse(0, 0).PacePct, "closed, or no opening hours")
 }
 
 // ---- selectPlay ----------------------------------------------------------

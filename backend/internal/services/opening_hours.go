@@ -1,6 +1,7 @@
 package services
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +74,54 @@ func periodAt(periods []openingPeriod, now time.Time) (openingPeriod, bool) {
 		}
 	}
 	return openingPeriod{}, false
+}
+
+// OpenTimePassed says how much of a service day's opening time is over at now, as
+// shares from 0 to 1. day counts all opening time inside [dayStart, dayEnd), so it
+// matches the sales of those hours, including the end of the night before when the
+// day starts at midnight. service counts only the hours that belong to the date. Both
+// are 0 when the venue is closed that day or has no hours.
+func OpenTimePassed(db *gorm.DB, businessID uint, dayStart, dayEnd, now time.Time) (day, service float64, err error) {
+	days, err := loadOpeningDays(db, businessID, dayStart, dayStart.Location())
+	if err != nil {
+		return 0, 0, err
+	}
+	service = passedShare(days.today, dayStart, dayEnd, now)
+	if service == 0 {
+		return 0, 0, nil
+	}
+	return passedShare(append(days.yesterday, days.today...), dayStart, dayEnd, now), service, nil
+}
+
+// passedShare is the part of the periods inside [from, to) that lies before now.
+// Overlapping periods count once.
+func passedShare(periods []openingPeriod, from, to, now time.Time) float64 {
+	sorted := slices.Clone(periods)
+	slices.SortFunc(sorted, func(a, b openingPeriod) int { return a.start.Compare(b.start) })
+	var total, passed time.Duration
+	for _, period := range sorted {
+		start, end := period.start, period.end
+		if start.Before(from) {
+			start = from
+		}
+		if end.After(to) {
+			end = to
+		}
+		if !end.After(start) {
+			continue
+		}
+		from = end
+		total += end.Sub(start)
+		if now.After(end) {
+			passed += end.Sub(start)
+		} else if now.After(start) {
+			passed += now.Sub(start)
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(passed) / float64(total)
 }
 
 // SetOpeningHours fills in the hours the AI waiter quotes. While only last
