@@ -1046,3 +1046,20 @@ func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
 	require.NoError(t, database.UpdateOrderStatus(second.Order.ID, database.OrderStatusApproved, "staff", ""))
 	require.Equal(t, 1, calls)
 }
+
+func TestGuestCheckoutKeepsDeliveryFeeOfCheck(t *testing.T) {
+	svc, table := setupGuestCheckoutTest(t)
+	first, err := svc.Checkout(context.Background(), checkoutInput(table.TableCode, "req-fee-1"))
+	require.NoError(t, err)
+	// Staff send a delivery from the table's check, as CreateDeliveryOrder does.
+	require.NoError(t, svc.db.Create(&database.DeliveryOrder{
+		BusinessID: table.BusinessID, BillID: first.Bill.ID, DeliveryNumber: "D-1", CustomerName: "Guest", CustomerPhone: "1",
+		Status: database.DeliveryStatusPending, DeliveryFee: 500,
+	}).Error)
+	require.NoError(t, svc.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
+		Update("total_amount", first.Bill.TotalAmount+500).Error)
+
+	second, err := svc.Checkout(context.Background(), checkoutInput(table.TableCode, "req-fee-2"))
+	require.NoError(t, err)
+	require.Equal(t, second.Bill.Subtotal+second.Bill.TaxAmount+500, second.Bill.TotalAmount)
+}

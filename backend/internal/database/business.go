@@ -1330,6 +1330,8 @@ func NetBillTotalCents(grossTotal, loyaltyDiscountCents int64) int64 {
 	return 0
 }
 
+// applyBillTotals prices the lines only. ApplyBillTotals also keeps the delivery
+// fee and driver tip, which no line holds.
 func applyBillTotals(bill *Bill, items []BillItem, business *Business) {
 	subtotalCents := int64(0)
 	for _, item := range items {
@@ -1391,13 +1393,6 @@ func NormalizeBillItemLineMoney(item *BillItem) {
 		item.Subtotal,
 	)
 	item.Subtotal = money.MajorFromCents(lineCents)
-}
-
-// ApplyBillTotals is the exported single-source recompute used by HTTP
-// mutators (UpdateBill / AddBillItem) so list/detail/tables/analytics all
-// persist the same tax → service → total math.
-func ApplyBillTotals(bill *Bill, items []BillItem, business *Business) {
-	applyBillTotals(bill, items, business)
 }
 
 func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
@@ -2674,8 +2669,9 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 
 // BillItemsMutation edits a bill loaded under FOR UPDATE. It receives the
 // locked bill and its current items and returns the new items plus the history
-// events to append. It may set totals on bill (e.g. via ApplyBillTotals).
-type BillItemsMutation func(bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error)
+// events to append. It may set totals on bill (e.g. via ApplyBillTotals with
+// tx, the transaction that holds the lock).
+type BillItemsMutation func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error)
 
 // UpdateBillWithHistoryFn applies mutate to the bill's current items while the
 // row is locked, so concurrent item writers serialize instead of each writing
@@ -2700,7 +2696,7 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 		if err != nil {
 			return fmt.Errorf("failed to parse bill items: %w", err)
 		}
-		next, events, err := mutate(&updated, current)
+		next, events, err := mutate(tx, &updated, current)
 		if err != nil {
 			return err
 		}
@@ -2995,7 +2991,9 @@ func AdjustBillItemWithOrderChange(
 				return err
 			}
 			items = recomputed
-			applyBillTotals(&bill, items, &business)
+			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
+				return err
+			}
 
 			var removedOrderItems []OrderItem
 			orderCancelled := false
@@ -3063,7 +3061,9 @@ func AdjustBillItemWithOrderChange(
 				return err
 			}
 			items = recomputed
-			applyBillTotals(&bill, items, &business)
+			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
+				return err
+			}
 			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
 				return err
 			}
@@ -4727,7 +4727,12 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			// Approving an order onto a bill that already has a loyalty redemption
 			// must keep the total net of that discount — otherwise the discount is
 			// silently erased the moment a new order lands on the bill.
-			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents)
+			deliveryCharges, err := BillDeliveryChargesTx(tx, &bill)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
 
 			// Same paid-vs-total rule as settledBillStatusTx: the
 			// share already collected may now cover the larger total, fall

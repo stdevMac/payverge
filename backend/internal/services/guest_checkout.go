@@ -212,6 +212,10 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			newItems[i].OrderID = &order.ID
 		}
 		allItems := append(existingItems, newItems...)
+		deliveryCharges, err := database.BillDeliveryChargesTx(tx, &bill)
+		if err != nil {
+			return err
+		}
 		bill.Subtotal += quote.TotalCents
 		if bill.Subtotal < 0 {
 			bill.Subtotal = 0
@@ -221,7 +225,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			bill.Subtotal, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency,
 		)
 		// Repricing must preserve an already-applied loyalty discount:
-		bill.TotalAmount = database.NetBillTotalCents(grossTotal, bill.LoyaltyDiscountCents)
+		bill.TotalAmount = database.NetBillTotalCents(grossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
 		bill.UpdatedAt = now
 		if err := database.UpdateBillTx(tx, &bill, allItems); err != nil {
 			return err

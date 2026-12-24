@@ -266,8 +266,8 @@ func billCanBeOfDelivery(bill *Bill) bool {
 
 // billWithoutOrdersTx returns the bill with the lines and totals it has without
 // those orders, and false when that is the bill as it is. Order 0 stands for
-// the lines of no order. A delivery fee and driver tip are only in the total,
-// so they go when it is computed again.
+// the lines of no order. The fee and driver tip of a cancelled or failed
+// delivery go too.
 func billWithoutOrdersTx(tx *gorm.DB, bill *Bill, orders []uint) (Bill, bool, error) {
 	owed := *bill
 	lines, err := allBillLinesTx(tx, bill)
@@ -289,7 +289,9 @@ func billWithoutOrdersTx(tx *gorm.DB, bill *Bill, orders []uint) (Bill, bool, er
 	if err := tx.First(&business, bill.BusinessID).Error; err != nil {
 		return owed, false, fmt.Errorf("failed to load business for cancelled orders: %w", err)
 	}
-	applyBillTotals(&owed, kept, &business)
+	if err := ApplyBillTotals(tx, &owed, kept, &business); err != nil {
+		return owed, false, err
+	}
 	if len(kept) == len(lines) && owed.TotalAmount == bill.TotalAmount {
 		return *bill, false, nil
 	}

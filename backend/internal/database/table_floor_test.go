@@ -34,6 +34,7 @@ func setupTableFloorTestDB(t *testing.T) *gorm.DB {
 		&BillHistoryEvent{},
 		&TableReservation{},
 		&Order{},
+		&DeliveryOrder{},
 	))
 	require.NoError(t, gdb.Exec(`
 		CREATE TABLE IF NOT EXISTS bill_items (

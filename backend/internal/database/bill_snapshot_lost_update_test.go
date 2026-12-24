@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func appendItemMutation(business *Business, item BillItem) BillItemsMutation {
-	return func(bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
+	return func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
 		next := append(items, item)
-		ApplyBillTotals(bill, next, business)
-		return next, nil, nil
+		return next, nil, ApplyBillTotals(tx, bill, next, business)
 	}
 }
 

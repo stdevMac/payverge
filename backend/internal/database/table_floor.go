@@ -466,6 +466,16 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			return err
 		}
 
+		// A delivery made from either check stays charged on the merged one.
+		var deliveryCharges int64
+		for _, bill := range []*Bill{srcBill, tgtBill} {
+			charges, err := BillDeliveryChargesTx(tx, bill)
+			if err != nil {
+				return err
+			}
+			deliveryCharges += charges
+		}
+
 		// Source redemption moves onto a clear target; otherwise the points go back.
 		loyaltyMoved := false
 		loyaltyPointsRestored := 0
@@ -498,6 +508,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		}
 
 		applyBillTotals(tgtBill, merged, &business)
+		tgtBill.TotalAmount += deliveryCharges
 
 		if err := updateBillTx(tx, tgtBill, merged); err != nil {
 			return err
@@ -545,6 +556,13 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			})
 		if ordersMoved.Error != nil {
 			return fmt.Errorf("failed to move orders onto the merged check: %w", ordersMoved.Error)
+		}
+		// So does the delivery of one of those orders: its fee is charged there,
+		// and paying that check is what releases it.
+		if err := tx.Model(&DeliveryOrder{}).
+			Where("bill_id = ?", srcBill.ID).
+			Updates(map[string]interface{}{"bill_id": tgtBill.ID, "updated_at": now}).Error; err != nil {
+			return fmt.Errorf("failed to move deliveries onto the merged check: %w", err)
 		}
 
 		targetDetails := map[string]interface{}{

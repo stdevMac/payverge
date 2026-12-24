@@ -1739,7 +1739,10 @@ func UpdateBill(c *gin.Context) {
 	for i := range req.Items {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
-	database.ApplyBillTotals(bill, req.Items, business)
+	if err := database.ApplyBillTotals(database.GetDB(), bill, req.Items, business); err != nil {
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update bill")
+		return
+	}
 	subtotal := money.MajorFromCents(bill.Subtotal)
 	totalAmount := money.MajorFromCents(bill.TotalAmount)
 
@@ -1858,12 +1861,14 @@ func AddBillItem(c *gin.Context) {
 
 	// Append under the row lock against the bill's current items so a
 	// concurrent add/approval is never dropped by our stale snapshot.
-	updatedBill, items, err := database.UpdateBillWithHistoryFn(bill.ID, func(locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+	updatedBill, items, err := database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 		beforeSubtotal := locked.Subtotal
 		beforeTotal := locked.TotalAmount
 		next := append(current, newItem)
 		// Single-source tax/service/total (keeps loyalty discount net).
-		database.ApplyBillTotals(locked, next, business)
+		if err := database.ApplyBillTotals(tx, locked, next, business); err != nil {
+			return nil, nil, err
+		}
 		return next, []database.BillHistoryEvent{
 			{
 				BillID:     locked.ID,
