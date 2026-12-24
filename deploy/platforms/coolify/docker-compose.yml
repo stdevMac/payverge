@@ -82,7 +82,7 @@ services:
 
   backend:
     # x-release-please-start-version
-    image: ghcr.io/stdevmac/payverge-backend:${PAYVERGE_VERSION:-1.1.0}
+    image: ghcr.io/stdevmac/payverge-backend:${PAYVERGE_VERSION:-1.2.0}
     # x-release-please-end
     restart: unless-stopped
     # The server reads its database location from flags only.
@@ -200,7 +200,7 @@ services:
 
   frontend:
     # x-release-please-start-version
-    image: ghcr.io/stdevmac/payverge-frontend:${PAYVERGE_VERSION:-1.1.0}
+    image: ghcr.io/stdevmac/payverge-frontend:${PAYVERGE_VERSION:-1.2.0}
     # x-release-please-end
     restart: unless-stopped
     environment:
