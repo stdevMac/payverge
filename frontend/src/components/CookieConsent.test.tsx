@@ -191,13 +191,24 @@ describe("CookieConsent banner", () => {
     ).toBeInTheDocument();
   });
 
-  it("moves focus into the dialog and keeps Tab inside it (#437)", async () => {
+  it("moves focus into the banner on load without trapping Tab (#437)", async () => {
     const user = userEvent.setup();
-    renderBanner();
+    render(
+      <CookieConsentProvider>
+        <CookieConsent />
+        <input aria-label="email" />
+        <input aria-label="password" />
+      </CookieConsentProvider>,
+    );
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    const accept = screen.getByRole("button", { name: /Accept all/i });
-    await waitFor(() => expect(accept).toHaveFocus());
+    expect(dialog).not.toHaveAttribute("aria-modal");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Accept all/i })).toHaveFocus(),
+    );
+    // Let the delayed focus retries finish before focus moves to the form.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
     await user.tab();
     expect(screen.getByRole("button", { name: /Customize/i })).toHaveFocus();
     await user.tab();
@@ -205,10 +216,36 @@ describe("CookieConsent banner", () => {
       screen.getByRole("button", { name: /Decline non-essential/i }),
     ).toHaveFocus();
     await user.tab();
-    expect(
-      screen.getByRole("link", { name: /Read our Privacy Policy/i }),
-    ).toHaveFocus();
+    expect(screen.getByLabelText("email")).toHaveFocus();
     await user.tab();
-    expect(accept).toHaveFocus();
+    expect(screen.getByLabelText("password")).toHaveFocus();
+  });
+
+  it("declines on Escape only while focus is in the banner", async () => {
+    const user = userEvent.setup();
+    render(
+      <CookieConsentProvider>
+        <CookieConsent />
+        <input aria-label="email" />
+      </CookieConsentProvider>,
+    );
+    const accept = await screen.findByRole("button", { name: /Accept all/i });
+    await waitFor(() => expect(accept).toHaveFocus());
+    // Let the delayed focus retries finish before focus moves to the form.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    await user.click(screen.getByLabelText("email"));
+    await user.keyboard("{Escape}");
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    act(() => accept.focus());
+    await user.keyboard("{Escape}");
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toContain(
+      '"analytics":false',
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

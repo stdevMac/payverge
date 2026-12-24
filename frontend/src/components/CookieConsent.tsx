@@ -186,29 +186,14 @@ export function CookieConsent() {
     const t1 = window.setTimeout(focusFirst, 50);
     const t2 = window.setTimeout(focusFirst, 160);
 
+    // The page behind stays usable, so the banner is not modal: Tab moves on
+    // into the page, and Escape only answers the banner from inside it.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        decline();
-        restoreOpener();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const nodes = focusables();
-      if (nodes.length === 0) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      } else if (!root.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
+      if (event.key !== "Escape") return;
+      if (!root.contains(document.activeElement)) return;
+      event.preventDefault();
+      decline();
+      restoreOpener();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -249,7 +234,6 @@ export function CookieConsent() {
     <div
       ref={dialogRef}
       role="dialog"
-      aria-modal="true"
       data-cookie-consent=""
       tabIndex={-1}
       aria-label={t("banner.title")}
