@@ -1539,7 +1539,7 @@
     "statusChecks": "Statussjekker",
     "takingLongerBody": "Noen betalingsmetoder kan ta flere minutter. Du kan lukke dette vinduet og komme tilbake senere.",
     "takingLongerTitle": "Tar det lenger tid enn forventet?",
-    "timedOutBody": "Vi kunne ikke bekrefte din {method}-betaling innen 5 minutter. Sjekk betalingshistorikken eller kontakt support.",
+    "timedOutBody": "Det tar lengre tid enn vanlig å bekrefte {method}-betalingen din. Vi sjekker fortsatt i bakgrunnen, og regningen oppdateres automatisk når betalingen er bekreftet. Du kan trygt lukke dette vinduet. Hvis den ikke blir bekreftet snart, spør personalet.",
     "timedOutTitle": "Verifisering tidsavbrutt",
     "title": "Betalingsstatus",
     "tryAgain": "Prøv igjen",

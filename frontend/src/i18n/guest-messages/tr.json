@@ -1539,7 +1539,7 @@
     "statusChecks": "Durum Kontrolleri",
     "takingLongerBody": "Bazı ödeme yöntemlerinin işlenmesi birkaç dakika sürebilir. Bu pencereyi kapatıp daha sonra dönebilirsiniz.",
     "takingLongerTitle": "Beklenenden uzun mu sürüyor?",
-    "timedOutBody": "{method} ödemenizi 5 dakika içinde doğrulayamadık. Lütfen ödeme geçmişinizi kontrol edin veya destek ekibiyle iletişime geçin.",
+    "timedOutBody": "{method} ödemenizin onaylanması her zamankinden uzun sürüyor. Arka planda kontrol etmeye devam ediyoruz; ödeme onaylandığında hesabınız otomatik olarak güncellenecek. Bu pencereyi güvenle kapatabilirsiniz. Kısa süre içinde onaylanmazsa lütfen personele danışın.",
     "timedOutTitle": "Doğrulama Zaman Aşımına Uğradı",
     "title": "Ödeme Durumu",
     "tryAgain": "Tekrar Dene",

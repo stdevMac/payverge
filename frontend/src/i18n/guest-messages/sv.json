@@ -1539,7 +1539,7 @@
     "statusChecks": "Statuskontroller",
     "takingLongerBody": "Vissa betalningsmetoder kan ta flera minuter. Du kan stänga det här fönstret och komma tillbaka senare.",
     "takingLongerTitle": "Tar det längre tid än väntat?",
-    "timedOutBody": "Vi kunde inte bekräfta din {method}-betalning inom 5 minuter. Kontrollera din betalningshistorik eller kontakta support.",
+    "timedOutBody": "Det tar längre tid än vanligt att bekräfta din {method}-betalning. Vi fortsätter att kontrollera i bakgrunden och din nota uppdateras automatiskt när betalningen har bekräftats. Du kan lugnt stänga det här fönstret. Om den inte bekräftas inom kort, fråga personalen.",
     "timedOutTitle": "Verifiering tog för lång tid",
     "title": "Betalningsstatus",
     "tryAgain": "Försök igen",

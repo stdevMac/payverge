@@ -1539,7 +1539,7 @@
     "statusChecks": "Sprawdzenia statusu",
     "takingLongerBody": "Niektóre metody płatności mogą zająć kilka minut. Możesz zamknąć to okno i wrócić później.",
     "takingLongerTitle": "Trwa to dłużej niż oczekiwano?",
-    "timedOutBody": "Nie mogliśmy potwierdzić Twojej płatności {method} w ciągu 5 minut. Sprawdź historię płatności lub skontaktuj się z pomocą.",
+    "timedOutBody": "Potwierdzenie Twojej płatności {method} trwa dłużej niż zwykle. Nadal sprawdzamy ją w tle, a rachunek zaktualizuje się automatycznie po jej potwierdzeniu. Możesz bezpiecznie zamknąć to okno. Jeśli potwierdzenie wkrótce się nie pojawi, zapytaj obsługę.",
     "timedOutTitle": "Czas weryfikacji upłynął",
     "title": "Status płatności",
     "tryAgain": "Spróbuj ponownie",
