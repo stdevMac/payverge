@@ -8,6 +8,9 @@ import { isActiveBillStatus } from "@/api/bills";
 // confirmation" badge forever. Drop it after this window; a real confirmation
 // clears it sooner via payment.received / a paid bill.updated.
 const PENDING_TTL_MS = 10 * 60 * 1000;
+// Staff cannot confirm a request after this, and no event announces its end.
+// Mirrors AlternativePaymentRequestTTL in the backend.
+const REQUEST_TTL_MS = 5 * 60 * 1000;
 
 const UNKNOWN_REQUEST = 0;
 
@@ -16,8 +19,8 @@ const UNKNOWN_REQUEST = 0;
  * confirmation, surfaced as a subtle row badge in the bills surface. State is
  * intentionally ephemeral (client-only, not persisted): a page reload clears it,
  * which is correct — the operator re-reads live bill state on load. A pending
- * bill self-expires after PENDING_TTL_MS so an abandoned flow doesn't strand the
- * badge. A bill can have several requests waiting, so confirming, cancelling or
+ * bill self-expires (with its request, or after PENDING_TTL_MS when the event
+ * names none) so an abandoned flow doesn't strand the badge. A bill can have several requests waiting, so confirming, cancelling or
  * rejecting one (request_id) ends only that one, and an online payment ends
  * none. bill.closed, or a bill.updated that moves the bill to a settled
  * (non-active) status, clears the bill at once.
@@ -81,7 +84,10 @@ export function usePendingPaymentBills(
           clearTimeout(requests.get(requestId));
           requests.set(
             requestId,
-            setTimeout(() => clearRequest(billId, requestId), PENDING_TTL_MS),
+            setTimeout(
+              () => clearRequest(billId, requestId),
+              requestId === UNKNOWN_REQUEST ? PENDING_TTL_MS : REQUEST_TTL_MS,
+            ),
           );
           break;
         }

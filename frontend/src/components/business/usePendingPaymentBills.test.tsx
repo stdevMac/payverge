@@ -79,16 +79,27 @@ describe("usePendingPaymentBills", () => {
     const { result } = renderHook(() => usePendingPaymentBills(42, true));
     emit({ type: "payment.pending", data: { bill_id: 7, request_id: 17 } });
     act(() => {
-      jest.advanceTimersByTime(6 * 60 * 1000);
+      jest.advanceTimersByTime(3 * 60 * 1000);
     });
     emit({ type: "payment.pending", data: { bill_id: 7, request_id: 18 } });
     act(() => {
-      jest.advanceTimersByTime(6 * 60 * 1000);
+      jest.advanceTimersByTime(3 * 60 * 1000);
     });
     expect(result.current.has(7)).toBe(true);
     act(() => {
-      jest.advanceTimersByTime(5 * 60 * 1000);
+      jest.advanceTimersByTime(3 * 60 * 1000);
     });
+    expect(result.current.has(7)).toBe(false);
+  });
+
+  it("clears the badge when a repeat of an expired request is confirmed", () => {
+    const { result } = renderHook(() => usePendingPaymentBills(42, true));
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 17 } });
+    act(() => {
+      jest.advanceTimersByTime(6 * 60 * 1000);
+    });
+    emit({ type: "payment.pending", data: { bill_id: 7, request_id: 18 } });
+    emit({ type: "payment.received", data: { bill_id: 7, request_id: 18 } });
     expect(result.current.has(7)).toBe(false);
   });
 
