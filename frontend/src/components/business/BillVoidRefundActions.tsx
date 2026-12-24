@@ -68,12 +68,16 @@ interface BillVoidRefundActionsProps {
 
 const REASON_MIN_LENGTH = 3;
 
-/** No answer, or only a gateway's: the void or refund may have been done. */
+/**
+ * No answer, only a gateway's, or 425 because the first request is still being
+ * worked on: the void or refund may have been done.
+ */
 function outcomeUnknown(err: unknown): boolean {
   if (err instanceof Error && err.message === "PIN entry cancelled") return false;
   const status = getApiErrorStatus(err);
   return (
     status === undefined ||
+    status === 425 ||
     status === 504 ||
     (status === 502 && getApiErrorMessage(err) === undefined)
   );

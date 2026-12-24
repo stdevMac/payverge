@@ -319,7 +319,7 @@ it("repeats a refund whose answer was lost with the same key", async () => {
     const buttons = screen.getAllByText("Reembolsar pago");
     fireEvent.click(buttons[buttons.length - 1]);
     await waitFor(() => expect(refund).toHaveBeenCalledTimes(times));
-    if (times < 3) {
+    if (times < 4) {
       await waitFor(() =>
         expect(
           buttons[buttons.length - 1].closest("button"),
@@ -330,11 +330,18 @@ it("repeats a refund whose answer was lost with the same key", async () => {
   };
   refund.mockRejectedValueOnce(new Error("Network Error"));
   const lost = await press(1);
+  // The first request is still being worked on: that is no refusal.
+  refund.mockRejectedValueOnce(
+    Object.assign(new Error("early"), {
+      response: { status: 425, data: { error: "Original request still in flight" } },
+    }),
+  );
+  expect(await press(2)).toBe(lost);
   // Refused for good: the next press is a new request.
   refund.mockRejectedValueOnce(
     Object.assign(new Error("no"), { response: { status: 409, data: { error: "no" } } }),
   );
-  expect(await press(2)).toBe(lost);
+  expect(await press(3)).toBe(lost);
   refund.mockResolvedValueOnce({ bill: {} });
-  expect(await press(3)).not.toBe(lost);
+  expect(await press(4)).not.toBe(lost);
 });
