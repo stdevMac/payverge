@@ -29,6 +29,26 @@ const plugin = {
   config: "{}",
 };
 
+describe("TrustpilotConfig connected panel", () => {
+  it("takes its status and button text from the translations", () => {
+    render(
+      <TrustpilotConfig
+        plugin={plugin}
+        config={{ business_name: "Cafe", trustpilot_url: "https://example.com" }}
+        onConfigChange={jest.fn()}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    const prefix =
+      "businessDashboard.dashboard.pluginManager.config.trustpilot.";
+    for (const key of ["connectedTitle", "active", "reconfigure"]) {
+      expect(screen.getByText(prefix + key)).toBeInTheDocument();
+    }
+  });
+});
+
 describe("TrustpilotConfig required-field validation (L6-30)", () => {
   it("disables save and does not call onSave when required fields are empty", () => {
     const onSave = jest.fn();
@@ -107,16 +127,16 @@ describe("TrustpilotConfig required-field validation (L6-30)", () => {
     expect(save).toBeDisabled();
     fireEvent.click(save);
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Connected to Trustpilot")).toBeNull();
+    expect(screen.queryByText("businessDashboard.dashboard.pluginManager.config.trustpilot.connectedTitle")).toBeNull();
 
     finish(saved);
     if (connected) {
       expect(
-        await screen.findByText("Connected to Trustpilot"),
+        await screen.findByText("businessDashboard.dashboard.pluginManager.config.trustpilot.connectedTitle"),
       ).toBeInTheDocument();
     } else {
       await waitFor(() => expect(save).toBeEnabled());
-      expect(screen.queryByText("Connected to Trustpilot")).toBeNull();
+      expect(screen.queryByText("businessDashboard.dashboard.pluginManager.config.trustpilot.connectedTitle")).toBeNull();
       expect(inputs[0]).toHaveValue("Cafe Test");
     }
   });

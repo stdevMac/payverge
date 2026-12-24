@@ -173,11 +173,11 @@ export default function TrustpilotConfig({
               <div className="flex items-center gap-2">
                 <Star className="w-5 h-5 text-success" />
                 <h3 className={trustpilotSectionTitleClass}>
-                  Connected to Trustpilot
+                  {t("connectedTitle")}
                 </h3>
               </div>
               <Chip color="success" variant="flat" size="sm">
-                Active
+                {t("active")}
               </Chip>
             </div>
 
@@ -257,7 +257,7 @@ export default function TrustpilotConfig({
                   handleInputChange("trustpilot_url", "");
                 }}
               >
-                Reconfigure
+                {t("reconfigure")}
               </Button>
             </div>
         </div>
