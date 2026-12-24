@@ -81,7 +81,8 @@ export function localizedProposalWarning(
   }
   const free = /^Free items were left out: (.+)\.$/.exec(w);
   if (free) return t("proposal.warnings.freeItems", { items: free[1] });
-  const unchanged = /^The change is too small for these prices.*?: (.+)\.$/.exec(w);
+  const unchanged =
+    /^The change is too small for these prices.*?: (.+)\.$/.exec(w);
   if (unchanged) {
     return t("proposal.warnings.unchangedPrices", { items: unchanged[1] });
   }
