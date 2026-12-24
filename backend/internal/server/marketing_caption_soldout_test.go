@@ -29,13 +29,15 @@ func TestMarketingHaystackHitsUnsellable_SharedWords(t *testing.T) {
 		"Chicken Caesar Salad":                     false,
 		"Only 1 order in the last 30 days, so try": false,
 		"Jalapeño Poppers":                         false,
-		"Grilled Salmon":                           true,
-		"Come for the grilled salmon tonight":      true,
-		"Caesar Salad":                             true,
-		"Grilled Chicken Burger":                   true,
-		"Tonight's hero steak":                     true,
-		"Steak Plate Tuesday":                      true,
-		"Surf Dinner":                              true,
+		"Chicken Caesar Salad\nChicken Caesar Salad is calling your name.\nChicken Caesar Salad": false,
+		"Chicken Caesar Salad\nCaesar Salad":                                                     true,
+		"Grilled Salmon":                                                                         true,
+		"Come for the grilled salmon tonight":                                                    true,
+		"Caesar Salad":                                                                           true,
+		"Grilled Chicken Burger":                                                                 true,
+		"Tonight's hero steak":                                                                   true,
+		"Steak Plate Tuesday":                                                                    true,
+		"Surf Dinner":                                                                            true,
 	} {
 		require.Equal(t, want, marketingHaystackHitsUnsellable(text, hidden, categories, bundles, offers), text)
 	}

@@ -135,7 +135,7 @@
     "cta": {
       "default": "VISITANOS",
       "featured_dish": "PROBALO",
-      "happy_hour": "SUMATE HOY",
+      "happy_hour": "SUMATE",
       "move_item": "DESCUBRILO",
       "combo_deal": "PEDÍ EL COMBO",
       "offer": "RECLAMÁ LA OFERTA"
@@ -150,7 +150,7 @@
   },
   "starterCaption": {
     "featured_dish": "{name} te está llamando. Vení a probar por qué es un favorito. {handle}",
-    "happy_hour": "¡Llegó el happy hour! Pasá y date un gusto. {handle}",
+    "happy_hour": "Vení a nuestro happy hour y date un gusto. {handle}",
     "win_back": "¡Te extrañamos! Volvé por tus favoritos. {handle}",
     "default": "Recién salido de nuestra cocina. ¡Vení a vernos! {handle}"
   },

@@ -526,12 +526,13 @@ func GenerateMarketingCaption(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_marketing_caption"})
 		return
 	}
-	if !marketingCaptionSubjectOnMenu(business, req.ItemName) {
+	scheduledOffers := marketingScheduledOffers(business, req.Play)
+	if !marketingCaptionSubjectOnMenu(business, req.ItemName, scheduledOffers) {
 		log.Printf("GenerateMarketingCaption: subject %q is not on business %s menu", req.ItemName, business.BusinessId)
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
-	if marketingCaptionTargetUnsellable(business, req) {
+	if marketingCaptionTargetUnsellable(business, req, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -592,10 +593,10 @@ func GenerateMarketingCaption(c *gin.Context) {
 
 	if cached, ok := globalMarketingCaptionCache.get(cacheKey); ok {
 		cached = services.StripDemoMarketingBranding(cached)
-		if !marketingCaptionTextUnsellable(business, cached) {
+		if !marketingCaptionTextUnsellable(business, cached, scheduledOffers) {
 			if cleaned, safe := services.SanitizeMarketingCaptionClaims(cached, claimFacts); safe {
 				cleaned = services.StripDemoMarketingBranding(cleaned)
-				if cleaned != "" && !marketingCaptionTextUnsellable(business, cleaned) {
+				if cleaned != "" && !marketingCaptionTextUnsellable(business, cleaned, scheduledOffers) {
 					c.JSON(http.StatusOK, gin.H{"caption": cleaned, "cached": true})
 					return
 				}
@@ -647,7 +648,7 @@ func GenerateMarketingCaption(c *gin.Context) {
 		})
 		return
 	}
-	if marketingCaptionTextUnsellable(business, caption) {
+	if marketingCaptionTextUnsellable(business, caption, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -679,7 +680,7 @@ func GenerateMarketingCaption(c *gin.Context) {
 		})
 		return
 	}
-	if marketingCaptionTextUnsellable(business, cleaned) {
+	if marketingCaptionTextUnsellable(business, cleaned, scheduledOffers) {
 		refuseUnsellableMarketingCaption(c)
 		return
 	}
@@ -695,13 +696,31 @@ func refuseUnsellableMarketingCaption(c *gin.Context) {
 	})
 }
 
-func marketingCaptionTargetUnsellable(business *database.Business, req marketingCaptionRequest) bool {
+// marketingScheduledOffers returns the offers a happy-hour caption may name.
+// That idea advertises the offer of the next quiet window, so it is usually not
+// running at this minute, and the menu snapshot holds only offers that are.
+func marketingScheduledOffers(business *database.Business, play string) []database.Offer {
+	if business == nil || strings.TrimSpace(play) != string(marketing.PlayHappyHour) {
+		return nil
+	}
+	offers, err := database.GetOffersByBusinessID(business.ID)
+	if err != nil {
+		log.Printf("marketingScheduledOffers: offers for business %d: %v", business.ID, err)
+		return nil
+	}
+	now := database.ScheduleNow()
+	return slices.DeleteFunc(services.AutoApplyOffers(offers), func(o database.Offer) bool {
+		return !o.IsActive || (o.EndDate != nil && o.EndDate.Before(now))
+	})
+}
+
+func marketingCaptionTargetUnsellable(business *database.Business, req marketingCaptionRequest, scheduled []database.Offer) bool {
 	hidden, categories, bundles, offers := loadMarketingUnsellableCatalog(business)
 	if len(hidden) == 0 {
 		return false
 	}
 	haystack := strings.Join([]string{req.ItemName, req.Angle, req.WhyData}, "\n")
-	return marketingHaystackHitsUnsellable(haystack, hidden, categories, bundles, offers)
+	return marketingHaystackHitsUnsellable(haystack, hidden, categories, bundles, slices.Concat(offers, scheduled))
 }
 
 // marketingCaptionSubjectOnMenu reports whether the caption subject names
@@ -714,7 +733,7 @@ func marketingCaptionTargetUnsellable(business *database.Business, req marketing
 // the venue's own name: resolveCaptionSubject falls back to business.name when
 // a play has no dish target (win_back with no hero item, happy_hour with no
 // live offer).
-func marketingCaptionSubjectOnMenu(business *database.Business, subject string) bool {
+func marketingCaptionSubjectOnMenu(business *database.Business, subject string, scheduled []database.Offer) bool {
 	if business == nil {
 		return false
 	}
@@ -757,7 +776,7 @@ func marketingCaptionSubjectOnMenu(business *database.Business, subject string) 
 			return true
 		}
 	}
-	for _, offer := range offers {
+	for _, offer := range slices.Concat(offers, scheduled) {
 		if match(offer.Name) {
 			return true
 		}
@@ -787,12 +806,12 @@ func marketingCaptionSubjectMatches(subjectKey, candidate string) bool {
 		strings.HasPrefix(key, subjectKey)
 }
 
-func marketingCaptionTextUnsellable(business *database.Business, caption string) bool {
+func marketingCaptionTextUnsellable(business *database.Business, caption string, scheduled []database.Offer) bool {
 	hidden, categories, bundles, offers := loadMarketingUnsellableCatalog(business)
 	if len(hidden) == 0 {
 		return false
 	}
-	return marketingHaystackHitsUnsellable(caption, hidden, categories, bundles, offers)
+	return marketingHaystackHitsUnsellable(caption, hidden, categories, bundles, slices.Concat(offers, scheduled))
 }
 
 // loadMarketingUnsellableCatalog is the item-level 86 set for public captions.
@@ -919,8 +938,11 @@ func (t *marketingUnsellableText) without(keep func(key string) bool) string {
 			continue
 		}
 		re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(name) + `($|[^\p{L}\p{N}])`)
-		// The 0 keeps the words on both sides from reading as one name.
-		text = re.ReplaceAllString(text, "${1}0${2}")
+		// The 0 keeps the words on both sides from reading as one name. Two
+		// passes, because names in a row share the separator between them.
+		for range 2 {
+			text = re.ReplaceAllString(text, "${1}0${2}")
+		}
 	}
 	return text
 }
