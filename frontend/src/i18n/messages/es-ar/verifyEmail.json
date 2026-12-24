@@ -5,6 +5,11 @@
   },
   "messages": {
     "successDefault": "Correo verificado correctamente. Ya podés iniciar sesión.",
-    "alreadyVerified": "Este correo ya está verificado. Ya podés iniciar sesión."
+    "alreadyVerified": "Este correo ya está verificado. Ya podés iniciar sesión.",
+    "inbox": "Te enviamos un enlace para confirmar tu correo. Abrilo para terminar de crear tu cuenta. Si no lo ves, revisá la carpeta de spam.",
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta. Si no lo ves, revisá la carpeta de spam."
+  },
+  "headings": {
+    "inbox": "Revisá tu correo"
   }
 }

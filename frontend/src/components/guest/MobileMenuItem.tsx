@@ -313,8 +313,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   isAdded ? t("menu.added") : t("menu.add"),
                   item.name,
                 )}
-                onClick={(event) => {
-                  event.stopPropagation();
+                onPress={() => {
                   if (onAddToCart) {
                     onAddToCart();
                   }

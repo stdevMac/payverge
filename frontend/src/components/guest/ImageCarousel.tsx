@@ -261,8 +261,7 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
               variant="flat"
               aria-label={t("accessibility.previousImage")}
               className={`absolute start-2 top-1/2 -translate-y-1/2 ${config.button} bg-black/60 backdrop-blur-sm ${size === "lg" ? "opacity-90 hover:opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"} transition-all duration-200 min-w-0 z-10 hover:scale-110 active:scale-95`}
-              onClick={(e) => {
-                e.stopPropagation();
+              onPress={() => {
                 prevImage();
               }}
             >
@@ -277,8 +276,7 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
               variant="flat"
               aria-label={t("accessibility.nextImage")}
               className={`absolute end-2 top-1/2 -translate-y-1/2 ${config.button} bg-black/60 backdrop-blur-sm ${size === "lg" ? "opacity-90 hover:opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"} transition-all duration-200 min-w-0 z-10 hover:scale-110 active:scale-95`}
-              onClick={(e) => {
-                e.stopPropagation();
+              onPress={() => {
                 nextImage();
               }}
             >

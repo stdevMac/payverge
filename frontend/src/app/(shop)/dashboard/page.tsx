@@ -601,7 +601,7 @@ function DashboardInner() {
                 <div className="space-y-4">
                   <div className="flex justify-center">
                     <Button
-                      onClick={() => setShowAuthModal(true)}
+                      onPress={() => setShowAuthModal(true)}
                       className="bg-brand text-white px-6 py-3 rounded-full hover:bg-brand-dark font-semibold"
                     >
                       {tString(

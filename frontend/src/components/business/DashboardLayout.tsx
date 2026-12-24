@@ -349,7 +349,7 @@ export default function DashboardLayout({
             </p>
             <div className="flex justify-center">
               <Button
-                onClick={() => setShowAuthModal(true)}
+                onPress={() => setShowAuthModal(true)}
                 className="rounded-xl bg-brand px-6 py-3 text-white transition-colors hover:bg-brand-dark"
               >
                 {tString(

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Spinner, Input, Button } from "@nextui-org/react";
 import { Mail } from "lucide-react";
 import { authAPI } from "@/api/auth";
+import { readVerificationEmail } from "@/lib/verificationEmail";
 import { brandLinks } from "@/config/brand";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { getApiErrorCode } from "@/utils/apiError";
@@ -35,7 +36,9 @@ function VerifyEmailPageInner() {
 
   const searchParams = useSearchParams();
   const token = getSearchParam(searchParams, "token") || "";
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
+  const [status, setStatus] = useState<
+    "loading" | "inbox" | "success" | "error"
+  >("loading");
   const [message, setMessage] = useState("");
   const [resendEmail, setResendEmail] = useState("");
   const [resendStatus, setResendStatus] = useState<"idle" | "submitting" | "sent" | "failed">("idle");
@@ -45,10 +48,16 @@ function VerifyEmailPageInner() {
 
     async function runVerification() {
       if (!token) {
-        if (!cancelled) {
-          setStatus("error");
-          setMessage(t("messages.missingToken"));
-        }
+        // Sign-up sends people here before they open the mail, so there is
+        // nothing to verify yet and nothing went wrong.
+        const email = readVerificationEmail();
+        setResendEmail((current) => current || email);
+        setStatus("inbox");
+        setMessage(
+          email
+            ? t("messages.inboxSentTo").replace("{{email}}", email)
+            : t("messages.inbox"),
+        );
         return;
       }
 
@@ -106,14 +115,18 @@ function VerifyEmailPageInner() {
       ? t("labels.loading")
       : status === "success"
         ? t("labels.success")
-        : t("labels.error");
+        : status === "inbox"
+          ? t("labels.inbox")
+          : t("labels.error");
 
   const heading =
     status === "loading"
       ? t("headings.loading")
       : status === "success"
         ? t("headings.success")
-        : t("headings.error");
+        : status === "inbox"
+          ? t("headings.inbox")
+          : t("headings.error");
 
   const bodyMessage =
     status === "loading" && !message ? t("messages.verifying") : message;
@@ -160,7 +173,7 @@ function VerifyEmailPageInner() {
           </div>
         )}
 
-        {status === "error" && (
+        {(status === "error" || status === "inbox") && (
           <div className="mt-12 max-w-md mx-auto text-left">
             {resendStatus === "sent" ? (
               <p className="text-body text-ink-600 text-center">

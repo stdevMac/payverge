@@ -2,19 +2,22 @@
   "labels": {
     "loading": "Verificando",
     "success": "Listo",
-    "error": "Error"
+    "error": "Error",
+    "inbox": "Un paso más"
   },
   "headings": {
     "loading": "Verificando tu correo",
     "success": "Correo verificado",
-    "error": "No se pudo verificar"
+    "error": "No se pudo verificar",
+    "inbox": "Revisa tu correo"
   },
   "messages": {
     "verifying": "Verificando tu correo...",
-    "missingToken": "Falta el token de verificación.",
     "successDefault": "Correo verificado correctamente. Ya puedes iniciar sesión.",
     "failed": "No se pudo verificar el correo.",
-    "alreadyVerified": "Este correo ya está verificado. Ya puedes iniciar sesión."
+    "alreadyVerified": "Este correo ya está verificado. Ya puedes iniciar sesión.",
+    "inbox": "Te enviamos un enlace para confirmar tu correo. Ábrelo para terminar de crear tu cuenta. Si no lo ves, revisa la carpeta de spam.",
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta. Si no lo ves, revisa la carpeta de spam."
   },
   "actions": {
     "returnHome": "Volver al inicio",
