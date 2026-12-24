@@ -177,3 +177,57 @@ func mustDay(s string) time.Time {
 	}
 	return d
 }
+
+// The next shift reads the notes in the days after they were written.
+func TestLogbookListsEarlierDays(t *testing.T) {
+	do, cleanup := newLogbookTestServer(t, 7)
+	defer cleanup()
+	for _, day := range []string{"2026-06-24", "2026-06-29", "2026-06-30"} {
+		w := do(http.MethodPost, "/b/42/shift-notes", map[string]interface{}{"date": day, "category": "other", "content": day})
+		require.Equal(t, http.StatusCreated, w.Code)
+	}
+	contents := func(query string) []string {
+		w := do(http.MethodGet, "/b/42/shift-notes"+query, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		var list struct {
+			Data []struct {
+				Content string `json:"content"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &list))
+		out := []string{}
+		for _, n := range list.Data {
+			out = append(out, n.Content)
+		}
+		return out
+	}
+	require.Equal(t, []string{"2026-06-30"}, contents("?date=2026-06-30"))
+	require.Equal(t, []string{"2026-06-30", "2026-06-29"}, contents("?date=2026-06-30&days=2"))
+	require.Equal(t, []string{"2026-06-30", "2026-06-29", "2026-06-24"}, contents("?date=2026-06-30&days=7"))
+	require.Equal(t, []string{"2026-06-30", "2026-06-29", "2026-06-24"}, contents("?date=2026-06-30&days=5000"), "the window stays bounded")
+	require.Equal(t, []string{"2026-06-30"}, contents("?date=2026-06-30&days=x"))
+}
+
+// Without a date, a note is filed and listed under the venue's day. At any moment
+// one of these venues is on another calendar day than UTC.
+func TestLogbookDefaultsToTheVenuesDay(t *testing.T) {
+	do, cleanup := newLogbookTestServer(t, 7)
+	defer cleanup()
+	for i, zone := range []string{"Pacific/Kiritimati", "Pacific/Midway"} {
+		biz := uint(i + 1)
+		require.NoError(t, database.GetDB().Create(&database.Business{ID: biz, BusinessId: fmt.Sprintf("biz-%d", biz), Timezone: zone}).Error)
+		path := fmt.Sprintf("/b/%d/shift-notes", biz)
+		require.Equal(t, http.StatusCreated, do(http.MethodPost, path, map[string]interface{}{"category": "other", "content": "x"}).Code)
+
+		var list struct {
+			Data []struct {
+				ForDate string `json:"for_date"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(do(http.MethodGet, path, nil).Body.Bytes(), &list))
+		loc, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		require.Len(t, list.Data, 1)
+		require.Equal(t, time.Now().In(loc).Format("2006-01-02")+"T00:00:00Z", list.Data[0].ForDate, zone)
+	}
+}
