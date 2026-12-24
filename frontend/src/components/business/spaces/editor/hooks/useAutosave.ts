@@ -38,30 +38,29 @@ export function useAutosave({
   const revisionRef = useRef(draftRevision);
   revisionRef.current = draftRevision;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef(false);
+  const savingRef = useRef<Promise<PutDraftResponse | null> | null>(null);
   const pendingRef = useRef(false);
   const lastSavedToken = useRef(dirtyToken);
+  const dirtyTokenRef = useRef(dirtyToken);
+  dirtyTokenRef.current = dirtyToken;
+  const saveNowRef = useRef<() => Promise<PutDraftResponse | null>>(async () => null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (timerRef.current) {
+        // The editor closed before the delayed save ran: send it now.
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+        void saveNowRef.current();
+      }
     };
   }, []);
 
-  const saveNow = useCallback(async (): Promise<PutDraftResponse | null> => {
-    if (!enabled) return null;
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setStatus("offline");
-      return null;
-    }
-    if (inFlightRef.current) {
-      pendingRef.current = true;
-      return null;
-    }
-    inFlightRef.current = true;
+  const putDraft = useCallback(async (): Promise<PutDraftResponse | null> => {
+    const token = dirtyTokenRef.current;
     setStatus("saving");
     setLastError(null);
     try {
@@ -71,7 +70,7 @@ export function useAutosave({
         layout,
       });
       if (!mountedRef.current) return res;
-      lastSavedToken.current = dirtyToken;
+      lastSavedToken.current = token;
       onRevisionChange(res.draft_revision);
       revisionRef.current = res.draft_revision;
       setLastSavedAt(Date.now());
@@ -98,21 +97,43 @@ export function useAutosave({
         );
       }
       return null;
-    } finally {
-      inFlightRef.current = false;
+    }
+  }, [businessId, spaceId, getLayout, onRevisionChange]);
+
+  const saveNow = useCallback(async (): Promise<PutDraftResponse | null> => {
+    if (!enabled) return null;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setStatus("offline");
+      return null;
+    }
+    if (savingRef.current) {
+      pendingRef.current = true;
+      return null;
+    }
+    savingRef.current = putDraft().finally(() => {
+      savingRef.current = null;
       if (pendingRef.current && mountedRef.current) {
         pendingRef.current = false;
         void saveNow();
       }
-    }
-  }, [
-    businessId,
-    spaceId,
-    enabled,
-    getLayout,
-    dirtyToken,
-    onRevisionChange,
-  ]);
+    });
+    return savingRef.current;
+  }, [enabled, putDraft]);
+  saveNowRef.current = saveNow;
+
+  /** Wait until no save is running. */
+  const settle = useCallback(async () => {
+    while (savingRef.current) await savingRef.current;
+  }, []);
+
+  /** Save what is still unsaved. False when that did not work. */
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    await settle();
+    if (dirtyTokenRef.current === lastSavedToken.current) return true;
+    return (await saveNowRef.current()) !== null;
+  }, [settle]);
 
   // Debounced save when dirtyToken advances past last saved.
   useEffect(() => {
@@ -122,10 +143,12 @@ export function useAutosave({
     setStatus((s) => (s === "conflict" ? s : "dirty"));
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
+      timerRef.current = null;
       void saveNow();
     }, DEBOUNCE_MS);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
     };
   }, [dirtyToken, enabled, saveNow]);
 
@@ -155,9 +178,14 @@ export function useAutosave({
     lastSavedAt,
     saveNow,
     isDirty,
-    markClean: () => {
-      lastSavedToken.current = dirtyToken;
-      setStatus("saved");
+    settle,
+    flush,
+    /** Freshest draft revision, also between two renders. */
+    revisionRef,
+    /** The server holds the document as of this token (default: now). */
+    markClean: (token = dirtyTokenRef.current) => {
+      lastSavedToken.current = token;
+      setStatus(token === dirtyTokenRef.current ? "saved" : "dirty");
     },
   };
 }

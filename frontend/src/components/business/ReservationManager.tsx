@@ -3300,6 +3300,7 @@ export default function ReservationManager({
             overrideRequired: t("occupancy.overrideRequired"),
             reservationConflict: t("occupancy.reservationConflict"),
             capacityConflict: t("occupancy.capacityConflict"),
+            notReservable: t("occupancy.notReservable"),
             tableClearedForPartySize: t("occupancy.tableClearedForPartySize"),
           },
         }}
@@ -3369,6 +3370,7 @@ export default function ReservationManager({
             overrideRequired: t("occupancy.overrideRequired"),
             reservationConflict: t("occupancy.reservationConflict"),
             capacityConflict: t("occupancy.capacityConflict"),
+            notReservable: t("occupancy.notReservable"),
             tableClearedForPartySize: t("occupancy.tableClearedForPartySize"),
           },
         }}

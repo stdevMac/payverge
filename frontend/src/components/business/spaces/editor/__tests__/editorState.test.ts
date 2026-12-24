@@ -3,7 +3,8 @@
  */
 import { act, renderHook } from "@testing-library/react";
 import { useEditorState, computeSoftWarnings } from "../hooks/useEditorState";
-import { layoutToEditor, type EditorDocument } from "../types";
+import { tableIsInRegion } from "../geometry";
+import { editorToLayout, layoutToEditor, type EditorDocument } from "../types";
 
 function baseDoc(overrides?: Partial<EditorDocument>): EditorDocument {
   const doc = layoutToEditor({
@@ -408,5 +409,45 @@ describe("computeSoftWarnings", () => {
     expect(
       computeSoftWarnings(doc).some((w) => w.code === "duplicateLabels"),
     ).toBe(true);
+  });
+});
+
+describe("editorToLayout", () => {
+  it("sends whole millimeters and keeps missing sizes missing", () => {
+    const box = { x_mm: 10.4, y_mm: 20.6, width_mm: 304.8, height_mm: 609.6 };
+    const layout = editorToLayout(
+      baseDoc({
+        width_mm: 3657.6,
+        height_mm: 2438.4,
+        tables: [{ clientKey: "t", table_id: 1, shape: "square", rotation_deg: 12.5, ...box }],
+        elements: [
+          { clientKey: "e", element_type: "wall", ...box },
+          { clientKey: "p", element_type: "wall", x_mm: 0.2, y_mm: 0 },
+        ],
+      }),
+    );
+    const whole = { x_mm: 10, y_mm: 21, width_mm: 305, height_mm: 610 };
+    expect(layout).toMatchObject({ width_mm: 3658, height_mm: 2438 });
+    expect(layout.tables![0]).toMatchObject({ ...whole, rotation_deg: 12.5 });
+    expect(layout.elements![0]).toMatchObject(whole);
+    expect(layout.elements![1].x_mm).toBe(0);
+    expect(layout.elements![1].width_mm).toBeUndefined();
+  });
+});
+
+describe("tableIsInRegion", () => {
+  it("goes by the centre of the table", () => {
+    const region = {
+      polygon_mm: [
+        { x: 0, y: 0 },
+        { x: 1000, y: 0 },
+        { x: 1000, y: 1000 },
+        { x: 0, y: 1000 },
+      ],
+    };
+    const at = (x_mm: number) => ({ x_mm, y_mm: 100, width_mm: 400, height_mm: 400 });
+    expect(tableIsInRegion(at(700), region)).toBe(true);
+    expect(tableIsInRegion(at(900), region)).toBe(false);
+    expect(tableIsInRegion(at(0), {})).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
  * Used when a venue already has QR tables and seeds a first space.
  */
 
-import type { SpaceTableRef } from "@/api/spaces";
+import type { LayoutDocument, SpaceTableRef } from "@/api/spaces";
 import {
   DEFAULT_ROOM_HEIGHT_MM,
   DEFAULT_ROOM_WIDTH_MM,
@@ -34,17 +34,19 @@ export function sumTableCapacities(tables: SpaceTableRef[]): number {
 /**
  * Ensure room bounds exist, then append any assigned tables not already on
  * the canvas into a simple grid. Returns a new document when changes were made.
+ * A table on the published plan but not in this draft was removed on purpose.
  */
 export function autoPlaceMissingTables(
   doc: EditorDocument,
   assigned: SpaceTableRef[],
+  published?: LayoutDocument | null,
 ): { doc: EditorDocument; placed: number } {
-  const placedIds = new Set(
-    doc.tables
+  const knownIds = new Set(
+    [...doc.tables, ...(published?.tables ?? [])]
       .map((t) => t.table_id)
       .filter((id): id is number => typeof id === "number" && id > 0),
   );
-  const missing = assigned.filter((t) => t.id > 0 && !placedIds.has(t.id));
+  const missing = assigned.filter((t) => t.id > 0 && !knownIds.has(t.id));
   if (missing.length === 0) {
     return { doc, placed: 0 };
   }
@@ -99,9 +101,9 @@ export function autoPlaceMissingTables(
       min_capacity: Math.min(2, capacity),
       max_capacity: capacity,
       visible_seat_count: capacity,
-      is_reservable: true,
-      is_combinable: false,
-      is_accessible: false,
+      is_reservable: table.is_reservable ?? true,
+      is_combinable: table.is_combinable ?? false,
+      is_accessible: table.is_accessible ?? false,
     };
     next.tables.push(placed);
   });

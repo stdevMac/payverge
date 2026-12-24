@@ -385,6 +385,127 @@ describe("SpaceEditorPage", () => {
     expect(screen.queryByText("editor.palette.elements")).not.toBeInTheDocument();
   });
 
+  async function publish() {
+    fireEvent.click(screen.getByTestId("editor-publish"));
+    const modal = await screen.findByTestId("confirm-modal");
+    fireEvent.click(modal.querySelector("button")!);
+  }
+
+  const sentTables = (call: number) =>
+    (mockPutDraft.mock.calls[call][2] as { layout: { tables: { table_id: number; name: string }[] } })
+      .layout.tables;
+
+  it("publishes a copied table once, also after undo and redo", async () => {
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />);
+    await screen.findByTestId("space-editor-page");
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "d", ctrlKey: true });
+    // The server answers with the draft it stored, new ids filled in.
+    mockPublish.mockImplementation(async () => {
+      const layout = mockPutDraft.mock.calls.at(-1)![2].layout;
+      return {
+        space: {
+          ...sampleSpace,
+          draft_revision: 4,
+          draft_layout_json: {
+            ...layout,
+            tables: layout.tables.map((tbl: { table_id: number }) => ({
+              ...tbl,
+              table_id: tbl.table_id || 77,
+            })),
+          },
+        },
+        validation: { valid: true },
+      };
+    });
+    await publish();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("spacesTables.publish.success"));
+    expect(sentTables(0).map((tbl) => tbl.table_id)).toEqual([9, 0]);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    await publish();
+    await waitFor(() => expect(mockPublish).toHaveBeenCalledTimes(2));
+    expect(sentTables(mockPutDraft.mock.calls.length - 1).map((tbl) => tbl.table_id)).toEqual([9, 77]);
+    expect(mockPutDraft.mock.calls.at(-1)![2].expected_revision).toBe(4);
+  });
+
+  it("says why a plan cannot be published", async () => {
+    mockPublish.mockRejectedValue({
+      response: { data: { code: "layout_invalid", issues: [{ message: "table 5 is in another space" }] } },
+    });
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />);
+    await screen.findByTestId("space-editor-page");
+    await publish();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("table 5 is in another space")),
+    );
+  });
+
+  it("saves the last change before Back closes the editor", async () => {
+    const onClose = jest.fn();
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={onClose} />);
+    await screen.findByTestId("space-editor-page");
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.click(screen.getByTestId("editor-back"));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockPutDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before leaving when the last change cannot be saved", async () => {
+    const onClose = jest.fn();
+    mockPutDraft.mockRejectedValue(new Error("offline"));
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={onClose} />);
+    await screen.findByTestId("space-editor-page");
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.click(screen.getByTestId("editor-back"));
+    const modal = await screen.findByTestId("confirm-modal");
+    expect(modal).toHaveTextContent("editor.leaveTitle");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(modal.querySelector("button")!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes at once when there is nothing to save", async () => {
+    const onClose = jest.fn();
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={onClose} />);
+    await screen.findByTestId("space-editor-page");
+    fireEvent.click(screen.getByTestId("editor-back"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockPutDraft).not.toHaveBeenCalled();
+  });
+
+  it("uncovers the canvas to draw a first room", async () => {
+    mockGet.mockResolvedValue({ space: { ...sampleSpace, width_mm: null, height_mm: null }, tables: [] });
+    mockGetDraft.mockResolvedValue({
+      space_id: 7, draft_revision: 2, has_unpublished_changes: false, layout: {}, measurement_unit: "m",
+    });
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByTestId("setup-room-polygon"));
+    expect(screen.queryByTestId("setup-room-rect")).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("setup-room-rect")).toBeInTheDocument();
+  });
+
+  it("draws the new outline when the room size changes", async () => {
+    const draft = await mockGetDraft();
+    const old = { x: 10000, y: 8000 };
+    draft.layout.boundary = { points_mm: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, old, { x: 0, y: 8000 }], closed: true };
+    mockGetDraft.mockResolvedValue(draft);
+    render(<SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />);
+    await screen.findByTestId("space-editor-page");
+    fireEvent.click(screen.getByTestId("palette-room-rect"));
+    fireEvent.click(await screen.findByTestId("room-modal-apply"));
+    fireEvent.click(screen.getByTestId("tool-save"));
+    await waitFor(() => expect(mockPutDraft).toHaveBeenCalled());
+    const { layout } = mockPutDraft.mock.calls[0][2];
+    expect(layout.width_mm).toBe(12000);
+    expect(layout.boundary.points_mm[2]).toEqual({ x: 12000, y: 8000 });
+  });
+
   it("does not show Start scan in the layout editor (#725)", async () => {
     render(<SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />);
     await screen.findByTestId("space-editor-page");

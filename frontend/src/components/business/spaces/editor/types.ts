@@ -172,16 +172,32 @@ export function layoutToEditor(
   };
 }
 
+const roundMm = (value: number | undefined): number | undefined =>
+  value == null ? undefined : Math.round(value);
+
+/** The API stores sizes and positions as whole millimeters. */
 export function editorToLayout(doc: EditorDocument): LayoutDocument {
   return {
     schema_version: doc.schema_version || 1,
-    width_mm: doc.width_mm,
-    height_mm: doc.height_mm,
+    width_mm: Math.round(doc.width_mm),
+    height_mm: Math.round(doc.height_mm),
     measurement_unit: doc.measurement_unit,
     boundary: doc.boundary,
     regions: doc.regions.map(({ clientKey: _k, ...r }) => r),
-    elements: doc.elements.map(({ clientKey: _k, ...e }) => e),
-    tables: doc.tables.map(({ clientKey: _k, ...t }) => t),
+    elements: doc.elements.map(({ clientKey: _k, ...e }) => ({
+      ...e,
+      x_mm: roundMm(e.x_mm),
+      y_mm: roundMm(e.y_mm),
+      width_mm: roundMm(e.width_mm),
+      height_mm: roundMm(e.height_mm),
+    })),
+    tables: doc.tables.map(({ clientKey: _k, ...t }) => ({
+      ...t,
+      x_mm: Math.round(t.x_mm),
+      y_mm: Math.round(t.y_mm),
+      width_mm: Math.round(t.width_mm),
+      height_mm: Math.round(t.height_mm),
+    })),
     meta: doc.meta,
   };
 }

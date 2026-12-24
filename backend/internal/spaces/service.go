@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,6 +83,9 @@ func (s *Service) UpdateDraft(
 	if err != nil {
 		return nil, res, err
 	}
+	if err := keepInactiveTables(businessID, spaceID, doc); err != nil {
+		return nil, res, err
+	}
 	marshaled, err := MarshalLayoutDocument(doc)
 	if err != nil {
 		return nil, res, err
@@ -136,6 +140,26 @@ func (s *Service) UpdateDraft(
 			`{"expected_revision":%d,"new_revision":%d}`, expectedRevision, space.DraftRevision)),
 	})
 	return space, res, nil
+}
+
+// keepInactiveTables carries the inactive tables of the stored draft over into
+// the draft that replaces it. The editor does not show them, so it cannot send
+// them, and without them a table activated again would have lost its place.
+func keepInactiveTables(businessID, spaceID uint, doc *LayoutDocument) error {
+	stored, err := database.GetRestaurantSpaceByID(businessID, spaceID)
+	if err != nil {
+		return err
+	}
+	_, inactive, _, err := reconcileDraft(stored)
+	if err != nil {
+		return err
+	}
+	for _, tbl := range inactive {
+		if !slices.ContainsFunc(doc.Tables, func(sent LayoutTable) bool { return sent.TableID == tbl.TableID }) {
+			doc.Tables = append(doc.Tables, tbl)
+		}
+	}
+	return nil
 }
 
 // layoutCandidates builds MaterializeLayoutCandidate rows for table_id==0 placements.
@@ -209,6 +233,7 @@ func placementsFromDoc(doc *LayoutDocument) []database.TableLayoutPlacement {
 		}
 		p := database.TableLayoutPlacement{
 			TableID:          tbl.TableID,
+			Name:             tbl.Name,
 			RegionID:         tbl.RegionID,
 			PosXMm:           &x,
 			PosYMm:           &y,
@@ -579,13 +604,207 @@ func (s *Service) DiscardDraft(businessID, spaceID uint, expectedRevision int64)
 	return space, nil
 }
 
+// EditableDraft returns the draft layout as the editor should open it, checked
+// against the live table rows. Nothing is saved until the operator saves.
+// Inactive tables are left out; UpdateDraft puts them back.
+func (s *Service) EditableDraft(space *database.RestaurantSpace) (database.JSONRawMessage, error) {
+	doc, _, changed, err := reconcileDraft(space)
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return space.DraftLayoutJSON, nil
+	}
+	return MarshalLayoutDocument(doc)
+}
+
+// reconcileDraft checks the stored draft against the live table rows. It
+// returns the draft without inactive tables, and those tables on their own:
+// deactivating is reversible, so their place on the plan has to be kept.
+//
+// Drafts saved before table edits were copied into the plan can still hold old
+// values. Where the draft matches the published plan but the row differs, the
+// row was edited in Tables, so the row wins. Names are less certain, because
+// publishing did not always write them to the row: see rowNameIsNewer. A table
+// of another space that this space never published comes from a copied plan, so
+// it becomes a new table.
+func reconcileDraft(space *database.RestaurantSpace) (doc *LayoutDocument, inactive []LayoutTable, changed bool, err error) {
+	doc, err = ParseLayoutDocument(space.DraftLayoutJSON)
+	if err != nil {
+		return nil, nil, false, nil // show what is stored; saving reports the problem
+	}
+	ids := make([]uint, 0, len(doc.Tables))
+	for _, tbl := range doc.Tables {
+		if !tbl.IsCandidate() {
+			ids = append(ids, tbl.TableID)
+		}
+	}
+	if len(ids) == 0 {
+		return doc, nil, false, nil
+	}
+	rows, err := database.GetTablesByIDs(space.BusinessID, ids)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	live := make(map[uint]database.Table, len(rows))
+	for _, row := range rows {
+		live[row.ID] = row
+	}
+	published := map[uint]LayoutTable{}
+	if pub, err := ParseLayoutDocument(space.PublishedLayoutJSON); err == nil {
+		for _, tbl := range pub.Tables {
+			published[tbl.TableID] = tbl
+		}
+	}
+
+	savedAt := map[string]time.Time{}
+	kept := make([]LayoutTable, 0, len(doc.Tables))
+	for _, tbl := range doc.Tables {
+		if tbl.IsCandidate() {
+			kept = append(kept, tbl)
+			continue
+		}
+		row, exists := live[tbl.TableID]
+		pub, wasPublished := published[tbl.TableID]
+		elsewhere := row.SpaceID != nil && *row.SpaceID != space.ID
+		if !exists || (elsewhere && (wasPublished || !row.IsActive)) {
+			changed = true
+			continue
+		}
+		if elsewhere {
+			kept = append(kept, asNewTable(tbl))
+			changed = true
+			continue
+		}
+		if tbl.Name != row.Name && (!wasPublished || tbl.Name == pub.Name) {
+			newer, err := rowNameIsNewer(space, row, wasPublished, savedAt)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if newer {
+				tbl.Name = row.Name
+				changed = true
+			}
+		}
+		if wasPublished && tbl.MaxCapacity != nil && pub.MaxCapacity != nil && *tbl.MaxCapacity == *pub.MaxCapacity &&
+			row.Capacity > 0 && min(row.Capacity, 99) != *tbl.MaxCapacity {
+			seats := min(row.Capacity, 99)
+			tbl.MaxCapacity, tbl.VisibleSeatCount = &seats, &seats
+			if tbl.MinCapacity != nil && *tbl.MinCapacity > seats {
+				tbl.MinCapacity = &seats
+			}
+			changed = true
+		}
+		if !row.IsActive {
+			inactive = append(inactive, tbl)
+			changed = true
+			continue
+		}
+		kept = append(kept, tbl)
+	}
+	doc.Tables = kept
+	return doc, inactive, changed, nil
+}
+
+// rowNameIsNewer reports whether the table row changed after the plan was last
+// published (or last saved, for a table that is not on the published plan). If
+// not, the name in the plan was typed there and never reached the row. Without
+// a recorded time the row wins: its name is the one guests and staff see.
+func rowNameIsNewer(space *database.RestaurantSpace, row database.Table, wasPublished bool, savedAt map[string]time.Time) (bool, error) {
+	action := "draft_updated"
+	if wasPublished {
+		action = "layout_published"
+	}
+	at, known := savedAt[action]
+	if !known {
+		var err error
+		if at, err = database.LastSpaceLayoutEventAt(space.BusinessID, space.ID, action); err != nil {
+			return false, err
+		}
+		savedAt[action] = at
+	}
+	return row.UpdatedAt.After(at), nil
+}
+
+// HideInactiveTables removes deactivated and deleted tables from the layouts of
+// spaces that are about to be shown. The stored layouts keep them.
+func (s *Service) HideInactiveTables(businessID uint, list []database.RestaurantSpace) error {
+	inactive, err := database.ListInactiveTableIDs(businessID)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].DraftLayoutJSON = withoutTables(list[i].DraftLayoutJSON, inactive)
+		list[i].PublishedLayoutJSON = withoutTables(list[i].PublishedLayoutJSON, inactive)
+	}
+	return nil
+}
+
+func withoutTables(raw database.JSONRawMessage, ids map[uint]bool) database.JSONRawMessage {
+	if len(ids) == 0 || len(raw) == 0 {
+		return raw
+	}
+	doc, err := ParseLayoutDocument(raw)
+	if err != nil {
+		return raw
+	}
+	before := len(doc.Tables)
+	doc.Tables = slices.DeleteFunc(doc.Tables, func(tbl LayoutTable) bool { return ids[tbl.TableID] })
+	if len(doc.Tables) == before {
+		return raw
+	}
+	out, err := MarshalLayoutDocument(doc)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+// asNewTable detaches a placement from its table row, so publishing creates a
+// new table with its own QR code instead of moving the original.
+func asNewTable(tbl LayoutTable) LayoutTable {
+	tbl.TableID = 0
+	tbl.RegionID = nil
+	tbl.ClientKey = ""
+	if tbl.Name != "" {
+		tbl.Name += " copy"
+	}
+	return tbl
+}
+
+// copiedLayout is the layout of a duplicated space: the same room, with every
+// table detached from the original.
+func copiedLayout(raw database.JSONRawMessage) (database.JSONRawMessage, error) {
+	doc, err := ParseLayoutDocument(raw)
+	if err != nil {
+		return database.JSONRawMessage(`{}`), nil
+	}
+	for i := range doc.Tables {
+		doc.Tables[i] = asNewTable(doc.Tables[i])
+	}
+	for i := range doc.Regions {
+		doc.Regions[i].ID = nil
+	}
+	for i := range doc.Elements {
+		doc.Elements[i].ID = nil
+	}
+	return MarshalLayoutDocument(doc)
+}
+
 // DuplicateSpace clones a space (metadata + layout JSON) into a new draft.
-// Tables are not cloned (QR identity is preserved on originals only).
+// The copied tables are new: the originals keep their space and QR codes, and
+// publishing the copy creates tables with QR codes of their own.
 func (s *Service) DuplicateSpace(businessID, spaceID uint, newName string) (*database.RestaurantSpace, error) {
 	if newName == "" {
 		return nil, fmt.Errorf("%w: newName is required", ErrInvalidArgument)
 	}
-	clone, err := database.DuplicateRestaurantSpace(businessID, spaceID, newName)
+	inactive, err := database.ListInactiveTableIDs(businessID)
+	if err != nil {
+		return nil, err
+	}
+	clone, err := database.DuplicateRestaurantSpace(businessID, spaceID, newName, func(raw database.JSONRawMessage) (database.JSONRawMessage, error) {
+		return copiedLayout(withoutTables(raw, inactive))
+	})
 	if err != nil {
 		if errors.Is(err, database.ErrSpaceNotFound) {
 			return nil, fmt.Errorf("%w: space %d", ErrNotFound, spaceID)

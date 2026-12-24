@@ -108,7 +108,13 @@ Draft writes and publish use **optimistic concurrency** (`expected_revision`). M
 
 **Draft validation** allows scan/editor **candidate tables** (`table_id: 0`). Overlap and out-of-bounds placements are **soft warnings** (they do not block autosave). Hard failures (zero size, bad polygons, invalid shapes) still return `422 layout_invalid`.
 
-**Publish** materializes candidates into real `tables` rows (QR codes assigned), requires linked IDs, and syncs `capacity` plus reservable/combinable/accessible flags onto the relational table row — **in one transaction** with draft rewrite + published layout + position sync (failure rolls back; no half-published success, no orphan tables on CAS conflict). Soft geometry warnings remain non-blocking.
+**Publish** materializes candidates into real `tables` rows (QR codes assigned), requires linked IDs, and syncs the name, `capacity` and reservable/combinable/accessible flags onto the relational table row — **in one transaction** with draft rewrite + published layout + position sync (failure rolls back; no half-published success, no orphan tables on CAS conflict). Soft geometry warnings remain non-blocking. Tables of the space that are no longer in the layout leave the space (`space_id` cleared) and show under **Unassigned** with their QR code, bills and reservations intact.
+
+A name or seat change made in Tables is written to the table row and to its entry in the stored draft and published layouts in one transaction; it raises `draft_revision`, so an open editor gets `revision_conflict`. `GET .../layout/draft` shows the live name and seats where an older draft had fallen behind; it does not save anything. A name that was changed only in the plan (publishing did not always write it to the table) stays, unless the table row was updated after that plan was published.
+
+**Inactive tables** (deactivated or deleted: both clear `is_active`) stay in the stored draft and published layouts, so a table that is activated again is back at its old place. The layout, list and reorder endpoints leave them out of what they return, and a draft write carries them over from the stored draft. Activating a table raises `draft_revision`.
+
+**Duplicate** copies the room and detaches its tables (`table_id: 0`, name + " copy"): publishing the copy creates new tables with new QR codes, inactive tables are not copied, and the original tables stay where they are.
 
 Safe delete/archive returns `409` with `code: has_dependencies` when open bills or active reservations exist on tables in the space. Tables and QR codes are never hard-deleted; they are unassigned from the space.
 
@@ -176,7 +182,7 @@ Documented in root `.env.example`.
 
 1. Open **Tables** → **Spaces & Tables** (`?tablesView=spaces`).
 2. **Create space** → name, type, floor, unit → **Draw manually**.
-3. Editor: place boundary, tables, walls/regions; autosave drafts (~800ms debounce).
+3. Editor: place boundary, tables, walls/regions; autosave drafts (~800ms debounce). Back saves what is still pending first and asks before leaving when that fails. Sizes and positions are sent as whole millimeters.
 4. **Publish** when ready (validates layout; soft warnings for overlap/capacity are non-blocking).
 5. **Discard** reverts draft to last published.
 
@@ -202,11 +208,13 @@ A table shows the venue's default QR style until it has a logo, logo size, label
 
 ### Live map
 
-When any published space exists, Tables → Live View offers **List | Map**. Map shows published layout with live table statuses; click opens existing table detail. Multi-space switcher + region/status filters.
+When any published space exists, Tables → Live View offers **List | Map**. Map shows published layout with live table statuses; click opens existing table detail. Multi-space switcher + region/status filters. A table belongs to the region that contains its centre.
 
 ### Reservations
 
 `ReservationTablePicker` groups options by space when `space_id` is set — soft enhancement; unassigned tables still appear.
+
+A table with **Reservable** switched off (applied on publish) is left out of guest availability, automatic assignment and the holds for bookings without a table. Staff can still choose it by hand; the picker marks it `not_reservable` and never recommends it.
 
 ### Onboarding
 

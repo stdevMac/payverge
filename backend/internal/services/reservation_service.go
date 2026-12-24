@@ -253,8 +253,17 @@ type reservationAvailabilityContext struct {
 }
 
 type slotCapacityResult struct {
+	// availableTables can be offered to guests and assigned automatically.
 	availableTables []database.Table
-	reasonCode      string
+	// notReservableTables are free and fit the party, but the venue keeps them
+	// out of reservations. Only a member of staff can book one, by naming it.
+	notReservableTables []database.Table
+	reasonCode          string
+}
+
+// staffChoices is every table staff may name for this slot.
+func (r *slotCapacityResult) staffChoices() []database.Table {
+	return append(slices.Clip(r.availableTables), r.notReservableTables...)
 }
 
 type reservationConflictSet struct {
@@ -434,7 +443,7 @@ func (s *ReservationService) GetTableOptions(
 		return nil, err
 	}
 	availableIDs := make(map[uint]struct{}, len(capacity.availableTables))
-	for _, table := range capacity.availableTables {
+	for _, table := range capacity.staffChoices() {
 		availableIDs[table.ID] = struct{}{}
 	}
 
@@ -501,8 +510,9 @@ func (s *ReservationService) GetTableOptions(
 			ReservationAvailable: reservationAvailable,
 			// A table that is serving guests right now is never a
 			// recommendation, even for a booking hours away — the host should
-			// see free tables first and pick an occupied one deliberately.
-			Recommended:               reservationAvailable && !occupiedNow,
+			// see free tables first and pick an occupied one deliberately. The
+			// same goes for a table the venue keeps out of reservations.
+			Recommended:               reservationAvailable && !occupiedNow && table.IsReservable,
 			RequiresOccupancyOverride: requiresOverride,
 		}
 		if table.SpaceID != nil {
@@ -518,6 +528,8 @@ func (s *ReservationService) GetTableOptions(
 			option.ConflictReason = "reservation_conflict"
 		case requiresOverride:
 			option.ConflictReason = string(state.State)
+		case !table.IsReservable:
+			option.ConflictReason = "not_reservable"
 		}
 		options = append(options, option)
 	}
@@ -1811,15 +1823,12 @@ func (s *ReservationService) validateReservationCapacity(ctx *reservationAvailab
 	if err != nil {
 		return nil, err
 	}
-	if len(capacity.availableTables) == 0 {
-		if tableID != nil {
+	if tableID != nil {
+		choices := capacity.staffChoices()
+		if len(choices) == 0 {
 			return nil, fmt.Errorf("%s", humanizeReservationReason(capacity.reasonCode))
 		}
-		return []database.Table{}, nil
-	}
-
-	if tableID != nil {
-		for _, table := range capacity.availableTables {
+		for _, table := range choices {
 			if table.ID == *tableID {
 				return []database.Table{table}, nil
 			}
@@ -2262,6 +2271,9 @@ func (s *ReservationService) evaluateSlotCapacityFromConflicts(
 
 	tableEndTime := startTime.Add(time.Duration(duration+ctx.settings.ServiceBufferMinutes) * time.Minute)
 	freePool := make([]database.Table, 0, len(ctx.tables))
+	// Free tables the venue marked as not reservable. Guests, automatic
+	// assignment and unassigned holds never use them; staff can name one.
+	var notReservable []database.Table
 	for _, table := range ctx.tables {
 		if !table.IsActive {
 			continue
@@ -2280,6 +2292,12 @@ func (s *ReservationService) evaluateSlotCapacityFromConflicts(
 			}
 		}
 		if !tableAvailable {
+			continue
+		}
+		if !table.IsReservable {
+			if tableSeatCapacity(table) >= partySize {
+				notReservable = append(notReservable, table)
+			}
 			continue
 		}
 		freePool = append(freePool, table)
@@ -2312,7 +2330,7 @@ func (s *ReservationService) evaluateSlotCapacityFromConflicts(
 			}
 		}
 		if heldIdx < 0 {
-			return &slotCapacityResult{availableTables: []database.Table{}, reasonCode: "table_unavailable"}
+			return &slotCapacityResult{availableTables: []database.Table{}, notReservableTables: notReservable, reasonCode: "table_unavailable"}
 		}
 		freePool = append(freePool[:heldIdx], freePool[heldIdx+1:]...)
 	}
@@ -2328,9 +2346,9 @@ func (s *ReservationService) evaluateSlotCapacityFromConflicts(
 		if applyOccupancy {
 			reason = "table_unavailable"
 		}
-		return &slotCapacityResult{availableTables: []database.Table{}, reasonCode: reason}
+		return &slotCapacityResult{availableTables: []database.Table{}, notReservableTables: notReservable, reasonCode: reason}
 	}
-	return &slotCapacityResult{availableTables: available, reasonCode: "available"}
+	return &slotCapacityResult{availableTables: available, notReservableTables: notReservable, reasonCode: "available"}
 }
 
 func reservationConflictLowerBound(earliestStart time.Time, serviceBufferMinutes int) time.Time {
