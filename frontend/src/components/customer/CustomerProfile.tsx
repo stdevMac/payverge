@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Card, CardBody, CardHeader, Button, Input, Chip, Switch, Avatar, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Spinner } from "@nextui-org/react";
 import { User, Mail, Phone, Cake, Wallet, Store, Star, DollarSign, Pencil, Settings, LogOut } from "lucide-react";
-import { crmAPI, CustomerBusiness } from "@/api/crm";
+import { crmAPI, type Customer, CustomerBusiness } from "@/api/crm";
 import { formatGuestCurrency, normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { useCustomerAuth } from "@/contexts/CustomerAuthContext";
@@ -14,6 +14,14 @@ interface CustomerProfileProps {
   /** Where the guest lands after signing out, e.g. their table page. */
   signOutPath?: string;
 }
+
+// Every switch is opt-in: a missing preference means the guest was never asked.
+const savedPreferences = (customer: Customer | null) => ({
+  receive_promotions: customer?.preferences?.receive_promotions ?? false,
+  receive_newsletters: customer?.preferences?.receive_newsletters ?? false,
+  receive_birthday_offers: customer?.preferences?.receive_birthday_offers ?? false,
+  share_data_with_businesses: customer?.preferences?.share_data_with_businesses ?? false,
+});
 
 export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
   const { t, currentLanguage } = useGuestTranslation();
@@ -36,13 +44,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
     phone: "",
     birthday: "",
   });
-  const [preferences, setPreferences] = useState({
-    receive_promotions: true,
-    receive_newsletters: true,
-    receive_birthday_offers: true,
-    // Opt-in: data sharing defaults OFF until the guest explicitly enables it.
-    share_data_with_businesses: false,
-  });
+  const [preferences, setPreferences] = useState(() => savedPreferences(customer));
 
   const translate = (key: string): string => {
     return t(`customerProfile.${key}`);
@@ -93,13 +95,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
       phone: customer.phone || "",
       birthday: formatBirthdayForInput(customer.birthday),
     });
-    setPreferences({
-      receive_promotions: customer.preferences?.receive_promotions ?? true,
-      receive_newsletters: customer.preferences?.receive_newsletters ?? true,
-      receive_birthday_offers: customer.preferences?.receive_birthday_offers ?? true,
-      // Fail-closed: missing preference means do not share (explicit opt-in).
-      share_data_with_businesses: customer.preferences?.share_data_with_businesses ?? false,
-    });
+    setPreferences(savedPreferences(customer));
     void loadBusinesses();
   }, [customer, loadBusinesses]);
 
@@ -246,7 +242,11 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                     variant="light"
                     isIconOnly
                     aria-label={translate("preferences")}
-                    onPress={() => setPreferencesModal(true)}
+                    onPress={() => {
+                      // Drop switches changed and then cancelled last time.
+                      setPreferences(savedPreferences(customer));
+                      setPreferencesModal(true);
+                    }}
                   >
                     <Settings className="w-5 h-5" />
                   </Button>
