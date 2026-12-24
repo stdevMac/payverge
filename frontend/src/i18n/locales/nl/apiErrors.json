@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "Loyaliteitsbeloningen zijn niet beschikbaar bij dit bedrijf.",
   "loyalty_rate_not_configured": "Het inwisselen van loyaliteitspunten is bij dit bedrijf nog niet ingesteld.",
   "loyalty_points_too_small": "Dat zijn niet genoeg punten om korting toe te passen.",
-  "no_loyalty_discount": "Er staat geen loyaliteitskorting op deze rekening om ongedaan te maken."
+  "no_loyalty_discount": "Er staat geen loyaliteitskorting op deze rekening om ongedaan te maken.",
+  "image_dimensions_too_large": "Deze afbeelding heeft te veel pixels. Gebruik er een van maximaal {max_side} pixels per zijde en {max_megapixels} megapixels."
 }

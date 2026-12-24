@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 import React, { useRef, useState } from "react";
 import {
@@ -92,7 +92,7 @@ export default function MultipleImageUpload({
             setUploadProgress(100);
         } catch (err) {
             setError(
-                getSafeApiErrorMessage(err, t("errors.uploadFailed")),
+                uploadErrorMessage(err, locale, t("errors.uploadFailed")),
             );
         } finally {
             setUploading(false);

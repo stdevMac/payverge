@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "Nagrody lojalnościowe nie są dostępne w tej firmie.",
   "loyalty_rate_not_configured": "Realizacja punktów lojalnościowych nie jest jeszcze skonfigurowana w tej firmie.",
   "loyalty_points_too_small": "To za mało punktów, aby przyznać rabat.",
-  "no_loyalty_discount": "Na tym rachunku nie ma rabatu lojalnościowego do cofnięcia."
+  "no_loyalty_discount": "Na tym rachunku nie ma rabatu lojalnościowego do cofnięcia.",
+  "image_dimensions_too_large": "Ten obraz ma za dużo pikseli. Użyj obrazu o boku do {max_side} pikseli i do {max_megapixels} megapikseli."
 }

@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "Loyalitetsbelønninger er ikke tilgængelige hos denne virksomhed.",
   "loyalty_rate_not_configured": "Loyalitetsindløsning er ikke sat op hos denne virksomhed endnu.",
   "loyalty_points_too_small": "Det er ikke point nok til at give en rabat.",
-  "no_loyalty_discount": "Der er ingen loyalitetsrabat at fortryde på denne regning."
+  "no_loyalty_discount": "Der er ingen loyalitetsrabat at fortryde på denne regning.",
+  "image_dimensions_too_large": "Billedet har for mange pixels. Brug et på højst {max_side} pixels pr. side og {max_megapixels} megapixels."
 }

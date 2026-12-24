@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "本店暂不提供会员奖励。",
   "loyalty_rate_not_configured": "本店尚未设置积分兑换。",
   "loyalty_points_too_small": "积分不足以抵扣折扣。",
-  "no_loyalty_discount": "此账单上没有可撤销的会员折扣。"
+  "no_loyalty_discount": "此账单上没有可撤销的会员折扣。",
+  "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。"
 }

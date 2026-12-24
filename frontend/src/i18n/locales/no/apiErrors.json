@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "Lojalitetsbelønninger er ikke tilgjengelige hos denne virksomheten.",
   "loyalty_rate_not_configured": "Innløsning av lojalitetspoeng er ikke satt opp hos denne virksomheten ennå.",
   "loyalty_points_too_small": "Det er ikke nok poeng til å gi rabatt.",
-  "no_loyalty_discount": "Det er ingen lojalitetsrabatt å angre på denne regningen."
+  "no_loyalty_discount": "Det er ingen lojalitetsrabatt å angre på denne regningen.",
+  "image_dimensions_too_large": "Bildet har for mange piksler. Bruk et på høyst {max_side} piksler per side og {max_megapixels} megapiksler."
 }

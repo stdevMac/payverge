@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "ร้านนี้ไม่มีรางวัลสะสมแต้ม",
   "loyalty_rate_not_configured": "ร้านนี้ยังไม่ได้ตั้งค่าการแลกแต้มสะสม",
   "loyalty_points_too_small": "แต้มไม่พอสำหรับใช้เป็นส่วนลด",
-  "no_loyalty_discount": "บิลนี้ไม่มีส่วนลดจากแต้มสะสมให้ยกเลิก"
+  "no_loyalty_discount": "บิลนี้ไม่มีส่วนลดจากแต้มสะสมให้ยกเลิก",
+  "image_dimensions_too_large": "รูปภาพนี้มีพิกเซลมากเกินไป ใช้รูปที่แต่ละด้านไม่เกิน {max_side} พิกเซล และไม่เกิน {max_megapixels} เมกะพิกเซล"
 }

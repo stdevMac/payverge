@@ -371,6 +371,18 @@ func validateUploadedFile(c *gin.Context, fileHeader *multipart.FileHeader, poli
 			respondPayloadTooLarge(c, policy.MaxBytes)
 			return "", "", false
 		}
+		if errors.Is(err, errUploadImageTooLarge) {
+			maxMegapixels := maxUploadImagePixelArea / 1_000_000
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf("image has too many pixels; use at most %d per side and %d megapixels", maxUploadImageSide, maxMegapixels),
+				"code":  "image_dimensions_too_large",
+				"params": gin.H{
+					"max_side":       maxUploadImageSide,
+					"max_megapixels": maxMegapixels,
+				},
+			})
+			return "", "", false
+		}
 		log.Printf("[UploadFile] Rejected undecodable %s upload: %v", sniffed, err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": fmt.Sprintf("uploaded file is not a valid %s image", sniffed),
@@ -398,6 +410,8 @@ const (
 	maxUploadImageSide      = 8192
 	maxUploadImagePixelArea = int64(32 << 20) // 32 megapixels
 )
+
+var errUploadImageTooLarge = errors.New("image dimensions too large")
 
 // decodedUploadImageMIME maps an image/* decoder format name back to the MIME
 // type the sniffer produced, so bytes that decode as a different format than
@@ -442,10 +456,10 @@ func validateUploadedImageContent(fh *multipart.FileHeader, sniffed string, maxB
 		return fmt.Errorf("image is %dx%d; minimum side is %d", config.Width, config.Height, minUploadImageSide)
 	}
 	if config.Width > maxUploadImageSide || config.Height > maxUploadImageSide {
-		return fmt.Errorf("image is %dx%d; maximum side is %d", config.Width, config.Height, maxUploadImageSide)
+		return fmt.Errorf("%w: %dx%d; maximum side is %d", errUploadImageTooLarge, config.Width, config.Height, maxUploadImageSide)
 	}
 	if pixels := int64(config.Width) * int64(config.Height); pixels > maxUploadImagePixelArea {
-		return fmt.Errorf("image pixel area %d exceeds maximum %d", pixels, maxUploadImagePixelArea)
+		return fmt.Errorf("%w: pixel area %d exceeds maximum %d", errUploadImageTooLarge, pixels, maxUploadImagePixelArea)
 	}
 	if decoded := decodedUploadImageMIME(format); decoded != sniffed {
 		return fmt.Errorf("decoded format %q does not match sniffed type %q", format, sniffed)

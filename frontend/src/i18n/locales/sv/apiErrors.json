@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "Lojalitetsbelöningar finns inte på den här restaurangen.",
   "loyalty_rate_not_configured": "Inlösen av lojalitetspoäng är inte inställd på den här restaurangen än.",
   "loyalty_points_too_small": "Det räcker inte med poäng för att ge rabatt.",
-  "no_loyalty_discount": "Det finns ingen lojalitetsrabatt att ångra på den här notan."
+  "no_loyalty_discount": "Det finns ingen lojalitetsrabatt att ångra på den här notan.",
+  "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar."
 }

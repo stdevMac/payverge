@@ -1,6 +1,6 @@
 "use client";
 
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { uploadErrorMessage } from "@/utils/apiError";
 
 import React, { useState, useRef } from "react";
 import { uploadFile } from "@/api/uploads";
@@ -97,7 +97,7 @@ export default function SimpleImageUpload({
       );
     } catch (err) {
       const errorMessage =
-        getSafeApiErrorMessage(err, tString("errors.uploadFailed"));
+        uploadErrorMessage(err, currentLocale, tString("errors.uploadFailed"));
       setError(errorMessage);
 
       // Show error toast

@@ -78,5 +78,6 @@
   "loyalty_not_enabled": "I premi fedeltà non sono disponibili in questa attività.",
   "loyalty_rate_not_configured": "Il riscatto fedeltà non è ancora configurato in questa attività.",
   "loyalty_points_too_small": "Non sono punti sufficienti per applicare uno sconto.",
-  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto."
+  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto.",
+  "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel."
 }
