@@ -39,6 +39,11 @@ function cell(value: string | number): string {
   return safe;
 }
 
+/** Two to six decimals: a gram of flour costs 0.0035, not 0.00. */
+function unitCost(value: number): string {
+  return value.toFixed(6).replace(/0{1,4}$/, "");
+}
+
 export interface BuildCsvOptions {
   /** Maps an item's status to a human label (localized by the caller). */
   statusLabel: (status: ReturnType<typeof itemStatus>) => string;
@@ -67,7 +72,7 @@ export function buildInventoryCsv(
       cell(it.unit),
       cell(it.current_quantity),
       cell(it.reorder_threshold),
-      cell(it.cost_per_unit.toFixed(2)),
+      cell(unitCost(it.cost_per_unit)),
       cell(selectItemValue(it).toFixed(2)),
       cell(opts.statusLabel(itemStatus(it))),
     ].join(","),
