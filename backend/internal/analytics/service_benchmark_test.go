@@ -128,6 +128,23 @@ func BenchmarkGetDailySeries(b *testing.B) {
 	}
 }
 
+func BenchmarkGetDailySeriesServiceDay(b *testing.B) {
+	// BenchmarkGetDailySeries for a venue whose day starts at 04:00.
+	db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+	service := NewAnalyticsService(db)
+	from := time.Date(2026, 4, 28, 0, 0, 0, 0, time.UTC) // earliest seeded day
+	to := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)    // baseTime day (inclusive)
+
+	service = service.WithServiceDay(240)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.GetDailySeries(businessID, from, to); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // setupPopularItemsBenchmarkDB seeds a business with 50 distinct bill-items
 // each with their own bill + payment, creating a realistic scenario where the
 // dashboard only needs the top 5. The bill_items table is created inline
