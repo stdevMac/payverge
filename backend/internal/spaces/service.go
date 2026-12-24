@@ -209,6 +209,7 @@ func placementsFromDoc(doc *LayoutDocument) []database.TableLayoutPlacement {
 		}
 		p := database.TableLayoutPlacement{
 			TableID:          tbl.TableID,
+			Name:             tbl.Name,
 			RegionID:         tbl.RegionID,
 			PosXMm:           &x,
 			PosYMm:           &y,
@@ -579,13 +580,124 @@ func (s *Service) DiscardDraft(businessID, spaceID uint, expectedRevision int64)
 	return space, nil
 }
 
+// EditableDraft returns the draft layout as the editor should open it, checked
+// against the live table rows. Nothing is saved until the operator saves.
+//
+// Drafts saved before table edits were copied into the plan can still hold old
+// values. Where the draft matches the published plan but the row differs, the
+// row was edited in Tables, so the row wins. Deleted tables are left out. A
+// table of another space that this space never published comes from a copied
+// plan, so it becomes a new table.
+func (s *Service) EditableDraft(space *database.RestaurantSpace) (database.JSONRawMessage, error) {
+	raw := space.DraftLayoutJSON
+	doc, err := ParseLayoutDocument(raw)
+	if err != nil {
+		return raw, nil // show what is stored; saving reports the problem
+	}
+	ids := make([]uint, 0, len(doc.Tables))
+	for _, tbl := range doc.Tables {
+		if !tbl.IsCandidate() {
+			ids = append(ids, tbl.TableID)
+		}
+	}
+	if len(ids) == 0 {
+		return raw, nil
+	}
+	rows, err := database.GetTablesByIDs(space.BusinessID, ids)
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[uint]database.Table, len(rows))
+	for _, row := range rows {
+		live[row.ID] = row
+	}
+	published := map[uint]LayoutTable{}
+	if pub, err := ParseLayoutDocument(space.PublishedLayoutJSON); err == nil {
+		for _, tbl := range pub.Tables {
+			published[tbl.TableID] = tbl
+		}
+	}
+
+	changed := false
+	kept := make([]LayoutTable, 0, len(doc.Tables))
+	for _, tbl := range doc.Tables {
+		if tbl.IsCandidate() {
+			kept = append(kept, tbl)
+			continue
+		}
+		row, exists := live[tbl.TableID]
+		pub, wasPublished := published[tbl.TableID]
+		elsewhere := row.SpaceID != nil && *row.SpaceID != space.ID
+		switch {
+		case !exists || !row.IsActive || (elsewhere && wasPublished):
+			changed = true
+			continue
+		case elsewhere:
+			tbl = asNewTable(tbl)
+			changed = true
+		case wasPublished:
+			if tbl.Name == pub.Name && tbl.Name != row.Name {
+				tbl.Name = row.Name
+				changed = true
+			}
+			if tbl.MaxCapacity != nil && pub.MaxCapacity != nil && *tbl.MaxCapacity == *pub.MaxCapacity &&
+				row.Capacity > 0 && min(row.Capacity, 99) != *tbl.MaxCapacity {
+				seats := min(row.Capacity, 99)
+				tbl.MaxCapacity, tbl.VisibleSeatCount = &seats, &seats
+				if tbl.MinCapacity != nil && *tbl.MinCapacity > seats {
+					tbl.MinCapacity = &seats
+				}
+				changed = true
+			}
+		}
+		kept = append(kept, tbl)
+	}
+	if !changed {
+		return raw, nil
+	}
+	doc.Tables = kept
+	return MarshalLayoutDocument(doc)
+}
+
+// asNewTable detaches a placement from its table row, so publishing creates a
+// new table with its own QR code instead of moving the original.
+func asNewTable(tbl LayoutTable) LayoutTable {
+	tbl.TableID = 0
+	tbl.RegionID = nil
+	tbl.ClientKey = ""
+	if tbl.Name != "" {
+		tbl.Name += " copy"
+	}
+	return tbl
+}
+
+// copiedLayout is the layout of a duplicated space: the same room, with every
+// table detached from the original.
+func copiedLayout(raw database.JSONRawMessage) (database.JSONRawMessage, error) {
+	doc, err := ParseLayoutDocument(raw)
+	if err != nil {
+		return database.JSONRawMessage(`{}`), nil
+	}
+	for i := range doc.Tables {
+		doc.Tables[i] = asNewTable(doc.Tables[i])
+	}
+	for i := range doc.Regions {
+		doc.Regions[i].ID = nil
+	}
+	for i := range doc.Elements {
+		doc.Elements[i].ID = nil
+	}
+	return MarshalLayoutDocument(doc)
+}
+
 // DuplicateSpace clones a space (metadata + layout JSON) into a new draft.
-// Tables are not cloned (QR identity is preserved on originals only).
+// The copied tables are new: the originals keep their space and QR codes, and
+// publishing the copy creates tables with QR codes of their own.
 func (s *Service) DuplicateSpace(businessID, spaceID uint, newName string) (*database.RestaurantSpace, error) {
 	if newName == "" {
 		return nil, fmt.Errorf("%w: newName is required", ErrInvalidArgument)
 	}
-	clone, err := database.DuplicateRestaurantSpace(businessID, spaceID, newName)
+	clone, err := database.DuplicateRestaurantSpace(businessID, spaceID, newName, copiedLayout)
 	if err != nil {
 		if errors.Is(err, database.ErrSpaceNotFound) {
 			return nil, fmt.Errorf("%w: space %d", ErrNotFound, spaceID)

@@ -200,11 +200,12 @@ func UpdateTable(c *gin.Context) {
 	}
 
 	// Update table fields
+	oldName, seatsChanged := table.Name, false
 	if req.Name != "" {
 		table.Name = req.Name
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
-		table.Capacity = *req.Capacity
+		seatsChanged = table.SetSeats(*req.Capacity)
 	}
 	// Only toggle activation when the client explicitly sent is_active. A
 	// partial body must not silently deactivate the table (R3-OK-1, mirrored
@@ -244,7 +245,7 @@ func UpdateTable(c *gin.Context) {
 
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTable(table); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update table"})
 		return
 	}
@@ -370,18 +371,19 @@ func UpdateTableDetails(c *gin.Context) {
 	}
 
 	// Update only the fields explicitly present in the request.
+	oldName, seatsChanged := table.Name, false
 	if req.Name != nil && *req.Name != "" {
 		table.Name = *req.Name
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
-		table.Capacity = *req.Capacity
+		seatsChanged = table.SetSeats(*req.Capacity)
 	}
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
 	}
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTable(table); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged); err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update table")
 		return
 	}

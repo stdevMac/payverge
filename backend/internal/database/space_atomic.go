@@ -207,12 +207,16 @@ func assertPlacementsInSpaceTx(tx *gorm.DB, businessID, spaceID uint, placements
 	return nil
 }
 
-// SyncPublishedTablePositionsTx is the transactional form of SyncPublishedTablePositions.
+// SyncPublishedTablePositionsTx copies a published layout onto the table rows.
+// Tables of the space that are not in the layout leave the space: they show up
+// under Unassigned and keep their QR code, bills and reservations.
 func SyncPublishedTablePositionsTx(tx *gorm.DB, businessID, spaceID uint, placements []TableLayoutPlacement) error {
 	now := time.Now().UTC()
 	if err := tx.Model(&Table{}).
 		Where("business_id = ? AND space_id = ?", businessID, spaceID).
 		Updates(map[string]interface{}{
+			"space_id":         nil,
+			"region_id":        nil,
 			"layout_published": false,
 			"layout_in_draft":  false,
 			"updated_at":       now,
@@ -238,6 +242,9 @@ func SyncPublishedTablePositionsTx(tx *gorm.DB, businessID, spaceID uint, placem
 			"layout_published":   true,
 			"layout_in_draft":    false,
 			"updated_at":         now,
+		}
+		if name := strings.TrimSpace(p.Name); name != "" {
+			fields["name"] = name
 		}
 		if p.Capacity != nil && *p.Capacity > 0 {
 			fields["capacity"] = *p.Capacity

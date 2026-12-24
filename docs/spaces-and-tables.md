@@ -108,7 +108,11 @@ Draft writes and publish use **optimistic concurrency** (`expected_revision`). M
 
 **Draft validation** allows scan/editor **candidate tables** (`table_id: 0`). Overlap and out-of-bounds placements are **soft warnings** (they do not block autosave). Hard failures (zero size, bad polygons, invalid shapes) still return `422 layout_invalid`.
 
-**Publish** materializes candidates into real `tables` rows (QR codes assigned), requires linked IDs, and syncs `capacity` plus reservable/combinable/accessible flags onto the relational table row — **in one transaction** with draft rewrite + published layout + position sync (failure rolls back; no half-published success, no orphan tables on CAS conflict). Soft geometry warnings remain non-blocking.
+**Publish** materializes candidates into real `tables` rows (QR codes assigned), requires linked IDs, and syncs the name, `capacity` and reservable/combinable/accessible flags onto the relational table row — **in one transaction** with draft rewrite + published layout + position sync (failure rolls back; no half-published success, no orphan tables on CAS conflict). Soft geometry warnings remain non-blocking. Tables of the space that are no longer in the layout leave the space (`space_id` cleared) and show under **Unassigned** with their QR code, bills and reservations intact.
+
+A name or seat change made in Tables is written to the table row and to its entry in the stored draft and published layouts in one transaction; it raises `draft_revision`, so an open editor gets `revision_conflict`. `GET .../layout/draft` leaves out deleted tables and shows the live name and seats where an older draft had fallen behind; it does not save anything.
+
+**Duplicate** copies the room and detaches its tables (`table_id: 0`, name + " copy"): publishing the copy creates new tables with new QR codes, and the original tables stay where they are.
 
 Safe delete/archive returns `409` with `code: has_dependencies` when open bills or active reservations exist on tables in the space. Tables and QR codes are never hard-deleted; they are unassigned from the space.
 
@@ -207,6 +211,8 @@ When any published space exists, Tables → Live View offers **List | Map**. Map
 ### Reservations
 
 `ReservationTablePicker` groups options by space when `space_id` is set — soft enhancement; unassigned tables still appear.
+
+A table with **Reservable** switched off (applied on publish) is left out of guest availability, automatic assignment and the holds for bookings without a table. Staff can still choose it by hand; the picker marks it `not_reservable` and never recommends it.
 
 ### Onboarding
 
