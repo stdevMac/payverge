@@ -56,8 +56,11 @@ const (
 	ErrCodePaymentFailed    = "PAYMENT_FAILED"
 	ErrCodePaymentDeclined  = "PAYMENT_DECLINED"
 	ErrCodeConflict         = "CONFLICT"
-	ErrCodeNotFound         = "NOT_FOUND"
-	ErrCodeServerError      = "SERVER_ERROR"
+	// ErrCodeIdempotencyKeyReused: the idempotency key belongs to a request with
+	// different content.
+	ErrCodeIdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED"
+	ErrCodeNotFound             = "NOT_FOUND"
+	ErrCodeServerError          = "SERVER_ERROR"
 
 	// Why a manager's time entry was refused (timesheets tell them apart).
 	ErrCodeTimeEntryOpenPunch = "time_entry_open_punch"

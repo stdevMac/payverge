@@ -23,10 +23,16 @@ var (
 	ErrSessionAlreadyOpen  = errors.New("cash register session already open")
 	ErrSessionNotFound     = errors.New("cash register session not found")
 	ErrSessionClosed       = errors.New("cash register session is closed")
+	ErrIdempotencyKeyLong  = errors.New("idempotency_key must be at most 64 characters")
+	// ErrIdempotencyKeyReused: the key already recorded a different movement.
+	ErrIdempotencyKeyReused = errors.New("idempotency_key was already used for a different cash movement")
 )
 
 // maxMovementReasonLength is the size of cash_register_movements.reason.
 const maxMovementReasonLength = 80
+
+// maxIdempotencyKeyLength is the size of cash_register_movements.idempotency_key.
+const maxIdempotencyKeyLength = 64
 
 type Service struct {
 	db  *gorm.DB
@@ -58,7 +64,10 @@ type ManualMovementInput struct {
 	AmountCents  int64
 	Reason       string
 	Note         string
-	Actor        database.CashRegisterActor
+	// IdempotencyKey is optional. A repeated key returns the movement it already
+	// recorded in this session, even after the session was closed.
+	IdempotencyKey string
+	Actor          database.CashRegisterActor
 }
 
 type CloseSessionInput struct {
@@ -158,6 +167,13 @@ func (s *Service) CreateManualMovement(ctx context.Context, input ManualMovement
 	if utf8.RuneCountInString(reason) > maxMovementReasonLength {
 		return nil, nil, ErrReasonTooLong
 	}
+	var key *string
+	if trimmed := strings.TrimSpace(input.IdempotencyKey); trimmed != "" {
+		if utf8.RuneCountInString(trimmed) > maxIdempotencyKeyLength {
+			return nil, nil, ErrIdempotencyKeyLong
+		}
+		key = &trimmed
+	}
 
 	var movement database.CashRegisterMovement
 	var session database.CashRegisterSession
@@ -170,21 +186,37 @@ func (s *Service) CreateManualMovement(ctx context.Context, input ManualMovement
 			}
 			return err
 		}
+		if key != nil {
+			// The session row lock above makes concurrent requests with the same
+			// key take turns, so the second one finds the first one's movement.
+			found := tx.Where("session_id = ? AND idempotency_key = ?", session.ID, *key).Limit(1).Find(&movement)
+			if found.Error != nil {
+				return found.Error
+			}
+			if found.RowsAffected > 0 {
+				if movement.MovementType != input.MovementType || movement.AmountCents != input.AmountCents ||
+					movement.Reason != reason || movement.Note != input.Note {
+					return ErrIdempotencyKeyReused
+				}
+				return nil
+			}
+		}
 		if session.Status != database.CashRegisterSessionStatusOpen {
 			return ErrSessionClosed
 		}
 
 		movement = database.CashRegisterMovement{
-			BusinessID:   input.BusinessID,
-			SessionID:    input.SessionID,
-			MovementType: input.MovementType,
-			AmountCents:  input.AmountCents,
-			Reason:       reason,
-			Note:         input.Note,
-			ActorUserID:  input.Actor.UserID,
-			ActorStaffID: input.Actor.StaffID,
-			ActorLabel:   input.Actor.Label,
-			OccurredAt:   s.now(),
+			BusinessID:     input.BusinessID,
+			SessionID:      input.SessionID,
+			MovementType:   input.MovementType,
+			AmountCents:    input.AmountCents,
+			Reason:         reason,
+			Note:           input.Note,
+			ActorUserID:    input.Actor.UserID,
+			ActorStaffID:   input.Actor.StaffID,
+			ActorLabel:     input.Actor.Label,
+			IdempotencyKey: key,
+			OccurredAt:     s.now(),
 		}
 		if err := tx.Create(&movement).Error; err != nil {
 			return err

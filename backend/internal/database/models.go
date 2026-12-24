@@ -1045,7 +1045,7 @@ func (CashRegisterSession) TableName() string { return "cash_register_sessions" 
 type CashRegisterMovement struct {
 	ID                   uint                     `gorm:"primaryKey" json:"id"`
 	BusinessID           uint                     `gorm:"index;index:idx_cash_register_movements_business_occurred,priority:1;not null" json:"business_id"`
-	SessionID            uint                     `gorm:"index;index:idx_cash_register_movements_session_occurred,priority:1;not null" json:"session_id"`
+	SessionID            uint                     `gorm:"index;index:idx_cash_register_movements_session_occurred,priority:1;uniqueIndex:idx_cash_register_movements_idempotency,where:idempotency_key IS NOT NULL,priority:1;not null" json:"session_id"`
 	MovementType         CashRegisterMovementType `gorm:"size:32;not null;check:cash_register_movements_type_check,movement_type IN ('cash_sale','cash_refund','cash_in','cash_out');uniqueIndex:idx_cash_register_movements_alt_payment_type_unique,where:alternative_payment_id IS NOT NULL,priority:1" json:"movement_type"`
 	AmountCents          int64                    `gorm:"not null;check:cash_register_movements_amount_check,amount_cents > 0" json:"amount_cents"`
 	Reason               string                   `gorm:"size:80;not null;default:'';check:cash_register_movements_manual_reason_check,movement_type NOT IN ('cash_in','cash_out') OR length(trim(reason)) > 0" json:"reason"`
@@ -1055,8 +1055,11 @@ type CashRegisterMovement struct {
 	ActorUserID          *uint                    `gorm:"index" json:"actor_user_id,omitempty"`
 	ActorStaffID         *uint                    `gorm:"index" json:"actor_staff_id,omitempty"`
 	ActorLabel           string                   `gorm:"size:255;not null;default:''" json:"actor_label"`
-	OccurredAt           time.Time                `gorm:"index:idx_cash_register_movements_session_occurred,priority:2,sort:desc;index:idx_cash_register_movements_business_occurred,priority:2,sort:desc;not null" json:"occurred_at"`
-	CreatedAt            time.Time                `json:"created_at"`
+	// IdempotencyKey names one intended cash in or out, so a repeated request
+	// does not record it twice. Never sent to clients.
+	IdempotencyKey *string   `gorm:"size:64;uniqueIndex:idx_cash_register_movements_idempotency,where:idempotency_key IS NOT NULL,priority:2" json:"-"`
+	OccurredAt     time.Time `gorm:"index:idx_cash_register_movements_session_occurred,priority:2,sort:desc;index:idx_cash_register_movements_business_occurred,priority:2,sort:desc;not null" json:"occurred_at"`
+	CreatedAt      time.Time `json:"created_at"`
 
 	Session            CashRegisterSession `gorm:"foreignKey:SessionID;constraint:OnDelete:CASCADE" json:"-"`
 	AlternativePayment *AlternativePayment `gorm:"foreignKey:AlternativePaymentID;constraint:OnDelete:SET NULL" json:"-"`
