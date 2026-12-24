@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
-	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -509,7 +508,7 @@ func CreateOffer(c *gin.Context) {
 	services.InvalidatePricingCache(businessID)
 	if GetTranslationService() != nil {
 		createdOffer := offer
-		logger.SafeGo(func() {
+		runPromotionTranslationAsync(func() {
 			if err := autoTranslateOffer(createdOffer.BusinessID, createdOffer.ID, createdOffer.Name, createdOffer.Description); err != nil {
 				log.Printf("Failed to auto-translate offer %d: %v", createdOffer.ID, err)
 			}
@@ -702,7 +701,7 @@ func UpdateOffer(c *gin.Context) {
 	services.InvalidatePricingCache(businessID)
 	if GetTranslationService() != nil {
 		updatedOffer := existing
-		logger.SafeGo(func() {
+		runPromotionTranslationAsync(func() {
 			if err := autoTranslateOffer(updatedOffer.BusinessID, updatedOffer.ID, updatedOffer.Name, updatedOffer.Description); err != nil {
 				log.Printf("Failed to auto-translate updated offer %d: %v", updatedOffer.ID, err)
 			}
@@ -740,7 +739,7 @@ func DeleteOffer(c *gin.Context) {
 	}
 	services.InvalidatePricingCache(businessID)
 	id := offerID
-	logger.SafeGo(func() {
+	runPromotionTranslationAsync(func() {
 		if err := deleteTranslationsForOffer(businessID, id); err != nil {
 			log.Printf("Failed to delete offer translations for %d: %v", id, err)
 		}
@@ -844,7 +843,7 @@ func CreateBundle(c *gin.Context) {
 	if gin.Mode() == gin.TestMode {
 		translateCreatedBundle()
 	} else {
-		logger.SafeGo(translateCreatedBundle)
+		runPromotionTranslationAsync(translateCreatedBundle)
 	}
 
 	c.JSON(http.StatusCreated, bundle)
@@ -966,7 +965,7 @@ func UpdateBundle(c *gin.Context) {
 	}
 	services.InvalidatePricingCache(businessID)
 	updatedBundle := existing
-	logger.SafeGo(func() {
+	runPromotionTranslationAsync(func() {
 		if err := autoTranslateBundle(updatedBundle.BusinessID, updatedBundle.ID, updatedBundle.Name, updatedBundle.Description); err != nil {
 			log.Printf("Failed to auto-translate updated bundle %d: %v", updatedBundle.ID, err)
 		}
@@ -1003,7 +1002,7 @@ func DeleteBundle(c *gin.Context) {
 	}
 	services.InvalidatePricingCache(businessID)
 	id := bundleID
-	logger.SafeGo(func() {
+	runPromotionTranslationAsync(func() {
 		if err := deleteTranslationsForBundle(businessID, id); err != nil {
 			log.Printf("Failed to delete bundle translations for %d: %v", id, err)
 		}
