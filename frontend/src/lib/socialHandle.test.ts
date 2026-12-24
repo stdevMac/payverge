@@ -87,6 +87,59 @@ describe("normalize(network, raw)", () => {
   });
 });
 
+describe("pages without a handle keep their address", () => {
+  it.each([
+    [
+      "facebook",
+      "https://www.facebook.com/profile.php?id=1000123&sk=about",
+      "https://facebook.com/profile.php?id=1000123",
+    ],
+    [
+      "facebook",
+      "m.facebook.com/profile.php?ref=x&id=1000123",
+      "https://facebook.com/profile.php?id=1000123",
+    ],
+    [
+      "facebook",
+      "https://facebook.com/people/La-Parrilla/61550/?mibextid=1",
+      "https://facebook.com/people/La-Parrilla/61550",
+    ],
+    [
+      "facebook",
+      "https://www.facebook.com/p/La-Parrilla-61550/",
+      "https://facebook.com/p/La-Parrilla-61550",
+    ],
+    [
+      "facebook",
+      "facebook.com/pages/La-Parrilla/123",
+      "https://facebook.com/pages/La-Parrilla/123",
+    ],
+    [
+      "youtube",
+      "https://www.youtube.com/channel/UCabc_-1/videos",
+      "https://youtube.com/channel/UCabc_-1",
+    ],
+    ["linkedin", "linkedin.com/in/john/", "https://linkedin.com/in/john"],
+  ] as const)("%s %s", (network, raw, address) => {
+    const first = normalize(network, raw);
+    expect(first).toEqual({ ok: true, handle: address });
+    // The form normalizes the stored value again on every render.
+    expect(normalize(network, address)).toEqual(first);
+    expect(socialProfileUrl(network, address)).toBe(address);
+  });
+
+  it("refuses a profile link without the page's id", () => {
+    expect(normalize("facebook", "facebook.com/profile.php").ok).toBe(false);
+  });
+
+  it("keeps a handle that only starts like such a path", () => {
+    expect(normalize("facebook", "facebook.com/peoplebar")).toEqual({
+      ok: true,
+      handle: "peoplebar",
+    });
+  });
+});
+
 describe("socialProfileUrl", () => {
   it("builds the canonical profile URL from a bare handle", () => {
     expect(socialProfileUrl("instagram", "mycafe")).toBe(
