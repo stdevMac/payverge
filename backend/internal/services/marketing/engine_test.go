@@ -14,6 +14,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
 )
 
@@ -545,17 +546,15 @@ func TestSuggest_HappyHour_OmittedWithoutInWindowOffer(t *testing.T) {
 	}).Error)
 
 	eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Sparse: true}))
-	// 15:14 America/New_York on Wed 2026-08-12 is 19:14 UTC (EDT).
-	ny, err := time.LoadLocation("America/New_York")
-	require.NoError(t, err)
+	// The quiet window is Wednesday 18:00; the lunch offer never covers it.
 	eng.SetClock(func() time.Time {
-		return time.Date(2026, 8, 12, 15, 14, 0, 0, ny)
+		return time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
 	})
 
-	got, err := suggest(context.Background(), eng, 1, ny, "en")
+	got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
 	require.NoError(t, err)
 	for _, s := range got {
-		require.NotEqual(t, PlayHappyHour, s.Play, "ended lunch offer must not become a happy-hour deal")
+		require.NotEqual(t, PlayHappyHour, s.Play, "a lunch offer must not become a happy-hour deal")
 		require.NotEqual(t, "Steak Plate", s.TargetName)
 	}
 }
@@ -975,4 +974,98 @@ func TestSuggest_S2RankingPreservesEmptyAndCooldown(t *testing.T) {
 func suggest(ctx context.Context, e *Engine, businessID uint, loc *time.Location, locale string) ([]CampaignSuggestion, error) {
 	batch, err := e.SuggestionBatch(ctx, businessID, loc, locale)
 	return batch.Suggestions, err
+}
+
+// A week-to-date window emptied the menu ideas every Monday morning.
+func TestSuggest_MenuSignalsCoverTheLast30Days(t *testing.T) {
+	db := newMarketingDB(t)
+	var period string
+	eng := newTestEngine(db, nil, func(_ uint, p string, _ *time.Location) (menuengineering.Report, error) {
+		period = p
+		return menuengineering.Report{}, nil
+	})
+	_, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	monday := time.Date(2026, 8, 10, 9, 0, 0, 0, time.UTC)
+	win, err := reporting.ResolveWindowAt(period, nil, nil, time.UTC, monday, 0)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC), win.Start)
+	require.Equal(t, monday, win.End)
+}
+
+func TestSuggest_InventoryHiddenIdeaReturnsWithTheDish(t *testing.T) {
+	db := newMarketingDB(t)
+	g := db.GetGorm()
+	require.NoError(t, g.Create(&database.Menu{BusinessID: 1, IsActive: true, Version: 1,
+		Categories: `[{"id":"c1","name":"Mains","items":[{"id":"m1","name":"Carbonara","is_available":true}]}]`}).Error)
+	eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Dishes: []menuengineering.DishClass{{
+		MenuItemID: "m1", MenuItemName: "Carbonara", Quadrant: menuengineering.QuadrantStar, QtySold: 40, MarginPerUnit: 9,
+	}}}))
+	soldOut := true
+	eng.SetUnmakeableLoader(func(uint) (map[string]bool, error) { return map[string]bool{"m1": soldOut}, nil })
+
+	got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	require.Empty(t, got)
+	soldOut = false
+	for range 2 {
+		got, err = suggest(context.Background(), eng, 1, time.UTC, "en")
+		require.NoError(t, err)
+		require.Len(t, got, 1, "the idea comes back once the dish is available again")
+	}
+
+	_, err = db.RecordMarketingActivity(database.MarketingActivity{
+		BusinessID: 1, SuggestionID: got[0].ID, Play: string(got[0].Play), Status: "dismissed", CreatedBy: "owner",
+	})
+	require.NoError(t, err)
+	got, err = suggest(context.Background(), eng, 1, time.UTC, "en")
+	require.NoError(t, err)
+	require.Empty(t, got, "an idea a person hid stays hidden")
+}
+
+func TestSuggest_HappyHour_UsesTheOfferOfTheQuietWindow(t *testing.T) {
+	day := func(d, h int) time.Time { return time.Date(2026, 8, d, h, 0, 0, 0, time.UTC) }
+	minutes := func(h int) *int { m := h * 60; return &m }
+	date := func(at time.Time) *time.Time { return &at }
+	happyHours := func(t *testing.T, now time.Time, offers ...database.Offer) []string {
+		db := newMarketingDB(t)
+		seedWeakEveningDaypart(t, db.GetGorm()) // quiet window: Wednesday 18:00
+		for _, o := range offers {
+			o.BusinessID, o.IsActive, o.DiscountType, o.DiscountValue = 1, true, "percentage", 15
+			require.NoError(t, db.GetGorm().Create(&o).Error)
+		}
+		eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Sparse: true}))
+		eng.SetClock(func() time.Time { return now })
+		got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+		require.NoError(t, err)
+		names := []string{}
+		for _, s := range got {
+			if s.Play == PlayHappyHour {
+				names = append(names, s.TargetName)
+			}
+		}
+		return names
+	}
+	lunch := database.Offer{Name: "Lunch", StartMinute: minutes(11), EndMinute: minutes(15)}
+	evening := database.Offer{Name: "Evening", WeekdayMask: 1 << 3, StartMinute: minutes(17), EndMinute: minutes(20)}
+
+	t.Run("seen on Thursday noon", func(t *testing.T) {
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), evening, lunch))
+	})
+	t.Run("lunch offer alone", func(t *testing.T) {
+		require.Empty(t, happyHours(t, day(13, 12), lunch))
+	})
+	t.Run("offer over before the next window", func(t *testing.T) {
+		ending := evening
+		ending.EndDate = date(day(18, 0))
+		require.Empty(t, happyHours(t, day(13, 12), ending))
+	})
+	t.Run("offer that starts before the next window", func(t *testing.T) {
+		starting := evening
+		starting.StartDate = date(day(18, 0))
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), starting))
+	})
+	t.Run("many newer lunch offers", func(t *testing.T) {
+		require.Equal(t, []string{"Evening"}, happyHours(t, day(13, 12), evening, lunch, lunch, lunch, lunch, lunch, lunch))
+	})
 }

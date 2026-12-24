@@ -205,6 +205,10 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 		label = "7d"
 		winEnd = now
 		winStart = daysFromToday(-6)
+	case "30d":
+		// Rolling last 30 local days inclusive of today.
+		winEnd = now
+		winStart = daysFromToday(-29)
 	case "month":
 		winEnd = now
 		winStart = firstOf(todayStart.Month())
@@ -277,6 +281,9 @@ func PriorWindow(w Window) Window {
 	case "7d", "last_7_days", "last7d":
 		prevStart = shiftDays(startLocal, -7)
 		prevEnd = shiftDays(endLocal, -7)
+	case "30d":
+		prevStart = shiftDays(startLocal, -30)
+		prevEnd = shiftDays(endLocal, -30)
 	case "today", "day", "yesterday":
 		prevStart = shiftDays(startLocal, -1)
 		prevEnd = shiftDays(endLocal, -1)

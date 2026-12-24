@@ -530,3 +530,11 @@ func TestAnalyze_BundleComponentCostWithoutOwnPrice(t *testing.T) {
 	require.InDelta(t, 0, component.AvgPrice, 0.0001)
 	require.True(t, component.HasCompleteCost)
 }
+
+func TestAnalyze_AcceptsRolling30Days(t *testing.T) {
+	db, g := newCalcDB(t)
+	biz := database.Business{Name: "Rolling Co"}
+	require.NoError(t, g.Create(&biz).Error)
+	_, err := NewCalculator(db, &stubItemStats{}).Analyze(biz.ID, "30d", nil)
+	require.NoError(t, err)
+}

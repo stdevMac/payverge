@@ -86,9 +86,9 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 	switch period {
 	case "":
 		period = "week"
-	case "day", "week", "month":
+	case "day", "week", "month", "30d":
 	default:
-		return Report{}, fmt.Errorf("%w %q (allowed: day, week, month)", ErrUnsupportedPeriod, period)
+		return Report{}, fmt.Errorf("%w %q (allowed: day, week, month, 30d)", ErrUnsupportedPeriod, period)
 	}
 
 	// Analytics uses "today" for the day window.

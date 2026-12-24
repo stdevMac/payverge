@@ -362,6 +362,7 @@ type HandledMarketingActivity struct {
 	SuggestionID string     `gorm:"column:suggestion_id"`
 	Status       string     `gorm:"column:status"`
 	PostedAt     *time.Time `gorm:"column:posted_at"`
+	CreatedBy    string     `gorm:"column:created_by"`
 }
 
 // HandledMarketingActivities returns durable dismissals, in-flight handoff
@@ -375,7 +376,7 @@ func (d *DB) HandledMarketingActivities(businessID uint, suggestionIDs []string,
 		return rows, nil
 	}
 	if err := d.GetGorm().Model(&MarketingActivity{}).
-		Select("suggestion_id", "status", "posted_at").
+		Select("suggestion_id", "status", "posted_at", "created_by").
 		Where("business_id = ? AND suggestion_id IN ?", businessID, suggestionIDs).
 		Where(
 			"status IN ? OR (status = ? AND posted_at > ?)",
