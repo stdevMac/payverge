@@ -175,6 +175,7 @@ jest.mock("@/api/reservations", () => ({
       }),
     ),
   },
+  getReservationClaimConflict: () => null,
   getAllUpcomingReservations: jest.fn(() =>
     Promise.resolve({
       items: mockRows,
@@ -229,6 +230,7 @@ jest.mock("../ReservationToggle", () => ({
   }),
 }));
 
+import { reservationAPI } from "@/api/reservations";
 import ReservationManager from "../ReservationManager";
 
 function row(overrides: Record<string, unknown>) {
@@ -374,6 +376,52 @@ describe("ReservationManager staff flow", () => {
       ),
     );
     expect(unused).not.toHaveBeenCalled();
+  });
+
+  it("says an edit gave a waitlisted party its table", async () => {
+    mockRows = [row({ status: "waitlist" })];
+    mockUpdate.mockResolvedValueOnce({ id: 7, status: "confirmed" });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    await user.type(await screen.findByLabelText(/^Name/), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("toasts.waitlistPromoted"),
+      ),
+    );
+  });
+
+  it("reloads the open booking when it left the waitlist elsewhere", async () => {
+    mockRows = [row({ status: "waitlist" })];
+    mockPromote.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { error: "raw", code: "reservation_status_conflict" },
+      },
+    });
+    const user = userEvent.setup();
+    render(<ReservationManager businessId={48} />);
+    await screen.findByTestId("reservation-actions-7");
+    await user.click(
+      screen.getAllByRole("button", { name: /^View Ana/ })[0],
+    );
+    const drawer = await screen.findByRole("dialog");
+    const table = await within(drawer).findByRole("button", {
+      name: "Table 5 (4)",
+    });
+    (reservationAPI.getReservation as jest.Mock).mockClear();
+    await user.click(table);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This reservation was just updated elsewhere. Refresh and try again.",
+      ),
+    );
+    await waitFor(
+      () => expect(reservationAPI.getReservation).toHaveBeenCalledWith(48, 7),
+      { timeout: 5000 },
+    );
   });
 
   it("seats a party that arrives after the automatic no-show", async () => {

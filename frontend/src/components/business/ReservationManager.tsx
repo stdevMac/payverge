@@ -1481,6 +1481,11 @@ export default function ReservationManager({
         selectedReservation.status !== "waitlist"
       ) {
         toast.error(t("toasts.updatedWaitlist"), { duration: 10_000 });
+      } else if (
+        updated?.status === "confirmed" &&
+        selectedReservation.status === "waitlist"
+      ) {
+        toast.success(t("toasts.waitlistPromoted"));
       } else {
         toast.success(t("toasts.updateSuccess"));
       }
@@ -1578,6 +1583,10 @@ export default function ReservationManager({
       toast.success(t("toasts.waitlistPromoted"));
     } catch (error) {
       console.error("Failed to promote waitlist reservation:", error);
+      // The open drawer was out of date; show what the booking is now.
+      if (getApiErrorCode(error) === "reservation_status_conflict") {
+        scheduleReservationRefresh(reservationId);
+      }
       toastReservationClaimConflict(error, "toasts.waitlistError");
     } finally {
       setActionLoadingId(null);
