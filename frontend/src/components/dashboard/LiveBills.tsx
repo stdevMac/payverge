@@ -20,6 +20,7 @@ import { Clock, DollarSign, Users, RefreshCw, Eye } from "lucide-react";
 import { usePolling } from "@/hooks/usePolling";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 // Task 8: every live bill — including delivery/counter without a table_code —
 // drills into BillDetailsModal so void/refund are reachable.
@@ -183,9 +184,7 @@ export default function LiveBills({
     getBusiness(numericId)
       .then((biz) => {
         if (cancelled) return;
-        if (biz?.default_currency) {
-          setFetchedCurrency(biz.default_currency);
-        }
+        setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
         setFetchedTimezone(biz?.timezone ?? null);
         setFetchedCountry(biz?.address?.country ?? "");
       })

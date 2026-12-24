@@ -55,10 +55,12 @@ import { getKitchenOrdersStatus } from "../../../../../api/kitchenOrders";
 import { kitchenEnabledFromBusiness } from "@/components/business/kitchenEnabled";
 import { useSSEEvents, SSEEvent } from "../../../../../hooks/useSSEEvents";
 import {
+  billEventNeedsReload,
   isValidOrder,
   isValidBill,
   isValidReservation,
 } from "@/utils/sseValidation";
+import { billingCurrency } from "@/utils/billingCurrency";
 import { ordersMapEquals } from "@/utils/ordersMapEquals";
 import { billsEquals } from "@/utils/billsEquals";
 import { useToast } from "../../../../../contexts/ToastContext";
@@ -450,7 +452,7 @@ export default function BusinessDashboardPage({
   // Distinguishes loading-with-no-data from error-with-no-data so the tab
   // filter can fail closed only on errors. Without this, a transient status
   // API outage would leave kitchenEnabled=null after the spinner clears,
-  // exposing the owner-only activation CTA inside Bills/Kitchen for
+  // exposing the owner-only activation CTA inside Kitchen for
   // non-manager staff.
   const [kitchenStatusError, setKitchenStatusError] = useState(false);
 
@@ -494,9 +496,9 @@ export default function BusinessDashboardPage({
 
   // Get allowed tabs based on user type and effective permissions.
   // Staff users get permission-resolved tabs filtered by business state —
-  // Bills/Kitchen are hidden from non-activators when kitchen/orders are off
+  // Kitchen is hidden from non-activators when kitchen/orders are off
   // (or when the status check failed) because the activation CTA inside is
-  // settings:write / owner only.
+  // settings:write / owner only. Bills stays: open bills still get paid.
   const allowedTabs = React.useMemo(() => {
     if (isStaffUser && staffData) {
       if (permsError) return ["overview"]; // fail closed
@@ -766,6 +768,9 @@ export default function BusinessDashboardPage({
           // (22:12 on EN/es) while es-AR still looks venue-local. Copy the
           // zone from the already-fetched business row when it lands.
           timezone: business?.timezone,
+          // Same for money: without these every amount reads as US dollars.
+          default_currency: business?.default_currency,
+          display_currency: business?.display_currency,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         } as unknown as Business)
@@ -920,6 +925,7 @@ export default function BusinessDashboardPage({
           break;
         }
         case "bill.created": {
+          if (billEventNeedsReload(type, data)) scheduleGlobalBillsReconcile();
           if (!isValidBill(data)) return;
           const bill = data as unknown as Bill;
           // Dedup by id (mirrors order.created): a double-dispatch or an event
@@ -938,6 +944,7 @@ export default function BusinessDashboardPage({
           break;
         }
         case "bill.updated": {
+          if (billEventNeedsReload(type, data)) scheduleGlobalBillsReconcile();
           // Support both the minimal payload ({bill_id, status}) that the plugin
           // payment webhook emits today and the full Bill shape emitted when a
           // staff edit triggers a recalc. publishBillUpdatedEvent nests the row
@@ -1118,6 +1125,8 @@ export default function BusinessDashboardPage({
           setUpcomingReservations((prev) =>
             prev.map((r) => (r.id === reservation.id ? reservation : r)),
           );
+          // Seating a reservation opens its bill without a bill event.
+          if (reservation.status === "seated") scheduleGlobalBillsReconcile();
           void queryClient.invalidateQueries({
             queryKey: queryKeys.notifications.dashboard(businessId),
           });
@@ -1711,7 +1720,7 @@ export default function BusinessDashboardPage({
         return (
           <Dashboard
             businessId={numericBusinessId.toString()}
-            currency={finalBusiness.default_currency}
+            currency={billingCurrency(finalBusiness)}
             businessTimezone={finalBusiness.timezone ?? null}
             country={finalBusiness.address?.country}
             onNavigateToTab={handleSetActiveTab}
@@ -1808,7 +1817,7 @@ export default function BusinessDashboardPage({
             // timezone so CashRegisterDashboard skips its own getBusiness fetch
             // (it dedupes only when BOTH props are defined; finalBusiness is
             // guaranteed here — renderTabContent early-returns when it's null).
-            currency={finalBusiness.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             businessTimezone={finalBusiness.timezone ?? null}
           />
         );
@@ -1826,7 +1835,7 @@ export default function BusinessDashboardPage({
             canViewFinancials={
               !isStaffUser || hasStaffPermission(permissions, "financial")
             }
-            currency={finalBusiness?.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             businessTimezone={finalBusiness?.timezone ?? null}
             // Lets the cold-start setup checklist jump to Team → Positions.
             onNavigate={handleSetActiveTab}
@@ -1863,7 +1872,7 @@ export default function BusinessDashboardPage({
             canViewTips={
               !isStaffUser || hasStaffPermission(permissions, "financial")
             }
-            currency={finalBusiness?.default_currency ?? "USD"}
+            currency={billingCurrency(finalBusiness) ?? "USD"}
             // Lets the cold-start setup checklist jump to the Schedule tab.
             onNavigate={handleSetActiveTab}
             // R17: render staff/invitation dates in the business wall-clock, not
@@ -1960,7 +1969,7 @@ export default function BusinessDashboardPage({
 
   return (
     <ToastProvider>
-      <MoneyMomentsProvider currency={finalBusiness?.default_currency ?? "USD"}>
+      <MoneyMomentsProvider currency={billingCurrency(finalBusiness) ?? "USD"}>
         <ManagerPinProvider>
           <SSEToastBridge listenerRef={sseEventListenerRef} />
           <StaffPermissionsProvider

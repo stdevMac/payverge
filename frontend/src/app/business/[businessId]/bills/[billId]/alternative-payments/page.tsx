@@ -31,6 +31,7 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { PaymentMethod } from "@/types/alternativePayments";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   recordPaymentMethodI18nSuffix,
   recordPaymentTenderOptions,
@@ -56,7 +57,7 @@ export default function AlternativePaymentsPage() {
         if (cancelled || id === null) return;
         return getBusiness(id).then((biz) => {
           if (cancelled || !biz) return;
-          if (biz.default_currency) setCurrency(biz.default_currency);
+          setCurrency((prev) => billingCurrency(biz) ?? prev);
           setCountry(biz.address?.country ?? null);
         });
       })

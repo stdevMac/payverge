@@ -90,6 +90,7 @@ import {
 } from "@/utils/kdsTicketTime";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   kitchenBoardGate,
   kitchenEnabledFromBusiness,
@@ -293,7 +294,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     getBusiness(businessId)
       .then((biz) => {
         if (!cancelled) {
-          if (biz?.default_currency) setBusinessCurrency(biz.default_currency);
+          setBusinessCurrency((prev) => billingCurrency(biz) ?? prev);
           if (!businessTimezoneProp) {
             setBusinessTimezone(biz?.timezone ?? null);
           }

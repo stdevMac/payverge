@@ -12,6 +12,7 @@ import { intlLocaleFor } from "@/utils/intlLocale";
 import { groupSummariesByCurrency } from "./currencyAggregation";
 import { BusinessOverviewPanel } from "./BusinessOverviewPanel";
 import { CombinedOverviewPanel } from "./CombinedOverviewPanel";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewListProps {
   businesses: Business[];
@@ -131,7 +132,7 @@ export function BusinessOverviewList({
         const summary = stats[business.id];
         return summary
           ? {
-              currency: business.default_currency || "USD",
+              currency: billingCurrency(business) || "USD",
               summary,
             }
           : null;
@@ -158,7 +159,7 @@ export function BusinessOverviewList({
 
   const renderVenueRow = (business: Business) => {
     const summary = stats[business.id];
-    const currency = business.default_currency || "USD";
+    const currency = billingCurrency(business) || "USD";
     const isSelected = selectedBusinessId === business.id;
     const adminScoped = isAdminScopedVenue(business, viewerUserId);
     // Screen readers get the scope in the same breath as the name, so two
