@@ -37,6 +37,17 @@ describe("alertTabSpec", () => {
     ).toBe("bills?billId=42");
   });
 
+  it("opens the printers tab for a ticket that did not print", () => {
+    const stale = { alert_type: "print_queue_stale", resource_id: 9 } as const;
+    expect(alertTabSpec(alert({ ...stale, resource_type: "print_job" }))).toBe(
+      "printers",
+    );
+    // The paid-receipt alert shares the type but is about a bill.
+    expect(alertTabSpec(alert({ ...stale, resource_type: "bill" }))).toBe(
+      "bills?billId=9",
+    );
+  });
+
   it("never treats a webhook_event resource id as a bill id", () => {
     expect(
       alertTabSpec(

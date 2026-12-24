@@ -116,6 +116,48 @@ func TestEmailBillReceiptSendsForSettledBill(t *testing.T) {
 	assert.NotContains(t, recorded.RecipientRedacted, "guest@example.com")
 }
 
+// The guest asks for the receipt later: it shows when they paid, in venue time,
+// and the amount in the currency it is stored in.
+func TestEmailBillReceiptShowsPaymentTimeAndBillingCurrency(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, handler := setupEmailReceiptTest(t)
+	require.NoError(t, db.Create(&database.Business{
+		ID: 9, BusinessId: "biz-9", Name: "Test Bistro", OwnerAddress: "0xown",
+		SettlementAddr: "0x1", TippingAddr: "0x2", DefaultLanguage: "en",
+		Timezone: "America/New_York", DefaultCurrency: "EUR", DisplayCurrency: "USD",
+	}).Error)
+	paid := time.Date(2026, 12, 25, 1, 15, 0, 0, time.UTC)
+	closed := paid.Add(2 * time.Hour)
+	require.NoError(t, db.Create(&database.Bill{
+		ID: 5, BusinessID: 9, BillNumber: "B-100", PublicToken: "tok-100",
+		Status: database.BillStatusClosed, TotalAmount: 10000, SettledAt: &paid, ClosedAt: &closed,
+		SettlementAddr: "0x1", TippingAddr: "0x2",
+		FiscalCustomerEmail: emailPtr("guest@example.com"),
+	}).Error)
+
+	var date, total string
+	original := sendGuestReceiptEmail
+	sendGuestReceiptEmail = func(_ []string, _, paymentDate, _, _ string, _ []map[string]interface{}, totalAmount, _ string, _, _ uint) error {
+		date, total = paymentDate, totalAmount
+		return nil
+	}
+	t.Cleanup(func() { sendGuestReceiptEmail = original })
+	send := func() {
+		t.Helper()
+		w := postEmailReceipt(emailReceiptRouter(handler), "tok-100", map[string]any{"email": "guest@example.com"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+
+	send()
+	assert.Equal(t, "December 24, 2026 at 8:15 PM", date)
+	assert.Equal(t, "EUR 100.00", total)
+
+	// Bills settled before settled_at existed only have the closing time.
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = 5").UpdateColumn("settled_at", nil).Error)
+	send()
+	assert.Equal(t, "December 24, 2026 at 10:15 PM", date)
+}
+
 func TestEmailBillReceiptRejectsUnsettledAndBadInput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, handler := setupEmailReceiptTest(t)

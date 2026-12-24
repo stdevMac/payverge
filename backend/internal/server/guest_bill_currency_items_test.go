@@ -100,6 +100,8 @@ func TestGetBillByNumberPublicServesBusinessCurrency(t *testing.T) {
 	business := createARSGuestBusiness(t, "ARSTOK01")
 	table := createGuestPublicTable(t, business.ID, "ARSTOK01")
 	bill := createGuestARSBill(t, business.ID, table.ID, `[{"name":"Asado","quantity":1,"price":18550,"subtotal":18550}]`)
+	// The bill is in pesos whatever guests see prices converted to.
+	require.NoError(t, database.GetDB().Model(business).Update("display_currency", "USD").Error)
 
 	recorder.statements = nil
 	w := httptest.NewRecorder()

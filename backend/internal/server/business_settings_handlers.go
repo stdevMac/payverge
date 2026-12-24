@@ -325,7 +325,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.payer_ref AS payer_address,
 			payment_events.amount_cents AS amount,
 			payment_events.tip_cents AS tip_amount,
-			COALESCE(NULLIF(businesses.display_currency, ''), NULLIF(businesses.default_currency, ''), 'USD') AS currency,
+			COALESCE(NULLIF(businesses.default_currency, ''), NULLIF(businesses.display_currency, ''), 'USD') AS currency,
 			payment_events.external_ref AS tx_hash,
 			payment_events.status,
 			payment_events.method AS raw_method,

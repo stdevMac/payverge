@@ -212,6 +212,11 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 	if outcome == nil {
 		outcome = &JobOutcome{}
 	}
+	// Best effort: without the number the dashboard names the bill by its id.
+	var bill database.Bill
+	if err := w.db.Select("id", "bill_number").Limit(1).Find(&bill, job.BillID).Error; err != nil {
+		logger.Logger.Warnf("fiscal worker: bill number for job %d alert: %v", job.ID, err)
+	}
 	svc := operational_alerts.NewService(w.db)
 	if _, err := svc.UpsertAlert(context.Background(), operational_alerts.UpsertAlertInput{
 		BusinessID:   job.BusinessID,
@@ -226,6 +231,10 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 			"fiscal_job_id": job.ID,
 			"action":        job.Action,
 			"error_code":    outcome.ErrorCode,
+			"error_message": outcome.ErrorMessage,
+			"voucher":       attemptedProviderReceiptID(job),
+			"bill_id":       job.BillID,
+			"bill_number":   bill.BillNumber,
 		},
 	}); err != nil {
 		logger.Logger.Errorf("fiscal worker: failed to raise failed_permanent alert for job %d: %v", job.ID, err)

@@ -83,13 +83,13 @@ func TestDeliveryOrder_MarshalJSON_NoHydratedTotalStaysNull(t *testing.T) {
 }
 
 // 896-B: the dispatch projection must resolve currency exactly like the rest of
-// the app — display_currency wins, default_currency is the fallback, and USD is
+// the app — default_currency wins, display_currency is the fallback, and USD is
 // the floor for the (very common) rows where neither column was ever set.
-func TestResolveDispatchCurrency_PrefersDisplayThenDefaultThenUSD(t *testing.T) {
-	assert.Equal(t, "ARS", ResolveDispatchCurrency("ARS", "USD"),
-		"display currency must win over default")
-	assert.Equal(t, "EUR", ResolveDispatchCurrency("", "EUR"),
-		"default currency is the fallback when no display currency is set")
+func TestResolveDispatchCurrency_PrefersDefaultThenDisplayThenUSD(t *testing.T) {
+	assert.Equal(t, "USD", ResolveDispatchCurrency("ARS", "USD"),
+		"the amount is stored in the default currency")
+	assert.Equal(t, "ARS", ResolveDispatchCurrency("ARS", ""),
+		"display currency is the fallback when no default currency is set")
 	assert.Equal(t, "USD", ResolveDispatchCurrency("", ""),
 		"default_currency has no DB default; USD is the floor, never a blank chip")
 	assert.Equal(t, "USD", ResolveDispatchCurrency("   ", "  "),

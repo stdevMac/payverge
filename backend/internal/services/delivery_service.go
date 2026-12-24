@@ -378,7 +378,7 @@ type deliveryMoneyGeoRow struct {
 // per-row reload. TestGetBusinessDeliveries_MoneyGeoHydrateIsOneQueryForAnyN
 // pins that shape.
 //
-// Currency comes from display_currency → default_currency → USD via
+// Currency comes from default_currency → display_currency → USD via
 // database.ResolveDispatchCurrency, the same precedence bills and orders use;
 // businesses.default_currency has no DB default, so reading it alone left the
 // currency blank for every business that never picked one.

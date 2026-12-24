@@ -44,7 +44,7 @@
     "lastError": "Error: {error}",
     "dismissError": "Descartar error",
     "reconnect": "Reconectar ahora",
-    "setupHint": "Dejá esta pestaña del navegador abierta. Los diálogos de impresión requieren confirmar Impreso / Reintentar / Cancelar — nunca se marcan impresos solos.",
+    "setupHint": "Dejá esta pestaña del navegador abierta y a la vista: en segundo plano no imprime. Los diálogos de impresión requieren confirmar Impreso / Reintentar / Cancelar — nunca se marcan impresos solos.",
     "idle": "Inactivo",
     "confirmTitle": "Confirmar impresión",
     "confirmBody": "¿Se imprimió el recibo correctamente? Confirmá solo después de ver la copia física.",
@@ -67,7 +67,7 @@
   "edit": {
     "enabledHint": "Las impresoras deshabilitadas se quedan en la lista pero no reciben trabajos nuevos. Podés reactivarlas cuando quieras."
   },
-  "disableConfirmBody": "¿Deshabilitar «{name}»? Se queda en la lista pero no recibe trabajos nuevos. Podés reactivarla cuando quieras.",
+  "disableConfirmBody": "¿Deshabilitar «{name}»? Se queda en la lista pero no recibe trabajos nuevos. Los tickets que todavía esperan pasan a otra impresora que pueda imprimirlos. Podés reactivarla cuando quieras.",
   "jobs": {
     "subtitle": "Cola de impresión de este negocio. Filtrá por estado o tipo y después cancelá, asigná o reimprimí.",
     "unassignedRecoveryHint": "Hay una impresora disponible — asigná este trabajo para que imprima.",

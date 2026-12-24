@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -151,7 +153,13 @@ func (h *PrinterHandlers) UpdatePrinter(c *gin.Context) {
 	if req.Enabled != nil {
 		p.Enabled = *req.Enabled
 	}
-	if err := h.db.Save(&p).Error; err != nil {
+	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&p).Error; err != nil {
+			return err
+		}
+		return releaseJobsIfDisabled(c.Request.Context(), tx, p.ID)
+	})
+	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not update printer")
 		return
 	}
@@ -169,18 +177,32 @@ func (h *PrinterHandlers) DeletePrinter(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid printer id"})
 		return
 	}
-	res := h.db.Model(&database.Printer{}).
-		Where("id = ? AND business_id = ?", id, businessID).
-		Update("enabled", false)
-	if res.Error != nil {
+	var found int64
+	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&database.Printer{}).
+			Where("id = ? AND business_id = ?", id, businessID).
+			Update("enabled", false)
+		if found = res.RowsAffected; res.Error != nil || found == 0 {
+			return res.Error
+		}
+		return releaseJobsIfDisabled(c.Request.Context(), tx, uint(id))
+	})
+	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not disable printer")
 		return
 	}
-	if res.RowsAffected == 0 {
+	if found == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "printer not found"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// releaseJobsIfDisabled hands the tickets still queued for a disabled printer
+// back to the retry worker, which finds them another one.
+func releaseJobsIfDisabled(ctx context.Context, tx *gorm.DB, printerID uint) error {
+	_, err := printsvc.NewQueue(tx).ReleaseFromDisabledPrinters(ctx, printerID, time.Now())
+	return err
 }
 
 func businessIDFromCtx(c *gin.Context) (uint, bool) {

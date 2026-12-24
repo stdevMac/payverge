@@ -108,7 +108,7 @@ func TestOrderChange_VoidListsWholeCancelledOrder(t *testing.T) {
 	f.printer(t)
 	job, err := f.svc.Enqueue(context.Background(), f.params(database.PrintJobKindVoid, f.cancelEvent(t).ID))
 	requireNoErr(t, err)
-	assertHas(t, payload(t, job), "VOID", "2x Milanesa", "Sin sal", "bien cocida", "gluten", "1x Ensalada", "guest left")
+	assertHas(t, payload(t, job), "VOID", "2x Milanesa", "Sin sal", "bien cocida", "Gluten", "1x Ensalada", "guest left")
 }
 
 func TestOrderChange_VoidOfLastLineListsTheRemovedItem(t *testing.T) {
@@ -116,7 +116,7 @@ func TestOrderChange_VoidOfLastLineListsTheRemovedItem(t *testing.T) {
 	f.printer(t)
 	job, err := f.svc.Enqueue(context.Background(), f.params(database.PrintJobKindVoid, f.lineVoidEvent(t, true).ID))
 	requireNoErr(t, err)
-	assertHas(t, payload(t, job), "VOID", "2x Milanesa", "Sin sal", "gluten", "wrong dish")
+	assertHas(t, payload(t, job), "VOID", "2x Milanesa", "Sin sal", "Gluten", "wrong dish")
 }
 
 func TestOrderChange_ModifyListsRemovedAndRemaining(t *testing.T) {

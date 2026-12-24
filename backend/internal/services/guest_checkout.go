@@ -241,10 +241,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 					itemCount += line.Quantity
 				}
 			}
-			currency := business.DisplayCurrency
-			if currency == "" {
-				currency = business.DefaultCurrency
-			}
+			currency := database.BusinessBillingCurrency(business)
 			if _, _, err := EnqueuePluginNotificationTx(tx, PluginNotificationEvent{
 				BusinessID: order.BusinessID,
 				EventType:  PluginEventOrderCreated,

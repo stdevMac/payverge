@@ -2009,7 +2009,7 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			// The businesses row is already joined for the is_active gate, so
 			// the venue's currency rides along for free rather than costing a
 			// second read or a full Business preload (#852/#856).
-			BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+			BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 		).
 		Joins("JOIN businesses ON businesses.id = bills.business_id").
 		Where(PublicBillTokenWhere+" AND businesses.is_active = ?", token, true).
@@ -2609,7 +2609,7 @@ func GetPublicGuestOpenBillByTableID(tableID uint) (*Bill, []BillItem, error) {
 		"bills.closed_at",
 		// Venue currency via a PK join, not a Business preload: the guest bill
 		// payload must label ARS money as ARS (#852/#856).
-		BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+		BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 	).
 		Joins("LEFT JOIN businesses ON businesses.id = bills.business_id").
 		Where("bills.table_id = ? AND bills.status IN ?", tableID, activeBillStatusStrings()).
@@ -2659,7 +2659,7 @@ func GetOpenBillSummaryByTableID(tableID uint) (*Bill, error) {
 		"bills.created_at",
 		// Summary responses carry money, so they must carry its currency
 		// (#852/#856). One PK join, no Business hydration.
-		BusinessDisplayCurrencySelectSQL+" AS resolved_currency",
+		BusinessBillingCurrencySelectSQL+" AS resolved_currency",
 	).
 		Joins("LEFT JOIN businesses ON businesses.id = bills.business_id").
 		Where("bills.table_id = ? AND bills.status IN ?", tableID, activeBillStatusStrings()).

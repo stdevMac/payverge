@@ -560,7 +560,10 @@
       "payment_refund_review": "Refund needs review",
       "service_call": "Service call",
       "table_stale_occupied": "Occupied table with no recent activity",
-      "ai_takeover": "AI needs a human"
+      "ai_takeover": "AI needs a human",
+      "print_queue_stale": "Ticket not printed",
+      "fiscal_issue_failed": "Fiscal receipt failed",
+      "payment_reorg_suspected": "Crypto payment to verify"
     },
     "operationalTypeDescriptions": {
       "order_new": "Alerts bills staff when a customer or staff member creates an order.",

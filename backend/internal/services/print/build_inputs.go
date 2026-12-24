@@ -38,13 +38,7 @@ func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillIn
 		return formatters.BillInput{}, err
 	}
 
-	currency := bill.Business.DisplayCurrency
-	if currency == "" {
-		currency = bill.Business.DefaultCurrency
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	currency := database.BusinessBillingCurrency(&bill.Business)
 
 	// Compose address from the embedded BusinessAddress struct.
 	a := bill.Business.Address
@@ -55,15 +49,29 @@ func billInputFromLoadedBill(bill database.Bill, lang string) (formatters.BillIn
 		BusinessAddress:  address,
 		TableName:        bill.Table.Name,
 		BillNumber:       bill.BillNumber,
-		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt),
+		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt, database.ResolveBusinessLocation(&bill.Business)),
 		Items:            items,
 		Subtotal:         centsToDollars(bill.Subtotal),
 		TaxAmount:        centsToDollars(bill.TaxAmount),
 		ServiceFeeAmount: centsToDollars(bill.ServiceFeeAmount),
+		LoyaltyDiscount:  centsToDollars(printedLoyaltyDiscountCents(bill)),
 		Total:            centsToDollars(bill.TotalAmount),
+		PaidAmount:       centsToDollars(bill.PaidAmount),
+		AmountDue:        centsToDollars(max(bill.TotalAmount-bill.PaidAmount, 0)),
 		Currency:         currency,
 		Language:         lang,
 	}, nil
+}
+
+// printedLoyaltyDiscountCents is what the redeemed points took off the total.
+// It can be less than the stored discount, which may exceed what is left on the
+// bill after lines were voided.
+func printedLoyaltyDiscountCents(bill database.Bill) int64 {
+	if bill.LoyaltyDiscountCents <= 0 {
+		return 0
+	}
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	return max(gross-bill.TotalAmount, 0)
 }
 
 // buildReceiptInputFromBill extends buildBillInputFromBill with payment details.
@@ -231,7 +239,7 @@ func latestTenderDetails(payments []database.Payment, alts []database.Alternativ
 // kitchenLineItems maps order lines to what a line cook reads: modifiers from
 // Options, notes from SpecialRequests, allergens joined by MenuItemID. Discounts
 // and bundle headers are left out; a bundle's dishes are lines of their own.
-func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[string][]string) []formatters.KitchenLineItem {
+func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[string][]string, lang string) []formatters.KitchenLineItem {
 	lines := make([]formatters.KitchenLineItem, 0, len(orderItems))
 	for _, oi := range orderItems {
 		if !database.IsKitchenOrderItem(oi) {
@@ -245,7 +253,7 @@ func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[str
 		}
 		var allergens []string
 		if oi.MenuItemID != "" {
-			allergens = allergensByItemID[oi.MenuItemID]
+			allergens = formatters.AllergenLabels(lang, allergensByItemID[oi.MenuItemID])
 		}
 		lines = append(lines, formatters.KitchenLineItem{
 			Name:      oi.MenuItemName,
@@ -293,9 +301,9 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 		TableName:    tableName,
 		BillNumber:   order.Bill.BillNumber,
 		OrderNumber:  order.OrderNumber,
-		CreatedAt:    formatters.FormatTicketTime(lang, order.CreatedAt),
-		OrderNotes:   order.Notes,
-		Items:        kitchenLineItems(orderItems, allergensByItemID),
+		CreatedAt:    formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
+		OrderNotes:   formatters.LocalizeOrderNote(lang, order.Notes),
+		Items:        kitchenLineItems(orderItems, allergensByItemID, lang),
 		Language:     lang,
 	}, nil
 }

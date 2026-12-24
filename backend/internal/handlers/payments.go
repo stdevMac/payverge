@@ -1566,7 +1566,7 @@ func firstNonEmptyString(values ...string) string {
 var errInvalidBillIdentifier = errors.New("invalid bill identifier")
 
 func (h *PaymentHandler) resolveBillPaymentSummary(c *gin.Context, fallback string) (*database.Bill, error) {
-	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status")
+	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
 	var bill database.Bill
 	// Public guest routes bind :bill_token (public_token capability only).
 	if token := strings.TrimSpace(c.Param("bill_token")); token != "" {
@@ -2784,7 +2784,7 @@ func enqueueFiscalJobForPaidBillWithAlternativePayment(bill *database.Bill, paym
 			Title:        "Fiscal receipt was not queued",
 			Body: fmt.Sprintf("Bill %s is paid but its fiscal receipt could not be queued: %v. Issue it manually from the bill.",
 				bill.BillNumber, err),
-			Metadata: map[string]any{"error": err.Error()},
+			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber},
 		}); alertErr != nil {
 			log.Printf("failed to raise fiscal-enqueue alert for bill %d: %v", bill.ID, alertErr)
 		}
@@ -2847,32 +2847,17 @@ func (h *PaymentHandler) sendPaymentCompletionEmails(bill *database.Bill, custom
 		items = []database.BillItem{} // Continue with empty items
 	}
 
-	// Resolve the business display currency for guest-facing amounts —
-	// hardcoded "$" previously mislabeled ARS/AED/JPY receipts.
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	// The stored amounts are not converted, so they carry the billing currency.
+	currency := database.BusinessBillingCurrency(business)
 
 	// Build structured items for the receipt template (engine escapes each field).
-	receiptItems := make([]map[string]interface{}, 0, len(items))
-	for _, item := range items {
-		lineCents := int64(math.Round(item.Price * float64(item.Quantity) * 100))
-		receiptItems = append(receiptItems, map[string]interface{}{
-			"name":       item.Name,
-			"quantity":   item.Quantity,
-			"line_total": receiptEmailMoney(lineCents, currency),
-		})
-	}
+	receiptItems := receiptEmailItems(items, currency)
 
 	// Send payment receipt email
 	if err := emails.EmailServerInstance.ForReceipt(bill.BusinessID, bill.ID).SendPaymentReceiptEmail(
 		[]string{customer.Email},
 		business.Name,
-		receiptEmailDate(time.Now(), language),
+		receiptEmailDate(time.Now().In(database.ResolveBusinessLocation(business)), language),
 		paymentMethod,
 		transactionHash,
 		receiptItems,

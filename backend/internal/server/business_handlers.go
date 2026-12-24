@@ -300,7 +300,7 @@ func shapeBillListResponse(rows []database.BillListRow, currency string) []billL
 
 func respondWithPaginatedBills(c *gin.Context, business *database.Business, result *database.PaginatedResult[database.BillListRow]) {
 	c.JSON(http.StatusOK, gin.H{
-		"bills":       shapeBillListResponse(result.Data, database.BusinessDisplayCurrency(business)),
+		"bills":       shapeBillListResponse(result.Data, database.BusinessBillingCurrency(business)),
 		"total":       result.Total,
 		"page":        result.Page,
 		"page_size":   result.PageSize,

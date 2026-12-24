@@ -2,11 +2,9 @@ package handlers
 
 import (
 	"errors"
-	"math"
 	"net/http"
 	"net/mail"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -106,33 +104,19 @@ func (h *PaymentHandler) EmailBillReceipt(c *gin.Context) {
 		language = "en"
 	}
 
-	// Display currency for guest-facing amounts (mirrors payments.go:2297-2305).
-	currency := strings.TrimSpace(business.DisplayCurrency)
-	if currency == "" {
-		currency = strings.TrimSpace(business.DefaultCurrency)
-	}
-	if currency == "" {
-		currency = "USD"
-	}
+	// The stored amounts are not converted, so they carry the billing currency.
+	currency := database.BusinessBillingCurrency(business)
 
 	items, err := h.db.GetBillItems(bill.ID)
 	if err != nil {
 		items = []database.BillItem{}
 	}
-	receiptItems := make([]map[string]interface{}, 0, len(items))
-	for _, item := range items {
-		lineCents := int64(math.Round(item.Price * float64(item.Quantity) * 100))
-		receiptItems = append(receiptItems, map[string]interface{}{
-			"name":       item.Name,
-			"quantity":   item.Quantity,
-			"line_total": receiptEmailMoney(lineCents, currency),
-		})
-	}
+	receiptItems := receiptEmailItems(items, currency)
 
 	if err := sendGuestReceiptEmail(
 		[]string{address.Address},
 		business.Name,
-		receiptEmailDate(time.Now(), language),
+		receiptEmailDate(receiptPaymentTime(bill).In(database.ResolveBusinessLocation(business)), language),
 		sanitizeReceiptPaymentMethod(req.PaymentMethod),
 		sanitizeReceiptTransactionID(req.TransactionID),
 		receiptItems,

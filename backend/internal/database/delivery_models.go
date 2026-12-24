@@ -433,8 +433,8 @@ func (DeliverySettings) TableName() string {
 // preloaded Business row.
 //
 // It delegates to the same resolver the rest of the app uses so the dispatch
-// board can never disagree with bills/orders: an explicitly set display
-// currency wins, default_currency is the fallback, and USD is the floor.
+// board can never disagree with bills/orders: default_currency wins,
+// display_currency is the fallback, and USD is the floor.
 // businesses.default_currency has no DB default, so without the floor every
 // business that never picked a currency would still render a blank chip.
 func ResolveDispatchCurrency(displayCurrency, defaultCurrency string) string {

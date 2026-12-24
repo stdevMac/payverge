@@ -117,7 +117,8 @@ func TestBuildServerBillContext_RendersBusinessCurrency(t *testing.T) {
 }
 
 func TestResolveBusinessCurrency(t *testing.T) {
-	assert.Equal(t, "EUR", resolveBusinessCurrency(&database.Business{DisplayCurrency: "EUR", DefaultCurrency: "USD"}), "DisplayCurrency wins")
+	assert.Equal(t, "USD", resolveBusinessCurrency(&database.Business{DisplayCurrency: "EUR", DefaultCurrency: "USD"}), "the assistant is given unconverted prices")
+	assert.Equal(t, "EUR", resolveBusinessCurrency(&database.Business{DisplayCurrency: "EUR"}), "falls back to DisplayCurrency")
 	assert.Equal(t, "AED", resolveBusinessCurrency(&database.Business{DefaultCurrency: "AED"}), "falls back to DefaultCurrency")
 	assert.Equal(t, "USD", resolveBusinessCurrency(&database.Business{}), "falls back to USD when both empty")
 	assert.Equal(t, "USD", resolveBusinessCurrency(nil), "nil business falls back to USD")

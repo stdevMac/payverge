@@ -2,6 +2,7 @@ package paidreceipt
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -124,4 +125,6 @@ func TestHandleBillPaid_EnqueueFailureAlertsAndExposesManualRecovery(t *testing.
 	).First(&alert).Error)
 	require.Equal(t, database.OperationalAlertTypePrintQueueStale, alert.AlertType)
 	require.Contains(t, alert.Title, "manual")
+	require.Contains(t, string(alert.Metadata), fmt.Sprintf(`"bill_id":%d`, bill.ID))
+	require.Contains(t, string(alert.Metadata), fmt.Sprintf(`"bill_number":%q`, bill.BillNumber))
 }

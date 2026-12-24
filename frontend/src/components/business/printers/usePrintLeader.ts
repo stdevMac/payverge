@@ -1,10 +1,22 @@
 "use client";
 
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { randomUUID } from "@/lib/randomUUID";
 
 const BC_PREFIX = "payverge-print-leader-";
 const LOCK_PREFIX = "payverge-print-leader-";
+
+const isHidden = () => document.visibilityState === "hidden";
+
+export interface PrintLeadership {
+  /**
+   * A ref, not state: leadership flips must not re-render the agent shell on
+   * every handoff. The poll loop reads it each tick.
+   */
+  isLeader: MutableRefObject<boolean>;
+  /** Call when isBusy() turned false: hands over if the tab hid meanwhile. */
+  yieldIfHidden: () => void;
+}
 
 /**
  * Cross-tab print leadership for one business. Exactly one tab should poll the
@@ -12,22 +24,43 @@ const LOCK_PREFIX = "payverge-print-leader-";
  * adds a BroadcastChannel fallback when Web Locks is unavailable so only one
  * tab sets isLeader=true even without locks.
  *
- * Returns a ref (not state) — leadership flips must not re-render the agent
- * shell on every handoff; the poll loop reads the ref each tick.
+ * A hidden tab cannot print, so it never leads: it hands over to the tab staff
+ * are looking at, except while isBusy() reports a claim or print under way.
  */
 export function usePrintLeader(
   businessId: number,
   onAcquire?: () => void,
-): MutableRefObject<boolean> {
+  isBusy?: () => boolean,
+): PrintLeadership {
   const isLeader = useRef(false);
   const onAcquireRef = useRef(onAcquire);
   onAcquireRef.current = onAcquire;
+  const isBusyRef = useRef(isBusy);
+  isBusyRef.current = isBusy;
+  const syncRef = useRef<() => void>(() => {});
+  const yieldIfHidden = useCallback(() => {
+    if (isHidden()) syncRef.current();
+  }, []);
 
   useEffect(() => {
     if (!businessId || businessId <= 0) {
       isLeader.current = false;
       return;
     }
+
+    /** Follows the visibility of the tab from now on. */
+    const follow = (lead: () => void, yieldLead: () => void) => {
+      const sync = () => {
+        if (!isHidden()) lead();
+        else if (!isBusyRef.current?.()) yieldLead();
+      };
+      syncRef.current = sync;
+      document.addEventListener("visibilitychange", sync);
+      return () => {
+        syncRef.current = () => {};
+        document.removeEventListener("visibilitychange", sync);
+      };
+    };
 
     const lockName = `${LOCK_PREFIX}${businessId}`;
     const locks =
@@ -37,28 +70,41 @@ export function usePrintLeader(
 
     if (locks?.request) {
       isLeader.current = false;
-      let cancelled = false;
-      let released: (() => void) | null = null;
-      const releasedPromise = new Promise<void>((resolve) => {
-        released = resolve;
-      });
-
-      void locks
-        .request(lockName, () => {
-          if (!cancelled) {
-            isLeader.current = true;
-            onAcquireRef.current?.();
-          }
-          return releasedPromise;
-        })
-        .catch(() => {
-          /* aborted */
+      // The request that waits for the lock, or holds it.
+      let current: { release: () => void } | null = null;
+      const lead = () => {
+        if (current) return;
+        const request = { release: () => {} };
+        const released = new Promise<void>((resolve) => {
+          request.release = resolve;
         });
-
-      return () => {
-        cancelled = true;
+        current = request;
+        void locks
+          .request(lockName, () => {
+            // Granted after this tab gave up on it: `released` is resolved, so
+            // the lock passes straight on.
+            if (current === request) {
+              isLeader.current = true;
+              onAcquireRef.current?.();
+            }
+            return released;
+          })
+          .catch(() => {
+            /* aborted */
+          });
+      };
+      const yieldLead = () => {
+        const request = current;
+        current = null;
         isLeader.current = false;
-        released?.();
+        request?.release();
+      };
+
+      if (!isHidden()) lead();
+      const unfollow = follow(lead, yieldLead);
+      return () => {
+        unfollow();
+        yieldLead();
       };
     }
 
@@ -72,7 +118,7 @@ export function usePrintLeader(
     let cancelled = false;
 
     const becomeLeader = () => {
-      if (cancelled || isLeader.current) return;
+      if (cancelled || isLeader.current || isHidden()) return;
       isLeader.current = true;
       onAcquireRef.current?.();
       channel?.postMessage({ type: "claim", tabId, at: Date.now() } satisfies Msg);
@@ -97,10 +143,11 @@ export function usePrintLeader(
           }
         }
         if (msg.type === "release") {
-          // Leader left — wait a beat then try to claim.
+          // Leader left — wait a beat then try to claim, unless another tab did.
+          lastOtherLeader = 0;
           setTimeout(() => {
-            if (!cancelled && Date.now() - lastOtherLeader > 2500) becomeLeader();
-          }, 50);
+            if (!lastOtherLeader) becomeLeader();
+          }, Math.floor(Math.random() * 50));
         }
       };
     } catch {
@@ -122,19 +169,27 @@ export function usePrintLeader(
       }
     }, 2000);
 
-    return () => {
-      cancelled = true;
-      clearTimeout(claimTimer);
-      if (heartbeat) clearInterval(heartbeat);
+    const release = () => {
       if (isLeader.current) {
         channel?.postMessage({ type: "release", tabId, at: Date.now() } satisfies Msg);
       }
       isLeader.current = false;
+    };
+    const unfollow = follow(() => {
+      if (Date.now() - lastOtherLeader > 4000) becomeLeader();
+    }, release);
+
+    return () => {
+      cancelled = true;
+      unfollow();
+      clearTimeout(claimTimer);
+      if (heartbeat) clearInterval(heartbeat);
+      release();
       channel?.close();
     };
   }, [businessId]);
 
-  return isLeader;
+  return { isLeader, yieldIfHidden };
 }
 
 const CLIENT_ID_KEY = "payverge-print-client-id";

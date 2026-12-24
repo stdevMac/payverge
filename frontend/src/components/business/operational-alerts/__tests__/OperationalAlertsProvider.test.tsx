@@ -498,6 +498,63 @@ describe("OperationalAlertsProvider", () => {
     });
   });
 
+  it("sounds and notifies for an urgent alert whose type has no setting", async () => {
+    const NotificationMock = Object.assign(jest.fn(), {
+      permission: "granted",
+    });
+    const original = window.Notification;
+    Object.defineProperty(window, "Notification", {
+      configurable: true,
+      value: NotificationMock,
+    });
+    mockFetchOperationalAlertSettings.mockResolvedValue({
+      ...settings,
+      browser_notifications_enabled: true,
+    });
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes");
+    });
+    const send = (id: number, priority: "normal" | "high") =>
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id,
+            alert_type: "print_queue_stale",
+            resource_type: "print_job",
+            resource_id: id,
+            priority,
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+    try {
+      send(2, "normal");
+      expect(mockSoundEngine.playOnce).not.toHaveBeenCalled();
+      expect(NotificationMock).not.toHaveBeenCalled();
+      send(3, "high");
+      await waitFor(() =>
+        expect(mockSoundEngine.playOnce).toHaveBeenCalledWith({
+          alertTypes: ["print_queue_stale"],
+          volume: settings.volume,
+          emphasize: true,
+        }),
+      );
+      expect(NotificationMock).toHaveBeenCalledTimes(1);
+      // It never joins the repeating alarm.
+      expect(mockSoundEngine.startRepeating).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          alertTypes: expect.arrayContaining(["print_queue_stale"]),
+        }),
+      );
+    } finally {
+      Object.defineProperty(window, "Notification", {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
+
   it("non-leader tab does not play one-shot sounds on alert.created", async () => {
     mockLeadershipRef.current = false;
     renderProvider();

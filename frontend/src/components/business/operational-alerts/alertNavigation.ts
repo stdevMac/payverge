@@ -37,6 +37,11 @@ export function alertTabSpec(alert: OperationalAlert): string | null {
     return `delivery?sub=dispatch`;
   }
 
+  // Recent print jobs, with their "print again" button, are on this tab.
+  if (alert.resource_type === "print_job") {
+    return "printers";
+  }
+
   // The resource of these alerts is an order or a payment, not a bill.
   const billId = positiveInteger(alert.metadata?.bill_id);
   switch (alert.alert_type) {

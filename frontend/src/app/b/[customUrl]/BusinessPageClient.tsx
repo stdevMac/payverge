@@ -231,7 +231,8 @@ export default function BusinessPageClient({
   // payload (never client-fetched data), visually hidden via sr-only, and
   // aria-hidden so assistive tech ignores the duplicate of the visible menu.
   // Text comes entirely from the business's own menu data (no UI copy).
-  const seoCurrency = business.display_currency || business.default_currency;
+  // Prices here are not converted, so they carry the pricing currency.
+  const seoCurrency = business.default_currency || business.display_currency;
   const seoMenu =
     initialMenuCategories && initialMenuCategories.length > 0
       ? initialMenuCategories

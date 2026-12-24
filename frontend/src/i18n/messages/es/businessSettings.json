@@ -560,7 +560,10 @@
       "payment_refund_review": "Reembolso por revisar",
       "service_call": "Llamada de mesa",
       "table_stale_occupied": "Mesa ocupada sin actividad reciente",
-      "ai_takeover": "La IA necesita un humano"
+      "ai_takeover": "La IA necesita un humano",
+      "print_queue_stale": "Ticket sin imprimir",
+      "fiscal_issue_failed": "Comprobante fiscal fallido",
+      "payment_reorg_suspected": "Pago cripto por verificar"
     },
     "operationalTypeDescriptions": {
       "order_new": "Avisa al equipo de cuentas cuando un cliente o empleado crea un pedido.",

@@ -7,7 +7,7 @@ import (
 )
 
 var receiptTemplateCompiled = template.Must(template.New("receipt").Funcs(template.FuncMap{
-	"money": func(amount float64) string { return fmt.Sprintf("%.2f", amount) },
+	"money": formatMoney,
 	// #825: the label column already prints the type word; the value must
 	// not repeat it ("Table" | "Table 4").
 	"entityValue": EntityValue,
@@ -55,6 +55,10 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 	if in.Fiscal != nil {
 		fiscalExtraMM = 62 // 6 identity/CAE lines + RG 5614 block + 22mm QR
 	}
+	height := 108 + fiscalExtraMM
+	if in.LoyaltyDiscount > 0 {
+		height += extraRowMM
+	}
 	var buf bytes.Buffer
 	buf.Grow(1024 + len(in.Items)*96)
 	if err := receiptTemplateCompiled.Execute(&buf, struct {
@@ -66,7 +70,7 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 	}{
 		ReceiptInput: in,
 		PageWidthMM:  paperWidthMM,
-		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, 108+fiscalExtraMM, in.BusinessAddress, in.TransactionID),
+		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, height, in.BusinessAddress, in.TransactionID),
 		PaddingMM:    thermalPadding(paperWidthMM),
 		L:            labelsFor(in.Language),
 	}); err != nil {
@@ -115,13 +119,14 @@ const receiptTemplate = `<!doctype html>
 <div class="row"><span class="label">{{.L.Table}}</span><span class="value">{{entityValue .L.Table .TableName}}</span></div>
 <div class="row"><span class="label">{{.L.Date}}</span><span class="value">{{.CreatedAt}}</span></div>
 <div class="sep"></div>
-{{range .Items}}{{if eq .Kind "detail"}}<div class="row detail"><span class="item-name">{{.Quantity}}× {{.Name}}</span></div>{{else}}<div class="row item{{if eq .Kind "discount"}} discount{{end}}"><span class="item-name">{{if ne .Kind "discount"}}{{.Quantity}}× {{end}}{{.Name}}</span><span class="item-amount">{{money .Subtotal}}</span></div>{{end}}
+{{range .Items}}{{if eq .Kind "detail"}}<div class="row detail"><span class="item-name">{{.Quantity}}× {{.Name}}</span></div>{{else}}<div class="row item{{if eq .Kind "discount"}} discount{{end}}"><span class="item-name">{{if ne .Kind "discount"}}{{.Quantity}}× {{end}}{{.Name}}</span><span class="item-amount">{{money $.Currency .Subtotal}}</span></div>{{end}}
 {{end}}<div class="sep"></div>
-<div class="row"><span class="label">{{.L.Subtotal}}</span><span class="amount">{{money .Subtotal}}</span></div>
-{{if gt .TaxAmount 0.0}}<div class="row"><span class="label">{{.L.Tax}}</span><span class="amount">{{money .TaxAmount}}</span></div>{{end}}
-{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .ServiceFeeAmount}}</span></div>{{end}}
-{{if gt .TipAmount 0.0}}<div class="row"><span class="label">{{.L.Tip}}</span><span class="amount">{{money .TipAmount}}</span></div>{{end}}
-<div class="row total"><span>{{.L.TotalPaid}} {{.Currency}}</span><span class="amount">{{money .TotalPaid}}</span></div>
+<div class="row"><span class="label">{{.L.Subtotal}}</span><span class="amount">{{money .Currency .Subtotal}}</span></div>
+{{if gt .TaxAmount 0.0}}<div class="row"><span class="label">{{.L.Tax}}</span><span class="amount">{{money .Currency .TaxAmount}}</span></div>{{end}}
+{{if gt .ServiceFeeAmount 0.0}}<div class="row"><span class="label">{{.L.Service}}</span><span class="amount">{{money .Currency .ServiceFeeAmount}}</span></div>{{end}}{{if gt .LoyaltyDiscount 0.0}}
+<div class="row discount"><span class="label">{{.L.Loyalty}}</span><span class="amount">-{{money .Currency .LoyaltyDiscount}}</span></div>{{end}}
+{{if gt .TipAmount 0.0}}<div class="row"><span class="label">{{.L.Tip}}</span><span class="amount">{{money .Currency .TipAmount}}</span></div>{{end}}
+<div class="row total"><span>{{.L.TotalPaid}} {{.Currency}}</span><span class="amount">{{money .Currency .TotalPaid}}</span></div>
 <div class="sep"></div>
 <div class="row"><span class="label">{{.L.Method}}</span><span class="value">{{.PaymentMethod}}</span></div>
 {{if .TransactionID}}<div><span class="label">{{.L.Txn}}</span><span class="transaction">{{.TransactionID}}</span></div>{{end}}

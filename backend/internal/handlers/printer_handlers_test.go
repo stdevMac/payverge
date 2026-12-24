@@ -339,3 +339,40 @@ func TestPrinterHandlers_NoRawErrErrorInResponses(t *testing.T) {
 	require.NotContains(t, text, `gin.H{"error": res.Error.Error()}`,
 		"printer handlers must not return raw res.Error.Error() to clients (FIND-060)")
 }
+
+func TestPrinterHandlers_DisablingAPrinterReleasesItsQueue(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, request := range map[string]func(string) *http.Request{
+		"delete": func(path string) *http.Request { return httptest.NewRequest(http.MethodDelete, path, nil) },
+		"edit": func(path string) *http.Request {
+			return httptest.NewRequest(http.MethodPatch, path, bytes.NewBufferString(`{"enabled":false}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, business := setupPrinterHandlerTestDB(t)
+			h := NewPrinterHandlers(db)
+			router := gin.New()
+			router.PATCH("/businesses/:id/printers/:printerId", h.UpdatePrinter)
+			router.DELETE("/businesses/:id/printers/:printerId", h.DeletePrinter)
+			printer := database.Printer{BusinessID: business.ID, Name: "Kitchen", Role: "kitchen", Transport: "browser", PaperWidthMM: 80, Enabled: true}
+			require.NoError(t, db.Create(&printer).Error)
+			html := "<html></html>"
+			job := database.PrintJob{
+				BusinessID: business.ID, PrinterID: &printer.ID, Kind: database.PrintJobKindKitchen, SourceType: "order", SourceID: 1,
+				Status: database.PrintJobStatusRouted, PayloadHTML: &html, MaxAttempts: 6,
+			}
+			require.NoError(t, db.Create(&job).Error)
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, request("/businesses/"+strconv.Itoa(int(business.ID))+"/printers/"+strconv.Itoa(int(printer.ID))))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			var got database.PrintJob
+			require.NoError(t, db.First(&got, job.ID).Error)
+			require.Equal(t, database.PrintJobStatusPending, got.Status)
+			require.Nil(t, got.PrinterID)
+			require.Nil(t, got.PayloadHTML)
+			require.NotNil(t, got.NextAttemptAt)
+		})
+	}
+}
