@@ -18,7 +18,13 @@ export default function OptionalWidget({
   return (
     <ErrorBoundary
       fallback={null}
-      onError={(error) => void logError(error, name, "render")}
+      onError={(error) =>
+        void logError(
+          error instanceof Error ? error : String(error),
+          name,
+          "render",
+        )
+      }
     >
       {children}
     </ErrorBoundary>

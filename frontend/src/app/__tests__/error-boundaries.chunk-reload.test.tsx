@@ -32,7 +32,6 @@ describe("route error boundaries after a lost page chunk", () => {
   });
 
   it.each(boundaries)("%s reloads the page on retry", (file) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Boundary = require(path.join(APP_DIR, file)).default;
     const error = Object.assign(new Error("Loading chunk 12 failed"), {
       name: "ChunkLoadError",

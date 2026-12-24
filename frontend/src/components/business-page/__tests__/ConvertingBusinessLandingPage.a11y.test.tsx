@@ -143,6 +143,10 @@ function pageData(overrides: Record<string, unknown> = {}) {
     reservationPartnerLinks: [],
     reservationSettings: null,
     reservationSettingsLoading: false,
+    deliverySettingsFailed: false,
+    retryDeliverySettings: jest.fn(),
+    reservationSettingsFailed: false,
+    retryReservationSettings: jest.fn(),
     featureTabsReady: true,
     ...overrides,
   };
