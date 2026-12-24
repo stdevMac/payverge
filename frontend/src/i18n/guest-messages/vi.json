@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Một trong những tùy chọn đã chọn không còn khả dụng. Vui lòng xóa và thử lại.",
     "orderErrorQuantityExceeded": "Số lượng tối đa mỗi món là {max}. Vui lòng giảm số lượng và thử lại.",
     "orderErrorInsufficientStock": "Không còn đủ cho số lượng bạn chọn. Vui lòng giảm số lượng và thử lại.",
+    "orderErrorInsufficientStockNamed": "{name}: Không còn đủ cho số lượng bạn chọn. Vui lòng giảm số lượng và thử lại.",
     "orderErrorTooManyItems": "Đơn hàng của bạn có quá nhiều dòng (tối đa {max}). Vui lòng chia thành các đơn hàng nhỏ hơn.",
     "orderErrorTextTooLong": "Ghi chú trên đơn hàng của bạn quá dài (tối đa {max} ký tự). Vui lòng rút ngắn và thử lại.",
     "orderErrorGeneric": "Đơn hàng của bạn chưa được gửi. Vui lòng thử lại hoặc nhờ nhân viên hỗ trợ.",

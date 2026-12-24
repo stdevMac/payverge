@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "L'une des options sélectionnées n'est plus disponible. Veuillez la retirer et réessayer.",
     "orderErrorQuantityExceeded": "Le maximum par article est de {max}. Veuillez réduire la quantité et réessayer.",
     "orderErrorInsufficientStock": "Il n'en reste pas assez pour la quantité choisie. Veuillez réduire la quantité et réessayer.",
+    "orderErrorInsufficientStockNamed": "{name} : Il n'en reste pas assez pour la quantité choisie. Veuillez réduire la quantité et réessayer.",
     "orderErrorTooManyItems": "Votre commande contient trop de lignes (max {max}). Veuillez la diviser en commandes plus petites.",
     "orderErrorTextTooLong": "Une note sur votre commande est trop longue (max {max} caractères). Veuillez la raccourcir et réessayer.",
     "orderErrorGeneric": "Votre commande n'a pas été passée. Veuillez réessayer ou demander de l'aide au personnel.",

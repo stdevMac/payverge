@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Seçilen eklentilerden biri artık mevcut değil. Kaldırın ve tekrar deneyin.",
     "orderErrorQuantityExceeded": "Ürün başına maksimum {max} adettir. Miktarı azaltın ve tekrar deneyin.",
     "orderErrorInsufficientStock": "Seçtiğiniz miktar için yeterli ürün kalmadı. Miktarı azaltın ve tekrar deneyin.",
+    "orderErrorInsufficientStockNamed": "{name}: Seçtiğiniz miktar için yeterli ürün kalmadı. Miktarı azaltın ve tekrar deneyin.",
     "orderErrorTooManyItems": "Siparişinizde çok fazla kalem var (maksimum {max}). Daha küçük siparişlere bölün.",
     "orderErrorTextTooLong": "Siparişinizdeki bir not çok uzun (maksimum {max} karakter). Kısaltın ve tekrar deneyin.",
     "orderErrorGeneric": "Siparişiniz gönderilmedi. Tekrar deneyin veya personelden yardım isteyin.",

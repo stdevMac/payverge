@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Eine der ausgewählten Optionen ist nicht mehr verfügbar. Bitte entfernen Sie sie und versuchen Sie es erneut.",
     "orderErrorQuantityExceeded": "Das Maximum pro Artikel beträgt {max}. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
     "orderErrorInsufficientStock": "Für die gewählte Menge ist nicht mehr genug da. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
+    "orderErrorInsufficientStockNamed": "{name}: Für die gewählte Menge ist nicht mehr genug da. Bitte reduzieren Sie die Menge und versuchen Sie es erneut.",
     "orderErrorTooManyItems": "Ihre Bestellung hat zu viele Positionen (max. {max}). Bitte teilen Sie sie in kleinere Bestellungen auf.",
     "orderErrorTextTooLong": "Eine Notiz in Ihrer Bestellung ist zu lang (max. {max} Zeichen). Bitte kürzen Sie sie und versuchen Sie es erneut.",
     "orderErrorGeneric": "Ihre Bestellung wurde nicht aufgegeben. Bitte versuchen Sie es erneut oder wenden Sie sich an das Personal.",

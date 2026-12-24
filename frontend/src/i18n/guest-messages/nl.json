@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Een van de geselecteerde opties is niet langer beschikbaar. Verwijder deze en probeer het opnieuw.",
     "orderErrorQuantityExceeded": "Het maximum per item is {max}. Verlaag het aantal en probeer het opnieuw.",
     "orderErrorInsufficientStock": "Er is niet genoeg over voor het gekozen aantal. Verlaag het aantal en probeer het opnieuw.",
+    "orderErrorInsufficientStockNamed": "{name}: Er is niet genoeg over voor het gekozen aantal. Verlaag het aantal en probeer het opnieuw.",
     "orderErrorTooManyItems": "Uw bestelling heeft te veel regels (max {max}). Splits het in kleinere bestellingen.",
     "orderErrorTextTooLong": "Een notitie bij uw bestelling is te lang (max {max} tekens). Maak deze korter en probeer het opnieuw.",
     "orderErrorGeneric": "Uw bestelling is niet geplaatst. Probeer het opnieuw of vraag het personeel om hulp.",

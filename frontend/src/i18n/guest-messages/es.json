@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Uno de los extras seleccionados ya no está disponible. Quítalo e inténtalo de nuevo.",
     "orderErrorQuantityExceeded": "El máximo por artículo es {max}. Reduce la cantidad e inténtalo de nuevo.",
     "orderErrorInsufficientStock": "No queda suficiente para la cantidad que elegiste. Reduce la cantidad e inténtalo de nuevo.",
+    "orderErrorInsufficientStockNamed": "{name}: No queda suficiente para la cantidad que elegiste. Reduce la cantidad e inténtalo de nuevo.",
     "orderErrorTooManyItems": "Tu pedido tiene demasiadas líneas (máximo {max}). Divídelo en pedidos más pequeños.",
     "orderErrorTextTooLong": "Una nota de tu pedido es demasiado larga (máximo {max} caracteres). Acórtala e inténtalo de nuevo.",
     "orderErrorGeneric": "Tu pedido no se envió. Inténtalo de nuevo o pide ayuda al personal.",

@@ -1795,6 +1795,22 @@ function GuestMenuPageContent() {
       isBlockedCartItem(item, blockedItemIds) ? [index] : [],
     );
   }, [cart, isBlockedCartItem, menuItemLookup, quoteBlockedLines]);
+  /** Names the cart lines of which there is not enough left. */
+  const insufficientStockMessage = useCallback(
+    (menuItemIds: ReadonlySet<string>): string => {
+      const names = new Set(
+        cart
+          .filter((item) => isBlockedCartItem(item, menuItemIds))
+          .map((item) => item.name),
+      );
+      return names.size > 0
+        ? t("menu.orderErrorInsufficientStockNamed", {
+            name: Array.from(names).join(", "),
+          })
+        : t("menu.orderErrorInsufficientStock");
+    },
+    [cart, isBlockedCartItem, t],
+  );
   // #822: blocked-quote copy names the real reason. Closed hours say closed,
   // ordering-off says ordering off; only item-level blocks say unavailable.
   const quoteBlockedMessage = useMemo(() => {
@@ -1804,13 +1820,12 @@ function GuestMenuPageContent() {
         name: Array.from(names).join(", "),
       });
     }
-    if (
-      quoteBlockedLines.some(
-        (line) => line.orderability?.state === "insufficient_stock",
-      )
-    ) {
-      return t("menu.orderErrorInsufficientStock");
-    }
+    const shortItemIds = new Set(
+      quoteBlockedLines
+        .filter((line) => line.orderability?.state === "insufficient_stock")
+        .map((line) => line.key),
+    );
+    if (shortItemIds.size > 0) return insufficientStockMessage(shortItemIds);
     const kind: BlockedReasonKind | null = blockedReasonKind(
       quoteBlockedLines.map((line) => ({
         orderabilityState: line.orderability?.state,
@@ -1824,7 +1839,14 @@ function GuestMenuPageContent() {
     if (kind === "business_closed") return t("menu.businessClosed");
     if (kind === "ordering_disabled") return t("menu.orderingDisabled");
     return t("menu.orderErrorItemUnavailableGeneric");
-  }, [cart, menuItemLookup, quoteBlockedLines, t, unavailableCartLines]);
+  }, [
+    cart,
+    insufficientStockMessage,
+    menuItemLookup,
+    quoteBlockedLines,
+    t,
+    unavailableCartLines,
+  ]);
   const promotionPreview = useMemo(() => {
     if (!serverQuote)
       return {
@@ -1977,9 +1999,28 @@ function GuestMenuPageContent() {
         return;
       }
 
+      if (presentation.messageKey === "menu.orderErrorInsufficientStock") {
+        const short = errorInfo.blockedItems?.filter(
+          (item) => item.reason === "insufficient_stock",
+        );
+        toast.error(
+          insufficientStockMessage(
+            new Set(short?.map((item) => item.menuItemId)),
+          ),
+        );
+        return;
+      }
+
       toast.error(t(presentation.messageKey, presentation.params));
     },
-    [cart, clearGuestOrderIdempotencyKey, isBlockedCartItem, menuItemLookup, t],
+    [
+      cart,
+      clearGuestOrderIdempotencyKey,
+      insufficientStockMessage,
+      isBlockedCartItem,
+      menuItemLookup,
+      t,
+    ],
   );
 
   // Shared submit core for both paths. Clears the idempotency key and the

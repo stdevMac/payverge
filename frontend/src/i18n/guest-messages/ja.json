@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "選択したアドオンの一部がご利用いただけなくなりました。削除してもう一度お試しください。",
     "orderErrorQuantityExceeded": "1商品あたりの最大数量は{max}です。数量を減らしてもう一度お試しください。",
     "orderErrorInsufficientStock": "ご希望の数量をご用意できる在庫がありません。数量を減らしてもう一度お試しください。",
+    "orderErrorInsufficientStockNamed": "{name}：ご希望の数量をご用意できる在庫がありません。数量を減らしてもう一度お試しください。",
     "orderErrorTooManyItems": "注文の行数が多すぎます（最大{max}行）。小さな注文に分割してください。",
     "orderErrorTextTooLong": "注文のメモが長すぎます（最大{max}文字）。短くしてもう一度お試しください。",
     "orderErrorGeneric": "注文は送信されませんでした。もう一度お試しいただくか、スタッフにお問い合わせください。",

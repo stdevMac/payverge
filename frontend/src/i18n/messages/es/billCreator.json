@@ -90,6 +90,7 @@
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
     "quoteBlocked": "Un artículo de este pedido ya no está disponible. Elimínalo antes de crear la cuenta.",
     "quoteInsufficientStock": "No hay stock suficiente para esta cantidad. Redúcela antes de crear la cuenta.",
+    "quoteInsufficientStockNamed": "{name}: No hay stock suficiente para esta cantidad. Redúcela antes de crear la cuenta.",
     "orderAlreadyHandled": "Estos artículos ya están en un pedido de cocina o la cuenta cambió. Revisa la cuenta."
   },
   "inventoryWarnings": {

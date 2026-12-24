@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "所选的一项附加选项已不再可用。请移除并重试。",
     "orderErrorQuantityExceeded": "每件商品最多 {max} 份。请减少数量并重试。",
     "orderErrorInsufficientStock": "剩余数量不足以满足您选择的份数。请减少数量并重试。",
+    "orderErrorInsufficientStockNamed": "{name}：剩余数量不足以满足您选择的份数。请减少数量并重试。",
     "orderErrorTooManyItems": "您的订单行数过多（最多 {max} 行）。请拆分为较小的订单。",
     "orderErrorTextTooLong": "订单备注过长（最多 {max} 个字符）。请缩短并重试。",
     "orderErrorGeneric": "您的订单未提交。请重试或向工作人员寻求帮助。",

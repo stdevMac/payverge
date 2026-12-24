@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "Ett av de valgte tilleggene er ikke lenger tilgjengelig. Fjern det og prøv igjen.",
     "orderErrorQuantityExceeded": "Maksimum per vare er {max}. Reduser antallet og prøv igjen.",
     "orderErrorInsufficientStock": "Det er ikke nok igjen til antallet du valgte. Reduser antallet og prøv igjen.",
+    "orderErrorInsufficientStockNamed": "{name}: Det er ikke nok igjen til antallet du valgte. Reduser antallet og prøv igjen.",
     "orderErrorTooManyItems": "Bestillingen din har for mange linjer (maks {max}). Del den opp i mindre bestillinger.",
     "orderErrorTextTooLong": "En merknad på bestillingen din er for lang (maks {max} tegn). Forkort den og prøv igjen.",
     "orderErrorGeneric": "Bestillingen din ble ikke sendt. Prøv igjen eller be personalet om hjelp.",

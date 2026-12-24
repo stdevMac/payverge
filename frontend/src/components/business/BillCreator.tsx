@@ -484,6 +484,25 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     draft: quoteDraft,
     enabled: isOpen && items.length > 0,
   });
+  const shortItemIds = new Set(
+    quoteBlockedLines
+      .filter((line) => line.orderability?.state === "insufficient_stock")
+      .map((line) => line.key),
+  );
+  const shortItemNames = new Set(
+    items
+      .filter((item) => shortItemIds.has(item.menu_item_id))
+      .map((item) => item.name),
+  );
+  const quoteBlockedMessage =
+    shortItemIds.size === 0
+      ? tString("messages.quoteBlocked")
+      : shortItemNames.size === 0
+        ? tString("messages.quoteInsufficientStock")
+        : tString("messages.quoteInsufficientStockNamed").replace(
+            "{name}",
+            () => Array.from(shortItemNames).join(", "),
+          );
   const promotionPreview = useMemo(
     () =>
       serverQuote
@@ -848,14 +867,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                 ) : null}
                 {quoteBlockedLines.length > 0 ? (
                   <Chip color="danger" variant="flat" role="alert">
-                    {tString(
-                      quoteBlockedLines.some(
-                        (line) =>
-                          line.orderability?.state === "insufficient_stock",
-                      )
-                        ? "messages.quoteInsufficientStock"
-                        : "messages.quoteBlocked",
-                    )}
+                    {quoteBlockedMessage}
                   </Chip>
                 ) : null}
               </div>

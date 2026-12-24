@@ -1319,6 +1319,7 @@
     "orderErrorOptionNotFound": "One of the selected add-ons isn't available anymore. Please remove it and try again.",
     "orderErrorQuantityExceeded": "The maximum per item is {max}. Please reduce the quantity and try again.",
     "orderErrorInsufficientStock": "There is not enough left for the quantity you chose. Reduce the quantity and try again.",
+    "orderErrorInsufficientStockNamed": "{name}: There is not enough left for the quantity you chose. Reduce the quantity and try again.",
     "orderErrorTooManyItems": "Your order has too many lines (max {max}). Please split it into smaller orders.",
     "orderErrorTextTooLong": "A note on your order is too long (max {max} characters). Please shorten it and try again.",
     "orderErrorGeneric": "Your order wasn't placed. Please try again or ask staff for help.",

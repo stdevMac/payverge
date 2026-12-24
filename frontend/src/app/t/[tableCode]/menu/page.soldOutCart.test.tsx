@@ -215,6 +215,20 @@ describe("cart blocked by a dish that sold out", () => {
     );
   });
 
+  it.each([
+    ["soup", "Soup"],
+    ["cake", "Lunch combo"],
+  ])("names the line of which there is not enough (%s)", async (id, name) => {
+    await renderCartWith([{ menu_item_id: id, reason: "insufficient_stock" }]);
+    await waitFor(() =>
+      expect(screen.getByTestId("message").textContent).toBe(
+        `menu.orderErrorInsufficientStockNamed:${name}`,
+      ),
+    );
+    // Fewer can still be ordered, so nothing has to be removed.
+    expect(screen.getByTestId("marked").textContent).toBe("");
+  });
+
   it("marks nothing when the venue is closed", async () => {
     await renderCartWith([
       { menu_item_id: "beer", reason: "business_closed" },

@@ -30,7 +30,8 @@ jest.mock("react-hot-toast", () => ({
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   // Echo the key so assertions can target the message key directly.
-  getTranslation: (key: string) => key,
+  getTranslation: (key: string) =>
+    key.endsWith("Named") ? `${key} {name}` : key,
 }));
 
 jest.mock("@/api/bills", () => ({
@@ -517,7 +518,10 @@ describe("BillCreator authoritative quote gate", () => {
     },
   );
 
-  it("visibly explains and blocks an authoritative orderability rejection", async () => {
+  it.each([
+    ["inventory_out", "billCreator.messages.quoteBlocked"],
+    ["insufficient_stock", "billCreator.messages.quoteInsufficientStockNamed Burger"],
+  ])("visibly explains and blocks an authoritative orderability rejection (%s)", async (state, message) => {
     primeHappyLoad([]);
     mockUseOrderQuote.mockReturnValue({
       quote: {
@@ -535,7 +539,7 @@ describe("BillCreator authoritative quote gate", () => {
             unit_price: 10,
             quantity: 1,
             subtotal: 10,
-            orderability: { state: "inventory_out", orderable: false },
+            orderability: { state, orderable: false },
           },
         ],
       },
@@ -549,7 +553,7 @@ describe("BillCreator authoritative quote gate", () => {
           unit_price: 10,
           quantity: 1,
           subtotal: 10,
-          orderability: { state: "inventory_out", orderable: false },
+          orderability: { state, orderable: false },
         },
       ],
       refresh: jest.fn(),
@@ -567,7 +571,7 @@ describe("BillCreator authoritative quote gate", () => {
 
     fireEvent.click(await screen.findByText("Burger"));
     expect(
-      screen.getByText("billCreator.messages.quoteBlocked"),
+      screen.getByText(message),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
