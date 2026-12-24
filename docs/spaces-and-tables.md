@@ -180,7 +180,7 @@ Documented in root `.env.example`.
 
 1. Open **Tables** → **Spaces & Tables** (`?tablesView=spaces`).
 2. **Create space** → name, type, floor, unit → **Draw manually**.
-3. Editor: place boundary, tables, walls/regions; autosave drafts (~800ms debounce).
+3. Editor: place boundary, tables, walls/regions; autosave drafts (~800ms debounce). Back saves what is still pending first and asks before leaving when that fails. Sizes and positions are sent as whole millimeters.
 4. **Publish** when ready (validates layout; soft warnings for overlap/capacity are non-blocking).
 5. **Discard** reverts draft to last published.
 
@@ -206,7 +206,7 @@ A table shows the venue's default QR style until it has a logo, logo size, label
 
 ### Live map
 
-When any published space exists, Tables → Live View offers **List | Map**. Map shows published layout with live table statuses; click opens existing table detail. Multi-space switcher + region/status filters.
+When any published space exists, Tables → Live View offers **List | Map**. Map shows published layout with live table statuses; click opens existing table detail. Multi-space switcher + region/status filters. A table belongs to the region that contains its centre.
 
 ### Reservations
 
