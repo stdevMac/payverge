@@ -306,7 +306,11 @@ export default function AiWaiterDashboard({
   // match the ManagerPinModal pattern and guarantee WCAG keyboard dismissal
   // and focus return to the triggering "View chat" button on close.
   const transcriptTriggerRef = useRef<HTMLElement | null>(null);
+  // The transcript load in progress or shown. A response that belongs to an
+  // earlier one is dropped, or a slow chat would show under another table.
+  const transcriptLoadRef = useRef<{ convId: number } | null>(null);
   const handleModalClose = useCallback(() => {
+    transcriptLoadRef.current = null;
     onClose();
     transcriptTriggerRef.current?.focus?.();
   }, [onClose]);
@@ -341,13 +345,15 @@ export default function AiWaiterDashboard({
   const pollTranscript = useCallback(
     async (signal?: AbortSignal) => {
       if (!aiRequestsEnabled || !isOpen || selectedConvId == null) return;
+      const load = transcriptLoadRef.current;
+      if (load?.convId !== selectedConvId) return;
       try {
         const since = transcriptCursorRef.current;
         const url = since
           ? `/inside/businesses/${business.id}/ai/conversations/${selectedConvId}/messages?since=${encodeURIComponent(since)}`
           : `/inside/businesses/${business.id}/ai/conversations/${selectedConvId}/messages`;
         const response = await axiosInstance.get(url, signal ? { signal } : undefined);
-        if (signal?.aborted) return;
+        if (signal?.aborted || transcriptLoadRef.current !== load) return;
         const incoming = (response.data ?? []) as Message[];
         if (!since) {
           setTranscript(incoming);
@@ -916,7 +922,10 @@ export default function AiWaiterDashboard({
     // Remember the trigger so focus returns to it when the modal closes (C3).
     transcriptTriggerRef.current =
       (document.activeElement as HTMLElement) || null;
+    const load = { convId: conv.id };
+    transcriptLoadRef.current = load;
     setSelectedConversation(conv);
+    setTranscript([]);
     setStaffReply("");
     onOpen();
     setTranscriptError(false);
@@ -925,13 +934,15 @@ export default function AiWaiterDashboard({
       const response = await axiosInstance.get(
         `/inside/businesses/${business.id}/ai/conversations/${conv.id}/messages`,
       );
+      if (transcriptLoadRef.current !== load) return;
       setTranscript(response.data);
     } catch (error) {
+      if (transcriptLoadRef.current !== load) return;
       console.error("Failed to fetch transcript:", error);
       setTranscript([]);
       setTranscriptError(true);
     } finally {
-      setIsLoadingTranscript(false);
+      if (transcriptLoadRef.current === load) setIsLoadingTranscript(false);
     }
   };
 
@@ -946,10 +957,11 @@ export default function AiWaiterDashboard({
         },
       );
       // Update local state
-      setSelectedConversation({
-        ...selectedConversation,
-        is_paused: newPausedState,
-      });
+      setSelectedConversation((prev) =>
+        prev && prev.id === selectedConversation.id
+          ? { ...prev, is_paused: newPausedState }
+          : prev,
+      );
       // Refresh conversation list to show badge
       await fetchConversations(page);
     } catch (error) {
@@ -957,7 +969,9 @@ export default function AiWaiterDashboard({
       if (isConversationClosedError(error)) {
         toast.error(t("transcript.conversationClosed"));
         setSelectedConversation((prev) =>
-          prev ? { ...prev, status: "closed", is_paused: false } : prev,
+          prev && prev.id === selectedConversation.id
+            ? { ...prev, status: "closed", is_paused: false }
+            : prev,
         );
         await fetchConversations(page);
       } else {
@@ -1073,6 +1087,7 @@ export default function AiWaiterDashboard({
         `/inside/businesses/${business.id}/ai/conversations/${selectedConversation.id}/close`,
       );
       // Update local state and close modal
+      transcriptLoadRef.current = null;
       setSelectedConversation(null);
       onClose();
       // Refresh conversation list
