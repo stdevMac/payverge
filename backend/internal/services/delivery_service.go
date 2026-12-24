@@ -598,21 +598,8 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 		return err
 	}
 
-	// Propagate delivered → order: ready → delivered is the valid edge in the
-	// order state machine. If the order is in an earlier state (e.g. still
-	// pending/approved for prepay), the ValidateTransition guard will reject it;
-	// we log and continue rather than failing the delivery update.
-	// failed: driver already released in the tx above; no order propagation target exists.
 	if status == database.DeliveryStatusDelivered && deliveryOrder.OrderID != nil {
-		if err := database.UpdateOrderStatus(*deliveryOrder.OrderID, database.OrderStatusOrderDelivered, changedBy, ""); err != nil {
-			log.Printf("delivery delivered: order propagation failed (delivery=%d order=%d): %v", id, *deliveryOrder.OrderID, err)
-		} else if order, _, oerr := database.GetOrderByID(*deliveryOrder.OrderID); oerr == nil {
-			// Kitchen listens to order.* — without this emit the delivered
-			// order sits in the "Ready" column until a manual refresh.
-			eventsPublishOrderUpdated(order)
-		} else {
-			log.Printf("delivery delivered: order reload for SSE failed (delivery=%d order=%d): %v", id, *deliveryOrder.OrderID, oerr)
-		}
+		s.finishDeliveredOrder(&deliveryOrder, changedBy)
 	}
 
 	// Send notifications based on status
