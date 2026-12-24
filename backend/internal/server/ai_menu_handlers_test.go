@@ -330,6 +330,7 @@ func TestImportExtractedMenu_SanitizesAndIsAtomic(t *testing.T) {
 	setupAIMenuImportTestDB(t)
 
 	business := createBusinessHandlerTestBusiness(t, "0xOwnerImp", "import-sanitize")
+	require.NoError(t, database.GetDB().Model(business).Update("default_currency", "ARS").Error)
 	// seed an existing menu so we exercise the update (not create) branch
 	require.NoError(t, database.CreateMenu(&database.Menu{BusinessID: business.ID, IsActive: true, Version: 1},
 		[]database.MenuCategory{{Name: "Existing"}}))
@@ -337,7 +338,7 @@ func TestImportExtractedMenu_SanitizesAndIsAtomic(t *testing.T) {
 	// Near-canonical IDs (peanuts/tree_nuts/sulfites) must rewrite, not vanish;
 	// only truly unknown IDs drop; response must report drop counts.
 	body := `{"categories":[{"name":"New","items":[
-		{"name":"good","price":9.5,"allergens":["peanuts","unicorn_dust","gluten","tree_nuts","sulfites","peanut"]},
+		{"name":"good","price":9.5,"currency":"$","allergens":["peanuts","unicorn_dust","gluten","tree_nuts","sulfites","peanut"]},
 		{"name":"free","price":0}]}]}`
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -383,6 +384,7 @@ func TestImportExtractedMenu_SanitizesAndIsAtomic(t *testing.T) {
 	require.Len(t, cats, 2)          // Existing + New (merge, no 500)
 	require.Len(t, cats[1].Items, 1) // "free" dropped by sanitizer
 	assert.Equal(t, []string{"peanut", "gluten", "treenuts", "so2"}, cats[1].Items[0].Allergens)
+	assert.Equal(t, "ARS", cats[1].Items[0].Currency, "items take the venue currency, not the printed symbol")
 }
 
 func TestImportWizardMenu_ExistingMenu_NoDuplicate(t *testing.T) {

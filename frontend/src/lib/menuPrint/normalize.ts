@@ -35,6 +35,7 @@ export function normalizeMenuForPrint(
   categories: MenuCategory[],
   business: PrintBusinessInput,
   options: MenuPrintOptions,
+  venueCurrency = "",
 ): PrintMenuModel {
   const includeUnavailable = options.includeUnavailable === true;
   const selected = options.selectedCategoryIds;
@@ -52,8 +53,10 @@ export function normalizeMenuForPrint(
 
   const warnings: PrintWarning[] = [];
   const sections: PrintMenuSection[] = [];
-  let currency = "USD";
-  let currencyFound = false;
+  // Prices are charged in the venue currency. The code stored on an item can be
+  // old or, on imported menus, not a currency code at all.
+  let currency = trimOrEmpty(venueCurrency).toUpperCase() || "USD";
+  let currencyFound = trimOrEmpty(venueCurrency) !== "";
 
   for (const cat of orderedCategories) {
     const sectionName = trimOrEmpty(cat.name) || "Untitled";
