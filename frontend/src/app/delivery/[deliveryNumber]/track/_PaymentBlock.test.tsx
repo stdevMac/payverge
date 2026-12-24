@@ -3,6 +3,10 @@ import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import { PaymentBlock } from "./_PaymentBlock";
 import type { PublicDeliveryTrackingDto } from "@/api/delivery";
+import {
+  clearCryptoInflight,
+  writeCryptoInflight,
+} from "@/lib/cryptoPaymentResume";
 
 jest.mock("@nextui-org/react", () => ({
   Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
@@ -60,6 +64,33 @@ describe("PaymentBlock expiry race", () => {
 
     expect(screen.queryByTestId("pay-now-card")).not.toBeInTheDocument();
     expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the CTA after the window for a guest whose USDC transfer was sent but not reported", () => {
+    jest.useFakeTimers();
+    writeCryptoInflight({
+      billToken: "bill-capability",
+      txHash: "0xabc",
+      quoteToken: "quote",
+      confirmed: false,
+    });
+    const tracking = buildTracking();
+    render(
+      <PaymentBlock
+        tracking={{
+          ...tracking,
+          bill: { ...tracking.bill!, public_token: "bill-capability" },
+        }}
+        deliveryNumber="DEL-X"
+        onExpired={jest.fn()}
+        tString={tString}
+      />,
+    );
+    act(() => {
+      jest.advanceTimersByTime(2_100);
+    });
+    expect(screen.getByTestId("pay-now-card")).toBeInTheDocument();
+    clearCryptoInflight("bill-capability");
   });
 
   it("shows the CTA again when a fresh payment window arrives", () => {
