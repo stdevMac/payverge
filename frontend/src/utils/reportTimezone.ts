@@ -12,3 +12,11 @@ export function resolveReportTimezone(
   if (business) return business;
   return "UTC";
 }
+
+/** A saved whole number from 0 to max, else the default. 0 is a valid choice. */
+export function intSetting(value: unknown, max: number, fallback: number): number {
+  const n = typeof value === "string" ? Number(value || NaN) : value;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max
+    ? n
+    : fallback;
+}
