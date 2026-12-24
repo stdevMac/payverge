@@ -50,6 +50,8 @@ func (h *ChatHandler) chatError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, database.ErrChatChannelNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Channel not found")
+	case errors.Is(err, database.ErrChatRecipientNotFound):
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
 	default:
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Chat operation failed")
 	}

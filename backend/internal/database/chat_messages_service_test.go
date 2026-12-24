@@ -87,8 +87,17 @@ func TestGetOrCreateDMIdempotent(t *testing.T) {
 	d, g := newChatTestDB(t)
 	require.NoError(t, g.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
 
+	require.NoError(t, g.Create(&[]Staff{
+		{ID: 5, BusinessID: 1, Name: "Ana", Email: "a@example.com", IsActive: true},
+		{ID: 6, BusinessID: 1, Name: "Bo", Email: "b@example.com", IsActive: true},
+		{ID: 7, BusinessID: 2, Name: "Other Venue", Email: "c@example.com", IsActive: true},
+		{ID: 8, BusinessID: 1, Name: "Gone", Email: "d@example.com", IsActive: true},
+	}).Error)
+	require.NoError(t, g.Model(&Staff{}).Where("id = ?", 8).Update("is_active", false).Error)
+
 	a, err := d.GetOrCreateDM(1, 6, 5)
 	require.NoError(t, err)
+	require.Equal(t, "Ana", a.Name, "a DM is named after the person written to")
 	require.NotZero(t, a.ID)
 	require.Equal(t, ChatChannelTypeDirect, a.Type)
 	require.Equal(t, "dm:5:6", a.RefKey, "ref_key is order-independent (lo:hi)")
@@ -103,6 +112,21 @@ func TestGetOrCreateDMIdempotent(t *testing.T) {
 
 	_, err = d.GetOrCreateDM(1, 5, 5)
 	require.Error(t, err, "a self-DM is rejected")
+
+	for _, target := range []uint{7, 8, 999} {
+		_, err = d.GetOrCreateDM(1, 5, target)
+		require.ErrorIs(t, err, ErrChatRecipientNotFound, "staff %d", target)
+	}
+
+	for viewer, want := range map[uint]string{5: "Bo", 6: "Ana"} {
+		channels, err := d.ListChannelsForStaff(1, viewer, "")
+		require.NoError(t, err)
+		require.Len(t, channels, 1)
+		require.Equal(t, want, channels[0].Name)
+		channels, err = d.ListChannelsForOperator(1, viewer)
+		require.NoError(t, err)
+		require.Equal(t, want, channels[len(channels)-1].Name)
+	}
 }
 
 // TestPostMessageRoundTrip confirms a posted message is readable back in the page.
