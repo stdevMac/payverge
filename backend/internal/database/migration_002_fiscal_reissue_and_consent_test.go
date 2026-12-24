@@ -3,6 +3,7 @@
 package database
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 )
 
 // Migration 000002 is applied to a 1.1.0 database that already holds guests and
-// fiscal documents: nothing it finds changes, numbers from another point of
+// fiscal documents: none of them changes, numbers from another point of
 // sale, issuer or environment fit, real duplicates are still refused, and going
 // back never deletes a fiscal record.
 func TestMigration002_FiscalReissueAndGuestConsent(t *testing.T) {
@@ -41,7 +42,10 @@ func TestMigration002_FiscalReissueAndGuestConsent(t *testing.T) {
 	require.Error(t, receipt("1", "6-2-1"), "1.1.0 refuses number 1 from a second point of sale")
 	require.NoError(t, job(1, "a"))
 
+	seedMigration002Rows(t, exec)
+
 	require.NoError(t, m.Migrate(2))
+	requireMigration002Rows(t, pg.DB, exec)
 
 	type prefs struct {
 		ReceivePromotions, ReceiveNewsletters, ReceiveBirthdayOffers bool
@@ -97,4 +101,109 @@ func TestMigration002_FiscalReissueAndGuestConsent(t *testing.T) {
 	require.NoError(t, exec(`DELETE FROM fiscal_receipts WHERE environment IS NOT NULL`))
 	require.NoError(t, m.Migrate(1))
 	require.NoError(t, VerifySchemaAtVersion(pg.DB, 1))
+	requireMigration002DataKept(t, pg.DB)
+	require.NoError(t, exec(`INSERT INTO cash_register_movements (business_id, session_id, movement_type, amount_cents, reason, occurred_at) VALUES (1, 1, 'cash_in', 100, 'float', now())`), "1.1.0 works after the rollback")
+
+	// Upgrading again after a rollback works and finds nothing more to change.
+	require.NoError(t, m.Migrate(2))
+	_, err = VerifySchemaFingerprint(pg.DB, 2)
+	require.NoError(t, err)
+	requireMigration002DataKept(t, pg.DB)
+}
+
+const (
+	migration002Token  = "123456789:AAExample-Token_x9"
+	migration002Config = `{"chat_id":42,"last_error":"Post \"https://api.telegram.org/bot%s/sendMessage\": EOF \u0026 Get \"https://api.telegram.org/bot%s/getMe\"","failure_count":2}`
+)
+
+// migration002Reports is reports_enabled after the upgrade, by account.
+var migration002Reports = map[string]*bool{
+	"untouched@example.test":       migration002Bool(false),
+	"null@example.test":            nil,
+	"admin@example.test":           migration002Bool(true),
+	"chose-reports@example.test":   migration002Bool(true),
+	"admin-unsub@example.test":     migration002Bool(false),
+	"untouched-unsub@example.test": migration002Bool(false),
+}
+
+func migration002Bool(v bool) *bool { return &v }
+
+// seedMigration002Rows writes rows the way 1.1.0 leaves them.
+func seedMigration002Rows(t *testing.T, exec func(string, ...any) error) {
+	t.Helper()
+	// email_enabled, news, updates, transactional, security, reports, statistics
+	user := func(email string, prefs string) {
+		require.NoError(t, exec(`INSERT INTO users (email, role, email_enabled, news_enabled, updates_enabled, transactional_enabled, security_enabled, reports_enabled, statistics_enabled)
+			VALUES (?, 'user', `+prefs+`)`, email))
+	}
+	user("untouched@example.test", "false, false, false, false, false, false, false")
+	user("null@example.test", "NULL, NULL, NULL, NULL, NULL, NULL, NULL")
+	user("admin@example.test", "true, false, true, true, true, true, true")
+	// Every other preference is off, as the account page of 1.1.0 saves it.
+	user("chose-reports@example.test", "false, false, false, false, false, true, false")
+	user("admin-unsub@example.test", "false, false, true, true, true, true, true")
+	user("untouched-unsub@example.test", "false, false, false, false, false, false, false")
+
+	require.NoError(t, exec(`INSERT INTO businesses (id, business_id, owner_address, name, settlement_addr, tipping_addr, created_at, updated_at) VALUES (1, 'm2', '0x1', 'M2', '0x1', '0x1', now(), now())`))
+	require.NoError(t, exec(`INSERT INTO plugins (id, name, display_name, category) VALUES (901, 'telegram', 'Telegram', 'notifications'), (902, 'stripe', 'Stripe', 'payment')`))
+	leaked := fmt.Sprintf(migration002Config, migration002Token, migration002Token)
+	require.NoError(t, exec(`INSERT INTO business_plugins (business_id, plugin_id, config) VALUES (1, 901, ?), (1, 902, '{"note":"/bottle"}')`, leaked))
+	require.NoError(t, exec(`INSERT INTO plugin_notification_deliveries (business_id, plugin_name, event_type, event_id, status, next_attempt_at, last_error_message) VALUES
+		(1, 'telegram', 'order.created', 'leaked', 'failed', now(), ?),
+		(1, 'telegram', 'order.created', 'clean', 'failed', now(), 'Forbidden: bot was blocked by the user'),
+		(1, 'telegram', 'order.created', 'none', 'pending', now(), NULL)`,
+		`Post "https://api.telegram.org/bot`+migration002Token+`/sendMessage": EOF`))
+	require.NoError(t, exec(`INSERT INTO cash_register_sessions (id, business_id, status, opened_at) VALUES (1, 1, 'open', now()), (2, 1, 'closed', now())`))
+	require.NoError(t, exec(`INSERT INTO cash_register_movements (business_id, session_id, movement_type, amount_cents, reason, occurred_at) VALUES
+		(1, 1, 'cash_in', 500, 'same', now()), (1, 1, 'cash_in', 500, 'same', now())`))
+	require.NoError(t, exec(`INSERT INTO ops_assistant_threads (business_id, title) VALUES (1, 'old')`))
+}
+
+func requireMigration002Rows(t *testing.T, db *gorm.DB, exec func(string, ...any) error) {
+	t.Helper()
+	requireMigration002DataKept(t, db)
+
+	var keyed, authored int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM cash_register_movements WHERE idempotency_key IS NOT NULL`).Scan(&keyed).Error)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM ops_assistant_threads WHERE created_by_user_id IS NOT NULL OR created_by_staff_id IS NOT NULL`).Scan(&authored).Error)
+	require.Zero(t, keyed)
+	require.Zero(t, authored)
+
+	movement := func(session int, key any) error {
+		return exec(`INSERT INTO cash_register_movements (business_id, session_id, movement_type, amount_cents, reason, occurred_at, idempotency_key) VALUES (1, ?, 'cash_in', 100, 'float', now(), ?)`, session, key)
+	}
+	require.NoError(t, movement(1, nil))
+	require.NoError(t, movement(1, nil))
+	require.NoError(t, movement(1, "k"))
+	require.ErrorContains(t, movement(1, "k"), "idx_cash_register_movements_idempotency")
+	require.NoError(t, movement(2, "k"), "a key belongs to one session")
+}
+
+// requireMigration002DataKept checks what the data statements leave behind,
+// after the upgrade and after going back.
+func requireMigration002DataKept(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var users []struct {
+		Email          string
+		ReportsEnabled *bool
+	}
+	require.NoError(t, db.Raw(`SELECT email, reports_enabled FROM users`).Scan(&users).Error)
+	reports := map[string]*bool{}
+	for _, u := range users {
+		reports[u.Email] = u.ReportsEnabled
+	}
+	require.Equal(t, migration002Reports, reports)
+
+	var configs []string
+	require.NoError(t, db.Raw(`SELECT config FROM business_plugins ORDER BY plugin_id`).Scan(&configs).Error)
+	require.Equal(t, []string{fmt.Sprintf(migration002Config, "[redacted]", "[redacted]"), `{"note":"/bottle"}`}, configs)
+	require.True(t, json.Valid([]byte(configs[0])))
+
+	var errorsStored []string
+	require.NoError(t, db.Raw(`SELECT COALESCE(last_error_message, 'NULL') FROM plugin_notification_deliveries ORDER BY event_id`).Scan(&errorsStored).Error)
+	require.Equal(t, []string{
+		"Forbidden: bot was blocked by the user",
+		`Post "https://api.telegram.org/bot[redacted]/sendMessage": EOF`,
+		"NULL",
+	}, errorsStored)
 }

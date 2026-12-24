@@ -1706,6 +1706,7 @@ CREATE TABLE public.cash_register_movements (
     actor_label character varying(255) DEFAULT ''::character varying NOT NULL,
     occurred_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone,
+    idempotency_key character varying(64),
     CONSTRAINT cash_register_movements_amount_check CHECK ((amount_cents > 0)),
     CONSTRAINT cash_register_movements_manual_reason_check CHECK ((((movement_type)::text <> ALL (ARRAY[('cash_in'::character varying)::text, ('cash_out'::character varying)::text])) OR (length(TRIM(BOTH FROM reason)) > 0))),
     CONSTRAINT cash_register_movements_type_check CHECK (((movement_type)::text = ANY (ARRAY[('cash_sale'::character varying)::text, ('cash_refund'::character varying)::text, ('cash_in'::character varying)::text, ('cash_out'::character varying)::text])))
@@ -4489,7 +4490,9 @@ CREATE TABLE public.ops_assistant_threads (
     locale character varying(16),
     last_message_at timestamp with time zone,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    created_by_user_id bigint,
+    created_by_staff_id bigint
 );
 
 
@@ -11078,6 +11081,13 @@ CREATE INDEX idx_cash_register_movements_business_id ON public.cash_register_mov
 --
 
 CREATE INDEX idx_cash_register_movements_business_occurred ON public.cash_register_movements USING btree (business_id, occurred_at DESC);
+
+
+--
+-- Name: idx_cash_register_movements_idempotency; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_cash_register_movements_idempotency ON public.cash_register_movements USING btree (session_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
 
 
 --

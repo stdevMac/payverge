@@ -3,6 +3,9 @@
 -- documents do not fit them. Those rows are legal records and are never deleted
 -- here: the rollback stops without changing anything. Restore the backup taken
 -- before the upgrade instead.
+--
+-- Two changes to rows are not undone: which accounts had the daily briefing
+-- turned off is not recorded, and a removed bot token must not come back.
 BEGIN;
 
 DO $$
@@ -41,6 +44,15 @@ ALTER TABLE public.fiscal_jobs
 ALTER TABLE public.fiscal_receipts
     DROP COLUMN issuer_tax_id,
     DROP COLUMN environment;
+
+DROP INDEX public.idx_cash_register_movements_idempotency;
+
+ALTER TABLE public.cash_register_movements
+    DROP COLUMN idempotency_key;
+
+ALTER TABLE public.ops_assistant_threads
+    DROP COLUMN created_by_staff_id,
+    DROP COLUMN created_by_user_id;
 
 ALTER TABLE public.customer_businesses
     ALTER COLUMN opt_in_email SET DEFAULT true;
