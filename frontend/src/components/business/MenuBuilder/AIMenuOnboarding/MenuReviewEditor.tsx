@@ -723,6 +723,7 @@ export default function MenuReviewEditor({
                                                                             id={fieldId(option.id)}
                                                                             aria-label={t("itemPriceAria", { name: option.name })}
                                                                             value={priceTexts[option.id ?? ""] ?? String(option.price_change ?? 0)}
+                                                                            min={0}
                                                                             currency={currency}
                                                                             isInvalid={addOnUnread(option.id)}
                                                                             errorMessage={addOnUnread(option.id) ? t("needsPrice") : undefined}

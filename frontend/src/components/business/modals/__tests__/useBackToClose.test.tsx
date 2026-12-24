@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useBackToClose } from "../useBackToClose";
 
 const settle = () =>
@@ -23,9 +23,8 @@ describe("useBackToClose", () => {
   it("removes its entry on close", async () => {
     const { rerender } = open();
     rerender({ isOpen: false });
-    await settle();
+    await waitFor(() => expect(window.history.state).toEqual({ page: true }));
     expect(back).toHaveBeenCalledTimes(1);
-    expect(window.history.state).toEqual({ page: true });
   });
 
   it("removes it also after a refresh rewrote the entry's state", async () => {
@@ -33,9 +32,8 @@ describe("useBackToClose", () => {
     // What router.refresh() does: same address, state of its own.
     window.history.replaceState({ fresh: true }, "");
     rerender({ isOpen: false });
-    await settle();
+    await waitFor(() => expect(window.history.state).toEqual({ page: true }));
     expect(back).toHaveBeenCalledTimes(1);
-    expect(window.history.state).toEqual({ page: true });
   });
 
   it("does not undo a move to another address", async () => {
@@ -59,10 +57,8 @@ describe("useBackToClose", () => {
     const onBack = jest.fn();
     const { rerender } = open(onBack);
     window.history.back();
-    await settle();
-    expect(onBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
     rerender({ isOpen: false });
-    await settle();
-    expect(window.history.state).toEqual({ page: true });
+    await waitFor(() => expect(window.history.state).toEqual({ page: true }));
   });
 });

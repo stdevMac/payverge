@@ -1447,7 +1447,7 @@
       "title": "AI menu onboarding wizard",
       "keys": [
         "aiMenuOnboarding.json#wizard.title",
-        "aiMenuOnboarding.json#wizard.description"
+        "aiMenuOnboarding.json#wizard.descriptionPro"
       ],
       "status": "beta",
       "audience": "operator",
