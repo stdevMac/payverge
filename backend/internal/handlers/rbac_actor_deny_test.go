@@ -77,7 +77,7 @@ func TestStaffPermissionHandlers_DeniedActorCannotGrantOrLift(t *testing.T) {
 			})
 			router.POST("/inside/businesses/:id/staff/:staffId/permissions", h.GrantCustomPermission)
 			router.DELETE("/inside/businesses/:id/staff/:staffId/permission-denies", h.RemovePermissionDeny)
-			call := func(method, path string) int {
+			call := func(method, path, perm string) int {
 				req := httptest.NewRequest(method,
 					fmt.Sprintf("/inside/businesses/%d/staff/%d/%s", business.ID, target.ID, path),
 					strings.NewReader(`{"permission":"`+perm+`","reason":"test"}`))
@@ -91,8 +91,9 @@ func TestStaffPermissionHandlers_DeniedActorCannotGrantOrLift(t *testing.T) {
 			if tc.allowed {
 				want, wantDenies = http.StatusOK, 0
 			}
-			require.Equal(t, want, call(http.MethodPost, "permissions"))
-			require.Equal(t, want, call(http.MethodDelete, "permission-denies"))
+			require.Equal(t, http.StatusBadRequest, call(http.MethodPost, "permissions", "god:mode"), "no such permission")
+			require.Equal(t, want, call(http.MethodPost, "permissions", perm))
+			require.Equal(t, want, call(http.MethodDelete, "permission-denies", perm))
 
 			var after database.Staff
 			require.NoError(t, db.GetGorm().First(&after, target.ID).Error)

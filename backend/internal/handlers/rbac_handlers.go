@@ -317,6 +317,10 @@ func (h *RBACHandlers) GrantCustomPermission(c *gin.Context) {
 		server.RespondBindError(c, err)
 		return
 	}
+	if !server.IsKnownPermission(request.Permission) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unknown permission")
+		return
+	}
 
 	// Allowlist: a staff actor cannot grant a permission outside their own
 	// role's perm set. This blocks future owner-only perms (e.g. a
@@ -432,6 +436,10 @@ func (h *RBACHandlers) DenyPermission(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		server.RespondBindError(c, err)
+		return
+	}
+	if !server.IsKnownPermission(request.Permission) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unknown permission")
 		return
 	}
 
