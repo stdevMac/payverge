@@ -25,6 +25,11 @@ import {
 import { uploadFile } from "@/api/uploads";
 import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import QRCodeWithText from "./QRCodeWithText";
+import {
+  clampQrLogoSize,
+  MAX_QR_LOGO_SIZE,
+  MIN_QR_LOGO_SIZE,
+} from "./qrRender";
 
 interface Table {
   id: number;
@@ -87,7 +92,9 @@ export default function QRCustomizationModal({
   const [backgroundColor, setBackgroundColor] = useState(
     table.qr_background_color || "#FFFFFF",
   );
-  const [logoSize, setLogoSize] = useState(table.qr_logo_size || 20);
+  const [logoSize, setLogoSize] = useState(
+    clampQrLogoSize(table.qr_logo_size || 20),
+  );
   const [showBusinessName, setShowBusinessName] = useState(
     table.qr_show_business_name || false,
   );
@@ -263,8 +270,8 @@ export default function QRCustomizationModal({
                     <Slider
                       size="sm"
                       step={1}
-                      minValue={10}
-                      maxValue={30}
+                      minValue={MIN_QR_LOGO_SIZE}
+                      maxValue={MAX_QR_LOGO_SIZE}
                       value={logoSize}
                       onChange={(value) => setLogoSize(value as number)}
                       className="max-w-md"

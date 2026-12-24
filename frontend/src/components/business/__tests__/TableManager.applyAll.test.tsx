@@ -72,7 +72,7 @@ jest.mock("@/api/business", () => {
     qr_logo_url: "https://cdn.example.com/logo.png",
     qr_foreground_color: "#112233",
     qr_background_color: "#ffeedd",
-    qr_logo_size: 28,
+    qr_logo_size: 18,
     qr_show_business_name: true,
     qr_show_table_name: true,
     qr_text_font: "Georgia",
@@ -196,7 +196,7 @@ it("keeps the saved logo, size, labels and font when one table is saved again", 
   render(<TableManager businessId={1} />);
   const style = {
     qr_logo_url: "https://cdn.example.com/logo.png",
-    qr_logo_size: 28,
+    qr_logo_size: 18,
     qr_show_business_name: true,
     qr_show_table_name: true,
     qr_text_font: "Georgia",
@@ -211,7 +211,7 @@ it("starts a never-customised table from the business QR style", async () => {
     id: 1,
     default_currency: "USD",
     default_qr_logo_url: "https://cdn.example.com/venue.png",
-    default_qr_logo_size: 24,
+    default_qr_logo_size: 16,
   });
   render(<TableManager businessId={1} />);
   await screen.findByText("Table 2");
@@ -219,7 +219,7 @@ it("starts a never-customised table from the business QR style", async () => {
   expect(row).not.toHaveProperty("qr_logo_url");
   expect(saved).toMatchObject({
     qr_logo_url: "https://cdn.example.com/venue.png",
-    qr_logo_size: 24,
+    qr_logo_size: 16,
   });
 });
 

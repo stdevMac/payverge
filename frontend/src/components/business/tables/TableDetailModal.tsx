@@ -23,6 +23,7 @@ import {
   Users,
 } from "lucide-react";
 import QRCodeWithText from "../QRCodeWithText";
+import { resolveQrStyle, type SavedQrStyle } from "../qrRender";
 import { formatCurrency } from "@/api/currency";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import {
@@ -38,16 +39,6 @@ import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 // binding tag, so the input must not carry its own literal.
 import { TABLE_NAME_MAX_LENGTH } from "../tableNameLimits";
 
-interface TableModalQRDefaults {
-  qr_logo_url?: string;
-  qr_foreground_color?: string;
-  qr_background_color?: string;
-  qr_logo_size?: number;
-  qr_show_business_name?: boolean;
-  qr_show_table_name?: boolean;
-  qr_text_font?: string;
-}
-
 interface TableDetailModalProps {
   table: TableRowData;
   open: boolean;
@@ -56,7 +47,7 @@ interface TableDetailModalProps {
   businessName?: string;
   // Business-level QR defaults used as a fallback when the row has no
   // per-table override yet.
-  qrDefaults?: TableModalQRDefaults;
+  qrDefaults?: SavedQrStyle;
   // Currency code (USD / AED / EUR …) for the "Active bill" line.
   currency?: string;
   onDelete?: () => void;
@@ -68,16 +59,6 @@ interface TableDetailModalProps {
   // commits the input on blur. Omitted = capacity is read-only.
   onCapacityChange?: (capacity: number) => void | Promise<void>;
   onCustomizeQR?: (tableId: number) => void;
-}
-
-function pickWithDefault<T>(
-  value: T | undefined,
-  fallback: T | undefined,
-  hard: T,
-): T {
-  if (value !== undefined && value !== null) return value;
-  if (fallback !== undefined && fallback !== null) return fallback;
-  return hard;
 }
 
 export default function TableDetailModal({
@@ -139,44 +120,7 @@ export default function TableDetailModal({
     });
   }, [businessId, open, table.id, table.table_code]);
 
-  /* eslint-disable no-restricted-syntax -- canvas QR library expects hex,
-     not Tailwind tokens. */
-  const fg = pickWithDefault(
-    (table as TableDetailModalProps["table"]).qr_foreground_color,
-    qrDefaults?.qr_foreground_color,
-    "#000000",
-  );
-  const bg = pickWithDefault(
-    (table as TableDetailModalProps["table"]).qr_background_color,
-    qrDefaults?.qr_background_color,
-    "#FFFFFF",
-  );
-  /* eslint-enable no-restricted-syntax */
-  const logoUrl = pickWithDefault(
-    table.qr_logo_url,
-    qrDefaults?.qr_logo_url,
-    "",
-  );
-  const logoSize = pickWithDefault(
-    table.qr_logo_size,
-    qrDefaults?.qr_logo_size,
-    20,
-  );
-  const showBusinessName = pickWithDefault(
-    table.qr_show_business_name,
-    qrDefaults?.qr_show_business_name,
-    false,
-  );
-  const showTableName = pickWithDefault(
-    table.qr_show_table_name,
-    qrDefaults?.qr_show_table_name,
-    false,
-  );
-  const font = pickWithDefault(
-    table.qr_text_font,
-    qrDefaults?.qr_text_font,
-    "Verdana",
-  );
+  const qrStyle = resolveQrStyle(table, qrDefaults);
 
   const handleCopy = useCallback(async () => {
     try {
@@ -319,14 +263,8 @@ export default function TableDetailModal({
                   tableCode={table.table_code}
                   businessName={businessName}
                   tableName={table.name}
-                  showBusinessName={showBusinessName}
-                  showTableName={showTableName}
-                  logoUrl={logoUrl || undefined}
-                  foregroundColor={fg}
-                  backgroundColor={bg}
-                  logoSize={logoSize}
+                  {...qrStyle}
                   size={240}
-                  textFont={font}
                   poweredByText={poweredByText}
                   ariaLabel={`${tString("qrCodeAria")} — ${table.name}`}
                   onRendered={handleQRRendered}

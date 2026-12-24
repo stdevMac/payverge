@@ -391,7 +391,14 @@ export default function TableManager({
   const resolvedBusinessName = businessName || businessNameProp;
   const { printAll, printing: printingQr, activeTableCount } = useQrSheetPrint({
     businessName: resolvedBusinessName,
-    tables: tables.map((tws) => tws.table),
+    tables: tables.map(({ table }) => ({
+      name: table.name,
+      table_code: table.table_code,
+      is_active: table.is_active,
+      qr_foreground_color: table.qr_foreground_color,
+      qr_background_color: table.qr_background_color,
+      ...savedQrStyle(table),
+    })),
     defaults: qrDefaults,
     strings: {
       scanCaption: tString("printAll.sheetScanCaption"),
@@ -1165,10 +1172,8 @@ export default function TableManager({
                       has_open_bill: !!row.active_bill,
                     }))}
                     onHostActionComplete={loadTables}
-                    qrFallback={{
-                      foregroundColor: qrDefaults?.qr_foreground_color,
-                      backgroundColor: qrDefaults?.qr_background_color,
-                    }}
+                    qrFallback={qrDefaults}
+                    businessName={resolvedBusinessName}
                     onSelect={(row) => setSelectedId(row.id)}
                   />
                 ))}

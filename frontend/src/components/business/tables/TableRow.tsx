@@ -9,7 +9,8 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { StatusChip } from "@/components/ui/StatusChip";
-import { downloadTableQR, QuickQRColors } from "./qrDownload";
+import { resolveQrStyle, type SavedQrStyle } from "../qrRender";
+import { downloadTableQR } from "./qrDownload";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import {
   TIME_SHORT,
@@ -120,11 +121,12 @@ interface TableRowProps {
   currency?: string;
   /** Business IANA timezone for reservation / seated clock labels. */
   businessTimezone?: string | null;
-  // Business-level QR colors used as fallback when the row's own
+  // Business-level QR style used as fallback when the row's own
   // qr_foreground_color / qr_background_color aren't set. Lets the
   // quick-download action match the operator's branding without
   // opening the detail drawer.
-  qrFallback?: QuickQRColors;
+  qrFallback?: SavedQrStyle;
+  businessName?: string;
   /** Required for seat / clear / transfer / merge from Live View. */
   businessId?: number;
   /** Other tables the host can transfer/merge into. */
@@ -139,6 +141,7 @@ export default function TableRow({
   currency = "USD",
   businessTimezone = null,
   qrFallback,
+  businessName = "",
   businessId,
   hostTargets = [],
   onHostActionComplete,
@@ -164,8 +167,9 @@ export default function TableRow({
     setDownloading(true);
     try {
       await downloadTableQR(table.table_code, {
-        foregroundColor: table.qr_foreground_color || qrFallback?.foregroundColor,
-        backgroundColor: table.qr_background_color || qrFallback?.backgroundColor,
+        style: resolveQrStyle(table, qrFallback),
+        businessName,
+        tableName: table.name,
         poweredByText: tString("qrCustomization.poweredBy"),
       });
     } catch (err) {

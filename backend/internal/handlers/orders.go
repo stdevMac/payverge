@@ -422,6 +422,11 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 	// same transaction as the order — a true transactional outbox (N-1). A crash
 	// between the order commit and a separate enqueue can no longer lose it.
 	notifyTelegram := services.ShouldEnqueueTelegramNotification(order.BusinessID, services.PluginEventOrderCreated)
+	placeName := ""
+	if notifyTelegram {
+		// Outside the transaction: a failed lookup must not lose the order.
+		placeName = orderNotificationPlaceName(db, bill)
+	}
 
 	// Create order with items (+ atomic outbox row when Telegram is wired).
 	if err := db.Transaction(func(tx *gorm.DB) error {
@@ -449,7 +454,7 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 			return err
 		}
 		if notifyTelegram {
-			return enqueueTelegramOrderCreatedNotificationTx(tx, order, bill, business, pricedOrder.Lines, "staff")
+			return enqueueTelegramOrderCreatedNotificationTx(tx, order, bill, placeName, business, pricedOrder.Lines, "staff")
 		}
 		return nil
 	}); err != nil {
@@ -547,7 +552,7 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 // $0.00" for an order that has real items. Mirrors the guest dine-in
 // reference implementation (guest_checkout.go: quote.FinalTotalCents), which
 // prices only the lines in the order just placed.
-func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order, bill database.Bill, business *database.Business, items []database.OrderItem, source string) error {
+func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order, bill database.Bill, placeName string, business *database.Business, items []database.OrderItem, source string) error {
 	itemCount, subtotalCents := summarizeOrderItemsForNotification(items)
 	currency, billingCurrency := "", ""
 	var taxRate, serviceFeeRate float64
@@ -564,7 +569,7 @@ func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order
 		"bill_id":      order.BillID,
 		"bill_number":  bill.BillNumber,
 		"table_id":     bill.TableID,
-		"table_name":   orderNotificationTableName(bill),
+		"table_name":   placeName,
 		"item_count":   itemCount,
 		"total_cents":  totalCents,
 		"currency":     currency,
@@ -604,14 +609,27 @@ func summarizeOrderItemsForNotification(items []database.OrderItem) (int, int64)
 	return itemCount, subtotalCents
 }
 
-func orderNotificationTableName(bill database.Bill) string {
-	if strings.TrimSpace(bill.Table.Name) != "" {
-		return bill.Table.Name
+// orderNotificationPlaceName is the name of the bill's table or counter. When it
+// is empty the message says, in the venue's language, that there is none; it
+// never shows the database id.
+func orderNotificationPlaceName(db *gorm.DB, bill database.Bill) string {
+	if bill.TableID == 0 {
+		name, err := database.CounterName(db, bill.BusinessID, bill.CounterID)
+		if err != nil {
+			log.Printf("CreateOrder counter name (bill_id=%d): %v", bill.ID, err)
+		}
+		return name
 	}
-	if bill.TableID != 0 {
-		return fmt.Sprintf("Table %d", bill.TableID)
+	var names []string
+	if err := db.Model(&database.Table{}).
+		Where("id = ? AND business_id = ?", bill.TableID, bill.BusinessID).
+		Limit(1).Pluck("name", &names).Error; err != nil {
+		log.Printf("CreateOrder table name (bill_id=%d): %v", bill.ID, err)
 	}
-	return "Unassigned"
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
 }
 
 // GetOrders retrieves orders for a business. Supports pagination via ?page=&page_size= query params.

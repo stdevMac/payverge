@@ -111,7 +111,8 @@ func (h *PaymentHandler) EmailBillReceipt(c *gin.Context) {
 	if err != nil {
 		items = []database.BillItem{}
 	}
-	receiptItems := receiptEmailItems(items, currency)
+	receiptItems := append(receiptEmailItems(items, currency),
+		receiptEmailCharges(h.db.GetGorm(), bill.ID, currency, language)...)
 
 	if err := sendGuestReceiptEmail(
 		[]string{address.Address},

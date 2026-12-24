@@ -108,11 +108,16 @@ type MenuItemRef = {
 interface KitchenProps {
   businessId: number;
   globalOrders?: Record<number, Order[]>;
+  /** True when live orders were cut; a cut finished-order history is not one. */
   globalOrdersCapped?: boolean;
   /** K-1: true once the dashboard's first global-orders poll completed. */
   globalOrdersLoaded?: boolean;
   /** True when the dashboard's last poll could not load every live status. */
   globalOrdersFailed?: boolean;
+  /** When the dashboard last loaded every live status, in epoch ms. */
+  globalOrdersLoadedAt?: number | null;
+  /** `warnings` key while the live stream is down, for the full-screen display. */
+  realtimeWarning?: string | null;
   /** null = status not resolved yet — never treat as disabled. */
   kitchenEnabled: boolean | null;
   kitchenStatusLoading: boolean;
@@ -136,9 +141,11 @@ export function isTerminalKitchenOrder(status: string): boolean {
 const Kitchen: React.FC<KitchenProps> = ({
   businessId,
   globalOrders,
-  globalOrdersCapped: _globalOrdersCapped = false,
+  globalOrdersCapped = false,
   globalOrdersLoaded = false,
   globalOrdersFailed = false,
+  globalOrdersLoadedAt = null,
+  realtimeWarning = null,
   kitchenEnabled: kitchenOrdersEnabled,
   kitchenStatusLoading: kitchenOrdersLoading,
   onKitchenStatusChange,
@@ -928,8 +935,16 @@ const Kitchen: React.FC<KitchenProps> = ({
   // loaded falls through to the list with its retry.
   const boardMissing = liveQueueUnknown || (loadFailed && orders.length === 0);
   if (viewMode === "kds" && canUpdateOrderStatus && !boardMissing) {
+    // The display covers the dashboard, so it has to show these itself.
+    const warnings: string[] = [];
+    if (realtimeWarning) warnings.push(realtimeWarning);
+    if (globalOrdersFailed || loadFailed) warnings.push("staleData");
+    if (globalOrdersCapped || fallbackOrdersCapped)
+      warnings.push("kitchenOrdersCapped");
     return (
       <KitchenDisplayMode
+        warnings={warnings.map((key) => tString(`warnings.${key}`))}
+        lastUpdatedAt={globalOrdersLoadedAt}
         orders={orders}
         onExit={() => setViewMode("list")}
         onRefresh={() => void refreshOrders()}

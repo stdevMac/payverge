@@ -1,6 +1,11 @@
 /** @jest-environment jsdom */
-import { render, fireEvent, screen } from "@testing-library/react";
+import { render, fireEvent, screen, waitFor } from "@testing-library/react";
 import TableRow from "../TableRow";
+import { downloadTableQR } from "../qrDownload";
+
+jest.mock("../qrDownload", () => ({
+  downloadTableQR: jest.fn(() => Promise.resolve()),
+}));
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -339,5 +344,48 @@ describe("TableRow", () => {
       />,
     );
     expect(screen.getByTestId("table-host-actions")).toBeInTheDocument();
+  });
+
+  it("downloads the code in the saved style, else in the venue's", async () => {
+    const venue = { qr_logo_url: "/venue.png", qr_show_table_name: true };
+    const row = (table: React.ComponentProps<typeof TableRow>["table"]) => (
+      <table>
+        <tbody>
+          <TableRow
+            table={table}
+            onSelect={jest.fn()}
+            qrFallback={venue}
+            businessName="Casa Pepa"
+          />
+        </tbody>
+      </table>
+    );
+    const { rerender } = render(row(baseTable));
+    const click = async () => {
+      fireEvent.click(await screen.findByTitle(/download qr/i));
+      const call = (downloadTableQR as jest.Mock).mock.calls.pop();
+      await waitFor(() =>
+        expect(screen.getByTitle(/download qr/i)).toBeEnabled(),
+      );
+      return call;
+    };
+    expect(await click()).toEqual([
+      "AI-T01",
+      expect.objectContaining({
+        businessName: "Casa Pepa",
+        tableName: "Main Room 1",
+        style: expect.objectContaining({
+          logoUrl: "/venue.png",
+          showTableName: true,
+        }),
+      }),
+    ]);
+    rerender(
+      row({ ...baseTable, qr_logo_url: "/own.png", qr_show_table_name: false }),
+    );
+    expect((await click())[1].style).toMatchObject({
+      logoUrl: "/own.png",
+      showTableName: false,
+    });
   });
 });

@@ -31,6 +31,18 @@ func BillDeliveryChargesTx(tx *gorm.DB, bill *Bill) (int64, error) {
 	return min(extra, live), nil
 }
 
+// SplitDeliveryCharges returns the delivery fee and driver tip that a bill's
+// stored total carries, for documents that list them. fee and tip are those of
+// the bill's delivery. Both are 0 when the total is just the bill's lines, as
+// after a delivery was called off.
+func SplitDeliveryCharges(bill *Bill, fee, tip int64) (int64, int64) {
+	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	extra := bill.TotalAmount - NetBillTotalCents(gross, bill.LoyaltyDiscountCents)
+	fee = max(min(fee, extra), 0)
+	tip = max(min(tip, extra-fee), 0)
+	return fee, tip
+}
+
 // ApplyBillTotals sets a bill's totals from its new lines: tax, service fee,
 // the discount already on it, and the delivery fee and driver tip its total
 // carried. bill must still have the totals it is stored with.

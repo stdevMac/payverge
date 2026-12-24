@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -114,6 +115,54 @@ func TestEmailBillReceiptSendsForSettledBill(t *testing.T) {
 	assert.Equal(t, uint(5), recorded.BillID)
 	assert.Equal(t, logger.RedactEmail("guest@example.com"), recorded.RecipientRedacted)
 	assert.NotContains(t, recorded.RecipientRedacted, "guest@example.com")
+}
+
+// Between the items and the total the receipt lists what else was charged, so
+// the lines add up to the total.
+func TestEmailBillReceiptExplainsTheTotal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, handler := setupEmailReceiptTest(t)
+	require.NoError(t, db.AutoMigrate(&database.DeliveryOrder{}))
+	require.NoError(t, db.Create(&database.Business{
+		ID: 9, BusinessId: "biz-9", Name: "Test Bistro", OwnerAddress: "0xown",
+		SettlementAddr: "0x1", TippingAddr: "0x2", DefaultLanguage: "en", DefaultCurrency: "EUR",
+	}).Error)
+	require.NoError(t, db.Create(&database.Bill{
+		ID: 5, BusinessID: 9, BillNumber: "B-100", PublicToken: "tok-100", Status: database.BillStatusPaid,
+		Items:    `[{"id":"1","name":"Pizza","quantity":4,"price":10,"subtotal":40}]`,
+		Subtotal: 4000, TaxAmount: 400, LoyaltyDiscountCents: 600, TotalAmount: 4600,
+		SettlementAddr: "0x1", TippingAddr: "0x2", FiscalCustomerEmail: emailPtr("guest@example.com"),
+	}).Error)
+	require.NoError(t, db.Create(&database.DeliveryOrder{
+		BusinessID: 9, BillID: 5, DeliveryNumber: "DEL-1", DeliveryType: database.DeliveryTypeInHouse,
+		Status: database.DeliveryStatusDelivered, CustomerName: "Ana", CustomerPhone: "600", DeliveryFee: 500, DriverTip: 300,
+	}).Error)
+
+	var lines []string
+	original := sendGuestReceiptEmail
+	sendGuestReceiptEmail = func(_ []string, _, _, _, _ string, items []map[string]interface{}, _, _ string, _, _ uint) error {
+		lines = nil
+		for _, item := range items {
+			lines = append(lines, fmt.Sprintf("%v %v", item["name"], item["line_total"]))
+		}
+		return nil
+	}
+	t.Cleanup(func() { sendGuestReceiptEmail = original })
+	send := func(language string) {
+		t.Helper()
+		w := postEmailReceipt(emailReceiptRouter(handler), "tok-100", map[string]any{"email": "guest@example.com", "language": language})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+
+	send("en")
+	assert.Equal(t, []string{
+		"Pizza EUR 40.00", "Tax EUR 4.00", "Delivery fee EUR 5.00", "Driver tip EUR 3.00", "Loyalty discount EUR -6.00",
+	}, lines)
+
+	// Called off before it was paid: the total no longer has the fee and tip.
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = 5").UpdateColumn("total_amount", 3800).Error)
+	send("es")
+	assert.Equal(t, []string{"Pizza EUR 40.00", "Impuesto EUR 4.00", "Descuento de fidelidad EUR -6.00"}, lines)
 }
 
 // The guest asks for the receipt later: it shows when they paid, in venue time,

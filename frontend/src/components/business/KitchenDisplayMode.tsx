@@ -23,6 +23,7 @@ import toast from "react-hot-toast";
 import { sanitizeErrorKey } from "@/utils/errorMessages";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
+import { sameOrderPlace } from "@/utils/ordersMapEquals";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
@@ -254,6 +255,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
     prev.order.id === next.order.id &&
     prev.order.status === next.order.status &&
     prev.order.updated_at === next.order.updated_at &&
+    sameOrderPlace(prev.order, next.order) &&
     sameOrderItems(prev.order.items, next.order.items) &&
     prev.order.notes === next.order.notes &&
     prev.elapsedMinutes === next.elapsedMinutes &&
@@ -281,6 +283,10 @@ interface KitchenDisplayModeProps {
     // modifiers + notes only when this is empty.
     allergensByItemId?: Record<string, string[]>;
   businessTimezone?: string | null;
+  /** Translated reasons why the board may be out of date or incomplete. */
+  warnings?: string[];
+  /** When the orders were last loaded, in epoch ms. */
+  lastUpdatedAt?: number | null;
 }
 
 const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
@@ -292,6 +298,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     onOrderStatusChange,
     allergensByItemId = {},
   businessTimezone = null,
+  warnings = [],
+  lastUpdatedAt = null,
 }) => {
     const operationalAlerts = useOptionalOperationalAlerts();
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -530,8 +538,25 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                             {t("title")}
                         </h1>
                         <p className="flex items-center gap-1 text-xs text-white/60">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 motion-safe:animate-pulse"></span>
-              {t("liveUpdates")} •{" "}
+              {warnings.length === 0 ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 motion-safe:animate-pulse"></span>
+                  {t("liveUpdates")} •{" "}
+                </>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                  {lastUpdatedAt !== null &&
+                    `${t("lastUpdated").replace(
+                      "{time}",
+                      formatKdsFireTime(
+                        new Date(lastUpdatedAt),
+                        locale,
+                        businessTimezone,
+                      ),
+                    )} • `}
+                </>
+              )}
               {formatKdsFireTime(currentTime, locale, businessTimezone)}
                         </p>
                     </div>
@@ -558,6 +583,28 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                         )}
                     </Button>
                 </div>
+            </div>
+
+            <div role="status" className="relative z-10">
+              {warnings.length > 0 && (
+                <div
+                  data-testid="kds-warnings"
+                  className="flex items-center justify-between gap-3 border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900"
+                >
+                  <div>
+                    {warnings.map((warning) => (
+                      <p key={warning}>{warning}</p>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    className="shrink-0 rounded-xl border border-amber-700 px-3 py-1.5"
+                  >
+                    {getTranslation("common.retry", locale) as string}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Kanban Board (desktop) / Stacked List (mobile) */}

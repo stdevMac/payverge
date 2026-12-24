@@ -206,6 +206,8 @@ Existing QR tables without a space appear under **Unassigned**. Assign to a spac
 
 A table shows the venue's default QR style until it has a logo, logo size, label or font of its own. The database does not record that a table was deliberately saved plain, so a table saved with no logo, no labels and the standard size and font also shows the venue's style, and saving its QR dialog again stores that style on the table. To keep one table free of the venue logo, remove the logo and turn on the table name or choose another font.
 
+The preview, the downloaded file and the "Print all" sheet use the same style. A logo takes at most 22% of the code's width, so that phones can still read the code; a larger size saved earlier is drawn at 22%. If the logo cannot be loaded within ten seconds, the code is drawn without it.
+
 ### Live map
 
 When any published space exists, Tables → Live View offers **List | Map**. Map shows published layout with live table statuses; click opens existing table detail. Multi-space switcher + region/status filters. A table belongs to the region that contains its centre.

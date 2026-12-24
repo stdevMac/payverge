@@ -926,7 +926,7 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 		"bill_id":      order.BillID,
 		"bill_number":  bill.BillNumber,
 		"table_id":     bill.TableID,
-		"table_name":   "Unassigned", // guest delivery bills never have a table
+		"table_name":   "", // guest delivery bills never have a table; the template says so in the venue's language
 		"item_count":   itemCount,
 		"total_cents":  totalCents,
 		"currency":     currency,

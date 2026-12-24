@@ -4253,7 +4253,8 @@ func GetOrderByBusinessRequestIdentityTx(tx *gorm.DB, businessID uint, createdBy
 // GetOrderByID retrieves an order by its ID with items parsed
 func GetOrderByID(id uint) (*Order, []OrderItem, error) {
 	var order Order
-	if err := db.Preload("Bill").Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
+	if err := db.Preload("Bill").Preload("Bill.Table", preloadOrderListTableName).
+		Preload("Business", preloadOrderListBusinessCurrency).First(&order, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, fmt.Errorf("order not found")
 		}
@@ -5107,6 +5108,21 @@ func GetBusinessCounters(businessID uint) ([]Counter, error) {
 		return nil, fmt.Errorf("failed to get counters: %w", err)
 	}
 	return counters, nil
+}
+
+// CounterName returns the name of a business's counter, or "" when there is none.
+func CounterName(db *gorm.DB, businessID uint, counterID *uint) (string, error) {
+	if counterID == nil {
+		return "", nil
+	}
+	var names []string
+	err := db.Model(&Counter{}).
+		Where("id = ? AND business_id = ?", *counterID, businessID).
+		Limit(1).Pluck("name", &names).Error
+	if err != nil || len(names) == 0 {
+		return "", err
+	}
+	return names[0], nil
 }
 
 // GetAvailableCounters retrieves counters that don't have active bills
