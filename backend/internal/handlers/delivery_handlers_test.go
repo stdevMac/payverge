@@ -636,6 +636,45 @@ func TestCancelDeliveryOrder_KeepsTheRefundReviewAlert(t *testing.T) {
 	assert.Equal(t, database.OperationalAlertStatusOpen, alerts[1].Status)
 }
 
+// A cancel that arrives after the order was delivered must not answer that the
+// order was cancelled, whoever sends it. Delivering ended the claim.
+func TestCancelDeliveryOrder_DeliveredOrderAnswers409(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	business := createTestBusiness(t)
+	delivery := createTestDeliveryOrder(t, business.ID, createTestBill(t, business.ID).ID)
+	handler := NewDeliveryHandler(services.NewDeliveryService(db, nil))
+	for _, tc := range []struct {
+		stored database.DeliveryStatus
+		call   gin.HandlerFunc
+		body   string
+		want   int
+	}{
+		{database.DeliveryStatusDelivered, handler.CancelDeliveryOrder, `{"reason":"Too late"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"cancelled"}`, http.StatusConflict},
+		{database.DeliveryStatusDelivered, handler.UpdateDeliveryStatus, `{"status":"failed"}`, http.StatusConflict},
+		{database.DeliveryStatusCancelled, handler.CancelDeliveryOrder, `{"reason":"Again"}`, http.StatusOK},
+	} {
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("status", tc.stored).Error)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "delivery_id", Value: fmt.Sprintf("%d", delivery.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(tc.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("staff_id", uint(2))
+		c.Set("staff_name", "Bob")
+		c.Set("staff_role", "server")
+		tc.call(c)
+		require.Equal(t, tc.want, w.Code, "%s %s: %s", tc.stored, tc.body, w.Body.String())
+		var row database.DeliveryOrder
+		require.NoError(t, db.First(&row, delivery.ID).Error)
+		assert.Equal(t, tc.stored, row.Status)
+	}
+}
+
 func TestCancelDeliveryOrder_PublishesDeliveryCancelledEvent(t *testing.T) {
 	setupHandlerTestDB(t)
 

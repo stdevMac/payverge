@@ -455,6 +455,19 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 	return createRefundAlertTx(tx, bill, cancelledOrderRefundAlertTitle, body, metadata)
 }
 
+// CancelledOrderRefundAsked tells whether an open alert on the bill already asks
+// for the refund of cancelled orders.
+func CancelledOrderRefundAsked(db *gorm.DB, bill *Bill) (bool, error) {
+	var count int64
+	err := db.Model(&OperationalAlert{}).
+		Where("business_id = ? AND alert_type = ? AND status IN ? AND resource_type = ? AND resource_id = ? AND body LIKE ?",
+			bill.BusinessID, OperationalAlertTypePaymentRefundReview,
+			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed},
+			OperationalAlertResourceTypeBill, int64(bill.ID), "%"+cancelledOrderRefundAlertLead+"%").
+		Count(&count).Error
+	return count > 0, err
+}
+
 func createRefundAlertTx(tx *gorm.DB, bill *Bill, title, body string, metadata map[string]interface{}) error {
 	raw, err := json.Marshal(metadata)
 	if err != nil {

@@ -132,3 +132,42 @@ func TestCallingOffDeliveryOfTableCheck(t *testing.T) {
 		require.EqualValues(t, 2000, stored.TotalAmount)
 	})
 }
+
+// Calling off a delivery sent from a table's check asks for a refund only when
+// the check holds more than the table owes without it.
+func TestCallingOffDeliveryOfTableCheck_RefundReview(t *testing.T) {
+	for name, tc := range map[string]struct {
+		paid      int64
+		status    database.BillStatus
+		withOrder bool
+		want      []database.OperationalAlertResourceType
+	}{
+		"partly paid":                       {3000, database.BillStatusPartial, false, nil},
+		"food paid":                         {10000, database.BillStatusPartial, false, nil},
+		"more than the food paid":           {10300, database.BillStatusPartial, false, []database.OperationalAlertResourceType{database.OperationalAlertResourceTypeDelivery}},
+		"paid with the fee":                 {10500, database.BillStatusPaid, false, []database.OperationalAlertResourceType{database.OperationalAlertResourceTypeDelivery}},
+		"paid, its order cancelled as well": {10500, database.BillStatusPaid, true, []database.OperationalAlertResourceType{database.OperationalAlertResourceTypeBill}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, businessID := newTableCheckTestService(t)
+			_, bill := seedTableCheck(t, svc, businessID, "A", 10000)
+			delivery := sendFromCheck(t, svc, bill, 5)
+			if tc.withOrder {
+				order := database.Order{BusinessID: businessID, BillID: bill.ID, OrderNumber: "T-1", Status: database.OrderStatusPending, Items: "[]"}
+				require.NoError(t, svc.db.Create(&order).Error)
+				require.NoError(t, svc.db.Exec(`UPDATE bill_items SET order_id = ? WHERE bill_id = ?`, order.ID, bill.ID).Error)
+				require.NoError(t, svc.db.Model(delivery).Update("order_id", order.ID).Error)
+			}
+			require.NoError(t, svc.db.Model(&database.Bill{}).Where("id = ?", bill.ID).
+				Updates(map[string]interface{}{"paid_amount": tc.paid, "status": tc.status}).Error)
+
+			require.NoError(t, svc.CancelDeliveryOrder(delivery.ID, "no driver", "staff:1"))
+
+			var got []database.OperationalAlertResourceType
+			for _, alert := range findRefundReviewAlerts(t, svc, businessID) {
+				got = append(got, alert.ResourceType)
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}

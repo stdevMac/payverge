@@ -230,6 +230,8 @@ func MapDeliveryActionError(err error) (int, string, string) {
 		return http.StatusNotFound, ErrCodeNotFound, "Delivery order not found"
 	case errors.Is(err, services.ErrDeliveryInvalidState):
 		return http.StatusBadRequest, ErrCodeInvalidInput, "Delivery is not in a state that allows this action"
+	case errors.Is(err, services.ErrDeliveryStatusTerminal):
+		return http.StatusConflict, ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled"
 	default:
 		return http.StatusInternalServerError, ErrCodeInternal, "Could not process the delivery action"
 	}

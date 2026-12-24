@@ -300,6 +300,9 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return fmt.Errorf("delivery order not found: %w", err)
 		}
 		if delivery.Status.IsTerminal() {
+			if kind != "expired" && delivery.Status != terminalStatus {
+				return ErrDeliveryStatusTerminal // a delivered order was not cancelled
+			}
 			alreadyTerminal = true
 			return nil // idempotent — exit early, no writes
 		}
@@ -374,7 +377,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 
 	// Raised first, so that settling the bill below adds the amount to this
 	// alert instead of raising a second one.
-	if haveBill && bill.PaidAmount > 0 {
+	if haveBill && DeliveryHeldCents(&bill) > 0 {
 		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
 	}
 	// Propagate to order + bill outside the delivery tx (each is itself
@@ -390,6 +393,14 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 	if haveBill {
 		if err := database.SettleBillAfterCancel(bill.ID); err != nil {
 			log.Printf("delivery cancel: bill settle failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
+		}
+		if tableCheckOverpaid(&bill, &delivery) {
+			// The alert of a cancelled order asks for the delivery's charges too.
+			if asked, err := database.CancelledOrderRefundAsked(s.db, &bill); err != nil {
+				log.Printf("delivery cancel: refund alert lookup failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
+			} else if !asked {
+				s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
+			}
 		}
 	}
 	// Bill decision uses the snapshot taken under the bill lock: an unpaid open
@@ -520,6 +531,17 @@ func DeliveryHeldCents(bill *database.Bill) int64 {
 		return 0
 	}
 	return bill.PaidAmount
+}
+
+// tableCheckOverpaid tells that the check of a table or counter holds money for
+// a delivery that was called off: more than its new total, or, when it was
+// already settled, the fee and driver tip that stay on it.
+func tableCheckOverpaid(bill *database.Bill, delivery *database.DeliveryOrder) bool {
+	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
+		return false
+	}
+	settled := bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial
+	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
 }
 
 func isOrderAlreadyTerminalErr(err error) bool {
