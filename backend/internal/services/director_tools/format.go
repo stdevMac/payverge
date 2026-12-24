@@ -8,8 +8,7 @@ import (
 // humanizeMoney formats a dollar amount with thousands separators and two
 // decimal places, suitable for both human-facing summaries and the
 // structured data we hand back to the model. The leading dollar sign is
-// intentionally NOT included — callers prefix their own currency symbol
-// or include the value inline ("revenue: $1,234.56").
+// intentionally NOT included — callers that write prose use MoneyLabel.
 //
 // Examples:
 //
@@ -37,6 +36,18 @@ func humanizeMoney(amount float64) string {
 	}
 	return out
 }
+
+// MoneyLabel writes an amount with the currency it is in: "$1,234.50" for USD,
+// "EUR 1,234.50" for the rest, since a bare "$" reads as dollars (#870).
+func MoneyLabel(currency string, amount float64) string {
+	if currency == "" || currency == "USD" {
+		return "$" + humanizeMoney(amount)
+	}
+	return currency + " " + humanizeMoney(amount)
+}
+
+// money labels an amount in the venue's own currency.
+func (e ToolEnv) money(amount float64) string { return MoneyLabel(e.Currency, amount) }
 
 // insertThousandsSeparators stringifies a non-negative integer with commas
 // every three digits ("1234567" -> "1,234,567").

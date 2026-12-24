@@ -119,18 +119,18 @@ func (t *RevenueSummaryTool) Run(_ context.Context, args map[string]any, env Too
 	}
 
 	humanSummary := fmt.Sprintf(
-		"Revenue: $%s across %d transactions (avg ticket $%s)",
-		humanizeMoney(revenue),
+		"Revenue: %s across %d transactions (avg ticket %s)",
+		env.money(revenue),
 		summary.TransactionCount,
-		humanizeMoney(summary.AverageTicket),
+		env.money(summary.AverageTicket),
 	)
 	if period == "day" && floorRemaining != 0 {
 		humanSummary = fmt.Sprintf(
-			"Collected today: $%s. Remaining on open checks: $%s. %d transactions (avg ticket $%s)",
-			humanizeMoney(summary.TotalRevenue),
-			humanizeMoney(floorRemaining),
+			"Collected today: %s. Remaining on open checks: %s. %d transactions (avg ticket %s)",
+			env.money(summary.TotalRevenue),
+			env.money(floorRemaining),
 			summary.TransactionCount,
-			humanizeMoney(summary.AverageTicket),
+			env.money(summary.AverageTicket),
 		)
 	}
 

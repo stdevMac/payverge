@@ -250,6 +250,70 @@ describe("AiWaiter", () => {
     status: "complete",
   });
 
+  it.each([
+    ["applied", 2],
+    ["deferred", 1],
+  ])(
+    "adds every dish of one message when the host answers %s",
+    async (outcome, expectedCalls) => {
+      const response = v2CartResponse("burger");
+      response.actions.push({
+        ...response.actions[0],
+        id: "add-cart-coke",
+        target: { ...response.actions[0].target, id: "coke" },
+      });
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          role: "model",
+          parts: [{ text: "legacy" }],
+          response_v2: response,
+        },
+      });
+      const onAddToCart = jest.fn().mockReturnValue(outcome);
+      render(
+        <AiWaiter
+          businessId={1}
+          businessName="Cafe"
+          menuData={[
+            {
+              items: [
+                { id: "burger", name: "Burger", price: 12, is_available: true },
+                { id: "coke", name: "Coke", price: 3, is_available: true },
+              ],
+            },
+          ]}
+          onAddToCart={onAddToCart}
+          tableCode="TABLE123"
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button")[0]);
+      const input = await screen.findByPlaceholderText(
+        /what goes well with Burger/i,
+      );
+      fireEvent.change(input, { target: { value: "Add a burger and a coke" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      await waitFor(() =>
+        expect(onAddToCart).toHaveBeenCalledTimes(expectedCalls),
+      );
+      if (outcome === "applied") {
+        expect(
+          await screen.findByText(/Added 1x Burger to your cart/i),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(/Added 1x Coke to your cart/i),
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          await screen.findByText(/please add Coke from the menu/i),
+        ).toBeInTheDocument();
+      }
+      expect(
+        screen.queryByText(/not sure which item you meant/i),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("uses the authoritative V2 stable ID once when translated names collide", async () => {
     const chosenId = "55555555-5555-4555-8555-555555555555";
     mockedAxios.post.mockResolvedValueOnce({

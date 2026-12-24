@@ -273,6 +273,8 @@
     "warnings": {
       "noMatch": "No items matched this proposal scope.",
       "largeChange": "This is a large change — review carefully before applying.",
+      "freeItems": "Free items were left out: {items}.",
+      "unchangedPrices": "The change is too small for these prices, so they stay the same: {items}.",
       "generic": "Review this warning before applying."
     }
   },

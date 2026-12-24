@@ -88,7 +88,7 @@ func (t *LiveFloorTool) Run(_ context.Context, _ map[string]any, env ToolEnv) (T
 	drawer := readOpenCashDrawer(env.DB, env.BusinessID)
 
 	spanish := strings.HasPrefix(strings.ToLower(strings.ReplaceAll(env.Locale, "_", "-")), "es")
-	summary := liveFloorSummary(spanish, len(rows), len(free), len(occupied), reserved, openChecks, openTotalCents, len(calls), drawer)
+	summary := liveFloorSummary(env, spanish, len(rows), len(free), len(occupied), reserved, openChecks, openTotalCents, len(calls), drawer)
 
 	data := map[string]any{
 		"tables_total":      len(rows),
@@ -105,7 +105,7 @@ func (t *LiveFloorTool) Run(_ context.Context, _ map[string]any, env ToolEnv) (T
 	return ToolResult{Summary: summary, Data: data}, nil
 }
 
-func liveFloorSummary(spanish bool, total, free, occupied, reserved, checks int, checkCents int64, waiting int, drawer map[string]any) string {
+func liveFloorSummary(env ToolEnv, spanish bool, total, free, occupied, reserved, checks int, checkCents int64, waiting int, drawer map[string]any) string {
 	openCash := false
 	expected := 0.0
 	if drawer != nil {
@@ -113,25 +113,25 @@ func liveFloorSummary(spanish bool, total, free, occupied, reserved, checks int,
 		expected, _ = drawer["expected_cash"].(float64)
 	}
 	if spanish {
-		s := fmt.Sprintf("%d mesas: %d libres, %d ocupadas, %d reservadas. %d cuentas abiertas por $%s.",
-			total, free, occupied, reserved, checks, humanizeMoney(centsToDollars(checkCents)))
+		s := fmt.Sprintf("%d mesas: %d libres, %d ocupadas, %d reservadas. %d cuentas abiertas por %s.",
+			total, free, occupied, reserved, checks, env.money(centsToDollars(checkCents)))
 		if waiting > 0 {
 			s += fmt.Sprintf(" %d llamados de servicio esperando.", waiting)
 		}
 		if openCash {
-			s += fmt.Sprintf(" Caja abierta (esperado $%s).", humanizeMoney(expected))
+			s += fmt.Sprintf(" Caja abierta (esperado %s).", env.money(expected))
 		} else {
 			s += " No hay caja abierta."
 		}
 		return s
 	}
-	s := fmt.Sprintf("%d tables: %d free, %d occupied, %d reserved. %d open checks totaling $%s.",
-		total, free, occupied, reserved, checks, humanizeMoney(centsToDollars(checkCents)))
+	s := fmt.Sprintf("%d tables: %d free, %d occupied, %d reserved. %d open checks totaling %s.",
+		total, free, occupied, reserved, checks, env.money(centsToDollars(checkCents)))
 	if waiting > 0 {
 		s += fmt.Sprintf(" %d service calls waiting.", waiting)
 	}
 	if openCash {
-		s += fmt.Sprintf(" Cash drawer is open (expected $%s).", humanizeMoney(expected))
+		s += fmt.Sprintf(" Cash drawer is open (expected %s).", env.money(expected))
 	} else {
 		s += " No cash drawer is open."
 	}

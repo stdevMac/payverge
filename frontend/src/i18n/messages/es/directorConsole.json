@@ -273,6 +273,8 @@
     "warnings": {
       "noMatch": "Ningún elemento coincide con el alcance de esta propuesta.",
       "largeChange": "Este es un cambio grande — revísalo con cuidado antes de aplicar.",
+      "freeItems": "Los artículos gratis quedan fuera: {items}.",
+      "unchangedPrices": "El cambio es muy pequeño para estos precios, así que quedan igual: {items}.",
       "generic": "Revisa esta advertencia antes de aplicar."
     }
   },

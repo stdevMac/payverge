@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/llm"
@@ -125,6 +126,8 @@ func TestRegenerate_GenerationErrorPreservesTrailingAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "fallback_error", res.Usage.Model,
 		"scenario sanity: the loop must have failed into the fallback path")
+	require.Contains(t, res.Response.Summary, "could not answer",
+		"a failed answer must say so instead of offering an unrelated plan")
 
 	msgs, err := database.ListDirectorConsoleMessages(business.ID, thread.ID, 50)
 	require.NoError(t, err)
@@ -221,6 +224,80 @@ func TestRegenerate_SuccessReplacesTrailingAnswerInPlace(t *testing.T) {
 		for _, msg := range reqCap.Messages {
 			assert.NotContains(t, msg.Text, regenerateOriginalAnswer,
 				"the answer being replaced must not be replayed as a prior turn")
+		}
+	}
+}
+
+// Reopening a conversation must offer the changes its last answer staged, and
+// only the ones that can still be applied.
+func TestListThreadMessages_ReturnsOpenProposalsOfTheLastAnswer(t *testing.T) {
+	db := newServiceTestDB(t)
+	require.NoError(t, db.GetGorm().AutoMigrate(&database.DirectorProposedAction{}))
+	business := createTestBusinessForService(t, db, "Reopen Restaurant")
+	thread, answer := seedRegenerateThread(t, business.ID)
+	svc := &DirectorConsoleService{db: db}
+
+	stage := func(status database.DirectorProposalStatus, expires time.Time, messageID uint) string {
+		row := database.DirectorProposedAction{
+			BusinessID: business.ID, ThreadID: thread.ID, MessageID: &messageID,
+			Kind: "menu.adjust_prices", MenuVersion: 3, Status: status, ExpiresAt: expires,
+			PreviewJSON: `{"affected_count":2,"title":"Raise mains","requires_reconfirm":true}`,
+		}
+		require.NoError(t, database.CreateDirectorProposedAction(&row))
+		return row.PublicID
+	}
+	later, before := time.Now().Add(time.Hour), time.Now().Add(-time.Minute)
+	open := stage(database.DirectorProposalPending, later, answer.ID)
+	stage(database.DirectorProposalPending, before, answer.ID)
+	stage(database.DirectorProposalDismissed, later, answer.ID)
+	stage(database.DirectorProposalPending, later, answer.ID+1000)
+
+	msgs, err := svc.ListThreadMessages(business.ID, thread.ID, 50)
+	require.NoError(t, err)
+	last := msgs[len(msgs)-1]
+	require.Len(t, last.ProposedActions, 1)
+	assert.Equal(t, open, last.ProposedActions[0].ID)
+	assert.Equal(t, "Raise mains", last.ProposedActions[0].Title)
+	assert.Equal(t, 2, last.ProposedActions[0].Preview.AffectedCount)
+	assert.True(t, last.ProposedActions[0].RequiresReconfirm)
+
+	// A newer question supersedes them.
+	require.NoError(t, database.SaveDirectorConsoleMessage(&database.DirectorConsoleMessage{
+		ThreadID: thread.ID, BusinessID: business.ID, Role: database.DirectorMessageRoleUser, Content: "And desserts?",
+	}))
+	msgs, err = svc.ListThreadMessages(business.ID, thread.ID, 50)
+	require.NoError(t, err)
+	for _, m := range msgs {
+		assert.Empty(t, m.ProposedActions)
+	}
+}
+
+func BenchmarkListThreadMessages(b *testing.B) {
+	db := newServiceTestDB(b)
+	if err := db.GetGorm().AutoMigrate(&database.DirectorProposedAction{}); err != nil {
+		b.Fatal(err)
+	}
+	business := database.Business{Name: "Bench"}
+	db.GetGorm().Create(&business)
+	thread := &database.DirectorConsoleThread{BusinessID: business.ID, Title: "Bench", LastMessageAt: time.Now()}
+	db.GetGorm().Create(thread)
+	for i := 0; i < 40; i++ {
+		role := database.DirectorMessageRoleUser
+		if i%2 == 1 {
+			role = database.DirectorMessageRoleAssistant
+		}
+		db.GetGorm().Create(&database.DirectorConsoleMessage{
+			ThreadID: thread.ID, BusinessID: business.ID, Role: role, Content: "Text",
+			StructuredResponse: `{"summary":"Text","diagnosis":"More text","evidence":["One","Two"]}`,
+			CreatedAt:          time.Now().Add(time.Duration(i) * time.Second),
+		})
+	}
+	svc := &DirectorConsoleService{db: db}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if msgs, err := svc.ListThreadMessages(business.ID, thread.ID, 200); err != nil || len(msgs) != 40 {
+			b.Fatalf("got %d messages, err %v", len(msgs), err)
 		}
 	}
 }

@@ -137,6 +137,7 @@ const mockTierActive = () => {
 function mockApis(opts: {
   totalConversations?: number;
   conversations?: Array<Record<string, unknown>>;
+  whatsappBuilt?: boolean;
 }) {
   mockedAxios.get.mockImplementation((url: string) => {
     if (url.includes("/ai/insights")) {
@@ -162,7 +163,7 @@ function mockApis(opts: {
       });
     }
     if (url.includes("/whatsapp/status")) {
-      return Promise.resolve({ data: { status: "disconnected", enabled: false, built: false } });
+      return Promise.resolve({ data: { status: "disconnected", enabled: false, built: opts.whatsappBuilt === true } });
     }
     return Promise.resolve({ data: {} });
   });
@@ -304,14 +305,14 @@ describe("AiWaiterDashboard operator honesty (173 / 177 / 195 / 240)", () => {
   });
 
   it("confirms before switching Priority Mode to upselling (#240)", async () => {
-    mockApis({ totalConversations: 0 });
+    mockApis({ totalConversations: 0, whatsappBuilt: true });
     await renderDashboard();
 
     expect(screen.getByTestId("ai-allergen-guardrail")).toBeInTheDocument();
     expect(screen.queryByTestId("ai-upselling-guardrail")).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByTestId("ai-priority-select"));
+    await user.click(await screen.findByTestId("ai-priority-select"));
     await user.click(
       await screen.findByRole("option", {
         name: /settings\.priorities\.upselling/i,
@@ -333,7 +334,7 @@ describe("AiWaiterDashboard operator honesty (173 / 177 / 195 / 240)", () => {
     );
     expect(screen.queryByTestId("ai-upselling-guardrail")).not.toBeInTheDocument();
 
-    await user.click(screen.getByTestId("ai-priority-select"));
+    await user.click(await screen.findByTestId("ai-priority-select"));
     await user.click(
       await screen.findByRole("option", {
         name: /settings\.priorities\.upselling/i,
@@ -349,7 +350,7 @@ describe("AiWaiterDashboard operator honesty (173 / 177 / 195 / 240)", () => {
   });
 
   it("shows the upselling guardrail when the saved mode is already upselling", async () => {
-    mockApis({ totalConversations: 0 });
+    mockApis({ totalConversations: 0, whatsappBuilt: true });
     await renderDashboard(makeBusiness({ ai_priority: "upselling" }));
 
     expect(await screen.findByTestId("ai-upselling-guardrail")).toBeInTheDocument();

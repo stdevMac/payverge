@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} हटाएँ"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nकृपया {names} को मेनू से जोड़ें।",
     "addedChat": "\n\n✅ मैंने आपकी कार्ट में {qty} × {name} जोड़ दिया है।",
     "addedToast": "{qty} × {name} कार्ट में जोड़ा गया!",
     "addItemAria": "{name} को अपने ऑर्डर में जोड़ें",

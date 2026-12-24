@@ -19,6 +19,7 @@
     "removeNamedItem": "ลบ {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nกรุณาเพิ่ม {names} จากเมนู",
     "addedChat": "\n\n✅ ฉันเพิ่ม {qty} × {name} ลงตะกร้าให้แล้ว",
     "addedToast": "เพิ่ม {qty} × {name} ลงตะกร้าแล้ว!",
     "addItemAria": "เพิ่ม {name} ลงในออเดอร์ของคุณ",

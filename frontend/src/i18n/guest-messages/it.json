@@ -19,6 +19,7 @@
     "removeNamedItem": "Rimuovi {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nAggiungi {names} dal menu, per favore.",
     "addedChat": "\n\n✅ Ho aggiunto {qty} × {name} al tuo carrello.",
     "addedToast": "{qty} × {name} aggiunti al carrello!",
     "addItemAria": "Aggiungi {name} al tuo ordine",

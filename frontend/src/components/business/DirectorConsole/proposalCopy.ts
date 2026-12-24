@@ -79,6 +79,13 @@ export function localizedProposalWarning(
   if (/large swing/i.test(w) || /large change/i.test(w)) {
     return t("proposal.warnings.largeChange");
   }
+  const free = /^Free items were left out: (.+)\.$/.exec(w);
+  if (free) return t("proposal.warnings.freeItems", { items: free[1] });
+  const unchanged =
+    /^The change is too small for these prices.*?: (.+)\.$/.exec(w);
+  if (unchanged) {
+    return t("proposal.warnings.unchangedPrices", { items: unchanged[1] });
+  }
   // Fallback: do not paint raw English into the Spanish UI.
   return t("proposal.warnings.generic");
 }

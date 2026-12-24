@@ -2,6 +2,7 @@ package director_actions
 
 import (
 	"fmt"
+	"slices"
 	"unicode"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -35,10 +36,11 @@ func ComputeContentEdit(categories []database.MenuCategory, p ContentEditParams)
 		}
 	}
 
-	// Validate dietary tags.
+	// Validate dietary tags. A tag the dish already has may stay, even one from
+	// an older menu that is no longer offered.
 	if p.DietaryTags != nil {
 		for _, tag := range *p.DietaryTags {
-			if _, ok := canonicalDietaryTags[tag]; !ok {
+			if _, ok := canonicalDietaryTags[tag]; !ok && !itemHasDietaryTag(categories, p.ItemID, tag) {
 				return nil, ActionPreview{}, nil, false,
 					fmt.Errorf("unknown dietary tag %q (allowed: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium)", tag)
 			}
@@ -132,4 +134,15 @@ func builtinCopy(dst, src []string) {
 			dst[i] = v
 		}
 	}
+}
+
+func itemHasDietaryTag(categories []database.MenuCategory, itemID, tag string) bool {
+	for _, cat := range categories {
+		for _, item := range cat.Items {
+			if item.ID == itemID && slices.Contains(item.DietaryTags, tag) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -137,7 +137,9 @@ Limits enforced by the compute functions:
 
 - **Price.** `requires_reconfirm` is set when any item's price moves more
   than 50% (`PriceReconfirmSwingPct`), or when scope `all` touches more than
-  one item.
+  one item. Prices stay whole in currencies guests can only pay in whole
+  units (`money.ChargesWholeUnits`). Free items, and items whose price would
+  not move after rounding, are left out and named in a warning.
 - **Availability.** `requires_reconfirm` is set when scope `all` turns every
   item off.
 - **Content.** Descriptions are limited to 500 runes and must be printable.
@@ -146,9 +148,13 @@ Limits enforced by the compute functions:
   on purpose.
 
 If the owner's message says "don't change anything" or "preview only" (see
-`directorFreezeWrites`), the price and availability tools return a preview
-without storing a proposal. Any proposal created in that turn is dismissed
-after the loop.
+`directorFreezeWrites`), the propose tools return a preview without storing a
+proposal, and any proposal created in that turn is dismissed after the loop.
+"Raise mains by 10% but don't change the desserts" is a normal request. A
+what-if question, or "don't change the menu prices yet", stays a preview.
+
+`ListThreadMessages` returns the proposals of a thread's last answer that can
+still be applied, so the cards come back when the thread is opened again.
 
 ### Apply
 
@@ -204,10 +210,12 @@ Briefing, proactive insights, threads, feedback, the action rail and
 model.
 
 When a provider **is** configured but fails, `runLoopOrFallback` returns a
-deterministic answer instead of an error. `buildSetupResponse` covers a
-business that has not finished setup, and `buildFallbackResponse` covers the
-rest. The answer is built from the same context payload and stored with
-model name `fallback` or `fallback_error`.
+short answer instead of an error: `buildUnansweredResponse` says that the
+question could not be answered and to try again. It is stored with model name
+`fallback_error`. Two cases still get a plan built from the context payload:
+`buildSetupResponse` for a business that has not finished setup, and
+`buildFallbackResponse` (model name `fallback`) when the service runs without
+a provider or tools.
 
 ## Known limitations
 

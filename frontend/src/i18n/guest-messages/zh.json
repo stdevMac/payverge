@@ -19,6 +19,7 @@
     "removeNamedItem": "移除 {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\n请从菜单中添加 {names}。",
     "addedChat": "\n\n✅ 我已将 {qty} × {name} 加入您的购物车。",
     "addedToast": "已将 {qty} × {name} 加入购物车！",
     "addItemAria": "将 {name} 加入订单",

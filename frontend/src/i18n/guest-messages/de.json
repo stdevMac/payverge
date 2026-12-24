@@ -19,6 +19,7 @@
     "removeNamedItem": "{name} entfernen"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nBitte fügen Sie {names} über das Menü hinzu.",
     "addedChat": "\n\n✅ Ich habe {qty} × {name} zu Ihrem Warenkorb hinzugefügt.",
     "addedToast": "{qty} × {name} zum Warenkorb hinzugefügt!",
     "addItemAria": "{name} zur Bestellung hinzufügen",

@@ -19,6 +19,7 @@
     "removeNamedItem": "Удалить {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nПожалуйста, добавьте {names} из меню.",
     "addedChat": "\n\n✅ Я добавил {qty} × {name} в вашу корзину.",
     "addedToast": "{qty} × {name} добавлено в корзину!",
     "addItemAria": "Добавить {name} в заказ",

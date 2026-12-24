@@ -1,6 +1,8 @@
 package server
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -88,6 +90,71 @@ func waiterAllergenAvoidanceTags(userMessage string) []string {
 		return nil
 	}
 	return tags
+}
+
+// waiterUntaggedAllergenIDs are the menu allergens no dietary tag stands for.
+var waiterUntaggedAllergenIDs = []string{
+	"celery", "crustaceans", "eggs", "fish", "lupin", "mollusc", "mustard", "sesame", "so2", "soya",
+}
+
+// waiterUntaggedAllergenNouns are other words guests use for them, and foods
+// people are often allergic to that the menu does not record at all.
+var waiterUntaggedAllergenNouns = []string{
+	"shellfish", "seafood", "crustacean", "prawn", "prawns", "shrimp", "shrimps", "crab", "crabs", "lobster", "lobsters", "crayfish",
+	"molluscs", "mollusk", "mollusks", "mussel", "mussels", "oyster", "oysters", "clam", "clams", "scallop", "scallops", "squid", "octopus",
+	"egg", "salmon", "tuna", "cod", "anchovy", "anchovies", "soja", "soybean", "soybeans", "tofu", "sulfite", "sulfites", "sulphite", "sulphites",
+	"kiwi", "banana", "bananas", "strawberry", "strawberries", "avocado", "mango", "pineapple", "peach", "peaches", "coconut",
+	"tomato", "tomatoes", "garlic", "onion", "onions", "mushroom", "mushrooms", "corn", "lentils", "chickpeas",
+	"marisco", "mariscos", "crustaceo", "crustaceos", "crustáceo", "camaron", "camarón", "camarones", "gamba", "gambas", "langostino", "langostinos",
+	"cangrejo", "langosta", "molusco", "mejillon", "mejillón", "mejillones", "almeja", "almejas", "ostras", "calamar", "calamares", "pulpo",
+	"huevo", "pescados", "salmon", "salmón", "atun", "atún", "anchoa", "anchoas", "soya", "sesamo", "ajonjoli", "ajonjolí", "sulfito", "sulfitos",
+	"banano", "plátano", "platano", "fresa", "fresas", "frutilla", "frutillas", "palta", "aguacate", "piña", "ananá", "durazno", "coco",
+	"tomate", "tomates", "ajo", "cebolla", "cebollas", "hongos", "champiñones", "maiz", "maíz", "choclo", "lentejas", "garbanzos",
+	"fruits de mer", "crevette", "crevettes", "oeuf", "oeufs", "œuf", "meeresfrüchte", "garnelen", "eiern", "frutti di mare", "gamberi", "uovo",
+	"frutos do mar", "camarão", "ovo", "garnalen", "rejer", "reker", "räkor", "krewetki", "jajko", "jajka", "ryby",
+	"морепродукты", "морепродуктам", "креветки", "яйцо", "яйца", "рыбу", "рыбе", "karides", "deniz ürünleri",
+	"مأكولات بحرية", "جمبري", "अंडा", "झींगा", "エビ", "えび", "海老", "カニ", "새우", "계란", "꽃게", "แพ้งา", "และงา", "เมล็ดงา", "กุ้ง", "อาหารทะเล", "tôm", "cua", "hải sản", "虾", "蟹", "海鲜", "鸡蛋", "鱼",
+}
+
+// waiterEnglishAllergyWords tell the English "soy" from the Spanish "I am".
+var waiterEnglishAllergyWords = []string{"allergic", "allergy", "allergies", "avoid", "intolerant", "intolerance", "can t", "cannot", "cant"}
+
+// waiterUnspacedScript matches text written without spaces between words, or
+// with particles attached to them, where a name is found inside a longer run.
+var waiterUnspacedScript = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Hangul}\p{Arabic}]`)
+
+// waiterNamesUntaggedAllergen reports whether the message names an allergen the
+// menu has no "free of" tag for.
+func waiterNamesUntaggedAllergen(locale, userMessage string) bool {
+	if containsAnyWaiterPhrase(userMessage, waiterUntaggedAllergenNouns) ||
+		(containsWaiterPhrase(userMessage, "soy") && containsAnyWaiterPhrase(userMessage, waiterEnglishAllergyWords)) {
+		return true
+	}
+	inside := func(name string) bool {
+		return waiterUnspacedScript.MatchString(name) && strings.Contains(userMessage, name)
+	}
+	for labelLocale, labels := range waiterAllergenLabelsByLocale {
+		for _, id := range waiterUntaggedAllergenIDs {
+			label := labels[id]
+			// A short name is another word elsewhere: "vis" is fish in Dutch and
+			// "show" in Norwegian. Thai "งา" (sesame) sits inside common words.
+			if label == "งา" || (len([]rune(label)) <= 3 && labelLocale != locale && !waiterUnspacedScript.MatchString(label)) {
+				continue
+			}
+			if containsWaiterPhrase(userMessage, label) || inside(label) {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(waiterUntaggedAllergenNouns, inside)
+}
+
+// waiterUnfilterableAllergy reports a stated allergy the menu data cannot filter
+// on ("allergic to shellfish"). One such allergen is enough: a nut-free dish is
+// no answer to "allergic to nuts and shellfish".
+func waiterUnfilterableAllergy(locale, userMessage string) bool {
+	return waiterMessageStatesAvoidance(userMessage) &&
+		(!services.DietaryAskAvoidsAllergens(waiterDietaryTags(locale, userMessage)) || waiterNamesUntaggedAllergen(locale, userMessage))
 }
 
 // waiterDietaryTags is the dietary constraint set a finalizer filters on: the

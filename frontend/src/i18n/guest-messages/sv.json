@@ -19,6 +19,7 @@
     "removeNamedItem": "Ta bort {name}"
   },
   "aiWaiter": {
+    "addFromMenu": "\n\nLägg till {names} från menyn.",
     "addedChat": "\n\n✅ Jag har lagt {qty}x {name} i din varukorg!",
     "addedToast": "La till {qty}x {name} i varukorgen!",
     "addItemAria": "Lägg till {name} i din beställning",

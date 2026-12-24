@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,6 +166,9 @@ type DirectorMessageDTO struct {
 	FeedbackVote       *database.DirectorFeedbackVote `json:"feedback_vote,omitempty"`
 	FeedbackAt         *time.Time                     `json:"feedback_at,omitempty"`
 	CreatedAt          time.Time                      `json:"created_at"`
+	// ProposedActions is set on the last answer of a thread only: the changes it
+	// staged that the owner can still apply.
+	ProposedActions []director_actions.ProposedAction `json:"proposed_actions,omitempty"`
 }
 
 type directorContext struct {
@@ -828,6 +832,16 @@ func (s *DirectorConsoleService) ListThreadMessages(businessID uint, threadID ui
 		result = append(result, dto)
 	}
 
+	// A later question supersedes older proposals, so only the last answer keeps
+	// its cards. Best-effort: the transcript is worth more than the cards.
+	if n := len(result); n > 0 && result[n-1].Role == database.DirectorMessageRoleAssistant {
+		if rows, err := database.ListOpenDirectorProposalsForMessage(businessID, result[n-1].ID, time.Now()); err == nil {
+			for _, row := range rows {
+				result[n-1].ProposedActions = append(result[n-1].ProposedActions, proposedActionFromRow(row))
+			}
+		}
+	}
+
 	return result, nil
 }
 
@@ -964,7 +978,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 	payload.Business.ID = req.BusinessID
 	payload.Business.Name = business.Name
 	payload.Business.Timezone = business.Timezone
-	payload.Business.Currency = deliveryDisplayCurrency(business)
+	payload.Business.Currency = database.BusinessBillingCurrency(business)
 	payload.Business.AssistantName = SanitizePromptField(business.AiSettings.AiName, 40)
 	if payload.Business.AssistantName == "" {
 		payload.Business.AssistantName = "Sage"
@@ -1037,7 +1051,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		deliveryDB = s.db.GetGorm()
 	}
 	payload.Delivery = loadDirectorDeliveryConfig(deliveryDB, req.BusinessID)
-	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, deliveryDisplayCurrency(business))
+	payload.DeliverySummary = directorDeliveryProse(payload.Delivery, database.BusinessBillingCurrency(business))
 
 	// #902: the venue clock. Today's rows only — one indexed read on
 	// (business_id, day_of_week), not the whole week — and the weekday is taken
@@ -1081,6 +1095,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		DB:         s.db,
 		Analytics:  s.analytics,
 		Location:   loc,
+		Currency:   payload.Business.Currency,
 	}
 	if floor, ferr := (&director_tools.LiveFloorTool{}).Run(context.Background(), nil, toolEnv); ferr == nil {
 		payload.LiveOps = floor.Data
@@ -1414,16 +1429,15 @@ func directorRewriteSuffix(title, tab, locale string) string {
 // marketing/integration questions invite plugin recommendations. Anything else
 // (staffing, kitchen, a slow daypart) gets none unless the action plan is sparse.
 func directorFreezeWrites(message string) bool {
-	q := strings.ToLower(strings.TrimSpace(message))
+	q := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(message)), "’", "'")
 	if q == "" {
 		return false
 	}
 	for _, phrase := range []string{
-		"no cambies nada",
 		"no lo cambies",
-		"no cambies",
-		"do not change",
-		"don't change",
+		"no hagas cambios",
+		"don't make any change",
+		"do not make any change",
 		"do not apply",
 		"don't apply",
 		"no lo apliques",
@@ -1445,8 +1459,37 @@ func directorFreezeWrites(message string) bool {
 			return true
 		}
 	}
+	// "don't change X" is about the whole request unless it only spares one
+	// dish or category from a change asked for in the same message ("raise
+	// mains 10% but don't change the desserts"). When in doubt, stay frozen: a
+	// what-if question, "not yet", or prices and the menu in general.
+	rest := directorDontChangeRe.ReplaceAllString(q, " ")
+	for _, m := range directorDontChangeRe.FindAllStringSubmatch(q, -1) {
+		object := strings.TrimSpace(directorNextThoughtRe.ReplaceAllString(m[1], ""))
+		if object == "" || directorWhatIfRe.MatchString(q) || directorNotYetRe.MatchString(strings.TrimSpace(m[1])) ||
+			directorWholeRequestRe.MatchString(object) || !directorChangeRequestRe.MatchString(rest) {
+			return true
+		}
+	}
 	return false
 }
+
+var (
+	// The phrase and what it is about, up to the end of the clause.
+	directorDontChangeRe = regexp.MustCompile(`(?:do not change|don't change|no cambies)([^.,;:!?\n]*)`)
+	// Where the object ends and the owner goes on ("the prices and show me ...").
+	directorNextThoughtRe = regexp.MustCompile(`\s(?:and|but|just|only|y|pero|solo|sólo)\s.*$`)
+	// Objects that mean everything: "anything", "it", "the current menu prices",
+	// "los precios del menú".
+	directorWholeRequestRe = regexp.MustCompile(`^(?:(?:anything|any|nothing|it|this|that|them|these|those|yet|now|nada|esto|eso|ning[uú]n\w*|todav[ií]a|a[uú]n|ahora)(?:\s|$)|` +
+		`(?:(?:all|the|my|our|menu|actual|current|existing|real|live|todos?|todas?|el|la|los|las|mi|mis|nuestros?|actual(?:es)?)\s+)*(?:menu|menú|carta|prices?|pricing|precios?)` +
+		`(?:\s+(?:actual(?:es)?|vigentes?|reales|(?:on|in|of|from)\s+(?:the|my|our)\s+menu|del?\s+(?:(?:el|la|mi|nuestra?)\s+)?(?:men[uú]|carta)|en\s+(?:el|la|mi)\s+(?:men[uú]|carta)))*$)`)
+	// "yet" and the like at the end: the owner wants to see it first.
+	directorNotYetRe = regexp.MustCompile(`(?:^|\s)(?:yet|now|today|for the moment|todav[ií]a|a[uú]n|ahora|hoy|por el momento|de momento)$`)
+	directorWhatIfRe = regexp.MustCompile(`(?:^|[^\p{L}])(?:what if|what happens|what would|how would|show me|qu[eé] pasa|qu[eé] pasar[ií]a|y si|c[oó]mo quedar[ií]an?|mostrame|mu[eé]strame)(?:$|[^\p{L}])`)
+	// A change asked for in the rest of the message.
+	directorChangeRequestRe = regexp.MustCompile(`(?:^|[^\p{L}])(?:raise|increase|lower|reduce|decrease|bump|cut|mark|86|sub[ií]|sube|suban?|subir|baj[aáe]|bajar|aument[aáe]|aumentar|reduc[eií]|reducir|marc[aá]|marcar)(?:$|[^\p{L}])`)
+)
 
 func directorIsLiveOpsQuestion(question string) bool {
 	q := strings.ToLower(question)
@@ -1522,6 +1565,7 @@ func (s *DirectorConsoleService) regenerateForLanguage(ctx context.Context, req 
 			BusinessID: req.BusinessID, ThreadID: thread.ID, Locale: req.Locale,
 			DB: s.db, Analytics: s.analytics, Location: database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
+			Currency:     database.BusinessBillingCurrency(business),
 		},
 		Model:               s.aiService.DirectorModel(),
 		MaxIterations:       defaultDirectorLoopMaxIterations,
@@ -1677,6 +1721,7 @@ func (s *DirectorConsoleService) runLoopOrFallback(ctx context.Context, req Dire
 			Analytics:    s.analytics,
 			Location:     database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
+			Currency:     database.BusinessBillingCurrency(business),
 		},
 		Model:               s.aiService.DirectorModel(),
 		MaxIterations:       defaultDirectorLoopMaxIterations,
@@ -1696,6 +1741,10 @@ func (s *DirectorConsoleService) runLoopOrFallback(ctx context.Context, req Dire
 		if errors.As(err, &timedOut) {
 			partial := s.buildPartialProgressResponse(req.BusinessID, req.Locale, payload, timedOut.CompletedSummaries)
 			return sanitizeStructuredResponse(partial), "partial_timeout", time.Since(loopStart).Milliseconds(), nil, nil
+		}
+		// The general plan would read as the answer to a question it ignores.
+		if payload == nil || payload.DataReadiness.State != "setup" {
+			fallback = sanitizeStructuredResponse(s.buildUnansweredResponse(req.BusinessID, req.Locale))
 		}
 		return fallback, "fallback_error", 0, nil, nil
 	}
@@ -1842,6 +1891,34 @@ func (s *DirectorConsoleService) buildPartialProgressResponse(businessID uint, l
 	}
 }
 
+// buildUnansweredResponse is returned when the model failed: it says that the
+// question was not answered instead of offering unrelated advice.
+func (s *DirectorConsoleService) buildUnansweredResponse(businessID uint, locale string) DirectorStructuredResponse {
+	resp := DirectorStructuredResponse{
+		Summary:   "I could not answer this question. Please try again in a moment.",
+		Diagnosis: "Something went wrong while I was working on the answer. Nothing was changed.",
+		Evidence:  []string{},
+		ActionPlan: []DirectorAction{{
+			Title:       "Check your analytics meanwhile",
+			Description: "Your sales and menu figures are there.",
+			DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+			Priority:    "medium",
+		}},
+		FollowUps: []string{},
+	}
+	if directorUsesSpanishCopy(locale) {
+		resp.Summary = "No pude responder esta pregunta. Vuelve a intentarlo en un momento."
+		resp.Diagnosis = "Algo falló mientras preparaba la respuesta. No se cambió nada."
+		resp.ActionPlan[0].Title = "Mira los análisis mientras tanto"
+		resp.ActionPlan[0].Description = "Ahí están tus cifras de ventas y del menú."
+		if resolvePromptLocale(locale).PromptFamily == "es_ar" {
+			resp.Summary = "No pude responder esta pregunta. Volvé a intentarlo en un momento."
+			resp.ActionPlan[0].Title = "Mirá los análisis mientras tanto"
+		}
+	}
+	return resp
+}
+
 func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale string, payload *directorContext) DirectorStructuredResponse {
 	weekly := 0.0
 	tx := 0
@@ -1855,13 +1932,15 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 			openTotal = directorAsFloat(payload.LiveOps["open_checks_total"])
 		}
 	}
+	weeklyMoney := director_tools.MoneyLabel(directorPayloadCurrency(payload), weekly)
+	openMoney := director_tools.MoneyLabel(directorPayloadCurrency(payload), openTotal)
 	if directorUsesSpanishCopy(locale) {
 		response := DirectorStructuredResponse{
 			Summary:   "Aquí tienes un plan práctico para impulsar crecimiento y estabilidad operativa.",
-			Diagnosis: fmt.Sprintf("Esta semana hay $%.2f en %d transacciones. Cuentas abiertas: %d por $%.2f.", weekly, tx, openChecks, openTotal),
+			Diagnosis: fmt.Sprintf("Esta semana hay %s en %d transacciones. Cuentas abiertas: %d por %s.", weeklyMoney, tx, openChecks, openMoney),
 			Evidence: []string{
-				fmt.Sprintf("Ingresos de la semana: $%.2f en %d transacciones.", weekly, tx),
-				fmt.Sprintf("Cuentas abiertas ahora: %d por $%.2f.", openChecks, openTotal),
+				fmt.Sprintf("Ingresos de la semana: %s en %d transacciones.", weeklyMoney, tx),
+				fmt.Sprintf("Cuentas abiertas ahora: %d por %s.", openChecks, openMoney),
 			},
 			ActionPlan: []DirectorAction{
 				{
@@ -1895,10 +1974,10 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 
 	return DirectorStructuredResponse{
 		Summary:   "Here is a practical plan to improve growth and operational consistency.",
-		Diagnosis: fmt.Sprintf("This week: $%.2f across %d transactions. Open checks: %d totaling $%.2f.", weekly, tx, openChecks, openTotal),
+		Diagnosis: fmt.Sprintf("This week: %s across %d transactions. Open checks: %d totaling %s.", weeklyMoney, tx, openChecks, openMoney),
 		Evidence: []string{
-			fmt.Sprintf("This week's recognized revenue is $%.2f across %d transactions.", weekly, tx),
-			fmt.Sprintf("Open checks right now: %d totaling $%.2f.", openChecks, openTotal),
+			fmt.Sprintf("This week's recognized revenue is %s across %d transactions.", weeklyMoney, tx),
+			fmt.Sprintf("Open checks right now: %d totaling %s.", openChecks, openMoney),
 		},
 		ActionPlan: []DirectorAction{
 			{
@@ -2039,29 +2118,35 @@ func (s *DirectorConsoleService) assembleProposedActions(businessID uint, ids []
 		if !ok || r.Status != database.DirectorProposalPending {
 			continue
 		}
-		var preview director_actions.ActionPreview
-		_ = json.Unmarshal([]byte(r.PreviewJSON), &preview)
-		var meta struct {
-			Title             string   `json:"title"`
-			Description       string   `json:"description"`
-			Warnings          []string `json:"warnings"`
-			RequiresReconfirm bool     `json:"requires_reconfirm"`
-		}
-		// title/desc/warnings/requires_reconfirm are stored in the same preview_json blob (Task 4).
-		_ = json.Unmarshal([]byte(r.PreviewJSON), &meta)
-		out = append(out, director_actions.ProposedAction{
-			ID:                r.PublicID,
-			Kind:              director_actions.Kind(r.Kind),
-			Title:             meta.Title,
-			Description:       meta.Description,
-			Preview:           preview,
-			Warnings:          meta.Warnings,
-			MenuVersion:       r.MenuVersion,
-			RequiresReconfirm: meta.RequiresReconfirm,
-			ExpiresAt:         r.ExpiresAt,
-		})
+		out = append(out, proposedActionFromRow(r))
 	}
 	return out
+}
+
+// proposedActionFromRow builds the card DTO from the stored row, never from
+// model text.
+func proposedActionFromRow(r database.DirectorProposedAction) director_actions.ProposedAction {
+	var preview director_actions.ActionPreview
+	_ = json.Unmarshal([]byte(r.PreviewJSON), &preview)
+	var meta struct {
+		Title             string   `json:"title"`
+		Description       string   `json:"description"`
+		Warnings          []string `json:"warnings"`
+		RequiresReconfirm bool     `json:"requires_reconfirm"`
+	}
+	// title/desc/warnings/requires_reconfirm are stored in the same preview_json blob (Task 4).
+	_ = json.Unmarshal([]byte(r.PreviewJSON), &meta)
+	return director_actions.ProposedAction{
+		ID:                r.PublicID,
+		Kind:              director_actions.Kind(r.Kind),
+		Title:             meta.Title,
+		Description:       meta.Description,
+		Preview:           preview,
+		Warnings:          meta.Warnings,
+		MenuVersion:       r.MenuVersion,
+		RequiresReconfirm: meta.RequiresReconfirm,
+		ExpiresAt:         r.ExpiresAt,
+	}
 }
 
 // buildHostileBlockResponse is served for abuse/injection (and unknown block

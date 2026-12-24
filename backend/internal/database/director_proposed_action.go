@@ -109,6 +109,20 @@ func GetDirectorProposedActionsByIDs(businessID uint, ids []uint) ([]DirectorPro
 	return rows, nil
 }
 
+// ListOpenDirectorProposalsForMessage returns the proposals an answer staged
+// that can still be applied, in the order they were staged.
+func ListOpenDirectorProposalsForMessage(businessID, messageID uint, now time.Time) ([]DirectorProposedAction, error) {
+	var rows []DirectorProposedAction
+	if err := db.Select("id", "public_id", "kind", "preview_json", "menu_version", "status", "expires_at").
+		Where("message_id = ? AND business_id = ? AND status = ? AND expires_at > ?",
+			messageID, businessID, DirectorProposalPending, now).
+		Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("failed to list open director proposals: %w", err)
+	}
+	return rows, nil
+}
+
 // DismissDirectorProposals marks a batch of pending proposals dismissed
 // (used to retire superseded proposals after a language regeneration).
 func DismissDirectorProposals(ids []uint) error {
