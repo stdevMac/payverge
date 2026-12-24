@@ -91,11 +91,11 @@ func main() {
 
 ```
 Every Hour:
-  ├─ Get all businesses with reservations enabled
+  ├─ Get businesses that send reminders and have an upcoming confirmed booking without one
+  │  (also when reservations are now turned off: that only stops new bookings)
   ├─ For each business:
-  │   ├─ Check if SendReminderEmail is enabled
   │   ├─ Get ReminderHoursBefore setting (default: 24 hours)
-  │   ├─ Calculate target time window (±30 minutes)
+  │   ├─ Calculate the time window (now until now + ReminderHoursBefore)
   │   ├─ Find reservations in that window
   │   └─ For each reservation:
   │       ├─ Check if reminder already sent
@@ -108,17 +108,15 @@ Every Hour:
 
 If `ReminderHoursBefore = 24`:
 - Current time: 2:00 PM
-- Target time: 2:00 PM tomorrow (24 hours from now)
-- Window: 1:30 PM - 2:30 PM tomorrow
-- Sends reminders to reservations in this 1-hour window
+- Window: now until 2:00 PM tomorrow (24 hours from now)
+- Sends a reminder for every reservation in the window that has none yet, so a missed hourly run is caught up by the next one
 
 ### 3. Email Sending Conditions
 
 Reminder emails are sent only if:
-- ✅ Business has reservations enabled
 - ✅ Business has `SendReminderEmail = true`
 - ✅ Reservation is in the time window
-- ✅ Reservation status is "pending" or "confirmed"
+- ✅ Reservation status is "confirmed"
 - ✅ Reminder hasn't been sent yet (`ReminderSent = false`; moving a reservation beyond the reminder window resets it)
 - ✅ Customer email is provided
 

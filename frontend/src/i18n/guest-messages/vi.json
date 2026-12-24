@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Đặt bàn đã xác nhận.",
         "pleaseNote": "Lưu ý:",
         "confirmationRequired": "Đặt bàn sẽ được nhà hàng xác nhận",
-        "arriveTime": "Vui lòng đến trong vòng 15 phút sau giờ đặt",
+        "arriveTime": "Vui lòng đến trong vòng {minutes} phút sau giờ đặt",
         "cancellationPolicy": "Hủy phải báo trước ít nhất {hours} giờ",
         "modal": {
           "title": "Đã gửi yêu cầu đặt bàn!",
@@ -647,7 +647,7 @@
           "time": "Giờ",
           "party": "Số khách",
           "important": "Quan trọng:",
-          "importantDesc": "Vui lòng đến trong vòng 15 phút sau giờ đặt. Chúng tôi sẽ giữ bàn 15 phút sau giờ hẹn.",
+          "importantDesc": "Vui lòng đến trong vòng {minutes} phút sau giờ đặt. Chúng tôi sẽ giữ bàn {minutes} phút sau giờ hẹn.",
           "importantWaitlistDesc": "Đừng đến nhà hàng cho đến khi yêu cầu danh sách chờ này được xác nhận. Nhà hàng sẽ liên hệ nếu có bàn trống.",
           "viewInfo": "Xem thông tin nhà hàng",
           "checkMenu": "Xem thực đơn"

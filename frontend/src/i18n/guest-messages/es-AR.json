@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Reservación confirmada.",
         "pleaseNote": "Importante:",
         "confirmationRequired": "Tu reserva será confirmada por el restaurante",
-        "arriveTime": "Llegá dentro de los 15 minutos de tu horario de reserva",
+        "arriveTime": "Llegá dentro de los {minutes} minutos de tu horario de reserva",
         "cancellationPolicy": "Las cancelaciones requieren {hours} horas de aviso",
         "modal": {
           "title": "¡Reserva solicitada!",
@@ -647,7 +647,7 @@
           "time": "Hora",
           "party": "Tamaño del grupo",
           "important": "Importante:",
-          "importantDesc": "Llegá dentro de los 15 minutos de tu horario. Mantendremos tu mesa durante 15 minutos.",
+          "importantDesc": "Llegá dentro de los {minutes} minutos de tu horario. Mantendremos tu mesa durante {minutes} minutos.",
           "importantWaitlistDesc": "No vengas al restaurante hasta que se confirme este pedido de lista de espera. El restaurante te va a contactar si se libera una mesa.",
           "viewInfo": "Ver información del restaurante",
           "checkMenu": "Ver el menú"

@@ -275,10 +275,7 @@ func (s *ReservationApprovalSweeper) notifyDeclined(res *database.TableReservati
 		return
 	}
 
-	language := business.DefaultLanguage
-	if language == "" {
-		language = "en"
-	}
+	language := ResolveReservationEmailLanguage(res, business)
 	reservationDate, reservationTime := FormatReservationEmailDateTime(res.ReservationTime, business.Timezone, language)
 
 	if err := emails.EmailServerInstance.ForReservationFollowUp(res.BusinessID, res.ID, res.CreatedBy).SendReservationDeclinedEmail(

@@ -78,7 +78,6 @@ import {
   nextBookableWallTime,
   wallTimeToInstant,
 } from "@/utils/zonedDateTime";
-import { reservationFitsClose } from "@/utils/reservationFitsClose";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import {
   buildReservationUpdatePayload,
@@ -132,7 +131,9 @@ import {
   shouldScheduleRefreshAfterCreate,
 } from "./reservations/reservationPostCreate";
 import {
+  canCancelReservation,
   canMarkNoShowNow,
+  canSeatLateArrival,
   canSeatNow,
 } from "./reservations/canPerformArrivalActions";
 import { normalizeReservationDateFilter } from "./reservationDateRange";
@@ -223,8 +224,8 @@ function reservationListRowActions(
   }
   if (
     caps.canEdit &&
-    reservation.status === "confirmed" &&
-    canSeatNow(reservation)
+    ((reservation.status === "confirmed" && canSeatNow(reservation)) ||
+      canSeatLateArrival(reservation))
   ) {
     items.push({
       key: "seat",
@@ -246,7 +247,7 @@ function reservationListRowActions(
       icon: <CheckCircle className={rowActionIconClass} />,
     });
   }
-  if (caps.canDelete) {
+  if (caps.canDelete && canCancelReservation(reservation.status)) {
     items.push({
       key: "cancel",
       label: t("cancel"),
@@ -544,10 +545,6 @@ export default function ReservationManager({
           return "Times shown in {tz}";
         case "timezoneEntryHint":
           return "Enter time in your device timezone ({tz})";
-        case "validation.outsideOperatingWindow":
-          return "That start time cannot finish before closing (duration and service buffer).";
-        case "validation.timeOutsideHours":
-          return "Selected time is outside operating hours.";
         default:
           return value;
       }
@@ -1354,41 +1351,6 @@ export default function ReservationManager({
       }
     }
 
-    // L1-17: refuse starts that cannot finish duration+buffer before close
-    // (same rule as backend reservationFitsOperatingWindow).
-    {
-      const wall = formData.reservation_time || "";
-      const datePart = wall.slice(0, 10);
-      const hhmm = wall.slice(11, 16);
-      const resolve = operatingWindowResolver(operatingHours);
-      const win = resolve?.(datePart) ?? null;
-      const duration =
-        formData.duration ||
-        reservationSettings?.default_duration ||
-        120;
-      const buffer =
-        reservationSettings?.service_buffer_minutes &&
-        reservationSettings.service_buffer_minutes > 0
-          ? reservationSettings.service_buffer_minutes
-          : 0;
-      if (
-        win &&
-        hhmm &&
-        !reservationFitsClose(
-          hhmm,
-          win.closeHHMM,
-          duration + buffer,
-          win.openHHMM,
-        )
-      ) {
-        toast.error(
-          tWithFallback("validation.outsideOperatingWindow") ||
-            tWithFallback("validation.timeOutsideHours"),
-        );
-        return;
-      }
-    }
-
     if (timeEntryMode === "business" && !businessTimezone) {
       toast.error(t("timeEntry.timezoneLoading"));
       return;
@@ -1431,7 +1393,13 @@ export default function ReservationManager({
       if (shouldScheduleRefreshAfterCreate(flipToUpcoming)) {
         scheduleReservationRefresh();
       }
-      toast.success(t("toasts.createSuccess"));
+      if (created?.status === "waitlist") {
+        // Saved, but nobody holds a table for this guest. Long enough to read
+        // before the host tells the caller they are booked.
+        toast.error(t("toasts.createdWaitlist"), { duration: 10_000 });
+      } else {
+        toast.success(t("toasts.createSuccess"));
+      }
     } catch (error) {
       console.error("Failed to create reservation:", error);
       if (getApiErrorCode(error) === "reservation_table_occupied") {
@@ -1492,11 +1460,12 @@ export default function ReservationManager({
         reservationData.allow_occupied_table_override = true;
       }
 
+      let updated: Reservation | undefined;
       if (Object.keys(reservationData).length > 0) {
         const ok = await withReservationClaim(
           selectedReservation.id,
           async () => {
-            await reservationAPI.updateReservation(
+            updated = await reservationAPI.updateReservation(
               businessId,
               selectedReservation.id,
               reservationData,
@@ -1507,7 +1476,19 @@ export default function ReservationManager({
       }
       setIsEditOpen(false);
       scheduleReservationRefresh(selectedReservation.id);
-      toast.success(t("toasts.updateSuccess"));
+      if (
+        updated?.status === "waitlist" &&
+        selectedReservation.status !== "waitlist"
+      ) {
+        toast.error(t("toasts.updatedWaitlist"), { duration: 10_000 });
+      } else if (
+        updated?.status === "confirmed" &&
+        selectedReservation.status === "waitlist"
+      ) {
+        toast.success(t("toasts.waitlistPromoted"));
+      } else {
+        toast.success(t("toasts.updateSuccess"));
+      }
     } catch (error) {
       console.error("Failed to update reservation:", error);
       if (getApiErrorCode(error) === "reservation_table_occupied") {
@@ -1561,13 +1542,27 @@ export default function ReservationManager({
       toast.success(t("toasts.statusUpdated"));
     } catch (error) {
       console.error("Failed to update status:", error);
-      toastReservationClaimConflict(error, "toasts.statusError");
+      if (
+        newStatus === "seated" &&
+        [
+          "reservation_slot_unavailable",
+          "reservation_table_occupied",
+          "reservation_no_tables",
+        ].includes(getApiErrorCode(error) ?? "")
+      ) {
+        toast.error(t("toasts.seatNoTable"), { duration: 10_000 });
+      } else {
+        toastReservationClaimConflict(error, "toasts.statusError");
+      }
     } finally {
       setActionLoadingId(null);
     }
   };
 
-  const handlePromoteWaitlist = async (reservationId: number) => {
+  const handlePromoteWaitlist = async (
+    reservationId: number,
+    tableId?: number,
+  ) => {
     if (!reservationCaps.canEdit) return;
 
     try {
@@ -1580,6 +1575,7 @@ export default function ReservationManager({
       const ok = await withReservationClaim(reservationId, async () => {
         await reservationAPI.promoteWaitlist(businessId, reservationId, {
           notes: "token:promoted_from_manager",
+          ...(tableId ? { table_id: tableId } : {}),
         });
       });
       if (!ok) return;
@@ -1587,14 +1583,28 @@ export default function ReservationManager({
       toast.success(t("toasts.waitlistPromoted"));
     } catch (error) {
       console.error("Failed to promote waitlist reservation:", error);
+      // The open drawer was out of date; show what the booking is now.
+      if (getApiErrorCode(error) === "reservation_status_conflict") {
+        scheduleReservationRefresh(reservationId);
+      }
       toastReservationClaimConflict(error, "toasts.waitlistError");
     } finally {
       setActionLoadingId(null);
     }
   };
 
-  const handleAssignTable = async (reservationId: number, tableId: number) => {
+  const handleAssignTable = async (
+    reservation: Reservation,
+    tableId: number,
+  ) => {
     if (!reservationCaps.canEdit) return;
+    const reservationId = reservation.id;
+    // Giving a waiting party a table is the answer they wait for: confirm the
+    // booking and tell the guest instead of leaving a silent request.
+    if (reservation.status === "waitlist") {
+      await handlePromoteWaitlist(reservationId, tableId);
+      return;
+    }
 
     try {
       void operationalAlerts?.claimByResource(
@@ -2167,10 +2177,10 @@ export default function ReservationManager({
 
   const renderRecommendedTableButtons = (
     reservation: Pick<CreateReservationRequest, "party_size" | "table_id">,
-    reservationId?: number,
+    booking?: Reservation,
   ) => {
     const recommendedTables = getRecommendedTables(reservation.party_size);
-    if (reservationId && !reservationCaps.canEdit) {
+    if (booking && !reservationCaps.canEdit) {
       return null;
     }
 
@@ -2197,8 +2207,8 @@ export default function ReservationManager({
                     : "border border-warm-200 bg-white/85 text-ink-700 hover:bg-brand/5 hover:text-brand-700"
                 }
                 onPress={() => {
-                  if (reservationId) {
-                    void handleAssignTable(reservationId, table.id);
+                  if (booking) {
+                    void handleAssignTable(booking, table.id);
                     return;
                   }
                   setFormData((current) => ({
@@ -2206,7 +2216,9 @@ export default function ReservationManager({
                     table_id: table.id,
                   }));
                 }}
-                isLoading={actionLoadingId === reservationId}
+                isLoading={
+                  booking !== undefined && actionLoadingId === booking.id
+                }
               >
                 {table.name} ({table.capacity})
               </Button>
@@ -2261,7 +2273,10 @@ export default function ReservationManager({
     // R2-B5: seating gets a 30-minute early-arrival grace; no-show does not.
     const seatOk = canSeatNow(reservation);
 
-    if (reservation.status === "confirmed" && seatOk) {
+    if (
+      (reservation.status === "confirmed" && seatOk) ||
+      canSeatLateArrival(reservation)
+    ) {
       actions.push(
         <Button
           key="seat"
@@ -3011,7 +3026,7 @@ export default function ReservationManager({
                                 <div className="mt-3">
                                   {renderRecommendedTableButtons(
                                     reservation,
-                                    reservation.id,
+                                    reservation,
                                   )}
                                 </div>
                               ) : null}
@@ -3399,8 +3414,8 @@ export default function ReservationManager({
           actionLoadingId={actionLoadingId}
           renderRecommendedTableButtons={renderRecommendedTableButtons}
           renderQuickActionButtons={renderQuickActionButtons}
-          onAssignTable={(reservationId, tableId) => {
-            void handleAssignTable(reservationId, tableId);
+          onAssignTable={(reservation, tableId) => {
+            void handleAssignTable(reservation, tableId);
           }}
           onEdit={handleEditReservation}
           onCancel={handleCancelReservation}

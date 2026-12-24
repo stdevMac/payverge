@@ -62,6 +62,13 @@ it("renders the shared SaveBar and registers the unsaved-changes guard", async (
   expect(mockSetDirty).toHaveBeenCalledWith("reservation-settings", false);
 });
 
+it("offers no setting that does nothing", async () => {
+  render(<ReservationSettings businessId={1} />);
+  await screen.findByLabelText(/noShowGracePeriod/);
+  // Stored, but nothing reads it: pending requests expire on their own clock.
+  expect(screen.queryByLabelText(/holdDuration/)).not.toBeInTheDocument();
+});
+
 it("marks an incomplete partner link instead of sending a save that is refused", async () => {
   (reservationAPI.getSettings as jest.Mock).mockResolvedValueOnce({
     ...baseSettings,

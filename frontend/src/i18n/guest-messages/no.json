@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Reservasjon bekreftet.",
         "pleaseNote": "Merk:",
         "confirmationRequired": "Reservasjonen din vil bli bekreftet av restauranten",
-        "arriveTime": "Vennligst ankom innen 15 minutter etter reservasjonstiden",
+        "arriveTime": "Vennligst ankom innen {minutes} minutter etter reservasjonstiden",
         "cancellationPolicy": "Avbestillinger må gjøres minst {hours} timer i forveien",
         "modal": {
           "title": "Reservasjon forespurt!",
@@ -647,7 +647,7 @@
           "time": "Tid",
           "party": "Antall personer",
           "important": "Viktig:",
-          "importantDesc": "Vennligst ankom innen 15 minutter etter reservasjonstiden. Bordet ditt holdes i 15 minutter etter reservasjonstiden.",
+          "importantDesc": "Vennligst ankom innen {minutes} minutter etter reservasjonstiden. Bordet ditt holdes i {minutes} minutter etter reservasjonstiden.",
           "importantWaitlistDesc": "Ikke kom til restauranten før denne ventelisteforespørselen er bekreftet. Restauranten tar kontakt hvis et bord blir ledig.",
           "viewInfo": "Se restaurantinfo",
           "checkMenu": "Sjekk menyen"

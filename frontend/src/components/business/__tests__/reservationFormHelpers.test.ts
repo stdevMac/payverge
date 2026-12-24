@@ -27,10 +27,20 @@ describe("operatingWindowResolver (R2-11)", () => {
     ]);
     expect(resolve).not.toBeNull();
     expect(resolve!("2026-07-18")).toBeNull();
-    expect(resolve!("2026-07-19")).toEqual({
-      openHHMM: "17:00",
-      closeHHMM: "23:00",
-    });
+    expect(resolve!("2026-07-19")).toEqual([
+      { openHHMM: "17:00", closeHHMM: "23:00" },
+    ]);
+  });
+
+  it("returns lunch and dinner in opening order", () => {
+    const resolve = operatingWindowResolver([
+      row(6, "19:00", "23:00"),
+      row(6, "12:00", "15:00"),
+    ]);
+    expect(resolve!("2026-07-18")).toEqual([
+      { openHHMM: "12:00", closeHHMM: "15:00" },
+      { openHHMM: "19:00", closeHHMM: "23:00" },
+    ]);
   });
 
   it("treats a day with no row as closed", () => {

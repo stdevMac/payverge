@@ -410,6 +410,9 @@
       "statusError": "No se pudo actualizar el estado de la reservación.",
       "waitlistPromoted": "Reservación de lista de espera promovida.",
       "waitlistError": "No se pudo promover la reservación de la lista de espera.",
+      "createdWaitlist": "Ninguna mesa sirve para esta reserva. El cliente queda en lista de espera, sin confirmar.",
+      "updatedWaitlist": "Ninguna mesa sirve para los nuevos datos. La reserva pasa a lista de espera, sin confirmar.",
+      "seatNoTable": "No hay mesa libre para este grupo. Edita la reserva, elige otra mesa y siéntalo.",
       "tableAssigned": "Mesa asignada.",
       "tableError": "No se pudo asignar la mesa.",
       "cancelSuccess": "Reservación cancelada correctamente.",
@@ -604,8 +607,6 @@
       "maxCoversPerSlot": "Cubiertos máximos por turno",
       "maxCoversPerSlotDesc": "Pon 0 para desactivar el límite por turno.",
       "minutesUnit": "minutos",
-      "holdDuration": "Duración de la retención",
-      "holdDurationDesc": "Tiempo durante el que se mantienen las reservaciones pendientes antes de que el personal haga seguimiento.",
       "autoAssignTables": "Autoasignar mesas",
       "autoAssignTablesDesc": "Asignar automáticamente la mesa disponible más pequeña cuando la reserva encaja.",
       "noShowGracePeriod": "Tolerancia por no presentarse",
@@ -770,9 +771,7 @@
     "validation": {
       "customerNameRequired": "El nombre del cliente es obligatorio.",
       "customerPhoneRequired": "El teléfono es obligatorio.",
-      "customerPhoneInvalid": "Ingresa un teléfono válido (solo dígitos, al menos 7).",
-      "outsideOperatingWindow": "Esa hora de inicio no puede terminar antes del cierre (duración y buffer de servicio).",
-      "timeOutsideHours": "La hora seleccionada está fuera del horario de atención."
+      "customerPhoneInvalid": "Ingresa un teléfono válido (solo dígitos, al menos 7)."
     },
     "historyNotes": {
       "assignedTo": "Asignada a {name}",

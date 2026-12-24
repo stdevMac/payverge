@@ -27,8 +27,7 @@ func NewReservationReminderService() *ReservationReminderService {
 func (s *ReservationReminderService) ProcessUpcomingReservations() error {
 	log.Println("Starting reservation reminder processing...")
 
-	// Get all businesses with reservations enabled
-	businesses, err := s.getBusinessesWithReservationsEnabled()
+	businesses, err := s.getBusinessesWithRemindersDue()
 	if err != nil {
 		return fmt.Errorf("failed to get businesses: %w", err)
 	}
@@ -125,19 +124,23 @@ func (s *ReservationReminderService) processBusinessReservations(business *datab
 	return processed, sent, errors
 }
 
-// getBusinessesWithReservationsEnabled returns all businesses with reservations enabled.
+// getBusinessesWithRemindersDue returns the businesses that send reminders and
+// have an upcoming confirmed booking without one.
+//
+// Turning reservations off only stops new bookings, so it does not matter here.
+// The EXISTS keeps venues without such bookings out of the per-business reads:
+// send_reminder_email is on by default.
 //
 // The projection is deliberately narrow: this hourly sweep only needs the scalar
 // fields sendReminderEmail reads off each Business (id for the per-business
 // reservation/settings lookups, plus name/phone/timezone/default_language and the
 // embedded address columns for the reminder email). A SELECT * here would hydrate
 // the full ~115-column row — onboarding_state JSON, welcome_message/about_story
-// text, every stripe_*/ai_* blob — for every reservation-enabled business, every
+// text, every stripe_*/ai_* blob — for every such business, every
 // hour, only to discard it. Keep this list in sync with sendReminderEmail.
-func (s *ReservationReminderService) getBusinessesWithReservationsEnabled() ([]*database.Business, error) {
+func (s *ReservationReminderService) getBusinessesWithRemindersDue() ([]*database.Business, error) {
 	var businesses []*database.Business
 
-	// Query businesses that have reservation settings enabled
 	err := database.GetDB().
 		Select(
 			"businesses.id",
@@ -153,7 +156,14 @@ func (s *ReservationReminderService) getBusinessesWithReservationsEnabled() ([]*
 			"businesses.country",
 		).
 		Joins("JOIN reservation_settings ON reservation_settings.business_id = businesses.id").
-		Where("reservation_settings.enabled = ? AND reservation_settings.send_reminder_email = ?", true, true).
+		Where("reservation_settings.send_reminder_email = ?", true).
+		// Same row filter as getReservationsNeedingReminders, without the
+		// per-venue lead time.
+		Where(`EXISTS (SELECT 1 FROM table_reservations
+			WHERE table_reservations.business_id = businesses.id
+			AND table_reservations.reminder_sent = ? AND table_reservations.status = ?
+			AND table_reservations.reservation_time > ? AND table_reservations.customer_email <> ?)`,
+			false, "confirmed", time.Now(), "").
 		Find(&businesses).Error
 
 	if err != nil {

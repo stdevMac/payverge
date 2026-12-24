@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Rezervasyon onaylandı.",
         "pleaseNote": "Lütfen Dikkat:",
         "confirmationRequired": "Rezervasyonunuz restoran tarafından onaylanacaktır",
-        "arriveTime": "Lütfen rezervasyon saatinizden itibaren 15 dakika içinde gelin",
+        "arriveTime": "Lütfen rezervasyon saatinizden itibaren {minutes} dakika içinde gelin",
         "cancellationPolicy": "İptaller en az {hours} saat önceden yapılmalıdır",
         "modal": {
           "title": "Rezervasyon Talep Edildi!",
@@ -647,7 +647,7 @@
           "time": "Saat",
           "party": "Kişi Sayısı",
           "important": "Önemli:",
-          "importantDesc": "Lütfen rezervasyon saatinizden itibaren 15 dakika içinde gelin. Masanız rezervasyon saatinizden sonra 15 dakika boyunca tutulacaktır.",
+          "importantDesc": "Lütfen rezervasyon saatinizden itibaren {minutes} dakika içinde gelin. Masanız rezervasyon saatinizden sonra {minutes} dakika boyunca tutulacaktır.",
           "importantWaitlistDesc": "Bu bekleme listesi talebi onaylanmadan restorana gelmeyin. Masa açılırsa restoran sizinle iletişime geçer.",
           "viewInfo": "Restoran Bilgilerini Görüntüle",
           "checkMenu": "Menüyü İncele"

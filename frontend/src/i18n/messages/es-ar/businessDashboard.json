@@ -121,7 +121,8 @@
       "tableClearedForPartySize": "La mesa seleccionada es demasiado pequeña para este tamaño de grupo. Elegí otra mesa."
     },
     "toasts": {
-      "createError": "No se pudo crear la reserva. Revisá los datos y volvé a intentar."
+      "createError": "No se pudo crear la reserva. Revisá los datos y volvé a intentar.",
+      "seatNoTable": "No hay mesa libre para este grupo. Editá la reserva, elegí otra mesa y sentalo."
     },
     "claim": {
       "needClaim": "Reclamá esta reserva antes de hacer cambios",

@@ -410,6 +410,9 @@
       "statusError": "Failed to update reservation status.",
       "waitlistPromoted": "Waitlist reservation promoted.",
       "waitlistError": "Failed to promote waitlist reservation.",
+      "createdWaitlist": "No table fits this booking. The guest is on the waitlist, not confirmed.",
+      "updatedWaitlist": "No table fits the new details. This booking is now on the waitlist, not confirmed.",
+      "seatNoTable": "No free table for this party. Edit the booking, choose another table, then seat them.",
       "tableAssigned": "Table assigned.",
       "tableError": "Failed to assign table.",
       "cancelSuccess": "Reservation cancelled successfully.",
@@ -604,8 +607,6 @@
       "maxCoversPerSlot": "Maximum covers per slot",
       "maxCoversPerSlotDesc": "Set to 0 to disable slot-wide cover limits.",
       "minutesUnit": "minutes",
-      "holdDuration": "Hold duration",
-      "holdDurationDesc": "How long to hold pending reservations before staff follows up.",
       "autoAssignTables": "Auto-assign tables",
       "autoAssignTablesDesc": "Automatically attach the smallest available table when a booking fits.",
       "noShowGracePeriod": "No-show grace period",
@@ -770,9 +771,7 @@
     "validation": {
       "customerNameRequired": "Customer name is required.",
       "customerPhoneRequired": "Phone number is required.",
-      "customerPhoneInvalid": "Enter a valid phone number (digits only, at least 7).",
-      "outsideOperatingWindow": "That start time cannot finish before closing (duration and service buffer).",
-      "timeOutsideHours": "Selected time is outside operating hours."
+      "customerPhoneInvalid": "Enter a valid phone number (digits only, at least 7)."
     },
     "historyNotes": {
       "assignedTo": "Assigned to {name}",

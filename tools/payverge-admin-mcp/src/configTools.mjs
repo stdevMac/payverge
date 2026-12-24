@@ -238,7 +238,6 @@ const reservationSettingsProperties = {
   max_covers_per_slot: { type: "integer", minimum: 0, maximum: 10000, description: "0 = no cap." },
   auto_assign_tables: { type: "boolean" },
   allow_waitlist: { type: "boolean" },
-  hold_duration_minutes: { type: "integer", minimum: 0, maximum: 1440 },
   allow_cancellation: { type: "boolean" },
   cancellation_deadline: { type: "integer", minimum: 0, maximum: 8760, description: "Hours before the reservation." },
   no_show_grace_minutes: { type: "integer", minimum: 0, maximum: 1440 },

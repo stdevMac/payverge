@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Reservering bevestigd.",
         "pleaseNote": "Let op:",
         "confirmationRequired": "Je reservering wordt bevestigd door het restaurant",
-        "arriveTime": "Arriveer binnen 15 minuten van je reserveringstijd",
+        "arriveTime": "Arriveer binnen {minutes} minuten van je reserveringstijd",
         "cancellationPolicy": "Annuleringen moeten minimaal {hours} uur van tevoren worden doorgegeven",
         "modal": {
           "title": "Reservering aangevraagd!",
@@ -647,7 +647,7 @@
           "time": "Tijd",
           "party": "Aantal personen",
           "important": "Belangrijk:",
-          "importantDesc": "Arriveer binnen 15 minuten van je reserveringstijd. Je tafel wordt 15 minuten na je reserveringstijd vrijgegeven.",
+          "importantDesc": "Arriveer binnen {minutes} minuten van je reserveringstijd. Je tafel wordt {minutes} minuten na je reserveringstijd vrijgegeven.",
           "importantWaitlistDesc": "Kom niet naar het restaurant tot dit wachtlijstverzoek is bevestigd. Het restaurant neemt contact op als er een tafel vrijkomt.",
           "viewInfo": "Bekijk restaurantinfo",
           "checkMenu": "Bekijk menu"

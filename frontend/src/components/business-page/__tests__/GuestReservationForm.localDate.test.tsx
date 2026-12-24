@@ -75,6 +75,40 @@ describe("GuestReservationForm local-day date keys (F16)", () => {
     global.Date = RealDate;
   });
 
+  it.each([
+    ["Pacific/Kiritimati", "2026-06-11", "2026-06-12", "2026-06-13", "2026-07-11"],
+    ["Pacific/Pago_Pago", "2026-06-10", "2026-06-11", "2026-06-13", "2026-07-10"],
+  ])("offers the venue's own days in %s", async (zone, today, tomorrow, weekend, max) => {
+    // Noon UTC on June 10: already the 11th in Kiritimati, early on the 10th
+    // in Pago Pago, whatever the zone of the guest's device.
+    const instant = RealDate.UTC(2026, 5, 10, 12);
+    global.Date = class extends RealDate {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) super(instant);
+        // @ts-expect-error spread into Date constructor
+        else super(...args);
+      }
+      static now() {
+        return instant;
+      }
+    } as DateConstructor;
+    const { container } = render(
+      <GuestReservationForm customUrl="test" businessName="Test" timezone={zone} />,
+    );
+    await screen.findByText("Today");
+    const dateInput = container.querySelector('input[type="date"]') as HTMLInputElement;
+    expect(dateInput.min).toBe(today);
+    expect(dateInput.max).toBe(max);
+    for (const [label, value] of [
+      ["Today", today],
+      ["Tomorrow", tomorrow],
+      [/weekend/i, weekend],
+    ] as const) {
+      fireEvent.click(screen.getByText(label));
+      await waitFor(() => expect(dateInput.value).toBe(value));
+    }
+  });
+
   it("min date and Today button reflect the local day (localDateKey), not UTC", async () => {
     const localDay = localDateKey(new RealDate(PINNED)); // expected local day
     const utcDay = new RealDate(PINNED).toISOString().split("T")[0]; // buggy idiom
