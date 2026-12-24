@@ -1081,6 +1081,12 @@ func stringPtr(value string) *string {
 	return &value
 }
 
+func TestValidateReservationWindow_PastTimeWithoutMinAdvance(t *testing.T) {
+	ctx := &reservationAvailabilityContext{location: time.UTC, settings: &database.ReservationSettings{MaxAdvanceDays: 30}}
+	err := (&ReservationService{}).validateReservationWindow(ctx, time.Now().Add(-10*time.Minute), 90, true)
+	require.EqualError(t, err, "reservation time is in the past", "not: at least 0 minutes in advance")
+}
+
 func TestReservationServiceStaffCreateSkipsMinAdvanceWindow(t *testing.T) {
 	db := setupHospitalityServiceTestDB(t)
 	service := NewReservationService(db)

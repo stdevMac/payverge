@@ -1896,6 +1896,9 @@ func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabil
 	// window only constrains guest self-service bookings.
 	if enforceMinAdvance {
 		minAdvance := now.Add(time.Duration(ctx.settings.MinAdvanceMinutes) * time.Minute)
+		if reservationTime.Before(now) {
+			return fmt.Errorf("reservation time is in the past")
+		}
 		if reservationTime.Before(minAdvance) {
 			return fmt.Errorf("reservations must be made at least %d minutes in advance", ctx.settings.MinAdvanceMinutes)
 		}
