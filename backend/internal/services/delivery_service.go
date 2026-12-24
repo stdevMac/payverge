@@ -565,10 +565,8 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 		if err := validateOperatorFulfillmentTransition(&deliveryOrder, status); err != nil {
 			return err
 		}
-		if status != database.DeliveryStatusConfirmed {
-			if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
-				return err
-			}
+		if err := requireAcceptedOrderTx(tx, &deliveryOrder); err != nil {
+			return err
 		}
 
 		deliveryOrder.Status = status

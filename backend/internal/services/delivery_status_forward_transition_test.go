@@ -111,7 +111,9 @@ func TestUpdateDeliveryStatus_AllowsCODPendingFulfillment(t *testing.T) {
 	_, order, delivery := seedDeliveryTriple(t, svc, businessID)
 	require.NoError(t, svc.db.Model(&delivery).Update("payment_mode_stored", string(database.DeliveryPaymentCashOnDelivery)).Error)
 
-	require.ErrorIs(t, svc.UpdateDeliveryStatus(delivery.ID, database.DeliveryStatusDelivered, nil, "staff:1"), ErrInvalidDeliveryTransition)
+	for _, to := range []database.DeliveryStatus{database.DeliveryStatusConfirmed, database.DeliveryStatusDelivered} {
+		require.ErrorIs(t, svc.UpdateDeliveryStatus(delivery.ID, to, nil, "staff:1"), ErrInvalidDeliveryTransition)
+	}
 	require.NoError(t, svc.db.Model(&order).Update("status", database.OrderStatusApproved).Error)
 	require.NoError(t, svc.UpdateDeliveryStatus(delivery.ID, database.DeliveryStatusReady, nil, "staff:1"))
 	var d database.DeliveryOrder
