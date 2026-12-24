@@ -299,6 +299,8 @@ func validCreditNoteInput(origReceiptType string, origReceiptNumber *string) fis
 			PointOfSale: &pos,
 		},
 		OriginalReceipt: database.FiscalReceipt{
+			Environment:      stringPtr("sandbox"),
+			IssuerTaxID:      stringPtr("20123456789"),
 			ReceiptType:      origReceiptType,
 			ReceiptNumber:    origReceiptNumber,
 			TotalAmountCents: 12100, // 121.00 ARS inclusive of 21% IVA
@@ -414,6 +416,8 @@ func validCreditNoteInputWithSettings() fiscal.CreditNoteInput {
 			PointOfSale: &pos,
 		},
 		OriginalReceipt: database.FiscalReceipt{
+			Environment:      stringPtr("sandbox"),
+			IssuerTaxID:      stringPtr("20123456789"),
 			ReceiptType:      "factura_b",
 			ReceiptNumber:    &origNum,
 			TotalAmountCents: 12100,

@@ -66,6 +66,8 @@ func (s *Service) ProcessClaimedJob(ctx context.Context, job database.FiscalJob)
 		}, nil
 	}
 
+	dropTestAttempt(&job, issuerOf(jobCtx.Settings))
+
 	provider, err := s.resolveProvider(ctx, &jobCtx.Settings)
 	if err != nil {
 		// Provider construction (credential decrypt/parse, unsupported combo) can
@@ -110,10 +112,14 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 	// re-claimable while a real CAE already exists at AFIP. Re-issuing would
 	// request a NEW receipt number and emit a DUPLICATE legal invoice. A bill has
 	// at most one authorized issue receipt (enqueue idempotency collapses to one
-	// issue job per bill), so if one already exists, adopt it instead of calling
-	// the provider again. Delivery below is a no-op via its DeliveredAt guard.
-	if adopted := s.adoptExistingAuthorizedIssueReceipt(ctx, job.BillID); adopted != nil {
+	// issue job per bill, or per credited invoice that is replaced), so if one
+	// already exists, adopt it instead of calling the provider again. Delivery
+	// below is a no-op via its DeliveredAt guard.
+	if adopted := s.adoptExistingInvoice(ctx, job); adopted != nil {
 		return adopted, nil
+	}
+	if outcome := attemptUnderOtherIssuer(job, issuerOf(jobCtx.Settings)); outcome != nil {
+		return outcome, nil
 	}
 
 	// M-545: the guest fiscal identity route is reachable by any bill token
@@ -126,13 +132,13 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 	}
 
 	if owesNothing(jobCtx.Bill) {
-		return s.closeEmptyIssueJob(ctx, job, provider)
+		return s.closeEmptyIssueJob(ctx, job, jobCtx.Settings, provider)
 	}
 
 	input := s.buildIssueInput(job, jobCtx)
 	input.AttemptedProviderReceiptID = attemptedProviderReceiptID(job)
-	input.OnAttempt = func(id string) error { return s.repo.RecordJobAttempt(job.ID, jobLockOwner(job), id) }
-	input.VoucherClaimed = func(id string) (bool, error) { return s.repo.ProviderReceiptClaimedByOtherJob(job, id) }
+	input.UnverifiedAttempt = unverifiedAttempt(job, jobCtx.Settings)
+	input.OnAttempt, input.VoucherClaimed = s.attemptCallbacks(job, jobCtx.Settings)
 	input.LockSeries = s.lockFiscalSeries
 	result, err := provider.IssueReceipt(ctx, input)
 	// Delivery intent is enqueued inside SaveReceiptForJob's transaction when
@@ -140,6 +146,16 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 	// worker executes artifact/email/print with retries — no inline single-shot
 	// delivery after authorization.
 	return s.persistReceiptResult(job, jobCtx, ActionIssueReceipt, input.ReceiptType, nil, result, err)
+}
+
+// attemptCallbacks returns the provider's OnAttempt and VoucherClaimed for a job.
+func (s *Service) attemptCallbacks(job database.FiscalJob, settings database.BusinessFiscalSettings) (func(string) error, func(string, string) (bool, error)) {
+	issuer := issuerOf(settings)
+	return func(id string) error {
+			return s.repo.RecordJobAttempt(job.ID, jobLockOwner(job), id, issuer)
+		}, func(id, authCode string) (bool, error) {
+			return s.repo.ProviderReceiptClaimedByOtherJob(job, issuer, id, authCode)
+		}
 }
 
 // lockFiscalSeries serializes voucher-number allocation for one provider series
@@ -213,23 +229,29 @@ func (s *Service) dropUnpaidGuestFiscalIdentity(ctx context.Context, billID uint
 	return nil
 }
 
-// adoptExistingAuthorizedIssueReceipt returns an authorized JobOutcome for the
-// bill's existing authorized issue receipt, or nil if none exists. Used to make a
-// re-claimed issue job idempotent on the AFIP side after a crash between
-// receipt-persist and job-mark, so a bill can never receive two facturas.
-func (s *Service) adoptExistingAuthorizedIssueReceipt(ctx context.Context, billID uint) *JobOutcome {
-	var existing database.FiscalReceipt
-	err := s.db.WithContext(ctx).
-		Select("id").
-		Where("bill_id = ? AND action = ? AND status = ?",
-			billID, ActionIssueReceipt, database.FiscalStatusAuthorized).
-		Order("id DESC").
-		First(&existing).Error
+// adoptExistingInvoice returns an authorized JobOutcome for the invoice the job
+// already produced, or nil if there is none. Used to make a re-claimed issue job
+// idempotent on the AFIP side after a crash between receipt-persist and job-mark,
+// so a bill can never receive two facturas. The invoice may have been credited
+// since. A job that replaces a credited invoice looks only at newer ones.
+func (s *Service) adoptExistingInvoice(ctx context.Context, job database.FiscalJob) *JobOutcome {
+	var replaced uint
+	if job.ReissueOfReceiptID != nil {
+		replaced = *job.ReissueOfReceiptID
+	}
+	var ids []uint
+	err := s.db.WithContext(ctx).Model(&database.FiscalReceipt{}).
+		Where("bill_id = ? AND action = ? AND status IN ? AND id > ?",
+			job.BillID, ActionIssueReceipt, InvoiceStatuses, replaced).
+		Order(NewestInvoiceOrder).Limit(1).Pluck("id", &ids).Error
 	if err != nil {
+		// Issuing without knowing could give the bill a second invoice.
+		return &JobOutcome{Retryable: true, ErrorCode: "issue_receipt_lookup_failed", ErrorMessage: err.Error()}
+	}
+	if len(ids) == 0 {
 		return nil
 	}
-	id := existing.ID
-	return &JobOutcome{TerminalStatus: database.FiscalStatusAuthorized, ReceiptID: &id}
+	return &JobOutcome{TerminalStatus: database.FiscalStatusAuthorized, ReceiptID: &ids[0]}
 }
 
 // enqueueDeliveryForAuthorizedReceipt ensures durable delivery tasks exist for
@@ -273,17 +295,10 @@ func nothingToInvoice() *JobOutcome {
 // recorded attempt is looked up first: an invoice that exists there needs a
 // person, and one that cannot be confirmed is retried until the worker gives up
 // and raises an alert.
-func (s *Service) closeEmptyIssueJob(ctx context.Context, job database.FiscalJob, provider Provider) (*JobOutcome, error) {
+func (s *Service) closeEmptyIssueJob(ctx context.Context, job database.FiscalJob, settings database.BusinessFiscalSettings, provider Provider) (*JobOutcome, error) {
 	attempted := attemptedProviderReceiptID(job)
 	if attempted == "" {
 		return nothingToInvoice(), nil
-	}
-	claimed, err := s.repo.ProviderReceiptClaimedByOtherJob(job, attempted)
-	if err != nil {
-		return &JobOutcome{Retryable: true, ErrorCode: "attempt_lookup_failed", ErrorMessage: err.Error()}, nil
-	}
-	if claimed {
-		return nothingToInvoice(), nil // the number went to another bill
 	}
 	status, err := provider.GetStatus(ctx, attempted)
 	if err != nil {
@@ -292,13 +307,22 @@ func (s *Service) closeEmptyIssueJob(ctx context.Context, job database.FiscalJob
 	if status != nil {
 		switch status.Status {
 		case database.FiscalStatusAuthorized, database.FiscalStatusCredited:
+			claimed, err := s.repo.ProviderReceiptClaimedByOtherJob(job, issuerOf(settings), attempted, status.AuthCode)
+			if err != nil && !errors.Is(err, ErrVoucherOwnerUnknown) {
+				return &JobOutcome{Retryable: true, ErrorCode: "attempt_lookup_failed", ErrorMessage: err.Error()}, nil
+			}
+			if claimed {
+				return nothingToInvoice(), nil // the number went to another bill
+			}
 			return &JobOutcome{
 				TerminalStatus: database.FiscalStatusFailedPermanent,
 				ErrorCode:      "attempted_invoice_authorized",
 				ErrorMessage:   fmt.Sprintf("invoice %s was authorized before the bill was refunded in full; reconcile manually and credit it", attempted),
 			}, nil
 		case database.FiscalStatusRejected:
-			return nothingToInvoice(), nil
+			if unverified := unverifiedAttempt(job, settings); unverified == nil || !unverified.SetupChanged {
+				return nothingToInvoice(), nil
+			}
 		}
 	}
 	return &JobOutcome{
@@ -481,12 +505,19 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 			ErrorMessage:   "a credit note cannot be issued against another credit note",
 		}, nil
 	}
+	if outcome := attemptUnderOtherIssuer(job, issuerOf(jobCtx.Settings)); outcome != nil {
+		return outcome, nil
+	}
+	if outcome := invoiceUnderOtherIssuer(original, issuerOf(jobCtx.Settings)); outcome != nil {
+		return outcome, nil
+	}
 	// A partial credit-note amount (set by IssueCreditNote for a partial refund)
 	// rides on the job; nil means credit the full original receipt total.
 	var amountCents int64
 	if job.CreditAmountCents != nil {
 		amountCents = *job.CreditAmountCents
 	}
+	onAttempt, voucherClaimed := s.attemptCallbacks(job, jobCtx.Settings)
 	result, err := provider.IssueCreditNote(ctx, CreditNoteInput{
 		OriginalReceipt: original,
 		// Settings carries the issuer CUIT + point of sale that the AR mapper
@@ -497,8 +528,9 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 		IdempotencyKey:             job.IdempotencyKey,
 		AmountCents:                amountCents,
 		AttemptedProviderReceiptID: attemptedProviderReceiptID(job),
-		OnAttempt:                  func(id string) error { return s.repo.RecordJobAttempt(job.ID, jobLockOwner(job), id) },
-		VoucherClaimed:             func(id string) (bool, error) { return s.repo.ProviderReceiptClaimedByOtherJob(job, id) },
+		UnverifiedAttempt:          unverifiedAttempt(job, jobCtx.Settings),
+		OnAttempt:                  onAttempt,
+		VoucherClaimed:             voucherClaimed,
 		LockSeries:                 s.lockFiscalSeries,
 	})
 	outcome, perr := s.persistReceiptResult(job, jobCtx, ActionCreditNote, original.ReceiptType, &original, result, err)
@@ -543,9 +575,19 @@ func (s *Service) processStatusCheckJob(ctx context.Context, job database.Fiscal
 	if job.ReceiptID != nil {
 		var receipt database.FiscalReceipt
 		if err := s.db.WithContext(ctx).
-			Select("id", "provider_receipt_id").
+			Select("id", "provider_receipt_id", "environment", "issuer_tax_id", "created_at").
 			Where("id = ?", *job.ReceiptID).First(&receipt).Error; err == nil && receipt.ProviderReceiptID != nil {
 			providerReceiptID = *receipt.ProviderReceiptID
+			// Under another setup the same number is another voucher.
+			match := issuerOf(jobCtx.Settings).match(receipt.Environment, receipt.IssuerTaxID)
+			if match == issuerOther || (match == issuerUnknown && setupChangedSince(jobCtx.Settings, receipt.CreatedAt)) {
+				return &JobOutcome{
+					TerminalStatus: database.FiscalStatusFailedPermanent,
+					ErrorCode:      "receipt_under_other_issuer",
+					ErrorMessage: fmt.Sprintf("the invoice setup changed after voucher %s was sent, so it cannot be looked up safely; "+
+						"check it at the tax authority", providerReceiptID),
+				}, nil
+			}
 		}
 	}
 	status, err := provider.GetStatus(ctx, providerReceiptID)
@@ -576,6 +618,7 @@ func (s *Service) processStatusCheckJob(ctx context.Context, job database.Fiscal
 				AuthExpiresAt: status.AuthExpiresAt,
 				QRPayload:     status.QRPayload,
 				IssuedAt:      &now,
+				Declared:      status.Declared,
 			}
 			if recErr := s.repo.BackfillAuthorizedReceipt(*job.ReceiptID, fields, now); recErr != nil {
 				return &JobOutcome{Retryable: true, ErrorCode: "receipt_reconcile_failed", ErrorMessage: recErr.Error()}, nil
@@ -802,7 +845,10 @@ func (s *Service) baseReceipt(job database.FiscalJob, jobCtx *JobContext, action
 		taxCond = strings.TrimSpace(strValue(original.CustomerTaxCondition))
 		custName = strings.TrimSpace(strValue(original.CustomerName))
 	}
+	issuer := issuerOf(jobCtx.Settings)
 	receipt := &database.FiscalReceipt{
+		Environment:          &issuer.Environment,
+		IssuerTaxID:          &issuer.TaxID,
 		BusinessID:           job.BusinessID,
 		SettingsID:           job.SettingsID,
 		BillID:               job.BillID,

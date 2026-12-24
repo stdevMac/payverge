@@ -94,6 +94,22 @@ Without steps 3 and 4, WSAA login or `FECAESolicitar` will reject — validation
 
 `setup_status` progression: `draft → credentials_set → ready`.
 
+### Changing the setup later
+
+ARCA numbers invoices from 1 again for each CUIT, environment and point of sale.
+Each stored invoice keeps the ones it was issued under.
+
+- **Sandbox to production**: save `production`, upload the production certificate
+  (ARCA does not accept the sandbox one there), then *Validate* again. The change
+  applies at once, without a restart.
+- **Credit notes** are only issued for invoices of the current CUIT and
+  environment. An older production invoice needs its earlier setup back, or a
+  credit note made by hand at ARCA. A sandbox invoice needs none.
+- **Unfinished jobs**: when a production number was sent and its answer was lost
+  before the CUIT or environment changed, the job stops with
+  `attempt_under_other_issuer`. Look the number up at ARCA, or put the earlier
+  setup back and retry. Payverge does not send a second invoice on its own.
+
 ### Invoice letter
 
 | Emitter | Customer | Letter |
@@ -167,10 +183,10 @@ After `expires_at` the control counts as off again.
    Watch logs + the `payverge_fiscal_*` metrics.
 
 > **Data‑compat note:** the receipt's `provider_receipt_id` stores the AFIP
-> comprobante key (`type-pos-number`) used by status reconciliation. The feature is
-> unreleased, so no legacy rows exist; if any pre‑release row ever stored a bare CAE
-> there, a status check on it fails *closed* (terminal, never spurious‑authorize) —
-> re‑issue rather than reconcile.
+> comprobante key (`type-pos-number`) used by status reconciliation. Receipts issued
+> before migration 000002 have no `environment` and `issuer_tax_id`; they are told
+> apart from a voucher with the same number by their CAE, and a case that cannot be
+> decided stops with an error for a person.
 
 ### Observability
 

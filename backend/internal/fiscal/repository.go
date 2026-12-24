@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -219,6 +220,8 @@ var settingsProjectionColumns = []string{
 	"tax_id", "tax_condition", "point_of_sale", "credentials_encrypted",
 	"credentials_fingerprint", "credentials_expires_at", "provider_config",
 	"setup_status",
+	// Tells whether an attempt of unknown issuer predates a change of setup.
+	"updated_at",
 }
 
 // businessProjectionColumns lists the business columns the receipt/IssueInput
@@ -330,6 +333,7 @@ type BackfillAuthorizedReceiptFields struct {
 	AuthExpiresAt *time.Time
 	QRPayload     string
 	IssuedAt      *time.Time
+	Declared      *display.DeclaredSplit
 }
 
 // BackfillAuthorizedReceipt flips a receipt to authorized and backfills the
@@ -365,6 +369,15 @@ func (r *Repository) BackfillAuthorizedReceipt(receiptID uint, fields BackfillAu
 			Where("id = ?", receiptID).
 			Updates(updates).Error; err != nil {
 			return err
+		}
+		if fields.Declared != nil {
+			// Select+struct, so that the json serializer writes the column.
+			if err := tx.Model(&database.FiscalReceipt{}).
+				Where("id = ? AND raw_request IS NULL", receiptID).
+				Select("raw_request").
+				Updates(&database.FiscalReceipt{RawRequest: fields.Declared.RawRequest()}).Error; err != nil {
+				return err
+			}
 		}
 		if fields.IssuedAt != nil {
 			if err := tx.Model(&database.FiscalReceipt{}).
@@ -449,7 +462,7 @@ func (r *Repository) UpdateReceiptArtifactPaths(receiptID uint, updates map[stri
 // The write is CAS'd on locked_by: a worker whose lock was reclaimed must not
 // overwrite the new owner's recorded attempt, and must not send the request.
 // Anything other than exactly one updated row is an error.
-func (r *Repository) RecordJobAttempt(jobID uint, lockedBy, providerReceiptID string) error {
+func (r *Repository) RecordJobAttempt(jobID uint, lockedBy, providerReceiptID string, issuer VoucherIssuer) error {
 	if lockedBy == "" {
 		return fmt.Errorf("record attempt for fiscal job %d: job is not locked", jobID)
 	}
@@ -476,7 +489,11 @@ func (r *Repository) RecordJobAttempt(jobID uint, lockedBy, providerReceiptID st
 		}
 		res := tx.Model(&database.FiscalJob{}).
 			Where("id = ? AND locked_by = ?", jobID, lockedBy).
-			Update("attempted_provider_receipt_id", providerReceiptID)
+			Updates(map[string]interface{}{
+				"attempted_provider_receipt_id": providerReceiptID,
+				"attempted_environment":         issuer.Environment,
+				"attempted_issuer_tax_id":       issuer.TaxID,
+			})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -490,34 +507,68 @@ func (r *Repository) RecordJobAttempt(jobID uint, lockedBy, providerReceiptID st
 		// retry consult the number, see this job's CAE and adopt it before this
 		// job has saved its receipt. Clear the stale claim so that retry
 		// allocates a fresh number instead. Authorized/terminal jobs are never
-		// touched, and the provider receipt id embeds voucher type and point of
-		// sale, so the match stays within the same series.
+		// touched. The provider receipt id embeds voucher type and point of sale;
+		// with environment and issuer the match stays within the same series. An
+		// attempt recorded without them counts only if the setup has not changed
+		// since: otherwise it may be authorized elsewhere and must be kept.
 		return tx.Model(&database.FiscalJob{}).
 			Where("settings_id = ? AND id <> ? AND attempted_provider_receipt_id = ? AND status IN ?",
 				settingsID, jobID, providerReceiptID,
 				[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusFailedRetryable}).
-			Update("attempted_provider_receipt_id", nil).Error
+			Where(`(attempted_environment = ? AND attempted_issuer_tax_id = ?)
+				OR (attempted_environment IS NULL AND NOT EXISTS (
+					SELECT 1 FROM business_fiscal_settings s
+					WHERE s.id = fiscal_jobs.settings_id AND s.updated_at > fiscal_jobs.created_at))`,
+				issuer.Environment, issuer.TaxID).
+			Updates(map[string]interface{}{
+				"attempted_provider_receipt_id": nil,
+				"attempted_environment":         nil,
+				"attempted_issuer_tax_id":       nil,
+			}).Error
 	})
 }
 
-// ProviderReceiptClaimedByOtherJob reports whether an authorized receipt
-// stored for another job already holds providerReceiptID in this job's
-// settings (the series). SaveReceiptForJob creates the receipt and sets
-// produced_receipt_id in one transaction, so an authorized receipt holding
-// that id belongs to the job that received the CAE. The job's own produced
-// receipt is excluded.
-func (r *Repository) ProviderReceiptClaimedByOtherJob(job database.FiscalJob, providerReceiptID string) (bool, error) {
+// ProviderReceiptClaimedByOtherJob reports whether an invoice stored for another
+// job is the voucher that the authority holds as providerReceiptID with authCode
+// under issuer. SaveReceiptForJob creates the receipt and sets
+// produced_receipt_id in one transaction, so such an invoice belongs to the job
+// that received the CAE. The job's own produced receipt is excluded.
+//
+// The same number exists once per environment and issuer. Receipts stored before
+// those were kept are told apart by their CAE; without one the answer is
+// ErrVoucherOwnerUnknown.
+func (r *Repository) ProviderReceiptClaimedByOtherJob(job database.FiscalJob, issuer VoucherIssuer, providerReceiptID, authCode string) (bool, error) {
 	q := r.db.Model(&database.FiscalReceipt{}).
-		Where("settings_id = ? AND provider_receipt_id = ? AND status = ?",
-			job.SettingsID, providerReceiptID, database.FiscalStatusAuthorized)
+		Select("id", "environment", "issuer_tax_id", "auth_code").
+		Where("settings_id = ? AND provider_receipt_id = ? AND status IN ?",
+			job.SettingsID, providerReceiptID, InvoiceStatuses)
 	if job.ProducedReceiptID != nil {
 		q = q.Where("id <> ?", *job.ProducedReceiptID)
 	}
-	var n int64
-	if err := q.Count(&n).Error; err != nil {
+	var receipts []database.FiscalReceipt
+	if err := q.Find(&receipts).Error; err != nil {
 		return false, err
 	}
-	return n > 0, nil
+	unknown := uint(0)
+	authCode = strings.TrimSpace(authCode)
+	for _, receipt := range receipts {
+		switch issuer.match(receipt.Environment, receipt.IssuerTaxID) {
+		case issuerSame:
+			return true, nil
+		case issuerUnknown:
+			stored := strings.TrimSpace(strValue(receipt.AuthCode))
+			if stored == "" || authCode == "" {
+				unknown = receipt.ID
+			} else if stored == authCode {
+				return true, nil
+			}
+		}
+	}
+	if unknown != 0 {
+		return false, fmt.Errorf("receipt %d has the same number %s and no CAE to compare; check it at the tax authority: %w",
+			unknown, providerReceiptID, ErrVoucherOwnerUnknown)
+	}
+	return false, nil
 }
 
 // MarkJobResult writes the terminal/transition state for a job and clears the

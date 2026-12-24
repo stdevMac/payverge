@@ -130,7 +130,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID uint) *formatters.FiscalTicketInfo {
 	var receipt database.FiscalReceipt
 	if err := db.WithContext(ctx).
-		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request").
+		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request", "issuer_tax_id").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
 		Order("id DESC").
 		First(&receipt).Error; err != nil {
@@ -158,6 +158,10 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 		EmitterCUIT:   strings.TrimSpace(settings.TaxID),
 		EmitterIVA:    display.HumanTaxCondition(settings.TaxCondition),
 		CAE:           strings.TrimSpace(strDeref(receipt.AuthCode)),
+	}
+	// The tax id is the one that issued the receipt, not the current setting.
+	if issued := strings.TrimSpace(strDeref(receipt.IssuerTaxID)); issued != "" {
+		info.EmitterCUIT = issued
 	}
 	if receipt.AuthExpiresAt != nil && !receipt.AuthExpiresAt.IsZero() {
 		info.CAEExpiry = receipt.AuthExpiresAt.Format("02/01/2006")

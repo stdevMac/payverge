@@ -83,7 +83,7 @@ func (p *Provider) IssueReceipt(ctx context.Context, input fiscal.IssueInput) (*
 	if err != nil {
 		return nil, err
 	}
-	caeRaw, number, expiresAt, adoptedDate, err := p.requestCAEWithReconcile(ctx, payload, input.AttemptedProviderReceiptID, input.OnAttempt, input.LockSeries, input.VoucherClaimed)
+	caeRaw, number, expiresAt, adoptedDate, err := p.requestCAEWithReconcile(ctx, payload, input.AttemptedProviderReceiptID, input.OnAttempt, input.LockSeries, input.VoucherClaimed, input.UnverifiedAttempt)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (p *Provider) IssueCreditNote(ctx context.Context, input fiscal.CreditNoteI
 	if err != nil {
 		return nil, err
 	}
-	caeRaw, number, expiresAt, adoptedDate, err := p.requestCAEWithReconcile(ctx, payload, input.AttemptedProviderReceiptID, input.OnAttempt, input.LockSeries, input.VoucherClaimed)
+	caeRaw, number, expiresAt, adoptedDate, err := p.requestCAEWithReconcile(ctx, payload, input.AttemptedProviderReceiptID, input.OnAttempt, input.LockSeries, input.VoucherClaimed, input.UnverifiedAttempt)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +127,19 @@ func (p *Provider) IssueCreditNote(ctx context.Context, input fiscal.CreditNoteI
 //     taken after this job released the series lock. It is not adopted and
 //     it is not a permanent failure; allocation continues at
 //     LastAuthorized+1. A voucherClaimed error is retryable ("check attempted
-//     voucher N ownership") and does not wrap fiscal.ErrPermanent. A nil
+//     voucher N ownership") and does not wrap fiscal.ErrPermanent, except
+//     fiscal.ErrVoucherOwnerUnknown, which needs a person. A nil
 //     voucherClaimed skips that check. Otherwise the CAE is adopted when
 //     ImpTotal is missing or its cents match payload.TotalCents. A parsed
 //     total that differs returns fiscal.ErrPermanent ("reconcile manually"):
 //     N is this job's own submission, and allocating another number would
 //     leave two authorized facturas for one bill;
 //   - any other result (not authorized / not found) falls through.
+//
+// An unverified attempt was recorded without its environment and issuer, so N may
+// be another voucher here: it is adopted only when total and date fit as well,
+// and "not found" is only believed when the setup has not changed since. In any
+// other case the error wraps fiscal.ErrPermanent.
 //
 // A decode failure is a retryable error (fail closed); a type/point-of-sale
 // mismatch consults the attempted tuple itself.
@@ -157,7 +163,7 @@ func (p *Provider) IssueCreditNote(ctx context.Context, input fiscal.CreditNoteI
 // fiscal.ErrPermanent. A nil lockSeries keeps the single-worker assumption:
 // the lost-response window is closed for one worker, and concurrent
 // same-series issuance is not serialized.
-func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPayload, attempted string, onAttempt func(providerReceiptID string) error, lockSeries func(ctx context.Context, seriesKey string) (release func(), err error), voucherClaimed func(providerReceiptID string) (bool, error)) (caeRaw string, number int64, expiresAt, adoptedIssueDate time.Time, err error) {
+func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPayload, attempted string, onAttempt func(providerReceiptID string) error, lockSeries func(ctx context.Context, seriesKey string) (release func(), err error), voucherClaimed func(providerReceiptID, authCode string) (bool, error), unverified *fiscal.UnverifiedAttempt) (caeRaw string, number int64, expiresAt, adoptedIssueDate time.Time, err error) {
 	if lockSeries != nil {
 		release, lerr := lockSeries(ctx, fmt.Sprintf("arca:%d:%d:%d", payload.CUIT, payload.PointOfSale, payload.ReceiptTypeCode))
 		if lerr != nil {
@@ -205,7 +211,10 @@ func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPay
 			// attach B's factura to A's bill. Fall through and allocate
 			// LastAuthorized+1 instead.
 			if voucherClaimed != nil {
-				claimed, cerr := voucherClaimed(attempted)
+				claimed, cerr := voucherClaimed(attempted, recon.CAE)
+				if errors.Is(cerr, fiscal.ErrVoucherOwnerUnknown) {
+					return "", 0, time.Time{}, time.Time{}, cerr
+				}
 				if cerr != nil {
 					// %v, not %w: an ownership-check failure must stay
 					// retryable even if the callback wrapped fiscal.ErrPermanent.
@@ -224,6 +233,11 @@ func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPay
 						"previously attempted voucher %s is authorized in a different series than this job now targets; reconcile manually: %w",
 						attempted, fiscal.ErrPermanent)
 				}
+				if unverified != nil && !fitsAttempt(recon, payload.TotalCents, unverified.Since) {
+					return "", 0, time.Time{}, time.Time{}, fmt.Errorf(
+						"voucher %s is authorized, but it cannot be confirmed as this bill's; reconcile manually: %w",
+						attempted, fiscal.ErrPermanent)
+				}
 				if v, perr := strconv.ParseFloat(strings.TrimSpace(recon.ImpTotal), 64); perr == nil {
 					if sent := int64(math.Round(v * 100)); sent != payload.TotalCents {
 						return "", 0, time.Time{}, time.Time{}, fmt.Errorf(
@@ -238,6 +252,11 @@ func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPay
 				}
 				return strings.TrimSpace(recon.CAE), adoptedNumber, recon.CAEExpiresAt, recon.IssueDate, nil
 			}
+		}
+		if unverified != nil && unverified.SetupChanged && !claimedByOther {
+			return "", 0, time.Time{}, time.Time{}, fmt.Errorf(
+				"voucher %s was sent before the invoice setup changed and may be authorized under the earlier setup; check it at the tax authority: %w",
+				attempted, fiscal.ErrPermanent)
 		}
 		attemptedSameSeries = sameSeries
 		attemptedNumber = n
@@ -288,6 +307,17 @@ func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPay
 		return "", 0, time.Time{}, time.Time{}, errors.New("wsfe CAE response is required")
 	}
 	return response.CAE, response.ReceiptNumber, response.CAEExpiresAt, time.Time{}, nil
+}
+
+// fitsAttempt reports whether a voucher has the total of the job and is not older
+// than it.
+func fitsAttempt(recon *CompConsultarResponse, totalCents int64, since time.Time) bool {
+	total, err := strconv.ParseFloat(strings.TrimSpace(recon.ImpTotal), 64)
+	if err != nil || int64(math.Round(total*100)) != totalCents || recon.IssueDate.IsZero() {
+		return false
+	}
+	const day = "20060102"
+	return recon.IssueDate.In(argentinaLocation).Format(day) >= since.In(argentinaLocation).Format(day)
 }
 
 // buildAuthorizedResult assembles the fiscal.ReceiptResult for an authorized
@@ -417,6 +447,11 @@ func (p *Provider) GetStatus(ctx context.Context, providerReceiptID string) (*fi
 		// or zero data) is non-fatal: the voucher is still authorized — we just
 		// leave QRPayload empty rather than failing the whole status check.
 		status.QRPayload = p.buildReconciledQR(typeCode, pos, resp, now)
+		if total, terr := strconv.ParseFloat(strings.TrimSpace(resp.ImpTotal), 64); terr == nil {
+			if split, ok := consultedSplit(resp, int64(math.Round(total*100))); ok {
+				status.Declared = &split
+			}
+		}
 		return status, nil
 	case "R":
 		return &fiscal.ReceiptStatus{

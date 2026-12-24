@@ -41,13 +41,13 @@ func lockedFiscalJob(t *testing.T, owner string) (*Repository, database.FiscalJo
 func TestRecordJobAttemptIsLockOwnerScoped(t *testing.T) {
 	repo, job := lockedFiscalJob(t, "worker-A")
 
-	require.Error(t, repo.RecordJobAttempt(job.ID, "worker-B", "11-1-43"), "foreign locked_by must error")
-	require.Error(t, repo.RecordJobAttempt(job.ID, "", "11-1-43"), "an unlocked job must error")
+	require.Error(t, repo.RecordJobAttempt(job.ID, "worker-B", "11-1-43", testIssuer), "foreign locked_by must error")
+	require.Error(t, repo.RecordJobAttempt(job.ID, "", "11-1-43", testIssuer), "an unlocked job must error")
 	var reload database.FiscalJob
 	require.NoError(t, repo.db.First(&reload, job.ID).Error)
 	require.Nil(t, reload.AttemptedProviderReceiptID, "column must be unchanged")
 
-	require.NoError(t, repo.RecordJobAttempt(job.ID, "worker-A", "11-1-43"))
+	require.NoError(t, repo.RecordJobAttempt(job.ID, "worker-A", "11-1-43", testIssuer))
 	require.NoError(t, repo.db.First(&reload, job.ID).Error)
 	require.NotNil(t, reload.AttemptedProviderReceiptID)
 	require.Equal(t, "11-1-43", *reload.AttemptedProviderReceiptID)
@@ -123,9 +123,9 @@ func TestRecordJobAttempt_SupersedesStaleSameNumberClaimOfOtherLiveJob(t *testin
 	}
 	require.NoError(t, repo.db.Create(&other).Error)
 
-	require.NoError(t, repo.RecordJobAttempt(a.ID, "worker-A", "11-1-43"))
-	require.NoError(t, repo.RecordJobAttempt(other.ID, "worker-B", "11-1-43"))
-	require.NoError(t, repo.RecordJobAttempt(b.ID, "worker-B", "11-1-43"))
+	require.NoError(t, repo.RecordJobAttempt(a.ID, "worker-A", "11-1-43", testIssuer))
+	require.NoError(t, repo.RecordJobAttempt(other.ID, "worker-B", "11-1-43", testIssuer))
+	require.NoError(t, repo.RecordJobAttempt(b.ID, "worker-B", "11-1-43", testIssuer))
 
 	var reload database.FiscalJob
 	require.NoError(t, repo.db.First(&reload, a.ID).Error)
@@ -138,3 +138,5 @@ func TestRecordJobAttempt_SupersedesStaleSameNumberClaimOfOtherLiveJob(t *testin
 	require.NoError(t, repo.db.First(&reload, other.ID).Error)
 	require.NotNil(t, reload.AttemptedProviderReceiptID, "a different settings series is untouched")
 }
+
+var testIssuer = VoucherIssuer{Environment: "sandbox", TaxID: "20123456789"}
