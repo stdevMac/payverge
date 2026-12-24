@@ -262,7 +262,7 @@
       "redeemRateOutOfRange": "La tasa de canje debe estar entre 0 y 10000.",
       "tierLadder": "Escalera de niveles",
       "preview": "Vista previa",
-      "invalidLoaded": "Esta escalera de niveles necesita reparación antes de poder previsualizarla o guardarla. Asigna a cada nivel un nombre único y un umbral de gasto creciente.",
+      "invalidLoaded": "Cada nivel necesita un nombre propio y un umbral de gasto mayor que el del nivel anterior. La vista previa y el guardado vuelven cuando esté corregido.",
       "loadError": "No se pudo cargar el programa de lealtad. No se modificó nada.",
       "retry": "Reintentar",
       "noCustomers": "Aún no hay clientes.",

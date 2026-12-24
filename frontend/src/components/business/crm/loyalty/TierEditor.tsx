@@ -112,19 +112,13 @@ export default function TierEditor({
     setThresholdTexts(tiers.map((t) => String(t.min_lifetime_spent ?? 0)));
   }, [tiers]);
 
-  // Per-keystroke commit: validate thresholds only (never names). A transient
-  // duplicate name mid-typing must not drop the edit. On threshold failure we
-  // surface the message inline and drop the bad edit so an overlapping
-  // threshold never reaches `onChange` (and thus the save path).
-  const commit = (next: LoyaltyTier[]): boolean => {
-    const violation = validateTiers(next);
-    if (violation) {
-      setError(violation);
-      return false;
-    }
-    setError(null);
+  // Per-keystroke commit: validate thresholds only (never names). The parent
+  // always gets the edit, valid or not, so it holds what the fields show:
+  // raising two tiers in a row passes through an invalid ladder. The parent
+  // refuses to save one.
+  const commit = (next: LoyaltyTier[]) => {
+    setError(validateTiers(next));
     onChange(next);
-    return true;
   };
 
   // Name-field blur: now that the operator has finished typing, run the full
