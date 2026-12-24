@@ -805,6 +805,7 @@
     "whenOpen": "我们的营业时段",
     "whyChooseUs": "为什么选择我们",
     "announcement": {
+      "closed": "休息",
       "specialHours": "特别营业时间",
       "dismiss": "关闭公告"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "状态检查",
     "takingLongerBody": "某些付款方式可能需要几分钟才能处理。您可以关闭此窗口，稍后再回来。",
     "takingLongerTitle": "比预期时间更长？",
-    "timedOutBody": "我们在 5 分钟内无法确认您的 {method} 付款。请查看您的付款记录或联系客服。",
+    "timedOutBody": "您的 {method} 付款确认时间比平时长。我们仍在后台查询，付款确认后账单会自动更新。您可以放心关闭此窗口。如果稍后仍未确认，请咨询店员。",
     "timedOutTitle": "验证超时",
     "title": "付款状态",
     "tryAgain": "重试",

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { CalendarClock, X } from "lucide-react";
 import { GuestTranslationContext } from "@/i18n/GuestTranslationProvider";
+import { formatGuestClockTime, isAllDayWindow } from "@/utils/guestClockTime";
 import {
   announcementStorageKey,
   type StorefrontOperatingException,
@@ -57,8 +58,11 @@ export default function StorefrontAnnouncementBar({
     }
   };
 
-  const label =
-    exception.label?.trim() || t("businessPage.announcement.specialHours");
+  const label = exception.label?.trim();
+  // A closure says so first: a long label must not push it out of sight.
+  const headline = exception.is_closed
+    ? t("businessPage.announcement.closed")
+    : label || t("businessPage.announcement.specialHours");
 
   // Noon-UTC parse keeps the calendar day stable regardless of the viewer's
   // timezone; format in the guest locale.
@@ -72,6 +76,16 @@ export default function StorefrontAnnouncementBar({
         timeZone: "UTC",
       });
 
+  const { open_time: open, close_time: close } = exception;
+  let detail = "";
+  if (exception.is_closed) {
+    detail = label ?? "";
+  } else if (open && close) {
+    detail = isAllDayWindow(open, close)
+      ? t("businessPage.open24Hours")
+      : `${formatGuestClockTime(open, guestLocale)} – ${formatGuestClockTime(close, guestLocale)}`;
+  }
+
   return (
     <div
       data-testid="storefront-announcement-bar"
@@ -79,9 +93,13 @@ export default function StorefrontAnnouncementBar({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-3">
         <CalendarClock className="w-4 h-4 shrink-0" aria-hidden />
-        <p className="flex-1 min-w-0 text-sm truncate">
-          <span className="font-semibold">{label}</span>
-          <span className="text-amber-700"> · {dateLabel}</span>
+        <p className="flex-1 min-w-0 text-sm break-words">
+          <span className="font-semibold">{headline}</span>
+          <span className="text-amber-700">
+            {" "}
+            · {dateLabel}
+            {detail && ` · ${detail}`}
+          </span>
         </p>
         <button
           type="button"

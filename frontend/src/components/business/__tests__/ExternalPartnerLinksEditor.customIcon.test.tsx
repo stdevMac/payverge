@@ -27,6 +27,7 @@ const labels = {
   nameRequired: "Name required",
   urlInvalid: "Bad URL",
   urlWrongProvider: "Not a {provider} link",
+  urlHidden: "Hidden: use your {provider} page",
   iconRequired: "Icon required",
 };
 
@@ -105,6 +106,27 @@ describe("ExternalPartnerLinksEditor provider host", () => {
     rerender(<Harness initial={[row]} showErrors />);
     expect(screen.getByText("Not a Uber Eats link")).toBeInTheDocument();
     expect(screen.queryByText("Bad URL")).toBeNull();
+  });
+});
+
+describe("links the storefront hides", () => {
+  it.each(["https://www.ubereats.com", "https://ubereats.com/store/acme-demo"])(
+    "says so for %s, without blocking the save",
+    (url) => {
+      const link = { ...uber, url };
+      render(<Harness initial={[link]} />);
+      expect(screen.getByText("Hidden: use your Uber Eats page")).toBeInTheDocument();
+      expect(arePartnerLinksComplete([link])).toBe(true);
+    },
+  );
+
+  it("says nothing for a venue page or a custom whole-site link", () => {
+    render(
+      <Harness
+        initial={[uber, { name: "Order", url: "https://order.bistro.test", icon_url: "/media/a.png" }]}
+      />,
+    );
+    expect(screen.queryByText(/^Hidden/)).toBeNull();
   });
 });
 

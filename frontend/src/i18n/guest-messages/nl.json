@@ -805,6 +805,7 @@
     "whenOpen": "Wanneer we open zijn",
     "whyChooseUs": "Waarom voor ons kiezen",
     "announcement": {
+      "closed": "Gesloten",
       "specialHours": "Aangepaste openingstijden",
       "dismiss": "Melding sluiten"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "Statuscontroles",
     "takingLongerBody": "Sommige betaalmethoden kunnen enkele minuten duren. U kunt dit venster sluiten en later terugkomen.",
     "takingLongerTitle": "Duurt het langer dan verwacht?",
-    "timedOutBody": "We konden je {method}-betaling niet binnen 5 minuten bevestigen. Bekijk je betalingsgeschiedenis of neem contact op met support.",
+    "timedOutBody": "Het bevestigen van je {method}-betaling duurt langer dan normaal. We blijven op de achtergrond controleren en je rekening wordt automatisch bijgewerkt zodra de betaling is bevestigd. Je kunt dit venster gerust sluiten. Komt de bevestiging niet snel, vraag het dan aan het personeel.",
     "timedOutTitle": "Verificatie verlopen",
     "title": "Betalingsstatus",
     "tryAgain": "Opnieuw proberen",

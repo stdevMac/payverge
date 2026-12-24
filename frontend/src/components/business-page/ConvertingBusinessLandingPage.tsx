@@ -34,6 +34,7 @@ import { useBusinessOpenStatus } from "@/hooks/useBusinessOpenStatus";
 import { DEFAULT_DESIGN_SETTINGS } from "./designClasses";
 import { resolveStorefrontDisplayBusiness } from "./storefrontDisplayBusiness";
 import { findUpcomingException } from "./storefrontAnnouncement";
+import { withTodaysException } from "./storefrontHours";
 import {
   resolvePrimaryStorefrontCta,
   STOREFRONT_CTA_FALLBACKS,
@@ -166,6 +167,10 @@ export default function ConvertingBusinessLandingPage({
     operatingHours,
     businessTimezone,
     operatingExceptions,
+  );
+  const listedHours = useMemo(
+    () => withTodaysException(operatingHours, operatingExceptions, businessDate),
+    [operatingHours, operatingExceptions, businessDate],
   );
   const upcomingException = useMemo(
     () => findUpcomingException(operatingExceptions, businessTimezone),
@@ -466,7 +471,8 @@ export default function ConvertingBusinessLandingPage({
           <BusinessContactTab
             business={displayBusiness}
             designSettings={designSettings}
-            operatingHours={operatingHours}
+            operatingHours={listedHours}
+            businessDate={businessDate}
             t={t}
           />
         ) : (
@@ -476,9 +482,10 @@ export default function ConvertingBusinessLandingPage({
 
       <BusinessFooter
         business={displayBusiness}
-        operatingHours={operatingHours}
+        operatingHours={listedHours}
         businessDate={businessDate}
         designSettings={designSettings}
+        previewMode={previewMode}
         t={t}
       />
 

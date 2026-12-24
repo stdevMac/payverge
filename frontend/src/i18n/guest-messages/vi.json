@@ -805,6 +805,7 @@
     "whenOpen": "Khi nào chúng tôi mở cửa",
     "whyChooseUs": "Vì sao chọn chúng tôi",
     "announcement": {
+      "closed": "Đóng cửa",
       "specialHours": "Giờ đặc biệt",
       "dismiss": "Đóng thông báo"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "Kiểm tra trạng thái",
     "takingLongerBody": "Một số phương thức thanh toán có thể mất vài phút để xử lý. Bạn có thể đóng cửa sổ này và quay lại sau.",
     "takingLongerTitle": "Mất nhiều thời gian hơn dự kiến?",
-    "timedOutBody": "Chúng tôi không thể xác nhận thanh toán {method} của bạn trong 5 phút. Vui lòng kiểm tra lịch sử thanh toán hoặc liên hệ hỗ trợ.",
+    "timedOutBody": "Việc xác nhận thanh toán {method} của bạn đang mất nhiều thời gian hơn bình thường. Chúng tôi vẫn đang kiểm tra trong nền và hóa đơn của bạn sẽ tự động cập nhật khi thanh toán được xác nhận. Bạn có thể yên tâm đóng cửa sổ này. Nếu vẫn chưa được xác nhận sau ít phút, vui lòng hỏi nhân viên.",
     "timedOutTitle": "Hết thời gian xác minh",
     "title": "Trạng thái thanh toán",
     "tryAgain": "Thử lại",

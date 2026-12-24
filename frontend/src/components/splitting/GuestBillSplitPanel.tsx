@@ -525,6 +525,10 @@ export default function GuestBillSplitPanel({
   }, [availableItemSubtotal, billSubtotal, claimableItems, liveAvailableAmount, selectedFractions, selectedItemIDs, wholeUnits]);
   const priorPaidAmount = Math.max(0, Number(billPaidAmount ?? 0));
   const hasPriorPayment = priorPaidAmount > 0.009;
+  // Without the param, t() keeps the token, so the price can render in its place.
+  const [priorNoteBefore, priorNoteAfter = ""] = t(
+    "bill.splitPriorPaymentNote",
+  ).split("{amount}");
   const selectedAmount =
     mode === "equal"
       ? equalPreview
@@ -1568,9 +1572,14 @@ export default function GuestBillSplitPanel({
                     data-testid="split-prior-payment-note"
                     className="mt-1 text-xs text-ink-500"
                   >
-                    {t("bill.splitPriorPaymentNote", {
-                      amount: priorPaidAmount.toFixed(2),
-                    })}
+                    {priorNoteBefore}
+                    <CurrencyPrice
+                      amount={priorPaidAmount}
+                      fromCurrency={defaultCurrency}
+                      displayCurrency={displayCurrency}
+                      locale={moneyLocale}
+                    />
+                    {priorNoteAfter}
                   </p>
                 ) : null}
               </>

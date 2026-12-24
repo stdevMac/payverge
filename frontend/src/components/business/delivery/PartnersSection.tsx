@@ -59,6 +59,7 @@ export function PartnersSection({
             nameRequired: tString("focused.providers.nameRequired"),
             urlInvalid: tString("focused.providers.urlInvalid"),
             urlWrongProvider: tString("focused.providers.urlWrongProvider"),
+            urlHidden: tString("focused.providers.urlHidden"),
             iconRequired: tString("focused.providers.iconRequired"),
           }}
         />

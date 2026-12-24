@@ -10,7 +10,13 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { usePathname } from "next/navigation";
 import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
+import {
+  guestPathLocaleFromPathname,
+  readGuestLocaleCookie,
+  resolveGuestRequestLocale,
+} from "@/i18n/guestLocaleResolver";
 import {
   clearLastDashboardPath,
   derivePwaIdentity,
@@ -35,6 +41,7 @@ import {
   type PwaAnalyticsEventName,
   type PwaAnalyticsProps,
 } from "@/utils/analytics";
+import { isGuestPath } from "@/utils/guestPath";
 import { useAuth } from "./HybridAuthProvider";
 
 export type PwaInstallState =
@@ -91,6 +98,25 @@ function registerServiceWorkerOnce(
   return registration;
 }
 
+/** Guest pages have their own language, resolved as the middleware does. */
+function resolveOfflineLocale(
+  operatorLocale: string,
+  pathname: string | null,
+  pickedLanguage?: string,
+): string {
+  if (!pathname || !isGuestPath(pathname)) return operatorLocale;
+  return resolveGuestRequestLocale({
+    // A fresh pick comes first: ?lang= still names the previous language
+    // until the selector has replaced the address.
+    langParam:
+      pickedLanguage ||
+      new URLSearchParams(window.location.search).get("lang") ||
+      guestPathLocaleFromPathname(pathname),
+    guestCookie: readGuestLocaleCookie(),
+    acceptLanguage: navigator.language,
+  }).locale;
+}
+
 function postOfflineLocale(
   registration: ServiceWorkerRegistration,
   locale: string,
@@ -141,6 +167,7 @@ export function PwaInstallProvider({
 }) {
   const auth = useAuth();
   const { locale } = useSimpleLocale();
+  const pathname = usePathname();
   const identity = useMemo(
     () =>
       auth.isInitialized
@@ -239,22 +266,32 @@ export function PwaInstallProvider({
 
     const container = navigator.serviceWorker;
     let cancelled = false;
-    const sendLocale = () => {
+    const sendLocale = (pickedLanguage?: string) => {
       container.ready
         .then((registration) => {
-          if (!cancelled) postOfflineLocale(registration, locale);
+          if (cancelled) return;
+          postOfflineLocale(
+            registration,
+            resolveOfflineLocale(locale, pathname, pickedLanguage),
+          );
         })
         .catch(() => undefined);
     };
     const handleControllerChange = () => sendLocale();
+    const handleGuestLanguageChange = (event: Event) =>
+      sendLocale(
+        (event as CustomEvent<{ language?: string } | null>).detail?.language,
+      );
 
     sendLocale();
     container.addEventListener("controllerchange", handleControllerChange);
+    window.addEventListener("guestLanguageChange", handleGuestLanguageChange);
     return () => {
       cancelled = true;
+      window.removeEventListener("guestLanguageChange", handleGuestLanguageChange);
       container.removeEventListener("controllerchange", handleControllerChange);
     };
-  }, [locale]);
+  }, [locale, pathname]);
 
   useEffect(() => {
     const previousIdentityKey = previousIdentityKeyRef.current;

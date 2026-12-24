@@ -28,6 +28,12 @@ jest.mock("@/api/splitting", () => ({
   })(),
 }));
 
+const mockConvertAmount = jest.fn();
+jest.mock("@/api/currency", () => ({
+  ...jest.requireActual("@/api/currency"),
+  convertAmount: (...args: unknown[]) => mockConvertAmount(...args),
+}));
+
 jest.mock("@/api/alternativePayments", () => ({
   requestAlternativePayment: jest.fn(),
 }));
@@ -2412,7 +2418,7 @@ describe("PG-26 claimed item line total vs your share labels", () => {
       "Your share of the remaining balance",
     );
     expect(screen.getByTestId("split-prior-payment-note")).toHaveTextContent(
-      "Previous payments of 0.73",
+      "Previous payments of $0.73 have already",
     );
     expect(screen.getByTestId("split-your-share-amount")).toHaveTextContent(
       "$67.27",
@@ -2427,9 +2433,53 @@ describe("PG-26 claimed item line total vs your share labels", () => {
     );
   });
 
+  it("shows earlier payments in the display currency, like the share above", async () => {
+    mockConvertAmount.mockImplementation(async (amount: number) => ({
+      converted_amount: amount * 1000,
+    }));
+    const user = userEvent.setup();
+    render(
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B42"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(48)}
+        billSubtotal={asDollars(68)}
+        billPaidAmount={asDollars(20)}
+        defaultCurrency="USD"
+        displayCurrency="ARS"
+        items={[
+          {
+            id: "steak",
+            name: "Steak frites",
+            price: asDollars(68),
+            quantity: 1,
+            subtotal: asDollars(68),
+            item_type: "menu_item",
+          },
+        ]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={jest.fn()}
+        defaultExpanded
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Pay for my items" }));
+    await user.click(screen.getByRole("button", { name: /Steak frites/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("split-prior-payment-note")).toHaveTextContent(
+        /^Previous payments of ARS\s?20,000\.00 have already been applied proportionally\.$/,
+      ),
+    );
+  });
+
   it.each([
     ["an unpaid bill", 98, 0, "Your share (with tax)", null],
-    ["a partly paid bill", 68, 30, "Your share of the remaining balance", "Previous payments of 30.00"],
+    ["a partly paid bill", 68, 30, "Your share of the remaining balance", "Previous payments of $30.00"],
   ])(
     "does not count a loyalty discount as an earlier payment on %s",
     async (_name, remaining, paid, label, note) => {

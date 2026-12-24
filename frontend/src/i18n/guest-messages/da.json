@@ -805,6 +805,7 @@
     "whenOpen": "Hvornår vi har åbent",
     "whyChooseUs": "Hvorfor vælge os",
     "announcement": {
+      "closed": "Lukket",
       "specialHours": "Særlige åbningstider",
       "dismiss": "Luk meddelelse"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "Statustjek",
     "takingLongerBody": "Nogle betalingsmetoder kan tage flere minutter. Du kan lukke dette vindue og vende tilbage senere.",
     "takingLongerTitle": "Tager det længere end forventet?",
-    "timedOutBody": "Vi kunne ikke bekræfte din {method}-betaling inden for 5 minutter. Tjek din betalingshistorik eller kontakt support.",
+    "timedOutBody": "Det tager længere tid end normalt at bekræfte din {method}-betaling. Vi tjekker stadig i baggrunden, og din regning opdateres automatisk, når betalingen er gået igennem. Du kan roligt lukke dette vindue. Hvis den ikke bliver bekræftet inden længe, så spørg personalet.",
     "timedOutTitle": "Bekræftelse timeout",
     "title": "Betalingsstatus",
     "tryAgain": "Prøv igen",

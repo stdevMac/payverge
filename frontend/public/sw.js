@@ -1,4 +1,4 @@
-const OFFLINE_CACHE = "payverge-offline-v2";
+const OFFLINE_CACHE = "payverge-offline-v3";
 const META_CACHE = "payverge-pwa-meta-v1";
 const OFFLINE_LOCALE_KEY = "/__pwa_offline_locale__";
 const OFFLINE_PAGES = {
@@ -7,10 +7,33 @@ const OFFLINE_PAGES = {
   "es-AR": "/offline/es-ar.html",
 };
 
+// The other guest languages. Their page is cached once the locale is known.
+const GUEST_LOCALES = [
+  "ar", "da", "de", "fr", "hi", "it", "ja", "ko", "nl",
+  "no", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh",
+];
+
+function offlinePage(locale) {
+  return OFFLINE_PAGES[locale] || `/offline/${locale}.html`;
+}
+
 function normalizeLocale(locale) {
   if (locale === "es-AR" || locale === "es-ar") return "es-AR";
   if (typeof locale === "string" && locale.toLowerCase().startsWith("es")) return "es";
+  if (GUEST_LOCALES.includes(locale)) return locale;
   return "en";
+}
+
+async function rememberOfflineLocale(rawLocale) {
+  const locale = normalizeLocale(rawLocale);
+  const meta = await caches.open(META_CACHE);
+  await meta.put(OFFLINE_LOCALE_KEY, new Response(locale));
+  if (!GUEST_LOCALES.includes(locale)) return;
+
+  const pages = await caches.open(OFFLINE_CACHE);
+  if (await pages.match(offlinePage(locale))) return;
+  // A failed download leaves the English page as the fallback.
+  await pages.addAll([offlinePage(locale)]).catch(() => undefined);
 }
 
 self.addEventListener("install", (event) => {
@@ -47,11 +70,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data?.type !== "SET_OFFLINE_LOCALE") return;
 
-  event.waitUntil(
-    caches
-      .open(META_CACHE)
-      .then((cache) => cache.put(OFFLINE_LOCALE_KEY, new Response(normalizeLocale(event.data.locale)))),
-  );
+  event.waitUntil(rememberOfflineLocale(event.data.locale));
 });
 
 async function offlineLocale() {
@@ -62,7 +81,7 @@ async function offlineLocale() {
 
 async function offlineResponse() {
   const cache = await caches.open(OFFLINE_CACHE);
-  const localized = await cache.match(OFFLINE_PAGES[await offlineLocale()]);
+  const localized = await cache.match(offlinePage(await offlineLocale()));
   if (localized) return localized;
 
   const english = await cache.match(OFFLINE_PAGES.en);

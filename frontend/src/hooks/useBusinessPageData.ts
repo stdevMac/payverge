@@ -15,6 +15,7 @@ import {
   type StorefrontMenuQueryResult,
 } from "@/lib/storefront/menuPayload";
 import { isRelativeOwnMediaUrl } from "@/lib/media/ownMedia";
+import { isProviderPlaceholderUrl } from "@/constants/providerCatalog";
 
 interface ExternalPartnerLink {
   name: string;
@@ -37,33 +38,6 @@ const isValidHttpUrl = (value: string): boolean => {
   }
 };
 
-/**
- * Returns true when a URL looks like a backend seed/demo placeholder.
- * Matches paths that end in `-demo` (possibly followed by /, ?, #) to catch
- * patterns like `/r/acme-demo` or `/cities/foo/acme-demo` — the trailing form
- * used by backend seed data.  Does NOT block paths that merely start with
- * "demo" (e.g. `/demo-kitchen` would not be blocked because the slug does not
- * end in `-demo`).
- */
-const isDemoSlugUrl = (u: string): boolean => {
-  try {
-    const { pathname } = new URL(u);
-    return /-demo($|[/?#])/i.test(pathname);
-  } catch {
-    return false;
-  }
-};
-
-/** Bare provider homepages (e.g. https://www.opentable.com) are seed placeholders. */
-const isBareProviderHomepage = (u: string): boolean => {
-  try {
-    const { pathname } = new URL(u);
-    return pathname === "/" || pathname === "";
-  } catch {
-    return false;
-  }
-};
-
 export const normalizeExternalPartnerLinks = (raw: unknown): ExternalPartnerLink[] => {
   let parsed: unknown = raw;
   if (typeof raw === "string") {
@@ -80,15 +54,7 @@ export const normalizeExternalPartnerLinks = (raw: unknown): ExternalPartnerLink
       const providerKey = typeof candidate.provider_key === "string" ? candidate.provider_key.trim().toLowerCase() : "";
       const iconUrl = typeof candidate.icon_url === "string" ? candidate.icon_url.trim() : "";
       if (!name || !url || !isValidHttpUrl(url)) return null;
-      // Reject obvious demo/seed placeholder URLs: paths ending in -demo or
-      // containing a /<slug>-demo/ segment (e.g. acme-demo, mara-core-kitchen-demo).
-      // This is conservative — it only matches the trailing "-demo" placeholder
-      // pattern used by backend seed data, not slugs that start with "demo"
-      // (e.g. a real business named "Demo Kitchen" → slug "demo-kitchen" is
-      // NOT blocked).
-      if (isDemoSlugUrl(url)) return null;
-      // Also drop bare provider homepages (OpenTable/Resy root with no venue path).
-      if (isBareProviderHomepage(url)) return null;
+      if (isProviderPlaceholderUrl(providerKey, url)) return null;
       const hasProvider = providerKey.length > 0;
       // Uploaded icons on the default storage driver are relative
       // /media/<key> URLs; absolute ones pass isValidHttpUrl.

@@ -805,6 +805,7 @@
     "whenOpen": "Quando estamos abertos",
     "whyChooseUs": "Por que nos escolher",
     "announcement": {
+      "closed": "Fechado",
       "specialHours": "Horário especial",
       "dismiss": "Fechar anúncio"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "Verificações de status",
     "takingLongerBody": "Alguns métodos de pagamento podem levar vários minutos. Você pode fechar esta janela e voltar depois.",
     "takingLongerTitle": "Está demorando mais que o esperado?",
-    "timedOutBody": "Não conseguimos confirmar seu pagamento via {method} em 5 minutos. Verifique seu histórico de pagamentos ou entre em contato com o suporte.",
+    "timedOutBody": "A confirmação do seu pagamento via {method} está demorando mais do que o normal. Continuamos verificando em segundo plano e sua conta será atualizada automaticamente assim que ele for confirmado. Você pode fechar esta janela com tranquilidade. Se não for confirmado em breve, fale com a equipe.",
     "timedOutTitle": "Tempo de verificação esgotado",
     "title": "Status do pagamento",
     "tryAgain": "Tentar novamente",

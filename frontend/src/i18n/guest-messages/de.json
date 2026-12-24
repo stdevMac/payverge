@@ -805,6 +805,7 @@
     "whenOpen": "Wann wir geöffnet sind",
     "whyChooseUs": "Warum uns wählen",
     "announcement": {
+      "closed": "Geschlossen",
       "specialHours": "Besondere Öffnungszeiten",
       "dismiss": "Hinweis schließen"
     },
@@ -1539,7 +1540,7 @@
     "statusChecks": "Statusprüfungen",
     "takingLongerBody": "Einige Zahlungsmethoden können mehrere Minuten dauern. Sie können dieses Fenster schließen und später zurückkehren.",
     "takingLongerTitle": "Dauert es länger als erwartet?",
-    "timedOutBody": "Wir konnten Ihre Zahlung per {method} nicht innerhalb von 5 Minuten bestätigen. Bitte prüfen Sie Ihren Zahlungsverlauf oder wenden Sie sich an den Support.",
+    "timedOutBody": "Die Bestätigung Ihrer Zahlung per {method} dauert länger als üblich. Wir prüfen im Hintergrund weiter, und Ihre Rechnung wird automatisch aktualisiert, sobald die Zahlung bestätigt ist. Sie können dieses Fenster schließen. Falls die Bestätigung nicht bald kommt, wenden Sie sich bitte an das Personal.",
     "timedOutTitle": "Überprüfung abgelaufen",
     "title": "Zahlungsstatus",
     "tryAgain": "Erneut versuchen",
