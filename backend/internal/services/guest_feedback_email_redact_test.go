@@ -72,7 +72,7 @@ func TestGuestFeedbackEmailLogRedactsGuestEmail(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, scheduler.sendGuestFeedbackEmail(bill, guestFeedbackEmailProbe))
+	require.NoError(t, scheduler.sendGuestFeedbackEmail(bill, guestFeedbackEmailProbe, "https://reviews.example.com/bistro"))
 
 	logs := buf.String()
 	if !strings.Contains(logs, "Guest feedback") && !strings.Contains(logs, "guest feedback") {

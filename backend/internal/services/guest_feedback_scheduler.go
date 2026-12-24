@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/schedclaim"
 	"log"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,7 +91,8 @@ func (gfs *GuestFeedbackScheduler) schedulerLoop() {
 }
 
 // checkFeedbackEmails finds bills closed 24–48 hours ago whose CRM
-// customer has opted in and hasn't yet received a feedback email,
+// customer has opted in and hasn't yet received a feedback email, at venues
+// with a Google or Trustpilot review link to send the guest to,
 // then sends one per bill. Idempotency via Bill.FeedbackEmailSentAt.
 //
 // Window shape: the lower bound (24h) is the courtesy delay before asking for
@@ -153,13 +155,24 @@ func (gfs *GuestFeedbackScheduler) checkFeedbackEmails() (sent, skipped int) {
 			skipped++
 			continue
 		}
+		reviewURL, err := guestReviewURL(&bill.Business)
+		if err != nil {
+			log.Printf("guest feedback review link lookup failed for bill %d: %v", bill.ID, err)
+			continue // transient; retried on the next tick
+		}
+		if reviewURL == "" {
+			// The venue has nowhere to leave a review, so there is nothing to
+			// ask for — definitive skip.
+			gfs.markFeedbackDecided(bill)
+			continue
+		}
 
 		// Claim FIRST so a concurrent tick/replica or an overlapping slow send
 		// cannot double-email the guest. Loser skips silently.
 		if !gfs.claimFeedback(context.Background(), bill.ID) {
 			continue
 		}
-		if err := gfs.sendGuestFeedbackEmail(bill, bill.CRMCustomer.Email); err != nil {
+		if err := gfs.sendGuestFeedbackEmail(bill, bill.CRMCustomer.Email, reviewURL); err != nil {
 			log.Printf("guest feedback email failed for bill %d: %v", bill.ID, err)
 			// Transient send error — release the claim so the next tick retries.
 			gfs.releaseFeedbackClaim(bill.ID)
@@ -212,8 +225,36 @@ func (gfs *GuestFeedbackScheduler) releaseFeedbackClaim(billID uint) {
 	}
 }
 
+// guestReviewURL returns where this venue collects reviews: its Google review
+// link, else its Trustpilot page. Empty means it has neither.
+func guestReviewURL(business *database.Business) (string, error) {
+	if business.GoogleReviewsEnabled {
+		if link := httpURLOrEmpty(business.GoogleReviewLink); link != "" {
+			return link, nil
+		}
+	}
+	config, err := database.GetBusinessPluginConfig(business.ID, "trustpilot")
+	if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	link, _ := config["trustpilot_url"].(string)
+	return httpURLOrEmpty(link), nil
+}
+
+func httpURLOrEmpty(raw string) string {
+	raw = strings.TrimSpace(raw)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return ""
+	}
+	return raw
+}
+
 // sendGuestFeedbackEmail sends feedback request email to guest
-func (gfs *GuestFeedbackScheduler) sendGuestFeedbackEmail(bill *database.Bill, customerEmail string) error {
+func (gfs *GuestFeedbackScheduler) sendGuestFeedbackEmail(bill *database.Bill, customerEmail, reviewURL string) error {
 	if emails.EmailServerInstance == nil {
 		return nil
 	}
@@ -223,16 +264,11 @@ func (gfs *GuestFeedbackScheduler) sendGuestFeedbackEmail(bill *database.Bill, c
 		language = bill.Business.DefaultLanguage
 	}
 
-	baseURL := config.FrontendBaseURL()
-
-	// Generate feedback URL (could be a review page or feedback form)
-	feedbackURL := fmt.Sprintf("%s/feedback/%s", baseURL, bill.Business.BusinessId)
-
 	// Send feedback email
 	if err := emails.EmailServerInstance.ForBill(bill.BusinessID, bill.ID).SendGuestFeedbackEmail(
 		[]string{customerEmail},
 		bill.Business.Name,
-		feedbackURL,
+		reviewURL,
 		language,
 	); err != nil {
 		return err

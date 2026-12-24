@@ -8,7 +8,7 @@ package database
 //   Field             Caller(s)
 //   ──────────────    ──────────────────────────────────────────────────────
 //   ID (PK)           GORM FK association
-//   business_id       guest_feedback_scheduler.go (bill.Business.BusinessId)
+//   business_id       models_json.go (newBillPublicBusiness)
 //   user_id           RBAC checks (GetBillBusinessAccessByBillID pattern)
 //   owner_address     RBAC checks
 //   name              guest_feedback_scheduler.go, print/build_inputs.go
