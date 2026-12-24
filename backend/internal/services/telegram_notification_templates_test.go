@@ -236,6 +236,7 @@ func telegramEnglishGoldenCases() []telegramByteIdentityCase {
 			event: PluginNotificationEvent{
 				EventType: PluginEventDailySummary,
 				Payload: map[string]interface{}{
+					"date":              "2026-05-10",
 					"revenue_cents":     12345,
 					"order_count":       8,
 					"payment_count":     7,
@@ -243,7 +244,7 @@ func telegramEnglishGoldenCases() []telegramByteIdentityCase {
 					"currency":          "USD",
 				},
 			},
-			expect: "Daily summary\nRevenue: USD 123.45\nBills: 8\nPayments: 7\nReservations: 3",
+			expect: "Daily summary 2026-05-10\nRevenue: USD 123.45\nBills: 8\nPayments: 7\nReservations: 3",
 		},
 	}
 }
@@ -281,7 +282,7 @@ func TestRenderTelegramNotification_SpanishOutput(t *testing.T) {
 		"reservation_created":        "Nueva reservación\nCliente: Ada\nPersonas: 2\nHora: 2026-05-11 19:30 UTC\nEstado: pendiente",
 		"reservation_status_changed": "Reserva confirmada\nCliente: Ada\nHora: 2026-05-11 19:30 UTC",
 		"low_stock":                  "Inventario bajo\nArtículo: Tomatoes\nRestante: 3 kg\nUmbral: 5 kg",
-		"daily_summary":              "Resumen diario\nIngresos: USD 123.45\nCuentas: 8\nPagos: 7\nReservaciones: 3",
+		"daily_summary":              "Resumen diario 2026-05-10\nIngresos: USD 123.45\nCuentas: 8\nPagos: 7\nReservaciones: 3",
 	})
 }
 
@@ -294,7 +295,7 @@ func TestRenderTelegramNotification_RioplatenseOutput(t *testing.T) {
 		"reservation_created":        "Nueva reserva\nCliente: Ada\nPersonas: 2\nHora: 2026-05-11 19:30 UTC\nEstado: pendiente",
 		"reservation_status_changed": "Reserva confirmada\nCliente: Ada\nHora: 2026-05-11 19:30 UTC",
 		"low_stock":                  "Inventario bajo\nArtículo: Tomatoes\nRestante: 3 kg\nUmbral: 5 kg",
-		"daily_summary":              "Resumen diario\nIngresos: USD 123.45\nCuentas: 8\nPagos: 7\nReservas: 3",
+		"daily_summary":              "Resumen diario 2026-05-10\nIngresos: USD 123.45\nCuentas: 8\nPagos: 7\nReservas: 3",
 	})
 }
 

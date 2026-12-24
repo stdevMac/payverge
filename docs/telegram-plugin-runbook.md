@@ -97,7 +97,8 @@ Current event types:
 - `reservation.status_changed`
 - `inventory.low_stock`
 - `summary.daily`: yesterday's service day, queued once per venue from 08:00 venue
-  time when its daily summary is switched on. It does not need the email report.
+  time when its daily summary is switched on. It does not need the email report. The title shows
+  the day it covers; cancelled, no-show and waitlisted reservations are not counted.
 
 The Telegram worker claims due rows for `plugin_name=telegram`, renders safe HTML, sends through Telegram, and updates delivery status.
 

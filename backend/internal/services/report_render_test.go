@@ -61,7 +61,7 @@ func TestReportsCountBillsOfTheServiceDay(t *testing.T) {
 	}
 	require.Empty(t, queued(), "the email report does not send Telegram messages")
 
-	for hour, status := range map[int]string{13: "confirmed", 21: "completed", 22: "cancelled"} {
+	for hour, status := range map[int]string{13: "confirmed", 20: "waitlist", 21: "completed", 22: "cancelled"} {
 		require.NoError(t, db.GetGorm().Create(&database.TableReservation{
 			BusinessID: business.ID, CustomerName: "Guest", PartySize: 2, Status: status,
 			ReservationTime: time.Date(2026, 8, 15, hour, 0, 0, 0, loc).UTC(),

@@ -100,7 +100,7 @@ func (rs *ReportScheduler) enqueueTelegramDailySummaries(now time.Time) {
 		var reservations int64
 		if err := gdb.Model(&database.TableReservation{}).
 			Where("business_id = ? AND status NOT IN ? AND reservation_time >= ? AND reservation_time < ?",
-				d.business.ID, []string{"cancelled", "no_show"}, d.start.UTC(), d.end.UTC()).
+				d.business.ID, []string{"cancelled", "no_show", "waitlist"}, d.start.UTC(), d.end.UTC()).
 			Count(&reservations).Error; err != nil {
 			log.Printf("Error counting reservations for the Telegram daily summary of business ID %d: %v", d.business.ID, err)
 			continue
