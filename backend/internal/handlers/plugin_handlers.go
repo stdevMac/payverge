@@ -380,6 +380,55 @@ func restoreMaskedSecrets(incoming, existing map[string]interface{}) map[string]
 	return incoming
 }
 
+// restoreStoredPluginSecrets fills the secrets a save left blank or masked from
+// what is stored, also when the plugin was turned off in the meantime.
+func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map[string]interface{}) (map[string]interface{}, error) {
+	if pluginManagesOwnSecrets(pluginName) {
+		return incoming, nil
+	}
+	existing, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName)
+	if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
+		return incoming, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if incoming != nil && pluginAccountChanged(pluginName, incoming, existing) {
+		// The signing secret belongs to the previous account and would reject
+		// every webhook of the new one.
+		for _, key := range []string{"webhook_secret", "webhook_secret_previous"} {
+			submitted := stringFromConfigMap(incoming, key)
+			if pluginName == "stripe" && submitted == maskedSecretValue {
+				submitted = ""
+				delete(incoming, key)
+			}
+			if submitted == "" {
+				delete(existing, key)
+			}
+		}
+	}
+	return restoreMaskedSecrets(incoming, existing), nil
+}
+
+// pluginAccountChanged reports a save that replaces both the secret and the
+// public key: another provider account, or a move from test to live keys. A
+// rolled secret keeps its public key.
+func pluginAccountChanged(pluginName string, incoming, existing map[string]interface{}) bool {
+	var secretKey, publicKey string
+	switch pluginName {
+	case "stripe":
+		secretKey, publicKey = "secret_key", "publishable_key"
+	case "mercadopago":
+		secretKey, publicKey = "access_token", "public_key"
+	default:
+		return false
+	}
+	secret := stringFromConfigMap(incoming, secretKey)
+	public := stringFromConfigMap(incoming, publicKey)
+	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, secretKey) &&
+		public != "" && public != stringFromConfigMap(existing, publicKey)
+}
+
 func (ph *PluginHandlers) validatePluginConfiguration(pluginName string, config map[string]interface{}) error {
 	if plugin, exists := plugins.GetPluginByName(pluginName); exists {
 		return plugin.ValidateConfig(config)
@@ -867,10 +916,11 @@ func (ph *PluginHandlers) EnableBusinessPlugin(c *gin.Context) {
 	// save that re-submits the masked ••••••••  sentinel) must not overwrite the
 	// real stored secret with the mask. This mirrors UpdateBusinessPluginConfig's
 	// restore (SEC-1); without it the enable round-trip silently corrupts creds.
-	if !pluginManagesOwnSecrets(plugin.Name) {
-		if existing, exErr := database.GetBusinessPluginConfig(businessID, plugin.Name); exErr == nil {
-			request.Config = restoreMaskedSecrets(request.Config, existing)
-		}
+	request.Config, err = restoreStoredPluginSecrets(businessID, plugin.Name, request.Config)
+	if err != nil {
+		log.Printf("Failed to load stored config of plugin %s for business %d: %v", plugin.Name, businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
+		return
 	}
 
 	normalizedConfig, err := ph.normalizePluginConfiguration(businessID, plugin.Name, request.Config)
@@ -997,10 +1047,11 @@ func (ph *PluginHandlers) UpdateBusinessPluginConfig(c *gin.Context) {
 	// Preserve stored secrets when the client round-trips a masked/blank secret
 	// (the read paths return secrets masked for plugins without their own
 	// masking, so the saved form re-submits the sentinel, not the real value). (SEC-1)
-	if !pluginManagesOwnSecrets(plugin.Name) {
-		if existing, exErr := database.GetBusinessPluginConfig(businessID, plugin.Name); exErr == nil {
-			request.Config = restoreMaskedSecrets(request.Config, existing)
-		}
+	request.Config, err = restoreStoredPluginSecrets(businessID, plugin.Name, request.Config)
+	if err != nil {
+		log.Printf("Failed to load stored config of plugin %s for business %d: %v", plugin.Name, businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
+		return
 	}
 
 	normalizedConfig, err := ph.normalizePluginConfiguration(businessID, plugin.Name, request.Config)
@@ -1068,7 +1119,15 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 		return
 	}
 
-	config, err := database.GetBusinessPluginConfig(businessID, plugin.Name)
+	// A plugin that is turned off keeps its settings, and the form shows them when
+	// it is turned on again. Plugins with their own connection state (Telegram)
+	// start over instead.
+	var config map[string]interface{}
+	if pluginManagesOwnSecrets(plugin.Name) {
+		config, err = database.GetBusinessPluginConfig(businessID, plugin.Name)
+	} else {
+		config, _, _, err = database.GetBusinessPluginConfigState(businessID, plugin.Name)
+	}
 	if err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not enabled for this business")
