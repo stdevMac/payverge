@@ -135,6 +135,30 @@ export function isGuestBundleSellable(
   });
 }
 
+/**
+ * Whether an offer's label belongs on a dish. The dashboard stores a category
+ * by id; older offers and API clients may hold its name. Pricing matches both.
+ */
+export function offerMatchesMenuItem(
+  offer: GuestPromoOffer,
+  item: { id?: string; name: string },
+  category: { id?: string; name?: string },
+): boolean {
+  if (!offer.is_active) return false;
+  const scope = offer.applicable_to || "all";
+  if (scope === "all") return true;
+  const target = (offer.target_id || "").trim();
+  if (!target) return false;
+  if (scope === "item") return item.id === target || item.name === target;
+  if (scope === "category") {
+    return (
+      category.id === target ||
+      category.name?.trim().toLowerCase() === target.toLowerCase()
+    );
+  }
+  return false;
+}
+
 export function isGuestOfferSellable(
   offer: GuestPromoOffer,
   catalog: GuestPromotionCatalog,

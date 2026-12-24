@@ -86,6 +86,7 @@ import {
   filterGuestMerchOffers,
   filterGuestSellableBundles,
   filterGuestSellableOffers,
+  offerMatchesMenuItem,
   resolveGuestBundleChildName,
   shouldHideGuestPromoMerchForSearch,
 } from "@/lib/guestPromotionAvailability";
@@ -730,24 +731,6 @@ export default function PublicMenuDisplay({
     menuSnapshotAuthoritative,
   ]);
 
-  const offerMatchesMenuItem = useCallback(
-    (
-      offer: Offer,
-      item: { id?: string; name: string },
-      categoryName: string,
-    ) => {
-      if (!offer.is_active) return false;
-      const scope = offer.applicable_to || "all";
-      const target = offer.target_id || "";
-      const itemId = item.id || item.name;
-      if (scope === "all") return true;
-      if (scope === "item") return itemId === target || item.name === target;
-      if (scope === "category") return categoryName === target;
-      return false;
-    },
-    [],
-  );
-
   const offerMatchesBundle = useCallback((offer: Offer, bundle: Bundle) => {
     if (!offer.is_active) return false;
     const scope = offer.applicable_to || "all";
@@ -768,11 +751,7 @@ export default function PublicMenuDisplay({
         const decision = item.id ? itemOrderability[item.id] : undefined;
         const promotion_offers = showPromoMerch
           ? sellableOffers.filter((offer) =>
-              offerMatchesMenuItem(
-                offer,
-                { id: item.id, name: item.name },
-                category.name,
-              ),
+              offerMatchesMenuItem(offer, item, category),
             )
           : [];
         const inventoryOut = item.inventory_status === "out_of_stock";
@@ -852,7 +831,6 @@ export default function PublicMenuDisplay({
     itemOrderability,
     parseBundleItems,
     isBundleOrderable,
-    offerMatchesMenuItem,
     offerMatchesBundle,
     showPromoMerch,
     t,
