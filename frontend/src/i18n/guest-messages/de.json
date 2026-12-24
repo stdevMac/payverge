@@ -180,7 +180,6 @@
     "orderSummary": "Bestellübersicht",
     "orderTime": "Bestellt um {time}",
     "paid": "Bezahlt",
-    "paidAtCashier": "An der Kasse bezahlt",
     "payExactAmount": "Exakten Betrag zahlen",
     "payNow": "Jetzt bezahlen",
     "payWithCashier": "An der Kasse bezahlen (Bar/Karte)",

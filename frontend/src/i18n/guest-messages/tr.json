@@ -180,7 +180,6 @@
     "orderSummary": "Sipariş Özeti",
     "orderTime": "{time} tarihinde sipariş verildi",
     "paid": "Ödendi",
-    "paidAtCashier": "Kasada ödendi",
     "payExactAmount": "Tam tutarı öde",
     "payNow": "Şimdi Öde",
     "payWithCashier": "Kasada Öde (Nakit/Kart)",

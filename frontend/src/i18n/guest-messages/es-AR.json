@@ -180,7 +180,6 @@
     "orderSummary": "Resumen del Pedido",
     "orderTime": "Pedido a las {time}",
     "paid": "Pagado",
-    "paidAtCashier": "Pagado en caja",
     "payExactAmount": "Pagar monto exacto",
     "payNow": "Pagar Ahora",
     "payWithCashier": "Pagar en Caja (Efectivo/Tarjeta)",

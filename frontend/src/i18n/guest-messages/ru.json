@@ -180,7 +180,6 @@
     "orderSummary": "Сводка заказа",
     "orderTime": "Заказ сделан в {time}",
     "paid": "Оплачено",
-    "paidAtCashier": "Оплачено на кассе",
     "payExactAmount": "Оплатить точную сумму",
     "payNow": "Оплатить сейчас",
     "payWithCashier": "Оплатить у кассира (наличные/карта)",

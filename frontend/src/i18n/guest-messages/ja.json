@@ -180,7 +180,6 @@
     "orderSummary": "注文概要",
     "orderTime": "{time}に注文",
     "paid": "支払い済み",
-    "paidAtCashier": "レジで支払い済み",
     "payExactAmount": "正確な金額を支払う",
     "payNow": "今すぐ支払う",
     "payWithCashier": "レジで支払う（現金/カード）",

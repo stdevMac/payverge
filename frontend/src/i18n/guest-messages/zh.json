@@ -180,7 +180,6 @@
     "orderSummary": "订单摘要",
     "orderTime": "下单时间：{time}",
     "paid": "已支付",
-    "paidAtCashier": "已在收银台付款",
     "payExactAmount": "支付确切金额",
     "payNow": "立即付款",
     "payWithCashier": "到收银台付款（现金/卡）",

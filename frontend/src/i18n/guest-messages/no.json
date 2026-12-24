@@ -180,7 +180,6 @@
     "orderSummary": "Bestillingsoppsummering",
     "orderTime": "Bestilt kl. {time}",
     "paid": "Betalt",
-    "paidAtCashier": "Betalt ved kassen",
     "payExactAmount": "Betal nøyaktig beløp",
     "payNow": "Betal nå",
     "payWithCashier": "Betal i kassen (Kontant/Kort)",

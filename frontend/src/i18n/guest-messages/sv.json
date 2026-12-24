@@ -180,7 +180,6 @@
     "orderSummary": "Beställningssammanfattning",
     "orderTime": "Beställd kl {time}",
     "paid": "Betalt",
-    "paidAtCashier": "Betalt vid kassan",
     "payExactAmount": "Betala exakt belopp",
     "payNow": "Betala nu",
     "payWithCashier": "Betala vid kassan (Kontant/Kort)",

@@ -180,7 +180,6 @@
     "orderSummary": "주문 요약",
     "orderTime": "{time}에 주문",
     "paid": "결제 완료",
-    "paidAtCashier": "카운터에서 결제됨",
     "payExactAmount": "정확한 금액 지불",
     "payNow": "지금 결제하기",
     "payWithCashier": "계산대에서 결제 (현금/카드)",

@@ -180,7 +180,6 @@
     "orderSummary": "Bestellingsoverzicht",
     "orderTime": "Besteld om {time}",
     "paid": "Betaald",
-    "paidAtCashier": "Betaald aan de kassa",
     "payExactAmount": "Exact bedrag betalen",
     "payNow": "Nu betalen",
     "payWithCashier": "Betalen bij kassa (Contant/Kaart)",

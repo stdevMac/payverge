@@ -180,7 +180,6 @@
     "orderSummary": "ملخص الطلب",
     "orderTime": "تم الطلب في {time}",
     "paid": "مدفوع",
-    "paidAtCashier": "تم الدفع عند الصندوق",
     "payExactAmount": "دفع المبلغ الدقيق",
     "payNow": "ادفع الآن",
     "payWithCashier": "ادفع عند الصراف (نقداً/بطاقة)",

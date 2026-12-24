@@ -180,7 +180,6 @@
     "orderSummary": "สรุปคำสั่งซื้อ",
     "orderTime": "สั่งเมื่อ {time}",
     "paid": "ชำระแล้ว",
-    "paidAtCashier": "ชำระเงินที่เคาน์เตอร์แล้ว",
     "payExactAmount": "ชำระตามยอดจริง",
     "payNow": "ชำระทันที",
     "payWithCashier": "ชำระที่แคชเชียร์ (เงินสด/บัตร)",
