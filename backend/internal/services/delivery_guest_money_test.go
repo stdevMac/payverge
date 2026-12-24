@@ -1,7 +1,6 @@
 package services
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,11 +28,16 @@ func TestCancellationEmail_TellsAPayingGuestAboutTheirMoney(t *testing.T) {
 	for name, tc := range map[string]struct {
 		paid   int64
 		locale string
+		reason string
 		want   string
 	}{
-		"paid":    {170000, "en", "We received ARS 1700.00 from you. The restaurant will contact you about that amount."},
-		"spanish": {170000, "es", "Recibimos ARS 1700.00 de tu parte."},
-		"unpaid":  {0, "en", ""},
+		"paid": {170000, "en", "out of stock",
+			"Your delivery has been cancelled. Reason: out of stock. We received ARS 1700.00 from you. The restaurant will contact you about that amount."},
+		"reason with its own full stop": {170000, "en", "Out of stock. ",
+			"Your delivery has been cancelled. Reason: Out of stock. We received ARS 1700.00 from you. The restaurant will contact you about that amount."},
+		"spanish": {170000, "es", "sin stock",
+			"Tu entrega ha sido cancelada. Motivo: sin stock. Recibimos ARS 1700.00 de tu parte. El restaurante se pondrá en contacto contigo por ese importe."},
+		"unpaid": {0, "en", "out of stock", "Your delivery has been cancelled. Reason: out of stock"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := setupHospitalityServiceTestDB(t)
@@ -45,16 +49,10 @@ func TestCancellationEmail_TellsAPayingGuestAboutTheirMoney(t *testing.T) {
 			require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", bill.ID).Update("paid_amount", tc.paid).Error)
 			require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("customer_locale", tc.locale).Error)
 
-			require.NoError(t, svc.CancelDeliveryOrder(delivery.ID, "out of stock", "staff:1"))
+			require.NoError(t, svc.CancelDeliveryOrder(delivery.ID, tc.reason, "staff:1"))
 
 			require.NotEmpty(t, mail.notifications)
-			body := mail.notifications[0].Description
-			require.Contains(t, body, "out of stock")
-			if tc.want == "" {
-				require.False(t, strings.Contains(body, "ARS"), body)
-				return
-			}
-			require.Contains(t, body, tc.want)
+			require.Equal(t, tc.want, mail.notifications[0].Description)
 		})
 	}
 }

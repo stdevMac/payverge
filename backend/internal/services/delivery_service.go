@@ -766,7 +766,8 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 // terminal status written once, driver released in the same transaction,
 // linked order cancelled and unpaid bill closed (R3). Idempotent — a second
 // call on an already-cancelled delivery returns nil without re-emitting or
-// overwriting the first cancellation data.
+// overwriting the first cancellation data. A delivered or failed one returns
+// ErrDeliveryStatusTerminal.
 func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string) error {
 	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled)
 }
@@ -1037,6 +1038,11 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 		if err := s.noticeDB().Select("id", "table_id", "counter_id", "paid_amount").First(&bill, delivery.BillID).Error; err != nil {
 			log.Printf("Failed to load bill %d for cancellation notification: %v", delivery.BillID, err)
 		} else if held := DeliveryHeldCents(&bill); held > 0 {
+			// The reason is free text and rarely ends its own sentence.
+			body = strings.TrimSpace(body)
+			if !strings.HasSuffix(body, ".") && !strings.HasSuffix(body, "!") && !strings.HasSuffix(body, "?") {
+				body += "."
+			}
 			body += " " + localizedHeldAmount(formatDeliveryMoney(held, businessGuestCurrency(business)), locale)
 		}
 		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
