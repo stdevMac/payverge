@@ -5,6 +5,7 @@ export function deliveryStatusAnnouncement(
   if (status === "picked_up") {
     return tString("deliveryTracking.courierPickedUpAnnouncement");
   }
+  if (status === "failed") return tString("deliveryTracking.failedTitle");
   if (!status) return "";
   return tString(`deliveryTracking.steps.${status}`);
 }

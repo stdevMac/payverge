@@ -1,4 +1,9 @@
-import { guestBillAmountDue, guestLandingBillPresentation } from "./guestLandingBill";
+import {
+  guestBillAmountDue,
+  guestBillStatusKey,
+  guestLandingBillPresentation,
+} from "./guestLandingBill";
+import en from "@/i18n/guest-messages/en.json";
 
 describe("guestLandingBillPresentation", () => {
   it("shows remaining due and partial status for a half-paid bill", () => {
@@ -29,4 +34,17 @@ describe("guestLandingBillPresentation", () => {
     });
     expect(guestBillAmountDue({ ...bill, status: "partial" })).toBe(5);
   });
+
+  it.each(["open", "partial", "paid", "closed", "voided", "abandoned"])(
+    "has a guest label for a bill that is %s",
+    (status) => {
+      expect(en.bill.billStatus).toHaveProperty(guestBillStatusKey(status));
+      const { statusKey } = guestLandingBillPresentation({
+        total_amount: 20,
+        paid_amount: 0,
+        status,
+      });
+      expect(en.bill.billStatus).toHaveProperty(statusKey);
+    },
+  );
 });
