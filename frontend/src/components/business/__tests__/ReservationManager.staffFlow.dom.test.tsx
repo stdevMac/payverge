@@ -1,8 +1,7 @@
 /** @jest-environment jsdom */
 /**
- * D1 / L1-17: create form must refuse a start that cannot finish duration+buffer
- * before close — toast the outside-window message and never call create.
- * Asserts the shipped ReservationManager path, not only reservationFitsClose math.
+ * What the host sees after booking, assigning a table and seating. The server
+ * decides whether a time fits the opening hours; the form shows its answer.
  */
 import React from "react";
 import {
@@ -11,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import toast from "react-hot-toast";
@@ -32,6 +32,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "modals.create.create": "Create",
       "modals.create.customerInfo": "Customer",
       "modals.create.customerName": "Name",
+      "modals.edit.customerName": "Name",
+      "modals.edit.save": "Save",
       "modals.create.customerPhone": "Phone",
       "modals.create.customerEmail": "Email",
       "modals.create.reservationDetails": "Details",
@@ -55,10 +57,14 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "occupancy.overrideRequired": "Override required",
       "occupancy.reservationConflict": "Conflict",
       "occupancy.capacityConflict": "Capacity",
-      "validation.outsideOperatingWindow":
-        "That start time cannot finish before closing (duration and service buffer).",
-      "validation.timeOutsideHours":
-        "Selected time is outside operating hours.",
+      moreReservationActionsAria: "More actions",
+      viewReservationAria: "View",
+      seat: "Seat",
+      markSeated: "Mark seated",
+      edit: "Edit",
+      cancel: "Cancel booking",
+      close: "Close",
+      "form.assignFromAllTables": "All tables",
       "empty.todayTitle": "No reservations today",
       "empty.viewUpcomingAction": "View upcoming",
     };
@@ -84,27 +90,39 @@ type CreateReservationArgs = Parameters<
 >;
 
 const mockCreate = jest.fn((..._args: CreateReservationArgs) =>
-  Promise.resolve({ id: 1 }),
+  Promise.resolve({ id: 1 } as Record<string, unknown>),
 );
+let mockRows: Record<string, unknown>[] = [];
+const mockUpdate = jest.fn((..._args: unknown[]) =>
+  Promise.resolve({} as Record<string, unknown>),
+);
+const mockPromote = jest.fn((..._args: unknown[]) => Promise.resolve({}));
+const mockAssign = jest.fn((..._args: unknown[]) => Promise.resolve({}));
+const mockCheckIn = jest.fn((..._args: unknown[]) => Promise.resolve({}));
 
-// Every weekday open 09:00–17:00 so any date resolves the same window.
-const mockHours = [0, 1, 2, 3, 4, 5, 6].map((day_of_week) => ({
-  id: day_of_week + 1,
-  business_id: 48,
-  day_of_week,
-  open_time: "09:00",
-  close_time: "17:00",
-  is_closed: false,
-  created_at: "",
-  updated_at: "",
-}));
+// Lunch and dinner every day.
+const mockHours = [0, 1, 2, 3, 4, 5, 6].flatMap((day_of_week) =>
+  [
+    ["12:00", "15:00"],
+    ["19:00", "23:00"],
+  ].map(([open_time, close_time], index) => ({
+    id: day_of_week * 2 + index + 1,
+    business_id: 48,
+    day_of_week,
+    open_time,
+    close_time,
+    is_closed: false,
+    created_at: "",
+    updated_at: "",
+  })),
+);
 
 jest.mock("@/api/reservations", () => ({
   reservationAPI: {
     getReservations: jest.fn(() =>
       Promise.resolve({
-        reservations: [],
-        total: 0,
+        reservations: mockRows,
+        total: mockRows.length,
         page: 1,
         page_size: 25,
         total_pages: 1,
@@ -121,7 +139,6 @@ jest.mock("@/api/reservations", () => ({
         slot_interval_minutes: 15,
         max_covers_per_slot: 50,
         hold_duration_minutes: 15,
-        // 90 + 15 = 105 min service; 16:00 → 17:45 past 17:00 close.
         service_buffer_minutes: 15,
         no_show_grace_minutes: 15,
         reminder_hours_before: 2,
@@ -134,14 +151,14 @@ jest.mock("@/api/reservations", () => ({
         send_reminder_email: true,
         external_partner_links: [],
       }),
-    getReservation: jest.fn(),
-    updateReservation: jest.fn(),
+    getReservation: jest.fn(() => Promise.resolve(mockRows[0])),
+    updateReservation: (...args: unknown[]) => mockUpdate(...args),
     createReservation: (...args: CreateReservationArgs) => mockCreate(...args),
     cancelReservation: jest.fn(),
-    checkIn: jest.fn(),
+    checkIn: (...args: unknown[]) => mockCheckIn(...args),
     markNoShow: jest.fn(),
-    promoteWaitlist: jest.fn(),
-    assignTable: jest.fn(),
+    promoteWaitlist: (...args: unknown[]) => mockPromote(...args),
+    assignTable: (...args: unknown[]) => mockAssign(...args),
     claimReservation: jest.fn(() => Promise.resolve({})),
     releaseReservation: jest.fn(() => Promise.resolve({})),
     getTableOptions: jest.fn(() => Promise.resolve({ tables: [] })),
@@ -160,8 +177,8 @@ jest.mock("@/api/reservations", () => ({
   },
   getAllUpcomingReservations: jest.fn(() =>
     Promise.resolve({
-      items: [],
-      metadata: { total: 0, page: 1, page_size: 100, total_pages: 1 },
+      items: mockRows,
+      metadata: { total: mockRows.length, page: 1, page_size: 100, total_pages: 1 },
       capped: false,
     }),
   ),
@@ -169,7 +186,13 @@ jest.mock("@/api/reservations", () => ({
 
 jest.mock("@/api/business", () => ({
   businessApi: {
-    getBusinessTables: jest.fn(() => Promise.resolve({ tables: [] })),
+    getBusinessTables: jest.fn(() =>
+      Promise.resolve({
+        tables: [
+          { id: 5, name: "Table 5", capacity: 4, is_active: true, is_reservable: true },
+        ],
+      }),
+    ),
   },
   getBusiness: jest.fn(() =>
     Promise.resolve({ default_currency: "USD", timezone: "UTC" }),
@@ -208,102 +231,195 @@ jest.mock("../ReservationToggle", () => ({
 
 import ReservationManager from "../ReservationManager";
 
-// REV-3: Re-enabled. Passes 2/2 in isolation (including on main). Prior skip
-// comment claimed "Fails identically on main" which was false — only flakes
-// under full-suite load were observed historically. Keep l1-6/l1-7 skipped.
-describe("ReservationManager L1-17 close-fit create gate (D1)", () => {
+function row(overrides: Record<string, unknown>) {
+  const at = new Date(Date.now() - 25 * 60_000).toISOString();
+  return {
+    id: 7,
+    business_id: 48,
+    customer_name: "Ana",
+    customer_phone: "5551234567",
+    party_size: 2,
+    reservation_time: at,
+    duration: 90,
+    status: "confirmed",
+    created_at: at,
+    updated_at: at,
+    ...overrides,
+  };
+}
+
+async function openForm(user: ReturnType<typeof userEvent.setup>) {
+  render(<ReservationManager businessId={48} />);
+  await user.click(await screen.findByTestId("reservation-create-button"));
+  await screen.findByTestId("reservation-form-modal-create");
+  await user.type(screen.getByLabelText(/^Name/), "Phone Guest");
+  await user.type(
+    screen.getByTestId("reservation-customer-phone"),
+    "5551234567",
+  );
+}
+
+async function bookTomorrowAt(
+  user: ReturnType<typeof userEvent.setup>,
+  hhmm: string,
+) {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000)
+    .toISOString()
+    .slice(0, 10);
+  await openForm(user);
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText(/Date and time/i), {
+      target: { value: `${tomorrow}T${hhmm}` },
+    });
+  });
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  return tomorrow;
+}
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+  render(<ReservationManager businessId={48} />);
+  await user.click(await screen.findByTestId("reservation-actions-7"));
+  await screen.findByRole("menuitem", { name: "Edit" });
+}
+
+describe("ReservationManager staff flow", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRows = [];
   });
 
-  it("toasts outside-window and does not create when start cannot finish before close", async () => {
-    const user = userEvent.setup();
-    render(<ReservationManager businessId={48} />);
-
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("reservation-create-button"),
-      ).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByTestId("reservation-create-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("reservation-form-modal-create"),
-      ).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByLabelText(/^Name/), "Late Guest");
-    await user.type(
-      screen.getByTestId("reservation-customer-phone"),
-      "5551234567",
-    );
-
-    // Tomorrow at 16:00 — duration 90 + buffer 15 needs 17:45; close is 17:00.
-    const tomorrow = new Date();
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    const y = tomorrow.getUTCFullYear();
-    const m = String(tomorrow.getUTCMonth() + 1).padStart(2, "0");
-    const d = String(tomorrow.getUTCDate()).padStart(2, "0");
-    const wall = `${y}-${m}-${d}T16:00`;
-
-    const dt = screen.getByLabelText(/Date and time/i);
-    await act(async () => {
-      fireEvent.change(dt, { target: { value: wall } });
-    });
-
-    await user.click(screen.getByRole("button", { name: "Create" }));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringMatching(/finish before closing|outside operating/i),
+  // 00:30 belongs to the evening before at venues open past midnight, and
+  // 20:00 to the second service of the day.
+  it.each(["20:00", "00:30"])(
+    "sends a %s booking to the server instead of judging the hours itself",
+    async (hhmm) => {
+      const user = userEvent.setup();
+      const date = await bookTomorrowAt(user, hhmm);
+      await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+      expect(mockCreate.mock.calls[0][1].reservation_time).toBe(
+        `${date}T${hhmm}:00.000Z`,
       );
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows the server's reason when the time does not fit the hours", async () => {
+    mockCreate.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: { error: "raw", code: "reservation_outside_hours" },
+      },
     });
-    expect(mockCreate).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await bookTomorrowAt(user, "16:00");
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "That time is outside operating hours or too close to closing.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("allows create when start + duration + buffer fits before close", async () => {
+  it("says a new booking only got a waitlist place", async () => {
+    mockCreate.mockResolvedValueOnce({ id: 1, status: "waitlist" });
+    const user = userEvent.setup();
+    await bookTomorrowAt(user, "20:00");
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("toasts.createdWaitlist"),
+        expect.objectContaining({ duration: expect.any(Number) }),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("says an edit moved the booking to the waitlist", async () => {
+    mockRows = [row({})];
+    mockUpdate.mockResolvedValueOnce({ id: 7, status: "waitlist" });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const name = await screen.findByLabelText(/^Name/);
+    await user.type(name, "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("toasts.updatedWaitlist"),
+        expect.anything(),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["waitlist", mockPromote, mockAssign],
+    ["pending", mockAssign, mockPromote],
+  ])("gives a %s party a table", async (status, used, unused) => {
+    mockRows = [row({ status })];
     const user = userEvent.setup();
     render(<ReservationManager businessId={48} />);
-
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("reservation-create-button"),
-      ).toBeInTheDocument();
-    });
-    await user.click(screen.getByTestId("reservation-create-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("reservation-form-modal-create"),
-      ).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByLabelText(/^Name/), "Fit Guest");
-    await user.type(
-      screen.getByTestId("reservation-customer-phone"),
-      "5559876543",
+    await screen.findByTestId("reservation-actions-7");
+    await user.click(
+      screen.getAllByRole("button", { name: /^View Ana/ })[0],
     );
-
-    // 14:00 + 90 + 15 = 15:45 < 17:00 close → allowed.
-    const tomorrow = new Date();
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    const y = tomorrow.getUTCFullYear();
-    const m = String(tomorrow.getUTCMonth() + 1).padStart(2, "0");
-    const d = String(tomorrow.getUTCDate()).padStart(2, "0");
-    const wall = `${y}-${m}-${d}T14:00`;
-
-    const dt = screen.getByLabelText(/Date and time/i);
-    await act(async () => {
-      fireEvent.change(dt, { target: { value: wall } });
-    });
-
-    await user.click(screen.getByRole("button", { name: "Create" }));
-
-    await waitFor(() => {
-      expect(mockCreate).toHaveBeenCalled();
-    });
-    expect(toast.error).not.toHaveBeenCalledWith(
-      expect.stringMatching(/finish before closing|outside operating/i),
+    const drawer = await screen.findByRole("dialog");
+    await user.click(
+      await within(drawer).findByRole("button", { name: "Table 5 (4)" }),
     );
+    await waitFor(() =>
+      expect(used).toHaveBeenCalledWith(
+        48,
+        7,
+        expect.objectContaining({ table_id: 5 }),
+      ),
+    );
+    expect(unused).not.toHaveBeenCalled();
+  });
+
+  it("seats a party that arrives after the automatic no-show", async () => {
+    mockRows = [row({ status: "no_show" })];
+    const user = userEvent.setup();
+    await openMenu(user);
+    expect(
+      screen.queryByRole("menuitem", { name: "Cancel booking" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Mark seated" }));
+    await waitFor(() => expect(mockCheckIn).toHaveBeenCalledWith(48, 7));
+  });
+
+  it("says what to do when that party's table was given away", async () => {
+    mockRows = [row({ status: "no_show" })];
+    mockCheckIn.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { error: "raw", code: "reservation_slot_unavailable" },
+      },
+    });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "Mark seated" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("toasts.seatNoTable"),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("does not offer to cancel a finished visit", async () => {
+    mockRows = [row({ status: "completed" })];
+    const user = userEvent.setup();
+    await openMenu(user);
+    expect(
+      screen.queryByRole("menuitem", { name: "Cancel booking" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getAllByRole("button", { name: /^View Ana/ })[0],
+    );
+    const drawer = await screen.findByRole("dialog");
+    expect(
+      within(drawer).queryByRole("button", { name: /^Cancel booking/ }),
+    ).not.toBeInTheDocument();
   });
 });

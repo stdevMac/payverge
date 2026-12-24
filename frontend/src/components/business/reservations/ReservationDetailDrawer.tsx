@@ -13,6 +13,7 @@ import type { Table as TableType } from "@/api/business";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { PremiumPanel } from "../premium";
 import { formatReservationHistoryNote } from "@/lib/reservationHistoryNote";
+import { canCancelReservation } from "./canPerformArrivalActions";
 import { reservationDisplayStatus } from "./reservationArrivalClock";
 
 const reservationSectionEyebrowClass =
@@ -34,10 +35,10 @@ export type ReservationDetailDrawerProps = {
   actionLoadingId: number | null;
   renderRecommendedTableButtons: (
     reservation: Pick<Reservation, "party_size" | "table_id">,
-    reservationId?: number,
+    booking?: Reservation,
   ) => React.ReactNode;
   renderQuickActionButtons: (reservation: Reservation) => React.ReactNode[];
-  onAssignTable: (reservationId: number, tableId: number) => void;
+  onAssignTable: (reservation: Reservation, tableId: number) => void;
   onEdit: (reservation: Reservation) => void;
   onCancel: (reservation: Reservation) => void;
 };
@@ -60,9 +61,6 @@ export function ReservationDetailDrawer({
   onCancel,
 }: ReservationDetailDrawerProps) {
   const reservationCaps = { canEdit, canDelete };
-  const handleAssignTable = async (reservationId: number, tableId: number) => {
-    onAssignTable(reservationId, tableId);
-  };
   const handleEditReservation = onEdit;
   const handleCancelReservation = onCancel;
   const setIsViewOpen = (open: boolean) => {
@@ -212,7 +210,7 @@ export function ReservationDetailDrawer({
                   <div className="space-y-4">
                     {renderRecommendedTableButtons(
                       selectedReservation,
-                      selectedReservation.id,
+                      selectedReservation,
                     )}
                     <LabelledSelect
                       label={t("form.assignFromAllTables")}
@@ -220,10 +218,7 @@ export function ReservationDetailDrawer({
                       onChange={(e) => {
                         const nextTableId = Number.parseInt(e.target.value, 10);
                         if (!Number.isNaN(nextTableId)) {
-                          void handleAssignTable(
-                            selectedReservation.id,
-                            nextTableId,
-                          );
+                          onAssignTable(selectedReservation, nextTableId);
                         }
                       }}
                     >
@@ -292,7 +287,8 @@ export function ReservationDetailDrawer({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {renderQuickActionButtons(selectedReservation)}
-                    {reservationCaps.canDelete && (
+                    {reservationCaps.canDelete &&
+                    canCancelReservation(selectedReservation.status) ? (
                       <Button
                         aria-label={`${t("cancel")} ${selectedReservation.customer_name}, ${formatDateTime(selectedReservation.reservation_time)}`}
                         size="sm"
@@ -306,7 +302,7 @@ export function ReservationDetailDrawer({
                       >
                         {t("cancel")}
                       </Button>
-                    )}
+                    ) : null}
                   </div>
                 </PremiumPanel>
               )}

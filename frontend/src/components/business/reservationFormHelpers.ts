@@ -77,16 +77,17 @@ type OperatingHoursRow = {
  * TODAY. On a day the business is closed that produced a seeded time the
  * backend rejects with `outside_operating_window`. Keying the lookup by the
  * candidate's local date lets the picker roll the DATE forward as well, and
- * gets per-day hours right for free.
+ * gets per-day hours right for free. A day with lunch and dinner has one row per
+ * window, so all of them are returned.
  *
  * Returns `null` when nothing in the schedule is bookable, so callers skip the
  * clamp entirely instead of walking the whole horizon of closed days.
  */
 export function operatingWindowResolver(
   hours: ReadonlyArray<OperatingHoursRow>,
-): ((localDate: string) => OperatingDayWindow | null) | null {
-  const windowFor = (row: OperatingHoursRow | undefined) => {
-    if (!row || row.is_closed) return null;
+): ((localDate: string) => OperatingDayWindow[] | null) | null {
+  const windowFor = (row: OperatingHoursRow): OperatingDayWindow | null => {
+    if (row.is_closed) return null;
     const open = (row.open_time ?? "").slice(0, 5);
     const close = (row.close_time ?? "").slice(0, 5);
     if (!open || !close) return null;
@@ -101,7 +102,12 @@ export function operatingWindowResolver(
     // Noon keeps the weekday stable regardless of the device's UTC offset.
     const day = new Date(`${localDate}T12:00:00`);
     if (Number.isNaN(day.getTime())) return null;
-    return windowFor(hours.find((row) => row.day_of_week === day.getDay()));
+    const windows = hours
+      .filter((row) => row.day_of_week === day.getDay())
+      .map(windowFor)
+      .filter((window): window is OperatingDayWindow => window !== null)
+      .sort((left, right) => left.openHHMM.localeCompare(right.openHHMM));
+    return windows.length > 0 ? windows : null;
   };
 }
 
