@@ -150,7 +150,8 @@ Limits enforced by the compute functions:
 If the owner's message says "don't change anything" or "preview only" (see
 `directorFreezeWrites`), the propose tools return a preview without storing a
 proposal, and any proposal created in that turn is dismissed after the loop.
-"Raise mains by 10% but don't change the desserts" is a normal request.
+"Raise mains by 10% but don't change the desserts" is a normal request. A
+what-if question, or "don't change the menu prices yet", stays a preview.
 
 `ListThreadMessages` returns the proposals of a thread's last answer that can
 still be applied, so the cards come back when the thread is opened again.

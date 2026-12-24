@@ -1461,11 +1461,13 @@ func directorFreezeWrites(message string) bool {
 	}
 	// "don't change X" is about the whole request unless it only spares one
 	// dish or category from a change asked for in the same message ("raise
-	// mains 10% but don't change the desserts"). When in doubt, stay frozen.
+	// mains 10% but don't change the desserts"). When in doubt, stay frozen: a
+	// what-if question, "not yet", or prices and the menu in general.
 	rest := directorDontChangeRe.ReplaceAllString(q, " ")
 	for _, m := range directorDontChangeRe.FindAllStringSubmatch(q, -1) {
-		object := strings.TrimSpace(m[1])
-		if object == "" || directorWholeRequestRe.MatchString(object) || !directorChangeRequestRe.MatchString(rest) {
+		object := strings.TrimSpace(directorNextThoughtRe.ReplaceAllString(m[1], ""))
+		if object == "" || directorWhatIfRe.MatchString(q) || directorNotYetRe.MatchString(strings.TrimSpace(m[1])) ||
+			directorWholeRequestRe.MatchString(object) || !directorChangeRequestRe.MatchString(rest) {
 			return true
 		}
 	}
@@ -1475,8 +1477,16 @@ func directorFreezeWrites(message string) bool {
 var (
 	// The phrase and what it is about, up to the end of the clause.
 	directorDontChangeRe = regexp.MustCompile(`(?:do not change|don't change|no cambies)([^.,;:!?\n]*)`)
-	// Objects that mean everything: "anything", "it", "the menu", "los precios".
-	directorWholeRequestRe = regexp.MustCompile(`^(?:(?:anything|any|nothing|it|this|that|them|these|those|yet|now|nada|esto|eso|ning[uú]n\w*|todav[ií]a|a[uú]n|ahora)(?:\s|$)|(?:(?:the|my|our|el|la|los|las|mi|mis)\s+)?(?:menu|menú|carta|prices?|precios?)(?:\s+(?:yet|now|todav[ií]a|a[uú]n|ahora))?$)`)
+	// Where the object ends and the owner goes on ("the prices and show me ...").
+	directorNextThoughtRe = regexp.MustCompile(`\s(?:and|but|just|only|y|pero|solo|sólo)\s.*$`)
+	// Objects that mean everything: "anything", "it", "the current menu prices",
+	// "los precios del menú".
+	directorWholeRequestRe = regexp.MustCompile(`^(?:(?:anything|any|nothing|it|this|that|them|these|those|yet|now|nada|esto|eso|ning[uú]n\w*|todav[ií]a|a[uú]n|ahora)(?:\s|$)|` +
+		`(?:(?:all|the|my|our|menu|actual|current|existing|real|live|todos?|todas?|el|la|los|las|mi|mis|nuestros?|actual(?:es)?)\s+)*(?:menu|menú|carta|prices?|pricing|precios?)` +
+		`(?:\s+(?:actual(?:es)?|vigentes?|reales|(?:on|in|of|from)\s+(?:the|my|our)\s+menu|del?\s+(?:(?:el|la|mi|nuestra?)\s+)?(?:men[uú]|carta)|en\s+(?:el|la|mi)\s+(?:men[uú]|carta)))*$)`)
+	// "yet" and the like at the end: the owner wants to see it first.
+	directorNotYetRe = regexp.MustCompile(`(?:^|\s)(?:yet|now|today|for the moment|todav[ií]a|a[uú]n|ahora|hoy|por el momento|de momento)$`)
+	directorWhatIfRe = regexp.MustCompile(`(?:^|[^\p{L}])(?:what if|what happens|what would|how would|show me|qu[eé] pasa|qu[eé] pasar[ií]a|y si|c[oó]mo quedar[ií]an?|mostrame|mu[eé]strame)(?:$|[^\p{L}])`)
 	// A change asked for in the rest of the message.
 	directorChangeRequestRe = regexp.MustCompile(`(?:^|[^\p{L}])(?:raise|increase|lower|reduce|decrease|bump|cut|mark|86|sub[ií]|sube|suban?|subir|baj[aáe]|bajar|aument[aáe]|aumentar|reduc[eií]|reducir|marc[aá]|marcar)(?:$|[^\p{L}])`)
 )
