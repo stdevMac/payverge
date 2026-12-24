@@ -72,6 +72,7 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
 }));
 
 jest.mock("@/hooks/useDirtyForm", () => ({
+  ...jest.requireActual("@/hooks/useDirtyForm"),
   useDirtyForm: () => mockDirtyForm,
 }));
 

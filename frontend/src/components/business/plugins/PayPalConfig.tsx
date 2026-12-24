@@ -5,7 +5,6 @@ import {
   Chip,
   Input,
   Link,
-  Select,
   SelectItem,
   Accordion,
   AccordionItem,
@@ -21,6 +20,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
 import {
   buildPayPalInitialConfig,
@@ -337,9 +337,8 @@ export default function PayPalConfig({
           {t("apiConfiguration")}
         </h4>
         <div className="space-y-4">
-          <Select
+          <LabelledSelect
             label={t("environment")}
-            aria-label={t("environment")}
             description={t("environmentDescription")}
             selectedKeys={[formData.environment]}
             onSelectionChange={(keys) => {
@@ -359,7 +358,7 @@ export default function PayPalConfig({
                 {opt.label}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
 
           <div className="border-t border-warm-200/80" />
 
