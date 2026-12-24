@@ -782,9 +782,12 @@ terminate TLS and forward to Caddy over plain HTTP (see
 `--http-port 8080 --https-port 8443` moves Caddy to other ports; a public
 certificate still needs 80 and 443.
 
-**The installer says a database volume already exists.** An earlier install
-left its data behind, but its `.env` is gone. Put the old `.env` back, or
-delete the old data (see [Uninstall](#uninstall)).
+**The installer says Payverge is already installed, or that this host already
+has a Payverge database.** It ran for a directory with no `.env`, while the
+real install is in another one. The default is `/opt/payverge` for root (and
+with `sudo`) and `~/payverge` for any other user. Run the `install.sh` in the
+real directory, or pass that directory with `--dir`. If the `.env` is lost, put
+a copy back: the data cannot be read without it.
 
 ## Uninstall
 
