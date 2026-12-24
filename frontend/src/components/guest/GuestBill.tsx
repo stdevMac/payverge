@@ -1149,7 +1149,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 size="sm"
                 isLoading={isRedeeming}
                 onPress={handleRedeemPoints}
-                className="flex-shrink-0 rounded-lg bg-amber-600 text-xs font-semibold text-white hover:bg-amber-700"
+                className="flex-shrink-0 rounded-lg bg-amber-700 text-xs font-semibold text-white hover:bg-amber-800"
               >
                 {(() => {
                   const sentence = t("bill.redeemPoints", {

@@ -992,7 +992,7 @@ const Kitchen: React.FC<KitchenProps> = ({
           </h3>
           <span
             data-testid="needs-approval-count"
-            className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-600 px-1.5 text-[11px] font-semibold text-white"
+            className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-700 px-1.5 text-[11px] font-semibold text-white"
           >
             {approvableOrders.length}
           </span>
