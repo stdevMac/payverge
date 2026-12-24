@@ -8,6 +8,7 @@ import { BanknoteIcon, CheckCircle2, CreditCard } from "lucide-react";
 import type { PublicDeliveryTrackingDto } from "@/api/delivery";
 import { formatConvertedGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { useGuestConversionRate } from "@/hooks/useGuestConversionRate";
+import { readCryptoInflight } from "@/lib/cryptoPaymentResume";
 import { deliveryGuestPath } from "@/lib/deliveryLocale";
 import { PaymentCountdown } from "./_PaymentCountdown";
 
@@ -52,8 +53,15 @@ export function PaymentBlock({
     return null;
   }
 
+  // A USDC transfer that was sent but not reported yet is resumed on the pay
+  // page, also after the window.
+  const canResumeTransfer =
+    expiredLocally &&
+    !!bill?.public_token &&
+    readCryptoInflight(bill.public_token) != null;
+
   // Pay-now card
-  if (awaiting_payment && !expiredLocally) {
+  if (awaiting_payment && (!expiredLocally || canResumeTransfer)) {
     return (
       <div
         className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-5"
@@ -65,7 +73,7 @@ export function PaymentBlock({
             <p className="font-semibold text-amber-800">
               {tString("deliveryTracking.payNow")}
             </p>
-            {payment_expires_at
+            {payment_expires_at && !expiredLocally
               ? (() => {
                   const sentence = tString("deliveryTracking.paymentExpires", {
                     time: "__COUNTDOWN__",

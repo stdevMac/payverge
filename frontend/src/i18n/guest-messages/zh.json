@@ -363,6 +363,7 @@
       "addMoreForMinimum": "再添加 {amount} 才能达到最低外送金额。",
       "belowMinimum": "订单小计（{subtotal}）低于最低外送金额（{minimum}）。",
       "feeChanged": "您的订单已变更；请确认更新后的外送费（{fee}），并再次点击「下单」以确认。",
+      "totalChanged": "总计现为 {total}。请确认后再次点击「下单」。",
       "feeLabel": "费用",
       "updated": "已更新",
       "nameRequired": "请输入您的姓名。",

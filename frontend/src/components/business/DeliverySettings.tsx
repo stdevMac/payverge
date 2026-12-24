@@ -15,6 +15,7 @@ import SaveBar from "./SaveBar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PrimarySpinner } from "@/components/ui/spinners/PrimarySpinner";
 import { DeliveryToggle } from "./DeliveryToggle";
+import { buildDeliveryToggleSettings } from "@/utils/partnerFallbackToggles";
 import {
   deliveryApi,
   DeliveryOrder,
@@ -195,6 +196,7 @@ export default function DeliverySettings({
   // Deep-compare against the last loaded/saved snapshot (not a sticky
   // "I touched a field" flag) so reverting an edit clears dirty.
   const { dirty: hasChanges, markClean } = useDirtyForm(settings);
+  const savedSettingsRef = useRef<DeliverySettingsDto | null>(null);
 
   // H2a: prompt before leaving (tab close / reload / in-app tab switch) while
   // there are unsaved delivery-settings edits.
@@ -240,6 +242,7 @@ export default function DeliverySettings({
       };
       setSettings(next);
       markClean(next);
+      savedSettingsRef.current = next;
       setLoadError(false);
       onStatusChangeRef.current?.(next.delivery_enabled);
     } catch (err) {
@@ -309,6 +312,7 @@ export default function DeliverySettings({
       };
       setSettings(next);
       markClean(next);
+      savedSettingsRef.current = next;
       onSave?.(next);
       showSuccess(tString("focused.toasts.saved"));
     } catch (err) {
@@ -327,7 +331,19 @@ export default function DeliverySettings({
   };
 
   const handleToggleStatusChange = (enabled: boolean) => {
-    setSettings((prev) => ({ ...prev, delivery_enabled: enabled }));
+    // The toggle has already saved these fields. Move the clean baseline with
+    // them, so only the operator's own edits count as unsaved.
+    const saved = savedSettingsRef.current ?? settings;
+    const toggled = buildDeliveryToggleSettings({ ...saved }, enabled);
+    const flags = {
+      delivery_enabled: toggled.delivery_enabled,
+      in_house_delivery_enabled: toggled.in_house_delivery_enabled ?? false,
+      third_party_enabled: toggled.third_party_enabled ?? false,
+    };
+    const nextSaved = { ...saved, ...flags };
+    savedSettingsRef.current = nextSaved;
+    setSettings((prev) => ({ ...prev, ...flags }));
+    markClean(nextSaved);
     onDeliveryStatusChange?.(enabled);
   };
 

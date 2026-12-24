@@ -260,6 +260,11 @@ func (s *DeliveryService) RejectDeliveryByOrder(businessID, orderID uint, actor,
 // this sentinel and calls HandleDeliveryBillPaid to reconcile instead.
 var errExpiredButPaid = errors.New("delivery expiry: bill is paid — reconcile instead of cancel")
 
+// errExpiryAwaitsTransfer is returned by cancelDeliveryLinked (kind=="expired")
+// while the guest may have a USDC transfer under way. The sweep leaves the
+// delivery for a later run.
+var errExpiryAwaitsTransfer = errors.New("delivery expiry: a USDC transfer may be under way")
+
 // cancelDeliveryLinked is the single termination path: delivery terminal
 // (written ONCE — no UnassignDriver resurrection), driver released, order
 // cancelled (inventory restored if it was approved), unpaid bill closed. The
@@ -326,6 +331,18 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			if haveBill && (bill.Status == database.BillStatusPaid || bill.PaidAmount >= bill.TotalAmount) {
 				return errExpiredButPaid
 			}
+			// A USDC quote outlives the payment window, and the transfer cannot
+			// be undone. No new quote is issued after the window, so this holds
+			// the order for one quote lifetime at most.
+			if haveBill {
+				waiting, err := database.BillAwaitsCryptoTransfer(tx, bill.ID, time.Now())
+				if err != nil {
+					return err
+				}
+				if waiting {
+					return errExpiryAwaitsTransfer
+				}
+			}
 		}
 
 		now := time.Now().UTC()
@@ -355,10 +372,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			Notes: fmt.Sprintf("Order %s: %s", kind, reason), ChangedBy: actor,
 		}).Error
 	})
-	if errors.Is(err, errExpiredButPaid) {
-		return err // surface to caller (ExpireUnpaidDeliveries) for reconcile
-	}
 	if err != nil {
+		// errExpiredButPaid and errExpiryAwaitsTransfer are for ExpireUnpaidDeliveries.
 		return err
 	}
 
@@ -513,7 +528,23 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 			log.Printf("notifyDeliveryTerminated: failed to load business %d: %v", delivery.BusinessID, berr)
 		}
 		locale := guestNotificationLocale(delivery, business)
-		title, body := localizedExpiredMessage(delivery.DeliveryNumber, locale)
+		// A partly paid order expires too: never tell that guest they paid nothing.
+		var bill database.Bill
+		billErr := gorm.ErrInvalidDB
+		if s.db != nil {
+			billErr = s.db.Select("id", "paid_amount").First(&bill, delivery.BillID).Error
+		}
+		var title, body string
+		switch {
+		case billErr != nil:
+			log.Printf("notifyDeliveryTerminated: failed to load bill %d: %v", delivery.BillID, billErr)
+			title, body, _ = localizedGuestMessage(database.DeliveryStatusCancelled, "", locale)
+		case bill.PaidAmount > 0:
+			title, body = localizedExpiredPartlyPaidMessage(delivery.DeliveryNumber,
+				formatDeliveryMoney(bill.PaidAmount, businessGuestCurrency(business)), locale)
+		default:
+			title, body = localizedExpiredMessage(delivery.DeliveryNumber, locale)
+		}
 		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
 		return
 	}

@@ -211,6 +211,8 @@ export interface DeliveryQuoteRequest {
     country: string;
     formatted_address?: string;
   };
+  /** Priced by the server, replacing order_subtotal. */
+  items?: DeliveryCheckoutItemInput[];
 }
 
 export interface DeliveryQuoteDto {
@@ -231,6 +233,14 @@ export interface DeliveryQuoteDto {
   fulfillment_mode: string;
   partner_fallback_available: boolean;
   external_partner_links: ExternalPartnerLink[];
+  /** What checkout would bill for `items`, before the delivery fee and tip. */
+  pricing?: {
+    subtotal: Dollars;
+    discount: Dollars;
+    net_subtotal: Dollars;
+    tax: Dollars;
+    service_fee: Dollars;
+  };
 }
 
 export interface DeliveryCheckoutItemInput {
@@ -692,10 +702,13 @@ export const guestDeliveryApi = {
     payload: DeliveryQuoteRequest
   ): Promise<DeliveryQuoteDto> => {
     try {
-      const response = await axiosInstance.post<DeliveryQuoteDto>(
-        `/businesses/${businessId}/delivery/quote`,
-        payload
-      );
+      const url = `/businesses/${businessId}/delivery/quote`;
+      // Cart quotes run in the background and must not raise a toast.
+      const response = payload.items
+        ? await axiosInstance.post<DeliveryQuoteDto>(url, payload, {
+            _skipErrorToast: true,
+          })
+        : await axiosInstance.post<DeliveryQuoteDto>(url, payload);
       return response.data;
     } catch (error) {
       throw new Error(getDeliveryErrorMessage(error,"Failed to check delivery availability"));

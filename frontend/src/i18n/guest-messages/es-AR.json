@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Agregá {amount} más para alcanzar el mínimo.",
       "belowMinimum": "El subtotal del pedido ({subtotal}) está por debajo del mínimo de entrega ({minimum}).",
       "feeChanged": "Tu pedido cambió; por favor revisá la tarifa de entrega actualizada ({fee}) y hacé clic en Realizar pedido de nuevo para confirmar.",
+      "totalChanged": "El total ahora es {total}. Revisalo y hacé clic en Realizar pedido de nuevo.",
       "feeLabel": "Tarifa",
       "updated": "actualizado",
       "nameRequired": "Por favor ingresá tu nombre.",

@@ -850,6 +850,69 @@ describe("GuestDeliveryCheckout", () => {
     expect(screen.queryByText(/feeChangedNotice/)).not.toBeInTheDocument();
   });
 
+  // 20% automatic offer on the $32 cart; the server charges 25.60.
+  const pricedQuote = (over: Record<string, unknown> = {}) => ({
+    ...mockFulfillmentContext.quote,
+    minimum_order_amount: asDollars(30),
+    pricing: {
+      subtotal: asDollars(32),
+      discount: asDollars(6.4),
+      net_subtotal: asDollars(25.6),
+      tax: asDollars(2.56),
+      service_fee: asDollars(0),
+      ...over,
+    },
+  });
+
+  const fillContactAndSubmit = async () => {
+    fireEvent.change(screen.getByLabelText("businessPage.checkout.fullName"), { target: { value: "Jane" } });
+    fireEvent.change(screen.getByLabelText("businessPage.checkout.phoneNumber"), { target: { value: "+1 555 000 1234" } });
+    fireEvent.change(screen.getByLabelText("businessPage.checkout.emailLabel"), { target: { value: "jane@example.com" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("place-order-btn"));
+    });
+  };
+
+  it("shows the server's discount and total, and keeps the minimum on the price before it", () => {
+    render(<GuestDeliveryCheckout {...defaultProps} cartQuote={pricedQuote() as any} />);
+    expect(screen.getByTestId("checkout-discount")).toHaveTextContent("-$6.40");
+    // 25.60 is under the $30 minimum, 32 is not. 25.60 + 2.56 + 5.99 fee.
+    expect(screen.getByTestId("place-order-btn")).toBeEnabled();
+    expect(screen.getByTestId("place-order-btn")).toHaveTextContent("$34.15");
+  });
+
+  it("asks again when the offer ended and the order now costs more than shown", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue(
+      pricedQuote({ discount: 0, net_subtotal: 32, tax: 3.2 }),
+    );
+    (guestDeliveryApi.checkout as jest.Mock).mockResolvedValue(mockCheckoutResponse);
+    render(<GuestDeliveryCheckout {...defaultProps} cartQuote={pricedQuote() as any} />);
+
+    await fillContactAndSubmit();
+    expect((guestDeliveryApi.quote as jest.Mock).mock.calls[0][1].items).toHaveLength(2);
+    expect(guestDeliveryApi.checkout).not.toHaveBeenCalled();
+    expect(screen.getByTestId("delivery-checkout-error")).toHaveTextContent("businessPage.checkout.totalChanged");
+    expect(mockT).toHaveBeenCalledWith("businessPage.checkout.totalChanged", {
+      total: expect.stringContaining("$41.19"),
+    });
+    expect(screen.getByTestId("place-order-btn")).toHaveTextContent("$41.19");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("place-order-btn"));
+    });
+    expect(guestDeliveryApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a sold-out dish instead of saying delivery is closed", async () => {
+    const soldOut = new Error("menu item 'Zone minimum capacity pie' is currently unavailable");
+    (guestDeliveryApi.quote as jest.Mock).mockRejectedValue(soldOut);
+    (guestDeliveryApi.checkout as jest.Mock).mockRejectedValue(soldOut);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    render(<GuestDeliveryCheckout {...defaultProps} />);
+    await fillContactAndSubmit();
+    expect(screen.getByTestId("delivery-checkout-error")).toHaveTextContent("menu.orderErrorItemUnavailableGeneric");
+  });
+
   it("re-quote returns different fee → first submit shows feeChangedNotice and blocks checkout; second submit calls checkout", async () => {
     // Re-quote returns a higher fee than the original 5.99
     (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({

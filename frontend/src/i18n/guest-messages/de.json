@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Fügen Sie {amount} mehr hinzu, um den Mindestbestellwert zu erreichen.",
       "belowMinimum": "Die Zwischensumme der Bestellung ({subtotal}) liegt unter dem Mindestbestellwert ({minimum}).",
       "feeChanged": "Ihre Bestellung wurde geändert; bitte überprüfen Sie die aktualisierte Liefergebühr ({fee}) und klicken Sie erneut auf „Bestellung aufgeben\", um zu bestätigen.",
+      "totalChanged": "Der Gesamtbetrag ist jetzt {total}. Prüfen Sie ihn und klicken Sie erneut auf „Bestellung aufgeben“.",
       "feeLabel": "Gebühr",
       "updated": "aktualisiert",
       "nameRequired": "Bitte geben Sie Ihren Namen ein.",

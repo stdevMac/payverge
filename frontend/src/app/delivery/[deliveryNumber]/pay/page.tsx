@@ -19,6 +19,7 @@ import {
   deliveryGuestPath,
   resolveDeliveryInitialLanguage,
 } from "@/lib/deliveryLocale";
+import { readCryptoInflight } from "@/lib/cryptoPaymentResume";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { clearPendingProviderPayment } from "@/lib/pendingProviderPayment";
 
@@ -31,6 +32,22 @@ function isPaymentWindowExpired(
   return (
     tracking?.payment_expires_at != null &&
     new Date(tracking.payment_expires_at).getTime() < now
+  );
+}
+
+type PayableTracking = PublicDeliveryTrackingDto & {
+  business_id: number;
+  bill: NonNullable<PublicDeliveryTrackingDto["bill"]>;
+};
+
+/** The order can be paid online right now, as far as the server knows. */
+function isPayable(
+  tracking: PublicDeliveryTrackingDto | null,
+): tracking is PayableTracking {
+  return !!(
+    tracking?.awaiting_payment &&
+    tracking.bill &&
+    tracking.business_id
   );
 }
 
@@ -176,21 +193,44 @@ function DeliveryPayInner() {
     };
   }, [hasTracking, load]);
 
+  // A payment that is under way must be able to finish and be reported, even
+  // when the window ends or staff cancel meanwhile: a USDC transfer cannot be
+  // undone. No new quote is issued then, so an idle dialog cannot send money.
+  const [paymentStage, setPaymentStage] = useState<"idle" | "busy" | "done">(
+    "idle",
+  );
+  const handlePaymentBusyChange = useCallback((busy: boolean) => {
+    // PaymentSection reports "not busy" on mount, before it resumes a transfer.
+    setPaymentStage((stage) =>
+      busy ? "busy" : stage === "busy" ? "done" : stage,
+    );
+  }, []);
+  // The server withholds the bill token once the order is not payable, so keep
+  // what the payment was started with.
+  const payableRef = useRef<PayableTracking | null>(null);
+  if (isPayable(tracking) && paymentStage !== "busy") {
+    payableRef.current = tracking;
+  }
+  const billCapability = tracking?.bill?.public_token;
+  const hasSentTransfer =
+    paymentStage === "idle" &&
+    expired &&
+    !!billCapability &&
+    readCryptoInflight(billCapability) != null;
+  const payable =
+    paymentStage === "busy"
+      ? payableRef.current
+      : isPayable(tracking) && (!expired || hasSentTransfer)
+        ? tracking
+        : null;
+  const leave = !!tracking && !payable;
+
   // Redirect to track when outside the payable window. Evaluated in an effect
   // so router.replace never fires synchronously in the render body. `expired`
   // flips when the ref clock crosses the deadline.
   useEffect(() => {
-    if (!tracking) return;
-
-    if (
-      !tracking.awaiting_payment ||
-      expired ||
-      !tracking.bill ||
-      !tracking.business_id
-    ) {
-      router.replace(trackHref);
-    }
-  }, [tracking, expired, trackHref, router]);
+    if (leave) router.replace(trackHref);
+  }, [leave, trackHref, router]);
 
   // Guest returning from a plugin redirect — show redirecting message while
   // the effect above calls router.replace to the track page.
@@ -240,18 +280,13 @@ function DeliveryPayInner() {
 
   // While we still have tracking data but the gate fired, stay in the
   // "redirecting" message until the effect's router.replace resolves.
-  if (
-    !tracking.awaiting_payment ||
-    expired ||
-    !tracking.bill ||
-    !tracking.business_id
-  ) {
+  if (!payable) {
     return <PayMessage text={t("deliveryPay.redirecting")} />;
   }
 
-  const { bill } = tracking;
-  const defaultCurrency = tracking.default_currency || "USD";
-  const displayCurrency = tracking.display_currency || defaultCurrency;
+  const { bill } = payable;
+  const defaultCurrency = payable.default_currency || "USD";
+  const displayCurrency = payable.display_currency || defaultCurrency;
   // Charge the REMAINING balance, not the full bill total — the bill can be
   // partially paid (e.g. staff recorded an alternative payment) while
   // awaiting_payment is still true. Mirrors GuestBill's remaining computation.
@@ -313,7 +348,7 @@ function DeliveryPayInner() {
             <PaymentSection
               billId={bill.id}
               billToken={billToken}
-              businessId={tracking.business_id}
+              businessId={payable.business_id}
               amount={remainingAmount}
               businessName={tracking.business_name ?? ""}
               businessAddress={bill.settlement_address ?? ""}
@@ -331,6 +366,7 @@ function DeliveryPayInner() {
                 "pay",
                 currentLanguage,
               )}
+              onPaymentBusyChange={handlePaymentBusyChange}
               onPaymentComplete={() =>
                 router.replace(trackHref)
               }

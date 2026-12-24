@@ -739,6 +739,18 @@ func TestTrackDelivery_ExposesPublicTokenOnlyWhileAwaitingPayment(t *testing.T) 
 	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 0 WHERE id = ?", bill.ID).Error)
 	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"])
 
+	// The guest was told to pay online within the window. A venue that switches
+	// to cash meanwhile does not take the pay page away from them.
+	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 1700 WHERE id = ?", bill.ID).Error)
+	require.NoError(t, db.Create(&database.DeliverySettings{BusinessID: business.ID, DeliveryEnabled: true,
+		PaymentMode: string(database.DeliveryPaymentCashOnDelivery)}).Error)
+	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"], "no payment window: the current setting applies")
+	require.NoError(t, db.Exec("UPDATE delivery_orders SET payment_expires_at = ? WHERE delivery_number = ?",
+		time.Now().UTC().Add(10*time.Minute), "DEL-AWAIT-PAY").Error)
+	waiting := track("DEL-AWAIT-PAY")
+	assert.Equal(t, true, waiting["awaiting_payment"])
+	assert.Equal(t, "online", waiting["payment_mode"])
+
 	onRoute := track("DEL-ON-ROUTE")
 	assert.Equal(t, false, onRoute["awaiting_payment"])
 	onRouteBill, ok := onRoute["bill"].(map[string]any)
@@ -1035,6 +1047,27 @@ func TestCreateDriver_RejectsUnknownVehicleType(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "invalid vehicle_type")
+}
+
+func TestCreateDriver_AvailabilityIsTakenAsSent(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	for body, want := range map[string]bool{
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car"}`:                      true,
+		`{"name":"Sam","phone":"5551112222","vehicle_type":"car","is_available":false}`: false,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).CreateDriver(c)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var driver database.DeliveryDriver
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &driver))
+		assert.Equal(t, want, driver.IsAvailable, body)
+	}
 }
 
 // L3-42: garbage phones like "abc" must not pass the create path.
@@ -1339,6 +1372,32 @@ func TestGuestDeliveryCheckout_InternalErrorDoesNotLeakRawMessage(t *testing.T) 
 	assert.NotContains(t, body2, "failed to get", "wrapped error prefix must not leak")
 }
 
+// A dish that sells out while the guest checks out is reported as such, by both
+// the cart quote and the checkout.
+func TestGuestDelivery_SoldOutDishReturnsItemUnavailable(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Menu{}, &database.DeliverySettings{}))
+	biz := createActivePublicBusiness(t)
+	require.NoError(t, database.GetDB().Create(&database.Menu{BusinessID: biz.ID, IsActive: true,
+		Categories: `[{"id":"c","name":"Mains","items":[{"id":"pie","name":"Pie","price":10,"is_available":false}]}]`}).Error)
+	body := `{"customer_name":"Alice","customer_phone":"5551112222","customer_email":"alice@example.com",
+		"delivery_address":{"street":"1 Main","city":"Anywhere","country":"US"},
+		"items":[{"menu_item_id":"pie","menu_item_name":"Pie","quantity":1,"price":10}]}`
+	handler := NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil))
+
+	for name, call := range map[string]gin.HandlerFunc{"quote": handler.QuoteDelivery, "checkout": handler.GuestDeliveryCheckout} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "business_id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		call(c)
+		assert.Equal(t, http.StatusBadRequest, w.Code, name)
+		assert.Contains(t, w.Body.String(), `"item_unavailable"`, name)
+		assert.Contains(t, w.Body.String(), "'Pie' is currently unavailable", name)
+	}
+}
+
 // --- Finding 2: CreateDriver must reject a staff_id from another business ---
 
 func TestCreateDriver_RejectsStaffFromAnotherBusiness(t *testing.T) {
@@ -1428,6 +1487,34 @@ func TestUpdateDeliverySettings_ValidationErrorReturnsSafeMessage(t *testing.T) 
 		"validation errors must stay 400")
 	assert.Contains(t, w.Body.String(), "invalid payment_mode",
 		"validation message must be forwarded to the operator")
+}
+
+// Custom hours without times, or with bad ones, are the owner's mistake: 400
+// with the code the dashboard has a text for, not a generic 500.
+func TestUpdateDeliverySettings_BadDeliveryHoursReturnTheHoursCode(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(
+		&database.DeliverySettings{}, &database.DeliveryZone{}))
+	biz := createTestBusiness(t)
+
+	for _, body := range []string{
+		`{"delivery_hours_same_as_business":false}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":""}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"25:00","delivery_end_time":"22:00"}`,
+		`{"delivery_hours_same_as_business":false,"delivery_start_time":"18:00","delivery_end_time":"late"}`,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("token_type", "staff")
+
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).UpdateDeliverySettings(c)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+		assert.Contains(t, w.Body.String(), "delivery_hours_invalid", body)
+	}
 }
 
 // --- DELIV-NOTIF-2: post-commit delivery order.created enqueue must be idempotent ---

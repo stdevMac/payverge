@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Aggiungi {amount} per raggiungere il minimo per la consegna.",
       "belowMinimum": "Il subtotale dell'ordine ({subtotal}) è inferiore al minimo per la consegna ({minimum}).",
       "feeChanged": "Il tuo ordine è cambiato; controlla il costo di consegna aggiornato ({fee}) e clicca di nuovo su Invia Ordine per confermare.",
+      "totalChanged": "Il totale ora è {total}. Controllalo e clicca di nuovo su Invia ordine.",
       "feeLabel": "Costo",
       "updated": "aggiornato",
       "nameRequired": "Inserisci il tuo nome.",

@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Dodaj {amount} więcej, aby spełnić minimum dostawy.",
       "belowMinimum": "Suma zamówienia ({subtotal}) jest poniżej minimum dostawy ({minimum}).",
       "feeChanged": "Twoje zamówienie się zmieniło; przejrzyj zaktualizowany koszt dostawy ({fee}) i kliknij ponownie Złóż zamówienie, aby potwierdzić.",
+      "totalChanged": "Łączna kwota to teraz {total}. Sprawdź ją i kliknij ponownie Złóż zamówienie.",
       "feeLabel": "Koszt",
       "updated": "zaktualizowane",
       "nameRequired": "Wprowadź swoje imię.",

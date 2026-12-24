@@ -290,6 +290,37 @@ describe("DeliveryAvailableCard", () => {
     expect(screen.getByText(/Typical starting fee/i)).toBeInTheDocument();
   });
 
+  it.each([
+    { fees: [2500, 4000], shown: /^Starting at .?\$2,500\.00/ },
+    { fees: [0, 4000], shown: /^Starting at .?\$0\.00/ },
+    { fees: [0, 0], shown: /^Free delivery$/ },
+  ])("takes the starting fee from the zones, not a zero flat fee: $fees", ({ fees, shown }) => {
+    render(
+      <DeliveryAvailableCard
+        businessId={1}
+        businessName="Test Restaurant"
+        deliverySettings={makeSettings({
+          flat_delivery_fee: 0 as any,
+          free_delivery_minimum: 0 as any,
+          zones: fees.map((fee, i) => ({
+            id: i + 1,
+            name: `Zone ${i + 1}`,
+            delivery_fee: fee as any,
+            minimum_order_amount: 0 as any,
+            estimated_time: 20,
+            priority: 0,
+            cutoff_buffer_minutes: 0,
+            is_active: true,
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    if (fees.some((fee) => fee > 0)) {
+      expect(screen.queryByText(/^Free delivery$/)).not.toBeInTheDocument();
+    }
+  });
+
   it("hides the free-above / minimum-order line entirely when both thresholds are unset (DLV-GUEST-8)", () => {
     render(
       <DeliveryAvailableCard
@@ -375,6 +406,50 @@ describe("DeliveryAvailableCard", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it.each([
+    // 01:30 UTC is 22:30 in Buenos Aires and 10:30 in Tokyo.
+    ["America/Argentina/Buenos_Aires", "19:00", "23:00", false],
+    ["Asia/Tokyo", "19:00", "23:00", true],
+    ["America/Argentina/Buenos_Aires", "22:00", "02:00", false],
+    ["Asia/Tokyo", "22:00", "02:00", true],
+  ])("judges delivery hours by the venue clock: %s %s-%s", (timezone, start, end, closed) => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-07-02T01:30:00Z"));
+    try {
+      render(
+        <DeliveryAvailableCard
+          businessId={1}
+          businessName="Test Restaurant"
+          timezone={timezone}
+          deliverySettings={makeSettings({
+            delivery_hours_same_as_business: false,
+            delivery_start_time: start,
+            delivery_end_time: end,
+          })}
+        />,
+      );
+      expect(!!screen.queryByTestId("outside-hours-notice")).toBe(closed);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("falls back to the device clock for an unknown timezone name", () => {
+    render(
+      <DeliveryAvailableCard
+        businessId={1}
+        businessName="Test Restaurant"
+        timezone="Not/AZone"
+        deliverySettings={makeSettings({
+          delivery_hours_same_as_business: false,
+          delivery_start_time: "00:00",
+          delivery_end_time: "23:59",
+        })}
+      />,
+    );
+    expect(screen.getByTestId("delivery-hours")).toBeInTheDocument();
   });
 
   it("shows no hours line when delivery hours mirror business hours", () => {

@@ -27,6 +27,8 @@ interface BusinessDeliveryTabProps {
   currency?: string;
   /** Business address country, pre-filled into the delivery address form. */
   defaultCountry?: string;
+  /** Venue IANA timezone: delivery hours are in venue time. */
+  timezone?: string;
   /** Closed Mode: when false, card must not claim delivery is available. */
   isBusinessOpen?: boolean;
   /** Saved guest delivery context — prefills the editor and labels a live quote. */
@@ -48,6 +50,7 @@ export default function BusinessDeliveryTab({
   onQuoteReady,
   currency = "USD",
   defaultCountry = "",
+  timezone,
   isBusinessOpen,
   fulfillmentContext = null,
   openAddressEditorToken = 0,
@@ -88,6 +91,7 @@ export default function BusinessDeliveryTab({
               onQuoteReady={onQuoteReady}
               currency={currency}
               defaultCountry={defaultCountry}
+              timezone={timezone}
               isBusinessOpen={isBusinessOpen}
               fulfillmentContext={fulfillmentContext}
               openAddressEditorToken={openAddressEditorToken}

@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Minimum teslimat tutarını karşılamak için {amount} daha ekleyin.",
       "belowMinimum": "Sipariş ara toplamı ({subtotal}) minimum teslimat tutarının ({minimum}) altında.",
       "feeChanged": "Siparişiniz değişti; lütfen güncellenmiş teslimat ücretini ({fee}) inceleyin ve onaylamak için Siparişi Ver düğmesine yeniden tıklayın.",
+      "totalChanged": "Toplam artık {total}. Kontrol edin ve Siparişi ver düğmesine yeniden tıklayın.",
       "feeLabel": "Ücret",
       "updated": "güncellendi",
       "nameRequired": "Lütfen adınızı girin.",

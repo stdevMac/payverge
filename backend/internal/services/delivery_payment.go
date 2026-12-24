@@ -235,6 +235,9 @@ func (s *DeliveryService) ExpireUnpaidDeliveries() error {
 				}
 				continue
 			}
+			if errors.Is(err, errExpiryAwaitsTransfer) {
+				continue // a later run decides, once the quote can no longer settle
+			}
 			log.Printf("delivery expiry: cancel failed (delivery=%d): %v", candidate.ID, err)
 			continue
 		}

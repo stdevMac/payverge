@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Ajoutez {amount} pour atteindre le minimum.",
       "belowMinimum": "Le sous-total de la commande ({subtotal}) est inférieur au minimum de livraison ({minimum}).",
       "feeChanged": "Votre commande a changé ; veuillez vérifier les frais de livraison mis à jour ({fee}) et cliquer à nouveau sur Passer commande pour confirmer.",
+      "totalChanged": "Le total est maintenant de {total}. Vérifiez-le et cliquez à nouveau sur Passer la commande.",
       "feeLabel": "Frais",
       "updated": "Mis à jour",
       "nameRequired": "Veuillez saisir votre nom.",

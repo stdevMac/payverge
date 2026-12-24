@@ -401,20 +401,22 @@ func TestVenueFallback_FiresWhenNoZoneRuleCanJudgeTheAddress(t *testing.T) {
 	}
 }
 
-// #892 repair A: a cities-only zone that DOES cover the venue city is coverage
-// data the matcher can read but cannot apply once a postal code is supplied
-// (zoneMatchesAddress short-circuits on a supplied postal). That is a data
-// gap, not an exclusion — the fallback still fires.
-func TestVenueFallback_FiresWhenCityRuleCoversTheVenueButPostalWasSupplied(t *testing.T) {
-	zones := []DeliveryZoneDTO{
-		zone(1, "CABA", 29, 150, 35, `{"cities":["Buenos Aires"]}`),
-	}
-	own := bodegonOwnAddress()
-	if got := resolveDeliveryZone(zones, own); got != nil {
-		t.Fatalf("precondition: supplied postal short-circuits a cities-only zone, got zone %d", got.ID)
-	}
-	if got := venueFallbackZone(zones, own); got == nil {
-		t.Fatal("a zone that names the venue's own city must not read as an exclusion")
+// Only a zone that lists postal codes can refuse a guest over one.
+func TestZoneMatch_CitiesOnlyZoneAcceptsGuestWithPostalCode(t *testing.T) {
+	addr := bodegonOwnAddress()
+	for _, tc := range []struct {
+		name, boundaries string
+		want             bool
+	}{
+		{"cities only", `{"cities":["Buenos Aires"]}`, true},
+		{"cities only, another city", `{"cities":["Rosario"]}`, false},
+		{"cities and a postal code that does not match", `{"cities":["Buenos Aires"],"postal_codes":["9999"]}`, false},
+		{"postal codes only", `{"postal_codes":["9999"]}`, false},
+	} {
+		got := resolveDeliveryZone([]DeliveryZoneDTO{zone(1, "Z", 29, 150, 35, tc.boundaries)}, addr)
+		if (got != nil) != tc.want {
+			t.Errorf("%s: matched = %v, want %v", tc.name, got != nil, tc.want)
+		}
 	}
 }
 
