@@ -69,6 +69,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const canEditCategories = can("menu:categories");
     const canEditItems = can("menu:items");
     const canSeeEngineering = can("financial:read");
+    const canReadInventory = can("inventory:read");
 
     const {
         menu,
@@ -779,6 +780,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     }, [orderableMenu, debouncedSearchQuery, searchFilter]);
 
     const loadInventoryStatuses = useCallback(async () => {
+        if (!canReadInventory) return;
         try {
             const summary = await inventoryApi.getSummary(businessId);
             setInventoryStatuses(
@@ -790,7 +792,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             console.error("Failed to load inventory statuses:", error);
             setInventoryStatuses({});
         }
-    }, [businessId]);
+    }, [businessId, canReadInventory]);
 
     useEffect(() => {
         loadInventoryStatuses().catch((err) => console.error("loadInventoryStatuses failed:", err));

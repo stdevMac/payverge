@@ -164,6 +164,7 @@ export default function StaffManagement({
     .filter(([, permission]) => can(permission))
     .map(([tab]): EngagementTab => tab);
   const canAnnounce = can("chat:announce");
+  const canSeeFloor = can("timeclock:manage");
   // Staff may only change people below their own role.
   const outranks = (member: Staff) =>
     isOwner || outranksRole(staffData?.role, member.role);
@@ -793,10 +794,12 @@ export default function StaffManagement({
                 {/* Dueño pulse: who's clocked in / late / no-show right now.
                     Reuses the Schedule live-floor board — money-free, no
                     timeclock epic on this tab (#164 / #246 thin MVP). */}
-                <LiveFloorBoard
-                  businessId={businessId}
-                  businessTimezone={businessTimezone}
-                />
+                {canSeeFloor ? (
+                  <LiveFloorBoard
+                    businessId={businessId}
+                    businessTimezone={businessTimezone}
+                  />
+                ) : null}
 
                 <StaffTable
                   staff={filteredStaff}

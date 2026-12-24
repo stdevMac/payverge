@@ -175,9 +175,18 @@ describe("ReservationManager opening-hours hint", () => {
     );
   });
 
-  it("leaves the link out for staff who cannot edit the hours", async () => {
+  it("does not ask for the hours when the role may not read them", async () => {
     mockAuth = { staffData: { role: "host" }, isStaffUser: true };
     mockPermissions = ["reservations:read", "reservations:settings"];
+    mockGetHours.mockClear();
+    render(<ReservationManager businessId={85} />);
+    await screen.findByLabelText(/settings\.minPartySize$/);
+    expect(mockGetHours).not.toHaveBeenCalled();
+  });
+
+  it("leaves the link out for staff who cannot edit the hours", async () => {
+    mockAuth = { staffData: { role: "host" }, isStaffUser: true };
+    mockPermissions = ["reservations:read", "reservations:settings", "settings:read"];
     mockGetHours.mockResolvedValue([]);
     render(<ReservationManager businessId={85} />);
     await screen.findByTestId("reservation-hours-hint");

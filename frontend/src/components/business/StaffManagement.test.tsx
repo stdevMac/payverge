@@ -301,6 +301,17 @@ describe("StaffManagement controls follow the backend permission map", () => {
     }
   });
 
+  it("shows who is on the floor to whoever may manage the time clock", async () => {
+    signInAs("server", ["staff:read"]);
+    const { unmount } = renderTeam();
+    await screen.findByText("Dana");
+    expect(screen.queryByTestId("live-floor-board")).not.toBeInTheDocument();
+    unmount();
+    signInAs("manager", ["staff:read", "timeclock:manage"]);
+    renderTeam();
+    expect(await screen.findByTestId("live-floor-board")).toBeInTheDocument();
+  });
+
   it("lets a manager act on lower roles but not on another manager", async () => {
     signInAs("manager", [
       "staff:read",

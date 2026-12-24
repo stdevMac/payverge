@@ -17,6 +17,7 @@ jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => ({ permissions: mockPermissions }),
 }));
 const mockGetMenuEngineering = jest.fn();
+const mockGetSummary = jest.fn().mockResolvedValue({ menu_item_statuses: [] });
 jest.mock("@/api/menuEngineering", () => ({
   ...jest.requireActual("@/api/menuEngineering"),
   menuEngineeringApi: {
@@ -91,7 +92,7 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
 }));
 
 jest.mock("@/api/inventory", () => ({
-  inventoryApi: { getSummary: jest.fn().mockResolvedValue(null) },
+  inventoryApi: { getSummary: () => mockGetSummary() },
 }));
 
 // Stub the heavy child components — irrelevant to the error-surfacing behavior.
@@ -132,6 +133,17 @@ it("gives a menu:read role a read-only menu", async () => {
   expect(flags()).toEqual([false, false, false]);
   expect(screen.queryByText("add.label")).not.toBeInTheDocument();
   expect(screen.queryByText("tabs.engineering")).not.toBeInTheDocument();
+});
+
+it("asks for stock levels only when the role may read them", async () => {
+  mockPermissions = ["menu:read"];
+  const { unmount } = render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+  expect(mockGetSummary).not.toHaveBeenCalled();
+  unmount();
+  mockPermissions = ["menu:read", "inventory:read"];
+  render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockGetSummary).toHaveBeenCalled());
 });
 
 it("unlocks exactly what the role may do", async () => {

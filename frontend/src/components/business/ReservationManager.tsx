@@ -995,13 +995,16 @@ export default function ReservationManager({
     [businessId],
   );
 
+  const canReadHours = !isStaffUser || hasPerm(permissions, "settings:read");
   const loadTables = useCallback(async () => {
     try {
       const [tablesResponse, settingsResponse, hoursResponse] =
         await Promise.all([
           businessApi.getBusinessTables(businessId),
           reservationAPI.getSettings(businessId),
-          getBusinessOperatingHours(businessId).catch(() => null),
+          canReadHours
+            ? getBusinessOperatingHours(businessId).catch(() => null)
+            : null,
         ]);
       setTables(
         (tablesResponse.tables || []).filter((table) => table.is_active),
@@ -1016,7 +1019,7 @@ export default function ReservationManager({
     } catch (error) {
       console.error("Failed to load reservation support data:", error);
     }
-  }, [businessId]);
+  }, [businessId, canReadHours]);
 
   useEffect(() => {
     if (!accessLoading && hasAccess && reservationsEnabled) {
