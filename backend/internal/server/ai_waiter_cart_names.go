@@ -116,6 +116,9 @@ func waiterCartRequestText(locale, userMessage string, snapshot WaiterMenuSnapsh
 // does use, so "2 burgers" finds Burger and "a taco" finds Tacos. Tokens keep
 // their positions.
 func waiterMenuNumber(text string, snapshot WaiterMenuSnapshot) string {
+	if text == "" {
+		return ""
+	}
 	words := make(map[string]struct{})
 	index := func(name string) {
 		for _, word := range strings.Fields(normalizeWaiterSearchText(name)) {
@@ -154,6 +157,9 @@ type waiterCartName struct {
 func waiterCartNames(locale, text string, snapshot WaiterMenuSnapshot) []waiterCartName {
 	typed := strings.Fields(text)
 	tokens := strings.Fields(waiterMenuNumber(text, snapshot))
+	// A part can only name dishes the whole request names, so the parts are not
+	// checked against the full menu again.
+	snapshot.Entities = snapshot.MatchEntitiesInText(strings.Join(tokens, " "))
 
 	// A name such as "Mac and Cheese" or "7 Up" must not be cut.
 	inName, glued := make([]bool, len(tokens)), make([]bool, len(tokens))
