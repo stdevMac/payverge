@@ -11,6 +11,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"gorm.io/gorm"
 )
 
@@ -228,7 +229,7 @@ func (s *WebPushService) deliverToSubscriptions(subs []database.PushSubscription
 			Urgency:         urgency,
 		})
 		if err != nil {
-			log.Printf("[WebPush] send error for endpoint %s: %v", endpointHost(sub.Endpoint), err)
+			log.Printf("[WebPush] send error for endpoint %s: %v", endpointHost(sub.Endpoint), httpclientx.RedactURLError(err))
 			continue
 		}
 		resp.Body.Close()

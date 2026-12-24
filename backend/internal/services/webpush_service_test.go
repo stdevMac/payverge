@@ -1,14 +1,17 @@
 package services
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -193,4 +196,26 @@ func TestWebPushTTLAndUrgencyFollowTheKind(t *testing.T) {
 		require.Equal(t, "60", (*got)[0].Get("TTL"))
 		require.Equal(t, "high", (*got)[0].Get("Urgency"))
 	})
+}
+
+// The push endpoint path is a per-device secret; a failed send must log the
+// host only.
+func TestDeliverToSubscriptions_NetworkErrorLogOmitsEndpointToken(t *testing.T) {
+	g := setupWebPushTestDB(t)
+	server := httptest.NewServer(http.NotFoundHandler())
+	endpoint := server.URL + "/fcm/send/very-secret-token"
+	server.Close()
+
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, "mailto:test@example.com")
+	svc.validateEndpoint = func(string) error { return nil }
+	p256dh, auth := browserSubscriptionKeys(t)
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	require.NoError(t, svc.deliverToSubscriptions([]database.PushSubscription{{Endpoint: endpoint, P256dhKey: p256dh, AuthKey: auth}}, "t", "b", "/", PushKeyAnnouncement, time.Time{}))
+	require.Contains(t, logs.String(), "send error")
+	require.NotContains(t, logs.String(), "very-secret-token")
 }

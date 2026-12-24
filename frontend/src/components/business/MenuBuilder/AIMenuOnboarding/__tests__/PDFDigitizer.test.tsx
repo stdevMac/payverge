@@ -301,7 +301,10 @@ describe("PDFDigitizer (L8)", () => {
         expect(mockJob.mock.calls.length).toBe(callsBeforeUnmount);
     });
 
-    it("keeps polling while the server will retry, and translates the final error code", async () => {
+    it.each([
+        ["empty_result", "emptyResult"],
+        ["menu_too_large", "menuTooLarge"],
+    ])("keeps polling while the server will retry, and translates the final error code %s", async (code, key) => {
         jest.useFakeTimers();
         mockStart.mockResolvedValue({ job_id: "job-1" });
         mockUpload.mockResolvedValue({});
@@ -312,7 +315,7 @@ describe("PDFDigitizer (L8)", () => {
                 error_message: "provider_failed",
                 next_attempt_at: "2026-12-01T00:00:30Z",
             })
-            .mockResolvedValue({ status: "failed", error_message: "empty_result" });
+            .mockResolvedValue({ status: "failed", error_message: code });
 
         renderDigitizer();
         const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -337,9 +340,9 @@ describe("PDFDigitizer (L8)", () => {
         expect(screen.queryByText(/pdfDigitizer\.error\./)).not.toBeInTheDocument();
         await tick();
         expect(
-            await screen.findByText("aiMenuOnboarding.pdfDigitizer.error.emptyResult"),
+            await screen.findByText(`aiMenuOnboarding.pdfDigitizer.error.${key}`),
         ).toBeInTheDocument();
-        expect(screen.queryByText("empty_result")).not.toBeInTheDocument();
+        expect(screen.queryByText(code)).not.toBeInTheDocument();
         jest.useRealTimers();
     });
 

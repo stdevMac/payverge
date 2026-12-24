@@ -252,7 +252,12 @@ export default function AIWizard({
       if (generationIdRef.current !== myGenerationId) return;
       // Retry-specific copy: the Generate Menu button stays visible
       // (isComplete is untouched), so guide the operator to press it again.
-      setError(errMessage(err) || (t("errors.generateRetry") as string));
+      // A menu cut by the output limit fails again unless the owner asks for less.
+      setError(
+        getApiErrorCode(err) === "ai_menu_too_large"
+          ? (t("errors.menuTooLarge") as string)
+          : errMessage(err) || (t("errors.generateRetry") as string),
+      );
       setStep("chatting");
     }
   };

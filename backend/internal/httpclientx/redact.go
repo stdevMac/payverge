@@ -3,6 +3,7 @@ package httpclientx
 import (
 	"errors"
 	"net/url"
+	"regexp"
 )
 
 // RedactURLError strips everything but the scheme and host from the URL inside
@@ -30,4 +31,14 @@ func urlOrigin(raw string) string {
 		return "[redacted]"
 	}
 	return u.Scheme + "://" + u.Host
+}
+
+// telegramBotPath matches the /bot<TOKEN> segment of a Telegram API URL.
+var telegramBotPath = regexp.MustCompile(`/bot[^/\s"'?#]+`)
+
+// RedactTelegramToken hides the bot token of any Telegram API URL inside text.
+// It is for stored or already formatted error text; live errors should go
+// through RedactURLError.
+func RedactTelegramToken(text string) string {
+	return telegramBotPath.ReplaceAllString(text, "/bot[redacted]")
 }

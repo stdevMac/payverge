@@ -38,6 +38,7 @@ const JOB_ERROR_KEYS: Record<string, string> = {
     load_inputs_failed: "error.loadInputsFailed",
     provider_failed: "error.providerFailed",
     empty_result: "error.emptyResult",
+    menu_too_large: "error.menuTooLarge",
     max_attempts_exceeded: "error.providerFailed",
 };
 

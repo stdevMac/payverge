@@ -337,15 +337,24 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	var resp StructuredResponse
 	var validation assistantFinalizerValidation
 	finalizeErr := err
-	if err == nil {
-		v2, resp, validation, finalizeErr = finalize(
-			NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg),
-			ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab),
-		)
-	}
-	if finalizeErr != nil && supportSent {
-		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, finalizeErr)
+	switch {
+	case supportSent && err != nil:
+		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, err)
+		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentPartialAnswer(locale)}, nil)
+	case supportSent:
+		// Fixed text: the claim filter would replace the model's "I created
+		// your request" and the user would send it again.
 		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentAnswer(locale)}, nil)
+		v2.Status = assistantcontract.StatusComplete
+	default:
+		model := NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg)
+		matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
+		if s.shouldRunSupportRequest(req, msg, matches) && len(matches) == 1 {
+			if answer := unsentSupportAnswer(model.Answer, locale); answer != "" {
+				model, matches = StructuredResponse{Answer: answer}, nil
+			}
+		}
+		v2, resp, validation, finalizeErr = finalize(model, matches)
 	}
 	if finalizeErr != nil {
 		event.SchemaOutcome = "dropped"
@@ -423,7 +432,71 @@ func (s *OpsAssistantService) supportRequestSent(evidence []ToolEvidence) bool {
 	return false
 }
 
+// shouldRunSupportRequest reports whether the user asks for support and may
+// send a request. The static card cannot send one, so these messages go to the
+// agent loop, which has the support tool. The card stays for users without
+// assistant:write and for its own "How do I contact support?" question.
+func (s *OpsAssistantService) shouldRunSupportRequest(req OpsAskRequest, msg string, matches []ops_guides.GuideMatch) bool {
+	if s.ai == nil || !req.Env.CanWrite {
+		return false
+	}
+	for _, match := range matches {
+		if match.Guide.ID == supportContactGuideID {
+			return !strings.EqualFold(strings.TrimSpace(msg), strings.TrimSpace(match.Guide.FollowUpPrompt))
+		}
+	}
+	return false
+}
+
+const supportContactGuideID = "support-contact"
+
+// opsSupportSentClaim matches prose saying a request went out.
+var opsSupportSentClaim = regexp.MustCompile(`(?i)(?:^|\PL)(?:(?:i|we|has|have|was|been|is|i've|we've)\s+(?:now\s+|just\s+|already\s+|been\s+)*(?:sent|created|filed|escalated|forwarded|submitted|notified)|(?:he|ha|hemos|fue|sido|está)\s+(?:enviad[oa]|cread[oa]|escalad[oa]|registrad[oa]|notificado)|envié|envió|enviamos|mandé|creé|creó|escalé|escaló|registré|registró)(?:$|\PL)`)
+
+// opsQuestion matches one question, without the sentence before it.
+var opsQuestion = regexp.MustCompile(`¿[^?\n]*\?|(?:[^.!?¿\n]|[.!][^\s¿])*\?`)
+
+// unsentSupportAnswer builds the answer of a support turn that sent nothing. It
+// keeps only the model's questions, such as "What is wrong?", because the rest
+// could say in any wording that a request went out, and always adds that none
+// did. Without a usable question it returns "" and the support card is shown.
+func unsentSupportAnswer(modelAnswer, locale string) string {
+	var questions []string
+	for _, question := range opsQuestion.FindAllString(modelAnswer, -1) {
+		question = sanitizeUnknownOpsModelAnswer(question)
+		if utf8.RuneCountInString(question) > 1 && !opsSupportSentClaim.MatchString(question) && safeOpsStateSummary(question) {
+			questions = append(questions, question)
+		}
+	}
+	if len(questions) == 0 {
+		return ""
+	}
+	return strings.Join(questions, " ") + " " + supportRequestNotSentNotice(locale)
+}
+
+func supportRequestNotSentNotice(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Todavía no se envió ninguna solicitud. Escribí qué pasa y la palabra soporte en un solo mensaje."
+	case "es":
+		return "Todavía no se ha enviado ninguna solicitud. Escribe qué pasa y la palabra soporte en un solo mensaje."
+	default:
+		return "No request has been sent yet. Write what is wrong and the word support in one message."
+	}
+}
+
 func supportRequestSentAnswer(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Tu solicitud de soporte ya se envió. El equipo de Payverge la va a revisar."
+	case "es":
+		return "Tu solicitud de soporte ya se ha enviado. El equipo de Payverge la revisará."
+	default:
+		return "Your support request was sent. The Payverge team will review it."
+	}
+}
+
+func supportRequestSentPartialAnswer(locale string) string {
 	switch canonicalOpsLocale(locale) {
 	case "es-AR":
 		return "Tu solicitud de soporte ya se envió, no hace falta que la mandes de nuevo. No pude completar el resto de la respuesta."
@@ -516,6 +589,9 @@ func (s *OpsAssistantService) tryDeterministicGuidance(ctx context.Context, req 
 		}
 	}
 	if len(matches) == 0 {
+		return nil, false
+	}
+	if s.shouldRunSupportRequest(req, msg, matches) {
 		return nil, false
 	}
 	if len(matches) > maxOpsIntents {
@@ -729,8 +805,8 @@ func opsResponseID(threadID, userMessageID uint) string {
 
 // finalizeOpsGuidanceWithValidation is the single service boundary for trusted
 // V2 output. Known guide requests use the catalog finalizer. Unknown requests
-// retain only bounded, non-executing model prose and never model-owned actions
-// or sources.
+// retain only bounded, non-executing model prose (answer and steps) and never
+// model-owned actions or sources.
 func finalizeOpsGuidanceWithValidation(in OpsFinalizeInput) (assistantcontract.Response, StructuredResponse, assistantFinalizerValidation, error) {
 	var response assistantcontract.Response
 	validation := assistantFinalizerValidation{}
@@ -740,10 +816,13 @@ func finalizeOpsGuidanceWithValidation(in OpsFinalizeInput) (assistantcontract.R
 	} else {
 		validation.ActionsDropped = modelHasActionCandidates(in.Model)
 		answer := sanitizeUnknownOpsModelAnswer(in.Model.Answer)
+		steps := unknownOpsModelSteps(in.Model.Steps)
 		if answer == "" || utf8.RuneCountInString(answer) > 12000 || !safeOpsStateSummary(answer) {
 			answer = unknownOpsGuidanceAnswer(in.Locale)
+			steps = []string{}
 		}
 		response = assistantcontract.NewResponse(in.ResponseID, answer)
+		response.Steps = steps
 		response.Answer.Format = assistantcontract.FormatPlainText
 		response.Status = assistantcontract.StatusDegraded
 		if state := in.Workflow; state != nil && strings.TrimSpace(state.ID) != "" && state.StepTotal > 0 && state.StepIndex >= 0 && state.StepIndex < state.StepTotal {
@@ -774,6 +853,28 @@ func sanitizeUnknownOpsModelAnswer(answer string) string {
 		return ""
 	}
 	return answer
+}
+
+// The prompt asks for at most 5 one-line steps; the contract allows 1000 runes.
+const (
+	maxUnknownOpsModelSteps     = 5
+	maxUnknownOpsModelStepRunes = 1000
+)
+
+// unknownOpsModelSteps keeps the model's steps that pass the same checks as its
+// answer. The prompt puts the instructions there, not in the answer.
+func unknownOpsModelSteps(steps []string) []string {
+	kept := make([]string, 0, maxUnknownOpsModelSteps)
+	for _, step := range steps {
+		step = sanitizeUnknownOpsModelAnswer(step)
+		if step == "" || utf8.RuneCountInString(step) > maxUnknownOpsModelStepRunes || !safeOpsStateSummary(step) {
+			continue
+		}
+		if kept = append(kept, step); len(kept) == maxUnknownOpsModelSteps {
+			break
+		}
+	}
+	return kept
 }
 
 func unknownOpsGuidanceAnswer(locale string) string {

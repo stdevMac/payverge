@@ -22,9 +22,14 @@ const MicroUSDPerUSD int64 = 1_000_000
 // so the pre-call reservation still prices a finite worst-case completion.
 const DefaultConservativeMaxOutputTokens = 8192
 
+// ImageMaxOutputTokens is that default for image requests. One image is about
+// 1300 output tokens; holding 8192 at the image rate would block bulk
+// generation long before a small daily cap is spent.
+const ImageMaxOutputTokens = 2048
+
 // DefaultReservationTTL bounds how long a reserved amount may hold budget
 // before ExpireStale recovers it (provider hang / crashed replica).
-const DefaultReservationTTL = 2 * time.Minute
+const DefaultReservationTTL = 6 * time.Minute // longer than the longest call (menu import, 5 minutes)
 
 // Reservation status values (persisted).
 const (

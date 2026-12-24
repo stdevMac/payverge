@@ -78,3 +78,24 @@ func TestBreakerHalfOpenConcurrentProbeFailureReopens(t *testing.T) {
 		t.Fatalf("a failed half-open probe must re-open the breaker even if a sibling success raced ahead; got %v", err)
 	}
 }
+
+func TestIgnoredErrorsNeitherOpenNorClose(t *testing.T) {
+	mine := errors.New("caller went away")
+	b := New(Config{Threshold: 2, OpenFor: 20 * time.Millisecond})
+	for i := 0; i < 5; i++ {
+		if err := b.Do(func() error { return Ignore(mine) }); err != mine {
+			t.Fatalf("err = %v, want the original error", err)
+		}
+	}
+	boom := errors.New("upstream down")
+	for i := 0; i < 2; i++ {
+		_ = b.Do(func() error { return boom })
+	}
+	time.Sleep(30 * time.Millisecond)
+	// An ignored half-open probe decides nothing: the next failure re-opens.
+	_ = b.Do(func() error { return Ignore(mine) })
+	_ = b.Do(func() error { return boom })
+	if err := b.Do(func() error { return nil }); err != ErrOpen {
+		t.Fatalf("err = %v, want ErrOpen after a failed probe", err)
+	}
+}

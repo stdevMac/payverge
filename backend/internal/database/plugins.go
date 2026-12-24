@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -652,13 +653,59 @@ type MergeBusinessPluginConfigField struct {
 // never credential fields — the surrounding encrypted secret values in the blob
 // pass through untouched.
 func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields ...MergeBusinessPluginConfigField) error {
+	_, err := mergeBusinessPluginConfigFieldsIf(businessID, pluginName, nil, fields...)
+	return err
+}
+
+// ReplaceTelegramChatID moves a venue's Telegram link from oldChatID to
+// newChatID after Telegram upgraded the group to a supergroup. It writes only
+// while the stored chat is still oldChatID, so a reconnect to another chat at
+// the same moment wins, and reports whether it did.
+func ReplaceTelegramChatID(businessID uint, oldChatID, newChatID int64) (bool, error) {
+	return mergeBusinessPluginConfigFieldsIf(businessID, "telegram",
+		func(config map[string]interface{}) bool {
+			return fmt.Sprintf("%v", config["chat_id"]) == strconv.FormatInt(oldChatID, 10)
+		},
+		MergeBusinessPluginConfigField{Key: "chat_id", Value: strconv.FormatInt(newChatID, 10)},
+		MergeBusinessPluginConfigField{Key: "chat_type", Value: "supergroup"},
+	)
+}
+
+// ReplaceTelegramChatIDEverywhere applies ReplaceTelegramChatID to every venue
+// linked to oldChatID (several venues can share one staff group).
+func ReplaceTelegramChatIDEverywhere(oldChatID, newChatID int64) error {
 	if db == nil {
 		return gorm.ErrInvalidDB
 	}
-	if len(fields) == 0 {
-		return nil
+	var businessIDs []uint
+	if err := db.Raw(`
+		SELECT bp.business_id
+		FROM business_plugins bp
+		JOIN plugins p ON bp.plugin_id = p.id
+		WHERE p.name = 'telegram' AND bp.config LIKE ?
+	`, "%"+strconv.FormatInt(oldChatID, 10)+"%").Scan(&businessIDs).Error; err != nil {
+		return fmt.Errorf("failed to find telegram chat links: %w", err)
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	for _, businessID := range businessIDs {
+		if _, err := ReplaceTelegramChatID(businessID, oldChatID, newChatID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mergeBusinessPluginConfigFieldsIf is MergeBusinessPluginConfigFields with an
+// optional precondition on the locked, current config. It reports whether the
+// fields were written.
+func mergeBusinessPluginConfigFieldsIf(businessID uint, pluginName string, cond func(map[string]interface{}) bool, fields ...MergeBusinessPluginConfigField) (bool, error) {
+	if db == nil {
+		return false, gorm.ErrInvalidDB
+	}
+	if len(fields) == 0 {
+		return false, nil
+	}
+	written := false
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			ID     uint   `gorm:"column:id"`
 			Config string `gorm:"column:config"`
@@ -702,6 +749,9 @@ func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields 
 		if configMap == nil {
 			configMap = map[string]interface{}{}
 		}
+		if cond != nil && !cond(configMap) {
+			return nil
+		}
 		for _, f := range fields {
 			if f.Value == nil {
 				delete(configMap, f.Key)
@@ -717,8 +767,10 @@ func MergeBusinessPluginConfigFields(businessID uint, pluginName string, fields 
 			string(merged), time.Now(), row.ID).Error; e != nil {
 			return fmt.Errorf("failed to write merged plugin config: %w", e)
 		}
+		written = true
 		return nil
 	})
+	return written && err == nil, err
 }
 
 // isUnsupportedLockError reports whether a DB error is the "FOR UPDATE not

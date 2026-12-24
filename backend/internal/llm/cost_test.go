@@ -37,3 +37,20 @@ func TestEstimateCostEnvOverride(t *testing.T) {
 		t.Fatalf("override cost = %v, want 3.00", got)
 	}
 }
+
+// One generated photo is about 1290 output tokens, billed near $0.039.
+func TestImageOutputUsesImageRate(t *testing.T) {
+	const model = "google/gemini-2.5-flash-image"
+	if got := EstimateCostUSD(model, 0, 0, 1290); math.Abs(got-0.0387) > 1e-6 {
+		t.Fatalf("image cost = %v, want 0.0387", got)
+	}
+	// The hold before each call must leave room for bulk generation under a
+	// $5 daily cap (a dozen photos in flight).
+	held := EstimateCostUSD(model, 0, 0, reservedOutputTokens(GenerateRequest{Model: model, Modalities: []string{"image", "text"}}))
+	if held < 0.0387 || held > 0.10 {
+		t.Fatalf("held per image = %v, want between the real cost and $0.10", held)
+	}
+	if got := reservedOutputTokens(GenerateRequest{}); got != DefaultConservativeMaxOutputTokens {
+		t.Fatalf("text default = %d", got)
+	}
+}

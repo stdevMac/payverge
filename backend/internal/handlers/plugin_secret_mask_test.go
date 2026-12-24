@@ -83,3 +83,14 @@ func TestRestoreMaskedSecrets_EmptyStringPreservesStored(t *testing.T) {
 	out := restoreMaskedSecrets(incoming, existing)
 	assert.Equal(t, "sk_live_OLD", out["secret_key"], "blank incoming secret must preserve the stored value")
 }
+
+// Older versions stored the raw Telegram error, bot token included, in the
+// plugin config that this view returns.
+func TestPublicPluginConfig_HidesTelegramTokenInStoredError(t *testing.T) {
+	out := publicPluginConfig("telegram", map[string]interface{}{
+		"last_error": `Post "https://api.telegram.org/bot123:SECRET/sendMessage": EOF`,
+	})
+	if out["last_error"] != `Post "https://api.telegram.org/bot[redacted]/sendMessage": EOF` {
+		t.Fatalf("last_error = %v", out["last_error"])
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/llm"
@@ -124,6 +126,12 @@ func (p *Provider) generateWithRetry(ctx context.Context, req llm.GenerateReques
 		if err == nil {
 			return resp, nil
 		}
+		if p.compat && outputLimitTooHigh(err) && req.MaxTokens/2 >= minCompatOutputTokens {
+			// Refused before any work was done: ask for less, at no retry cost.
+			req.MaxTokens /= 2
+			attempt--
+			continue
+		}
 		if attempt >= maxRetries || !isRetryable(err) {
 			return nil, err
 		}
@@ -133,8 +141,30 @@ func (p *Provider) generateWithRetry(ctx context.Context, req llm.GenerateReques
 	}
 }
 
-// isRetryable reports whether err is a transient class worth retrying.
+// minCompatOutputTokens is the smallest output limit generateWithRetry falls
+// back to on an OpenAI-compatible endpoint.
+const minCompatOutputTokens = 4096
+
+// outputLimitTooHigh reports a 400 that refuses max_tokens as larger than the
+// model allows. Menu import asks for 32768 output tokens; gpt-4o-mini, for
+// example, allows 16384.
+func outputLimitTooHigh(err error) bool {
+	var apiErr *llm.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusBadRequest {
+		return false
+	}
+	msg := strings.ToLower(apiErr.Message)
+	return (strings.Contains(msg, "max_tokens") || strings.Contains(msg, "completion tokens")) &&
+		!strings.Contains(msg, "not supported")
+}
+
+// isRetryable reports whether err is a transient class worth retrying. A
+// request that ran into its deadline is not: sending it again takes as long,
+// and the provider may bill each attempt.
 func isRetryable(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
 	if errors.Is(err, llm.ErrRateLimited) {
 		return true
 	}

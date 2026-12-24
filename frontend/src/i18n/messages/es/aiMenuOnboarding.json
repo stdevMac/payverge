@@ -26,6 +26,7 @@
       "generateMenu": "No se pudo generar el menú",
       "generationCancelled": "Generación cancelada. Toca Generar Menú para intentar de nuevo.",
       "generateRetry": "Falló la generación. Toca Generar Menú para intentar de nuevo.",
+      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pide menos platos y toca Generar Menú otra vez.",
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; vuelve a intentarlo.",
       "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando; reintenta para recuperarla sin volver a escribir."
     },
@@ -73,7 +74,8 @@
       "fileUnreadable": "No pudimos leer este archivo. Vuelve a seleccionarlo desde tu computadora.",
       "loadInputsFailed": "No pudimos leer las páginas subidas. Vuelve a seleccionar el archivo.",
       "providerFailed": "El servicio de IA no pudo procesar este menú. Inténtalo de nuevo en unos minutos o pide a tu administrador que revise la configuración de IA.",
-      "emptyResult": "No se encontraron platos en este archivo. Prueba con una foto más nítida o un PDF con texto legible."
+      "emptyResult": "No se encontraron platos en este archivo. Prueba con una foto más nítida o un PDF con texto legible.",
+      "menuTooLarge": "Este menú es demasiado largo para leerlo de una vez. Impórtalo por partes, con menos páginas cada vez."
     },
     "success": {
       "title": "¡Menú extraído con éxito!",

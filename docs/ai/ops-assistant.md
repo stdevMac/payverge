@@ -73,7 +73,9 @@ flowchart TD
    the guide catalog, never a `500`. See [guardrails.md](guardrails.md).
 5. **Deterministic guidance.** When the guide catalog has a strong match for
    the message and active tab, the answer comes from the catalog and the
-   model is skipped.
+   model is skipped. A request to contact support goes to the agent loop
+   instead when the caller has `assistant:write`, because only the loop has
+   the `create_support_escalation` tool.
 6. **Persist.** The user turn is stored after `pii.Redact`.
 7. **Agent loop.** `RunAgentLoop` in
    [loop.go](../../backend/internal/agents/loop.go) runs with the director
@@ -89,8 +91,13 @@ flowchart TD
 8. **Finalize.** `FinalizeOpsV2` in
    [ops_finalizer.go](../../backend/internal/agents/ops_finalizer.go) builds
    the reply. Its doc comment states the rule: *"Model actions, URLs, steps,
-   follow-ups, workflow, and execution claims are ignored."* Navigation
-   actions come from the guide catalog and the server's access snapshot. A
+   follow-ups, workflow, and execution claims are ignored."* When no guide
+   matches, the model's answer and up to 5 of its steps are kept if they pass
+   the same safety checks, but never its links or actions. Once a support
+   request went out, the answer is always a fixed "request sent" text. When
+   the user asked for support and nothing was sent, only the model's questions
+   are kept, followed by a fixed line that no request was sent; without a
+   question the support card is shown. Navigation actions come from the guide catalog and the server's access snapshot. A
    state summary is shown only when a tool produced it. Action metadata that
    the model leaks into prose (`href: …`, JSON action objects) is stripped by
    [ops_leaked_actions.go](../../backend/internal/agents/ops_leaked_actions.go).

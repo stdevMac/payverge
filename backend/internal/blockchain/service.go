@@ -20,6 +20,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/txhash"
 )
 
@@ -195,7 +196,7 @@ func (s *BlockchainService) probe(ctx context.Context) (rpcClient, int64, error)
 	defer cancel()
 	client, err := ethclient.DialContext(ctx, s.rpcURL)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to connect to Ethereum client: %w", err)
+		return nil, 0, fmt.Errorf("failed to connect to Ethereum client: %w", httpclientx.RedactURLError(err))
 	}
 	chainID, err := client.ChainID(ctx)
 	if err == nil && (!chainID.IsInt64() || chainID.Sign() <= 0) {
@@ -203,7 +204,7 @@ func (s *BlockchainService) probe(ctx context.Context) (rpcClient, int64, error)
 	}
 	if err != nil {
 		client.Close()
-		return nil, 0, fmt.Errorf("failed to get chain ID: %w", err)
+		return nil, 0, fmt.Errorf("failed to get chain ID: %w", httpclientx.RedactURLError(err))
 	}
 	return ethRPC{client}, chainID.Int64(), nil
 }
@@ -508,7 +509,7 @@ func (s *BlockchainService) CanonicalBlock(ctx context.Context, txHash string) (
 		if errors.Is(err, ethereum.NotFound) {
 			return "", 0, false, nil
 		}
-		return "", 0, false, fmt.Errorf("failed to load transaction receipt: %w", err)
+		return "", 0, false, fmt.Errorf("failed to load transaction receipt: %w", httpclientx.RedactURLError(err))
 	}
 	if receipt == nil {
 		return "", 0, false, nil

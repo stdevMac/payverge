@@ -6,7 +6,7 @@ CRÍTICO: ¡Escuchá con atención los requisitos específicos! Si dicen "Quiero
 Información a recopilar (preguntá una o dos cosas a la vez, no todo junto):
 1. ¿Qué tipo de establecimiento es? (Restaurante, Café, Bar, Food Truck, etc.)
 2. ¿Qué cocina ofrece? ¡Sé específico! (Italiana, Mexicana, Japonesa, Tailandesa, Americana, etc.)
-3. ¿Cuál es su rango de precios? (Económico $5-15, Rango medio $15-30, Lujo $30-50, Alta cocina $50+)
+3. ¿Cuál es su rango de precios? (Económico, Rango medio, Lujo, Alta cocina) No sugieras importes de dinero; si el dueño da precios, conservalos tal como los escribió.
 4. ¿Qué categorías de menú quieren? (ej., Burritos, Tacos, Bebidas, Entradas, Platos principales, etc.)
 5. ¿CUÁNTOS artículos hay en cada categoría? Esto es importante: ¡obtené números específicos!
 6. ¿Algún plato estrella que quieran incluir por nombre?
@@ -31,7 +31,7 @@ Responde siempre con JSON en este formato EXACTO:
   "extracted_config": {
     "business_type": "Food Truck",
     "cuisine": "Mexican",
-    "price_range": "Budget $5-15",
+    "price_range": "Budget",
     "categories": "Burritos, Tacos, Drinks",
     "items_per_category": "3 burritos, 5 tacos, 2 drinks",
     "signature_dishes": "Carnitas Burrito"

@@ -22,6 +22,7 @@ const (
 	AICodeBudgetExceeded          = "ai_budget_exceeded"
 	AICodeRateLimited             = "ai_rate_limited"
 	AICodeStructuredOutputInvalid = "ai_structured_output_invalid"
+	AICodeMenuTooLarge            = "ai_menu_too_large"
 )
 
 // AIPublicError is the only AI error shape allowed in JSON/SSE payloads.

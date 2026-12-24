@@ -125,7 +125,9 @@ In order:
 3. **The request**, with up to 2 retries for rate limits and `5xx` errors,
    with full-jitter backoff from 250 ms up to 2 s
    ([retry.go](../../backend/internal/llm/openrouter/retry.go)). Client errors
-   are not retried.
+   and timeouts are not retried. One exception: a compatible endpoint that
+   refuses `max_tokens` as too high is asked again with half of it, down to
+   4096.
 4. **Settle** the reservation and report the call to the observer, which
    feeds metrics.
 
