@@ -845,9 +845,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 	)
 	// The recipient was typed by an anonymous caller: the confirmation goes
 	// through the guest lane of the venue's tenant mail budget.
-	s.sendDeliveryNotificationToEmail(
-		deliveryCustomerMailOrigin(result.DeliveryOrder, emails.MailPurposeGuestDeliveryRequest),
-		result.DeliveryOrder.CustomerEmail, result.DeliveryOrder.CustomerName, title, body, guestLocale)
+	s.sendDeliveryCustomerEmail(result.DeliveryOrder, business, emails.MailPurposeGuestDeliveryRequest, title, body, guestLocale)
 
 	return result, nil
 }

@@ -111,7 +111,12 @@ func (h *PaymentHandler) EmailBillReceipt(c *gin.Context) {
 	if err != nil {
 		items = []database.BillItem{}
 	}
-	receiptItems := receiptEmailItems(items, currency)
+	// The summary above holds the total only.
+	amounts, _, err := database.GetBillByIDLean(bill.ID)
+	if err != nil {
+		amounts = bill
+	}
+	receiptRows, receiptTotal := receiptEmailRows(h.db.GetGorm(), amounts, items, currency)
 
 	if err := sendGuestReceiptEmail(
 		[]string{address.Address},
@@ -119,8 +124,8 @@ func (h *PaymentHandler) EmailBillReceipt(c *gin.Context) {
 		receiptEmailDate(receiptPaymentTime(bill).In(database.ResolveBusinessLocation(business)), language),
 		sanitizeReceiptPaymentMethod(req.PaymentMethod),
 		sanitizeReceiptTransactionID(req.TransactionID),
-		receiptItems,
-		receiptEmailMoney(bill.TotalAmount, currency),
+		receiptRows,
+		receiptTotal,
 		language,
 		bill.BusinessID,
 		bill.ID,

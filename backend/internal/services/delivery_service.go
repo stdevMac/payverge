@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/notifications"
 	"github.com/stdevmac/payverge/backend/internal/structs"
@@ -963,7 +964,7 @@ func (s *DeliveryService) notifyStatusChange(delivery *database.DeliveryOrder, s
 		delivery.CancellationReason,
 		locale,
 	)
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }
 
 func (s *DeliveryService) notifyDriverAssignment(delivery *database.DeliveryOrder, driver *database.DeliveryDriver) {
@@ -996,7 +997,7 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 			delivery.CancellationReason,
 			locale,
 		)
-		s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+		s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 	}
 
 	// Notify the verified owner in the business locale. business.Email is a
@@ -1121,17 +1122,29 @@ func deliveryCustomerMailOrigin(delivery *database.DeliveryOrder, purpose string
 	}
 }
 
-func (s *DeliveryService) sendDeliveryNotificationToEmail(origin structs.NotificationMailOrigin, email, name, title, description string, locale NotificationLocale) {
-	if s.notificationManager == nil || email == "" {
+// sendDeliveryCustomerEmail mails the guest of a delivery order in the venue's
+// name. business is nil when it could not be loaded.
+func (s *DeliveryService) sendDeliveryCustomerEmail(delivery *database.DeliveryOrder, business *database.Business, purpose, title, description string, locale NotificationLocale) {
+	if s.notificationManager == nil || delivery.CustomerEmail == "" {
 		return
 	}
+	venue := config.ProductName()
+	if business != nil && strings.TrimSpace(business.Name) != "" {
+		venue = strings.TrimSpace(business.Name)
+	}
 	notification := structs.NewNotification(title, description, 0)
-	notification.MailOrigin = origin
+	notification.MailOrigin = deliveryCustomerMailOrigin(delivery, purpose)
+	notification.TemplateName = "delivery_update"
+	notification.TemplateData = map[string]interface{}{
+		"business_name": venue,
+		"order_number":  delivery.DeliveryNumber,
+		"tracking_url":  fmt.Sprintf("%s/delivery/%s/track", publicSiteBaseURL(), delivery.DeliveryNumber),
+	}
 	s.notificationManager.SendNotification(
 		notification,
 		structs.User{
-			Email:            email,
-			Name:             name,
+			Email:            delivery.CustomerEmail,
+			Name:             delivery.CustomerName,
 			LanguageSelected: string(locale),
 			NotificationPreferences: structs.NotificationPreferences{
 				EmailEnabled:         true,

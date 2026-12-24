@@ -49,3 +49,54 @@ func TestReceiptEmailItems_AddUpToTheBill(t *testing.T) {
 		"Burger USD 24.00", "Old burger USD 24.00", "Combo USD 15.00", "Promo USD -5.00",
 	}, got)
 }
+
+func TestReceiptEmailRows_AddUpToTheTotalPaid(t *testing.T) {
+	db, _ := setupEmailReceiptTest(t)
+	require.NoError(t, db.Migrator().DropTable(&database.DeliveryOrder{}))
+	require.NoError(t, db.AutoMigrate(&database.DeliveryOrder{}))
+	require.NoError(t, db.Create(&database.DeliveryOrder{
+		BillID: 5, BusinessID: 9, DeliveryNumber: "D-1", DeliveryFee: 300, DriverTip: 150,
+	}).Error)
+	burger := []database.BillItem{
+		{Name: "Burger", Price: 10, Quantity: 2, Subtotal: 20},
+		{Name: "Promo", ItemType: "discount", Price: -5, Quantity: 1, Subtotal: -5},
+	}
+	for name, tc := range map[string]struct {
+		bill  database.Bill
+		items []database.BillItem
+		want  []string
+		total string
+	}{
+		"plain bill": {
+			database.Bill{ID: 1, Subtotal: 1500, TotalAmount: 1500}, burger, nil, "USD 15.00",
+		},
+		"dine in": {
+			database.Bill{ID: 1, Subtotal: 1500, TaxAmount: 150, ServiceFeeAmount: 75, LoyaltyDiscountCents: 200, TotalAmount: 1525, TipAmount: 300}, burger,
+			[]string{"tax USD 1.50", "service_fee USD 0.75", "loyalty_discount USD -2.00", "tip USD 3.00"}, "USD 18.25",
+		},
+		"delivery": {
+			database.Bill{ID: 5, Subtotal: 1500, TaxAmount: 150, TotalAmount: 2100}, burger,
+			[]string{"tax USD 1.50", "delivery_fee USD 3.00", "driver_tip USD 1.50"}, "USD 21.00",
+		},
+		"discount above the bill": {
+			database.Bill{ID: 1, Subtotal: 1500, LoyaltyDiscountCents: 9000}, burger,
+			[]string{"loyalty_discount USD -15.00"}, "USD 0.00",
+		},
+		"items not loaded": {
+			database.Bill{ID: 1, Subtotal: 1500, TaxAmount: 150, TotalAmount: 1650}, nil,
+			[]string{"subtotal USD 15.00", "tax USD 1.50"}, "USD 16.50",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, total := receiptEmailRows(db, &tc.bill, tc.items, "USD")
+			var got []string
+			for _, row := range rows {
+				if row["charge"] != nil {
+					got = append(got, row["charge"].(string)+" "+row["amount"].(string))
+				}
+			}
+			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.total, total)
+		})
+	}
+}

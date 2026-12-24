@@ -37,6 +37,13 @@
         <td style="padding:8px 0; color:#6b6b6b;" colspan="3">No items</td>
     </tr>
     {{ end }}
+    {{ range .charges }}
+    <tr>
+        <td style="padding:8px 0; color:#6b6b6b;">{{ if eq .charge "subtotal" }}Subtotal{{ else if eq .charge "tax" }}Tax{{ else if eq .charge "service_fee" }}Service fee{{ else if eq .charge "delivery_fee" }}Delivery fee{{ else if eq .charge "driver_tip" }}Driver tip{{ else if eq .charge "loyalty_discount" }}Loyalty discount{{ else if eq .charge "other" }}Other charges{{ else if eq .charge "tip" }}Tip{{ end }}</td>
+        <td style="padding:8px 0;"></td>
+        <td style="padding:8px 0; text-align:right;">{{ .amount }}</td>
+    </tr>
+    {{ end }}
     <tr>
         <td style="padding:8px 0; border-top:1px solid #ece9e2; font-weight:600;">Total</td>
         <td style="padding:8px 0; border-top:1px solid #ece9e2;"></td>

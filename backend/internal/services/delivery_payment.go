@@ -284,5 +284,5 @@ func (s *DeliveryService) notifyDeliveryPaymentReceived(delivery *database.Deliv
 	}
 	locale := guestNotificationLocale(delivery, business)
 	title, body := localizedPaymentReceivedMessage(delivery.DeliveryNumber, locale)
-	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
+	s.sendDeliveryCustomerEmail(delivery, business, "", title, body, locale)
 }

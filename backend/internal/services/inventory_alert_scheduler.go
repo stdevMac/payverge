@@ -271,7 +271,7 @@ func (s *InventoryAlertScheduler) sendAlertEmail(businessID uint, items []invent
 		ownerName = "Business Owner"
 	}
 
-	dashboardURL := BuildBusinessDashboardURL(&business)
+	dashboardURL := BuildBusinessDashboardURL(&business) + "?tab=inventory"
 	language := DetermineBusinessOwnerLanguage(&business)
 
 	emailItems := make([]map[string]interface{}, 0, len(items))
