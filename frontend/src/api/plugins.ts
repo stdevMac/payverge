@@ -237,6 +237,10 @@ export interface MercadoPagoPointChargeResponse {
 
 export interface MercadoPagoOrderStatusResponse {
   order_id: string;
+  /**
+   * "completed" once the payment is on the bill, "recording" while it is paid
+   * but not on the bill yet, "refunded" when the bill could not take it.
+   */
   status: string;
   /** Present for QR orders when Mercado Pago still returns the scannable payload. */
   qr_data?: string;
@@ -313,6 +317,8 @@ export interface MercadoPagoQRChargeResponse {
   qr_data: string;
   qr_png_base64: string;
   expires_at: string;
+  /** Lifetime of the code; use it for the countdown, not the server's clock. */
+  expires_in_seconds?: number;
   status?: string;
 }
 

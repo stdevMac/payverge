@@ -156,14 +156,35 @@ see `PRODUCT_NAME`.
 ## MercadoPago
 
 - **Manual.** The restaurant pastes its access token and the webhook secret
-  from its MercadoPago application. When it changes both its access token and
-  its public key, it must enter the webhook secret of the new account too.
+  from its own MercadoPago application. When it changes both its access token
+  and its public key, it must enter the webhook secret of the new account too.
 - **OAuth.** For the "Connect MercadoPago" button, create a MercadoPago
   application of yours with the redirect URI
-  `https://pay.example.com/api/v1/mercadopago/oauth/callback` and the webhook
-  URL `https://pay.example.com/api/v1/webhooks/mercadopago`. Set
+  `https://pay.example.com/api/v1/mercadopago/oauth/callback`. Set
   `MERCADOPAGO_CLIENT_ID`, `MERCADOPAGO_CLIENT_SECRET` and
   `MERCADOPAGO_WEBHOOK_SECRET`.
+
+In both cases, open **Webhooks** in that MercadoPago application and register
+`https://pay.example.com/api/v1/webhooks/mercadopago`, exactly like that, with
+these events:
+
+- **Payments**, for payments from the guest page.
+- **Order**, for Point terminals and in-person QR codes.
+- **Chargebacks**, so that disputed payments leave the bill and staff are told.
+
+Without the webhook a Point or QR payment is recorded only while the charge
+window is open, or later by the payment check that runs in the background.
+Refunds and chargebacks made in MercadoPago do not reach Payverge at all.
+
+Point and QR charges are always in the currency of the MercadoPago account.
+Payverge refuses them when the restaurant uses another currency.
+
+The first QR charge registers a store and a register ("caja") in the
+restaurant's MercadoPago account, at the address in its Payverge settings.
+MercadoPago only accepts city and state names it knows. If it refuses the
+address, correct it, or enter the external ID of an existing MercadoPago
+register in the restaurant's MercadoPago settings. A store that Payverge
+registered before keeps the address it had; change it in MercadoPago.
 
 The platform fee (`marketplace_fee`) is always 0.
 

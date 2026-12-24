@@ -28,7 +28,10 @@ import {
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { PLUGIN } from "@/constants/plugins";
 import { getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
-import { mercadoPagoChargeError } from "./mercadoPagoError";
+import {
+  mercadoPagoChargeError,
+  mercadoPagoFreshBalance,
+} from "./mercadoPagoError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -42,7 +45,14 @@ const TERMINAL_ORDER_STATUSES = new Set([
   "cancelled",
   "expired",
   "failed",
+  "refunded",
 ]);
+
+/**
+ * How long a QR whose countdown ended is still looked up before a new one is
+ * offered: a payment made in the last second takes a moment to be reported.
+ */
+const EXPIRED_CHECK_MS = 30_000;
 
 function isTerminalStatus(status: string | undefined): boolean {
   if (!status) return false;
@@ -96,7 +106,8 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
   const [amount, setAmount] = useState("");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [qrPngBase64, setQrPngBase64] = useState<string | null>(null);
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  /** On this device's clock, which may differ from the server's. */
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [chargedAmount, setChargedAmount] = useState<number | null>(null);
   const [charging, setCharging] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -152,20 +163,21 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
 
   const secondsLeft = useMemo(() => {
     if (!expiresAt) return 0;
-    const exp = Date.parse(expiresAt);
-    if (Number.isNaN(exp)) return 0;
-    return Math.max(0, Math.floor((exp - nowMs) / 1000));
+    return Math.max(0, Math.floor((expiresAt - nowMs) / 1000));
   }, [expiresAt, nowMs]);
 
-  const isExpiredLocally =
+  // The countdown only hides the code. Whether it was paid is for Mercado Pago
+  // to say, so the order is polled until it reports an end.
+  const countdownOver =
     Boolean(expiresAt) && secondsLeft <= 0 && phase === "polling";
+  const canRegenerate =
+    countdownOver && nowMs >= (expiresAt ?? 0) + EXPIRED_CHECK_MS;
 
   const orderStatusQuery = useQuery({
     queryKey: ["mercadopago-qr-order", businessIdStr, orderId],
     queryFn: () =>
       mercadoPagoQRAPI.orderStatus(businessIdStr, orderId as string),
-    enabled:
-      Boolean(orderId) && phase === "polling" && isOpen && !isExpiredLocally,
+    enabled: Boolean(orderId) && phase === "polling" && isOpen,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       if (isTerminalStatus(status)) return false;
@@ -173,9 +185,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     },
   });
 
-  const liveStatus = isExpiredLocally
-    ? "expired"
-    : (orderStatusQuery.data?.status ?? "pending");
+  const liveStatus = orderStatusQuery.data?.status ?? "pending";
 
   // P6d: 409 recovery poll — adopt PNG from status when MP still has qr_data.
   useEffect(() => {
@@ -196,7 +206,8 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     } else if (
       liveStatus === "cancelled" ||
       liveStatus === "expired" ||
-      liveStatus === "failed"
+      liveStatus === "failed" ||
+      liveStatus === "refunded"
     ) {
       setPhase("done");
     }
@@ -237,7 +248,12 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       );
       setOrderId(res.order_id);
       setQrPngBase64(res.qr_png_base64);
-      setExpiresAt(res.expires_at);
+      setExpiresAt(
+        res.expires_in_seconds
+          ? Date.now() + res.expires_in_seconds * 1000
+          : Date.parse(res.expires_at) || null,
+      );
+      setNowMs(Date.now());
       setChargedAmount(dollars);
       setForceCancelled(false);
       setPhase("polling");
@@ -249,12 +265,18 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
         // No PNG yet — poll may supply qr_png_base64; until then show other-device.
         setOrderId(data.order_id);
         setQrPngBase64(null);
+        setExpiresAt(null);
         setOtherDevicePending(true);
         setPhase("polling");
         toast.error(t("errors.pendingConflict"));
         return;
       }
       toast.error(mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")));
+      const balance = mercadoPagoFreshBalance(err);
+      if (balance !== null) {
+        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        onPaymentSettled?.(); // reloads the bill
+      }
     } finally {
       setCharging(false);
     }
@@ -275,7 +297,11 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     }
   };
 
-  const displayStatus = forceCancelled ? "cancelled" : liveStatus;
+  const displayStatus = (() => {
+    if (forceCancelled) return "cancelled";
+    if (liveStatus !== "pending" || !countdownOver) return liveStatus;
+    return canRegenerate ? "expired" : "checking";
+  })();
 
   const handleRetry = () => {
     setOrderId(null);
@@ -310,6 +336,12 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
         return t("status.expired");
       case "failed":
         return t("status.failed");
+      case "refunded":
+        return t("status.refunded");
+      case "recording":
+        return t("status.recording");
+      case "checking":
+        return t("status.checking");
       default:
         return t("status.pending");
     }
@@ -421,7 +453,9 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
                     className="h-10 w-10 text-emerald-600"
                     aria-hidden
                   />
-                ) : displayStatus === "pending" && !showQr ? (
+                ) : ["pending", "recording", "checking"].includes(
+                    displayStatus,
+                  ) && !showQr ? (
                   <Loader2
                     className="h-10 w-10 animate-spin text-brand"
                     aria-hidden
@@ -468,7 +502,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
 
             {phase === "polling" ? (
               <>
-                {isExpiredLocally ? (
+                {displayStatus === "expired" ? (
                   <Button
                     color="primary"
                     className="font-semibold"
@@ -478,7 +512,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
                   >
                     {t("regenerate")}
                   </Button>
-                ) : (
+                ) : displayStatus === "recording" ? null : (
                   <Button
                     variant="flat"
                     className="font-semibold text-rose-700"

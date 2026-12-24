@@ -297,6 +297,58 @@ describe("MercadoPagoConfig OAuth UX", () => {
   });
 });
 
+describe("MercadoPagoConfig pasted token over an expired connection", () => {
+  const expired = {
+    connection_mode: "oauth",
+    oauth_status: "reauth_required",
+    mp_user_id: "999001",
+    access_token: "••••••••",
+    refresh_token: "••••••••",
+  };
+  const typeToken = (value: string) =>
+    fireEvent.change(screen.getByLabelText("accessToken"), {
+      target: { value },
+    });
+
+  it("switches to manual mode, and back when the token is removed", () => {
+    const onConfigChange = jest.fn();
+    renderConfig(expired, { onConfigChange });
+    typeToken("APP_USR-new-token-1234567890");
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        access_token: "APP_USR-new-token-1234567890",
+        connection_mode: "manual",
+        refresh_token: "",
+        oauth_status: "",
+        mp_user_id: "",
+      }),
+    );
+    expect(screen.queryByText("reauthBannerTitle")).toBeNull();
+
+    typeToken("");
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...expired, access_token: "" }),
+    );
+    expect(screen.getByText("reauthBannerTitle")).toBeInTheDocument();
+  });
+
+  it("offers to disconnect", () => {
+    renderConfig(expired);
+    expect(
+      screen.getByRole("button", { name: /^disconnect$/i }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("MercadoPagoConfig webhook URL", () => {
+  it("shows the full address to register", () => {
+    renderConfig();
+    expect(screen.getByTestId("mp-webhook-url").textContent).toMatch(
+      /^https?:\/\/[^/]+\/api\/v1\/webhooks\/mercadopago$/,
+    );
+  });
+});
+
 describe("MercadoPagoConfig webhook secret", () => {
   it("needs the new secret when both keys are replaced", () => {
     renderConfig({

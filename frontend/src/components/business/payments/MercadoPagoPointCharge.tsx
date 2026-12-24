@@ -24,7 +24,11 @@ import {
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { PLUGIN } from "@/constants/plugins";
 import { getApiErrorCode, getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
-import { mercadoPagoChargeError } from "./mercadoPagoError";
+import {
+  isMercadoPagoChargeErrorCode,
+  mercadoPagoChargeError,
+  mercadoPagoFreshBalance,
+} from "./mercadoPagoError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -42,6 +46,7 @@ const TERMINAL_ORDER_STATUSES = new Set([
   "cancelled",
   "expired",
   "failed",
+  "refunded",
 ]);
 
 function terminalStorageKey(businessId: string): string {
@@ -209,7 +214,8 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
     } else if (
       liveStatus === "cancelled" ||
       liveStatus === "expired" ||
-      liveStatus === "failed"
+      liveStatus === "failed" ||
+      liveStatus === "refunded"
     ) {
       setPhase("done");
     }
@@ -262,10 +268,15 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
       }
       toast.error(
         status === 409 &&
-          getApiErrorCode(err) !== "mercadopago_charge_in_progress"
+          !isMercadoPagoChargeErrorCode(getApiErrorCode(err))
           ? t("errors.terminalBusy")
           : mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")),
       );
+      const balance = mercadoPagoFreshBalance(err);
+      if (balance !== null) {
+        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        onPaymentSettled?.(); // reloads the bill
+      }
     } finally {
       setCharging(false);
     }
@@ -326,6 +337,10 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
         return t("status.expired");
       case "failed":
         return t("status.failed");
+      case "refunded":
+        return t("status.refunded");
+      case "recording":
+        return t("status.recording");
       default:
         return t("status.pending");
     }
@@ -467,7 +482,8 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                     className="h-10 w-10 text-emerald-600"
                     aria-hidden
                   />
-                ) : displayStatus === "pending" ? (
+                ) : displayStatus === "pending" ||
+                  displayStatus === "recording" ? (
                   <Loader2
                     className="h-10 w-10 animate-spin text-brand"
                     aria-hidden
@@ -519,17 +535,19 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                 <Button variant="light" onPress={handleClose}>
                   {t("cancel")}
                 </Button>
-                <Button
-                  variant="flat"
-                  className="font-semibold text-rose-700"
-                  isLoading={cancelling}
-                  onPress={() => {
-                    void handleCancelOrder();
-                  }}
-                  data-testid="mp-point-cancel-order"
-                >
-                  {t("cancelCharge")}
-                </Button>
+                {displayStatus !== "recording" ? (
+                  <Button
+                    variant="flat"
+                    className="font-semibold text-rose-700"
+                    isLoading={cancelling}
+                    onPress={() => {
+                      void handleCancelOrder();
+                    }}
+                    data-testid="mp-point-cancel-order"
+                  >
+                    {t("cancelCharge")}
+                  </Button>
+                ) : null}
               </>
             ) : null}
 
