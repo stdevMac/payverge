@@ -8,6 +8,7 @@
     "launch": "Iniciar Modo KDS",
     "exit": "Salir de Modo KDS",
     "liveUpdates": "Actualizaciones en vivo",
+    "lastUpdated": "Última actualización: {time}",
     "billPrefix": "Cuenta n.º {billId}",
     "enterFullscreen": "Pantalla Completa",
     "exitFullscreen": "Salir de Pantalla Completa",

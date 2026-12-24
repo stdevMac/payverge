@@ -17,6 +17,19 @@ describe("dashboard bill events", () => {
     },
   );
 
+  it.each(["bill.updated", "bill.closed"])(
+    "%s keeps tickets that are being made and reloads for every role",
+    (type) => {
+      const start = SOURCE.indexOf(`case "${type}": {`);
+      const body = SOURCE.slice(start, SOURCE.indexOf("break;", start));
+      expect(body).toMatch(/dropSettledBillOrders\(prev, \w+\)/);
+      expect(body).toMatch(
+        /loadFloorOccupancyRef\.current\(\);[^;]*scheduleGlobalBillsReconcile\(\);/,
+      );
+      expect(body).not.toMatch(/delete next\[/);
+    },
+  );
+
   it("reloads the bill list when a reservation is seated", () => {
     expect(SOURCE).toMatch(
       /reservation\.status === "seated"\) scheduleGlobalBillsReconcile\(\)/,

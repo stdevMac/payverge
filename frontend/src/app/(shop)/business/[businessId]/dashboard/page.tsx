@@ -42,7 +42,12 @@ import toast from "react-hot-toast";
 // API imports for global polling
 import { Bill, isActiveBillStatus } from "../../../../../api/bills";
 import { fetchActiveBillsFeed } from "./activeBillsFeed";
-import { fetchActiveOrdersFeed, mergeActiveOrders } from "./activeOrdersFeed";
+import {
+  dropSettledBillOrders,
+  fetchActiveOrdersFeed,
+  mergeActiveOrders,
+} from "./activeOrdersFeed";
+import { realtimeWarning } from "./realtimeWarning";
 import { asDollars } from "@/types/money";
 import {
   Order,
@@ -376,6 +381,10 @@ export default function BusinessDashboardPage({
   const [globalOrdersLoaded, setGlobalOrdersLoaded] = useState(false);
   // The last poll could not load every live status.
   const [globalOrdersFailed, setGlobalOrdersFailed] = useState(false);
+  // When every live status last loaded; the kitchen display shows it in a warning.
+  const [globalOrdersLoadedAt, setGlobalOrdersLoadedAt] = useState<
+    number | null
+  >(null);
   // Mesas occupancy from /tables/status — leftover-kitchen seats stay occupied
   // after the check is closed/abandoned. Must not reuse the kitchen
   // activeBillsOnly feed (#774).
@@ -993,13 +1002,11 @@ export default function BusinessDashboardPage({
               }),
             );
             if (billData.status && !isActiveBillStatus(billData.status)) {
-              setGlobalOrders((prev) => {
-                const next = { ...prev };
-                delete next[targetId];
-                return next;
-              });
-              // Kitchen feed drops leftover tickets here; occupancy must not.
+              setGlobalOrders((prev) => dropSettledBillOrders(prev, targetId));
               loadFloorOccupancyRef.current();
+              // payment.received reloads too, but the kitchen role does not
+              // get that event.
+              scheduleGlobalBillsReconcile();
             }
           }
           // Invalidate React Query caches
@@ -1012,12 +1019,10 @@ export default function BusinessDashboardPage({
             setGlobalBills((prev) =>
               prev.filter((b) => b.id !== billData.bill_id),
             );
-            setGlobalOrders((prev) => {
-              const next = { ...prev };
-              delete next[billData.bill_id as number];
-              return next;
-            });
+            const billId = billData.bill_id;
+            setGlobalOrders((prev) => dropSettledBillOrders(prev, billId));
             loadFloorOccupancyRef.current();
+            scheduleGlobalBillsReconcile();
           }
           // Invalidate React Query caches
           queryClient.invalidateQueries({ queryKey: queryKeys.payments.all });
@@ -1224,6 +1229,12 @@ export default function BusinessDashboardPage({
     onConnectionChange: setSseConnected,
     onReconnect: handleSSEReconnect,
   });
+  const liveUpdatesWarning = realtimeWarning({
+    blocked: sseBlocked,
+    blockedReason: sseBlockedReason,
+    degraded: sseDegraded,
+    connected: sseConnected,
+  });
 
   // Seed ON from the already-loaded business row so a cold ?tab=kitchen
   // load can render the live board without waiting on kitchen-orders-status.
@@ -1300,7 +1311,10 @@ export default function BusinessDashboardPage({
       const next = mergeActiveOrders(prev, feed);
       return ordersMapEquals(prev, next) ? prev : next;
     });
-    if (feed.liveLoaded) setGlobalOrdersLoaded(true);
+    if (feed.liveLoaded) {
+      setGlobalOrdersLoaded(true);
+      setGlobalOrdersLoadedAt(Date.now());
+    }
     setGlobalOrdersFailed(!feed.liveLoaded);
     if (!feed.failure) return { ok: true, rateLimited: false };
 
@@ -1854,6 +1868,8 @@ export default function BusinessDashboardPage({
             globalOrdersCapped={globalOrdersCapped}
             globalOrdersLoaded={globalOrdersLoaded}
             globalOrdersFailed={globalOrdersFailed}
+            globalOrdersLoadedAt={globalOrdersLoadedAt}
+            realtimeWarning={liveUpdatesWarning}
             kitchenEnabled={kitchenEnabled}
             kitchenStatusLoading={kitchenStatusLoading}
             onKitchenStatusChange={setKitchenEnabled}
@@ -2034,20 +2050,14 @@ export default function BusinessDashboardPage({
                   <div className="mx-4 mt-2 flex items-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                     <span>
                       {tString(
-                        sseBlockedReason === "business_suspended" ||
-                          sseBlockedReason === "business_closed"
-                          ? "dashboard.kitchenManager.warnings.realtimeBlocked"
-                          : sseBlockedReason === "access_denied"
-                            ? "dashboard.kitchenManager.warnings.realtimeAccessDenied"
-                            : "dashboard.kitchenManager.warnings.realtimeBlockedGeneric",
+                        `dashboard.kitchenManager.warnings.${liveUpdatesWarning}`,
                       )}
                     </span>
                   </div>
                 ) : (
                   /* SSE disconnected banner — shown while the stream is down past the
              grace window; auto-clears when the connection self-heals. */
-                  sseDegraded &&
-                  !sseConnected && (
+                  liveUpdatesWarning && (
                     <div className="mx-4 mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                       <span>
                         {tString(

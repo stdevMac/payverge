@@ -1,7 +1,11 @@
 /** @jest-environment node */
 import { axiosInstance } from "@/api/tools/instance";
 import type { Order } from "@/api/orders";
-import { fetchActiveOrdersFeed, mergeActiveOrders } from "../activeOrdersFeed";
+import {
+  dropSettledBillOrders,
+  fetchActiveOrdersFeed,
+  mergeActiveOrders,
+} from "../activeOrdersFeed";
 
 jest.mock("@/api/tools/instance", () => ({
   axiosInstance: { get: jest.fn() },
@@ -96,5 +100,31 @@ describe("dashboard active orders feed", () => {
     const feed = await fetchActiveOrdersFeed(8);
     expect(feed.failure).toBeUndefined();
     expect(mergeActiveOrders({ 1: [order(1, "pending")] }, feed)).toEqual({});
+  });
+});
+
+describe("dropSettledBillOrders", () => {
+  it("keeps food that is still being made when its bill is paid", () => {
+    const other = [order(9, "pending", 2)];
+    const board = {
+      1: [
+        order(1, "pending", 1),
+        order(2, "approved", 1),
+        order(3, "in_kitchen", 1),
+        order(4, "ready", 1),
+        order(5, "delivered", 1),
+        order(6, "cancelled", 1),
+      ],
+      2: other,
+    };
+    const next = dropSettledBillOrders(board, 1);
+    expect(next[1].map((o) => o.id)).toEqual([2, 3, 4]);
+    expect(next[2]).toBe(other);
+  });
+
+  it("removes a bill with nothing left to make and ignores unknown bills", () => {
+    const board = { 1: [order(1, "delivered", 1), order(2, "pending", 1)] };
+    expect(dropSettledBillOrders(board, 1)).toEqual({});
+    expect(dropSettledBillOrders(board, 7)).toBe(board);
   });
 });

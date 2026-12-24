@@ -8,6 +8,7 @@
     "launch": "Launch KDS Mode",
     "exit": "Exit KDS Mode",
     "liveUpdates": "Live Updates",
+    "lastUpdated": "Last updated {time}",
     "billPrefix": "Bill #{billId}",
     "enterFullscreen": "Enter Fullscreen",
     "exitFullscreen": "Exit Fullscreen",

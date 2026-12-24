@@ -71,6 +71,22 @@ export async function fetchActiveOrdersFeed(
   };
 }
 
+/**
+ * The board after a bill was paid or closed. Food that is still being made
+ * stays, as in the backend feed: guests often pay before it is served.
+ */
+export function dropSettledBillOrders(
+  orders: Record<number, Order[]>,
+  billId: number,
+): Record<number, Order[]> {
+  if (!orders[billId]) return orders;
+  const { [billId]: settled, ...rest } = orders;
+  const cooking = settled.filter((order) =>
+    ["approved", "in_kitchen", "ready"].includes(order.status),
+  );
+  return cooking.length ? { ...rest, [billId]: cooking } : rest;
+}
+
 /** Orders by bill id; orders of failed statuses stay as last known. */
 export function mergeActiveOrders(
   previous: Record<number, Order[]>,
