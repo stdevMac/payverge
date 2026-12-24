@@ -29,6 +29,10 @@ type AccountingHandler struct {
 	db         *database.DB
 }
 
+// The amount caps below (1e11) only stop typos: amounts are in the venue's own
+// currency, where a rent in VND or a salary in IDR or PYG runs to many millions.
+// In cents they fit int64 even summed over a full payroll run.
+
 type CreateManualEntryRequest struct {
 	EntryType string `json:"entry_type" binding:"required"`
 	Category  string `json:"category" binding:"required"`
@@ -37,7 +41,7 @@ type CreateManualEntryRequest struct {
 	// reverse the direction — a negative "income" would reduce revenue — corrupting
 	// the books. gt=0 enforces the magnitude; lte cap is generous (ledger entries
 	// can legitimately be large) but blocks absurd typos.
-	Amount      float64   `json:"amount" binding:"required,gt=0,lte=100000000"`
+	Amount      float64   `json:"amount" binding:"required,gt=0,lte=100000000000"`
 	Currency    string    `json:"currency"`
 	OccurredAt  time.Time `json:"occurred_at" binding:"required"`
 	Description string    `json:"description" binding:"required"`
@@ -57,9 +61,9 @@ type CreatePayrollLineItemRequest struct {
 	// positive magnitudes. Without these bounds a negative DeductionAmount would
 	// INFLATE net pay (- (-x) = +x) and a negative Gross/Bonus would corrupt the
 	// total — so enforce non-negative (Gross strictly positive) + a sanity cap.
-	GrossAmount     float64 `json:"gross_amount" binding:"required,gt=0,lte=1000000"`
-	BonusAmount     float64 `json:"bonus_amount" binding:"gte=0,lte=1000000"`
-	DeductionAmount float64 `json:"deduction_amount" binding:"gte=0,lte=1000000"`
+	GrossAmount     float64 `json:"gross_amount" binding:"required,gt=0,lte=100000000000"`
+	BonusAmount     float64 `json:"bonus_amount" binding:"gte=0,lte=100000000000"`
+	DeductionAmount float64 `json:"deduction_amount" binding:"gte=0,lte=100000000000"`
 	Notes           string  `json:"notes"`
 }
 
@@ -93,7 +97,7 @@ type CreatePayrollRunRequest struct {
 	PeriodStart payrollDate                    `json:"period_start"`
 	PeriodEnd   payrollDate                    `json:"period_end"`
 	Notes       string                         `json:"notes"`
-	LineItems   []CreatePayrollLineItemRequest `json:"line_items" binding:"required"`
+	LineItems   []CreatePayrollLineItemRequest `json:"line_items" binding:"required,max=1000,dive"`
 }
 
 func NewAccountingHandler(db *database.DB) *AccountingHandler {
@@ -721,7 +725,13 @@ func (h *AccountingHandler) CreateManualEntry(c *gin.Context) {
 		CreatedByStaffID: staffID,
 	})
 	if err != nil {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
+		var invalid accounting.InvalidEntryError
+		if errors.As(err, &invalid) {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, invalid.Error())
+			return
+		}
+		log.Printf("[accounting] manual entry not saved business_id=%d: %v", businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to save the entry")
 		return
 	}
 

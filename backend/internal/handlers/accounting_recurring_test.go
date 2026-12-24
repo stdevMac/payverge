@@ -55,7 +55,7 @@ func TestCreateRecurringTemplate_AmountBoundsAndRounding(t *testing.T) {
 		amount float64
 		cents  int64
 	}{
-		{100000000, 10_000_000_000},
+		{250000000, 25_000_000_000}, // a rent in VND
 		{19.99, 1999},
 		{0.29, 29},
 	} {

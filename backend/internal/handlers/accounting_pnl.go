@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/accounting"
 	"github.com/stdevmac/payverge/backend/internal/analytics"
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 
@@ -182,6 +183,7 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 		return
 	}
 
+	categoryLabel := h.customCategoryLabels(businessID)
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf(
 		`attachment; filename="profit-loss-%s-%s.csv"`,
@@ -197,13 +199,13 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 	}
 	writePLCSV("revenue", "recognized_payments", current.Revenue)
 	for _, line := range current.OtherIncomeByCategory {
-		writePLCSV("other_income", line.Category, line.Amount)
+		writePLCSV("other_income", categoryLabel(database.AccountingEntryTypeIncome, line.Category), line.Amount)
 	}
 	writePLCSV("other_income", "_total", current.OtherIncome)
 	writePLCSV("cogs", "estimated_food_cost", current.COGS)
 	writePLCSV("labor", "paid_payroll", current.Labor)
 	for _, line := range current.OpexByCategory {
-		writePLCSV("opex", line.Category, line.Amount)
+		writePLCSV("opex", categoryLabel(database.AccountingEntryTypeExpense, line.Category), line.Amount)
 	}
 	writePLCSV("opex", "_total", current.Opex)
 	writePLCSV("net", "net_profit_loss", current.Net)

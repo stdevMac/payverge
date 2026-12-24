@@ -46,6 +46,7 @@ func setupAccountingHandlerDB(t *testing.T) *gorm.DB {
 		&database.BusinessRevenueAggregate{},
 		&database.ExchangeRate{},
 		&database.ManualLedgerEntry{},
+		&database.AccountingCategory{},
 		&database.AccountingPeriodLock{},
 		&database.PayrollRun{},
 		&database.PayrollLineItem{},

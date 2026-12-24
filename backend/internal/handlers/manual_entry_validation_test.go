@@ -24,7 +24,7 @@ func TestCreateManualEntryRequest_RejectsNonPositiveAmount(t *testing.T) {
 		{"valid income", `{"entry_type":"income","category":"other","amount":1500,"occurred_at":"2026-05-31T00:00:00Z","description":"catering"}`, true},
 		{"zero rejected", `{"entry_type":"income","category":"other","amount":0,"occurred_at":"2026-05-31T00:00:00Z","description":"x"}`, false},
 		{"negative rejected (would reverse direction)", `{"entry_type":"income","category":"other","amount":-1500,"occurred_at":"2026-05-31T00:00:00Z","description":"x"}`, false},
-		{"absurd over-cap rejected", `{"entry_type":"expense","category":"other","amount":200000000,"occurred_at":"2026-05-31T00:00:00Z","description":"x"}`, false},
+		{"absurd over-cap rejected", `{"entry_type":"expense","category":"other","amount":200000000000,"occurred_at":"2026-05-31T00:00:00Z","description":"x"}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -318,18 +318,32 @@ func normalizeCurrencyCode(code string) string {
 	return ""
 }
 
+// InvalidEntryError is a manual entry the operator has to correct. Its text is
+// safe to return to the client, unlike a database error.
+type InvalidEntryError string
+
+func (e InvalidEntryError) Error() string { return string(e) }
+
+// recurringReferencePrefix starts the reference of a scheduled entry. A unique
+// index covers it, so a manual entry using it could block a scheduled one.
+const recurringReferencePrefix = "recurring:"
+
 func (s *Service) validateManualEntry(input CreateManualLedgerEntryInput) error {
 	if input.BusinessID == 0 {
-		return fmt.Errorf("business_id is required")
+		return InvalidEntryError("business_id is required")
 	}
 	if input.Amount <= 0 {
-		return fmt.Errorf("amount must be greater than zero")
+		return InvalidEntryError("amount must be greater than zero")
 	}
 	if input.OccurredAt.IsZero() {
-		return fmt.Errorf("occurred_at is required")
+		return InvalidEntryError("occurred_at is required")
 	}
 	if strings.TrimSpace(input.Description) == "" {
-		return fmt.Errorf("description is required")
+		return InvalidEntryError("description is required")
+	}
+
+	if strings.HasPrefix(strings.TrimSpace(input.Reference), recurringReferencePrefix) {
+		return InvalidEntryError(`reference cannot start with "recurring:", which marks entries posted by a recurring template`)
 	}
 
 	entryType := normalizeEntryType(input.EntryType)
@@ -337,17 +351,27 @@ func (s *Service) validateManualEntry(input CreateManualLedgerEntryInput) error 
 
 	switch entryType {
 	case database.AccountingEntryTypeIncome:
-		if _, ok := manualIncomeCategories[category]; !ok {
-			return fmt.Errorf("invalid income category")
+		if _, ok := manualIncomeCategories[category]; ok {
+			return nil
 		}
 	case database.AccountingEntryTypeExpense:
-		if _, ok := expenseCategories[category]; !ok {
-			return fmt.Errorf("invalid expense category")
+		if _, ok := expenseCategories[category]; ok {
+			return nil
 		}
 	default:
-		return fmt.Errorf("invalid entry_type")
+		return InvalidEntryError("invalid entry_type")
 	}
 
+	// Not a default: one of the business's own categories, if it is still active.
+	var custom int64
+	if err := s.db.GetGorm().Model(&database.AccountingCategory{}).
+		Where("business_id = ? AND key = ? AND entry_type = ? AND active = ?", input.BusinessID, category, entryType, true).
+		Count(&custom).Error; err != nil {
+		return fmt.Errorf("failed to look up entry category: %w", err)
+	}
+	if custom == 0 {
+		return InvalidEntryError(fmt.Sprintf("invalid %s category", entryType))
+	}
 	return nil
 }
 
@@ -634,12 +658,12 @@ func (s *Service) CreateManualEntry(input CreateManualLedgerEntryInput) (*databa
 	entryCurrency := s.resolveCurrency(input.BusinessID, input.Currency)
 	reportingCurrency := s.resolveCurrency(input.BusinessID, "")
 	if _, err := s.convertAmountToCurrencyAt(input.Amount, entryCurrency, reportingCurrency, occurredAt); err != nil {
-		return nil, fmt.Errorf(
-			"manual entry currency %s cannot be converted to reporting currency %s at occurred_at: %w",
+		return nil, InvalidEntryError(fmt.Sprintf(
+			"manual entry currency %s cannot be converted to reporting currency %s at occurred_at: %v",
 			entryCurrency,
 			reportingCurrency,
 			err,
-		)
+		))
 	}
 
 	entry := &database.ManualLedgerEntry{

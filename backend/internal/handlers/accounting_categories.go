@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +15,40 @@ import (
 )
 
 var categoryKeyPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+var (
+	defaultIncomeCategories  = []string{"off_platform_sale", "catering", "event", "service", "adjustment", "other"}
+	defaultExpenseCategories = []string{"rent", "utilities", "supplies", "inventory", "marketing", "software", "maintenance", "logistics", "tax", "other"}
+)
+
+// customCategoryLabels returns the name of a category for an export: the label
+// of one of the business's own categories, archived ones included, and otherwise
+// the key itself.
+func (h *AccountingHandler) customCategoryLabels(businessID uint) func(database.AccountingEntryType, string) string {
+	type categoryID struct {
+		entryType database.AccountingEntryType
+		key       string
+	}
+	var rows []database.AccountingCategory
+	if err := h.db.GetGorm().Select("key", "label", "entry_type").
+		Where("business_id = ?", businessID).Find(&rows).Error; err != nil {
+		log.Printf("[accounting] category labels not loaded for export business_id=%d: %v", businessID, err)
+	}
+	labels := make(map[categoryID]string, len(rows))
+	for _, row := range rows {
+		labels[categoryID{row.EntryType, row.Key}] = row.Label
+	}
+	return func(entryType database.AccountingEntryType, key string) string {
+		defaults := defaultExpenseCategories
+		if entryType == database.AccountingEntryTypeIncome {
+			defaults = defaultIncomeCategories
+		}
+		if label := labels[categoryID{entryType, key}]; label != "" && !slices.Contains(defaults, key) {
+			return label
+		}
+		return key
+	}
+}
 
 // ListAccountingCategories GET /accounting/categories — defaults + business extras.
 func (h *AccountingHandler) ListAccountingCategories(c *gin.Context) {
@@ -37,12 +73,12 @@ func (h *AccountingHandler) ListAccountingCategories(c *gin.Context) {
 	// Hardcoded defaults (not stored) — FE also has categories.ts; API is source for merge.
 	defaults := []gin.H{}
 	if entryType == "" || entryType == "income" {
-		for _, k := range []string{"off_platform_sale", "catering", "event", "service", "adjustment", "other"} {
+		for _, k := range defaultIncomeCategories {
 			defaults = append(defaults, gin.H{"key": k, "label": k, "entry_type": "income", "source": "default"})
 		}
 	}
 	if entryType == "" || entryType == "expense" {
-		for _, k := range []string{"rent", "utilities", "supplies", "inventory", "marketing", "software", "maintenance", "logistics", "tax", "other"} {
+		for _, k := range defaultExpenseCategories {
 			defaults = append(defaults, gin.H{"key": k, "label": k, "entry_type": "expense", "source": "default"})
 		}
 	}
