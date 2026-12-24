@@ -616,3 +616,89 @@ func TestProposeAvailabilityChangeTool_TitleUsesDisplayName(t *testing.T) {
 	require.Contains(t, res.Summary, "Steak Plate")
 	require.NotContains(t, res.Summary, "demo-steak")
 }
+
+// The model only knows what the owner said: a dish name and the tags to add.
+func TestProposeContentEditTool_ByNameKeepsExistingTags(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusiness(t, db, "Tag Merge Bistro")
+	cats := []database.MenuCategory{{ID: "cat-1", Name: "Salads", Items: []database.MenuItem{
+		{ID: "i-caesar", Name: "Caesar Salad", Price: 9, IsAvailable: true,
+			DietaryTags: []string{"nut-free"}, Allergens: []string{"dairy"}},
+	}}}
+	raw, err := json.Marshal(cats)
+	require.NoError(t, err)
+	require.NoError(t, db.GetGorm().Create(&database.Menu{BusinessID: bizID, Categories: string(raw), IsActive: true, Version: 1}).Error)
+	env := ToolEnv{BusinessID: bizID, ThreadID: 7, DB: db}
+	tool := &ProposeContentEditTool{}
+
+	stored := func(res ToolResult) director_actions.ContentEditParams {
+		t.Helper()
+		row, err := database.GetDirectorProposedActionByPublicID(bizID, res.Data["proposal_id"].(string))
+		require.NoError(t, err)
+		var p director_actions.ContentEditParams
+		require.NoError(t, json.Unmarshal([]byte(row.ParamsJSON), &p))
+		require.Equal(t, "i-caesar", p.ItemID)
+		return p
+	}
+
+	for name, tags := range map[string]any{
+		"list":        []any{"vegetarian"},
+		"plain text":  "vegetarian",
+		"capitalised": []any{" Vegetarian "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := tool.Run(context.Background(), map[string]any{
+				"item_name": "caesar salad", "dietary_tags": tags, "description": "Romaine and croutons",
+			}, env)
+			require.NoError(t, err)
+			require.Contains(t, res.Summary, "Caesar Salad")
+			p := stored(res)
+			require.NotNil(t, p.DietaryTags, "the requested tag must be part of the proposal")
+			require.Equal(t, []string{"nut-free", "vegetarian"}, *p.DietaryTags)
+			require.Equal(t, "Romaine and croutons", *p.Description)
+		})
+	}
+
+	res, err := tool.Run(context.Background(), map[string]any{"item_name": "Caesar Salad", "remove_dietary_tags": []any{"nut-free"}}, env)
+	require.NoError(t, err)
+	require.Empty(t, *stored(res).DietaryTags)
+
+	for name, args := range map[string]map[string]any{
+		"wrong tag type":  {"item_name": "Caesar Salad", "description": "x", "dietary_tags": 3.0},
+		"already tagged":  {"item_name": "Caesar Salad", "dietary_tags": []any{"nut-free"}},
+		"no item":         {"description": "x"},
+		"unknown item":    {"item_name": "Lasagna", "description": "x"},
+		"nothing to edit": {"item_name": "Caesar Salad"},
+	} {
+		_, err := tool.Run(context.Background(), args, env)
+		require.Error(t, err, name)
+	}
+
+	schema := tool.Schema()
+	require.Contains(t, schema.Properties, "item_name")
+	require.Equal(t, "array", schema.Properties["dietary_tags"].Type)
+	require.NotNil(t, schema.Properties["dietary_tags"].Items)
+}
+
+func TestProposeContentEditTool_FreezeWritesDoesNotPersistProposal(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusinessWithMenu(t, db, "Content Freeze Bistro")
+	res, err := (&ProposeContentEditTool{}).Run(context.Background(),
+		map[string]any{"item_id": "i1", "description": "New text"},
+		ToolEnv{BusinessID: bizID, ThreadID: 1, DB: db, FreezeWrites: true})
+	require.NoError(t, err)
+	require.Zero(t, res.ProposalID)
+	var count int64
+	require.NoError(t, db.GetGorm().Model(&database.DirectorProposedAction{}).Where("business_id = ?", bizID).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+// A call without the flag used to stage "mark unavailable".
+func TestProposeAvailabilityChangeTool_RequiresTheFlag(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusinessWithMenu(t, db, "Flag Bistro")
+	for _, args := range []map[string]any{{"item_name": "Burger"}, {"item_name": "Burger", "available": "true"}} {
+		_, err := (&ProposeAvailabilityChangeTool{}).Run(context.Background(), args, ToolEnv{BusinessID: bizID, ThreadID: 1, DB: db})
+		require.Error(t, err)
+	}
+}
