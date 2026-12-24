@@ -590,13 +590,15 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 }
 
 // timeEntryOverlaps reports whether another entry of the staff member that is not
-// rejected shares time with [clockIn, clockOut). A still open punch has no end.
+// rejected shares at least a minute with [clockIn, clockOut). Punches carry seconds
+// and forms whole minutes, so less than that is only rounding. A still open punch
+// has no end.
 func timeEntryOverlaps(tx *gorm.DB, businessID, staffID, exceptEntryID uint, clockIn, clockOut time.Time) (bool, error) {
 	var n int64
 	err := tx.Model(&TimeEntry{}).
 		Where("business_id = ? AND staff_id = ? AND id <> ? AND status IN ?", businessID, staffID, exceptEntryID,
 			[]string{TimeEntryStatusOpen, TimeEntryStatusPendingReview, TimeEntryStatusApproved}).
-		Where("clock_in_at < ? AND (clock_out_at IS NULL OR clock_out_at > ?)", clockOut, clockIn).
+		Where("clock_in_at <= ? AND (clock_out_at IS NULL OR clock_out_at >= ?)", clockOut.Add(-time.Minute), clockIn.Add(time.Minute)).
 		Count(&n).Error
 	return n > 0, err
 }

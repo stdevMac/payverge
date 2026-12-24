@@ -308,6 +308,54 @@ describe("TimesheetReview", () => {
   });
 
   it.each([
+    [
+      "keeps the exact punches when only the break changes",
+      "2026-06-30T17:00:45.123Z",
+      null,
+      { clock_in_at: "2026-06-30T17:00:45.123Z", clock_out_at: "2026-06-30T22:30:10.456Z" },
+    ],
+    [
+      "sends the times on screen when one of them changes",
+      "2026-06-30T17:00:45.123Z",
+      "2026-06-30T19:00",
+      { clock_in_at: "2026-06-30T17:00:00.000Z", clock_out_at: "2026-06-30T23:00:00.000Z" },
+    ],
+    [
+      // 1:30 happens twice that night in New York; this is the second one.
+      "keeps an untouched time in the hour the clocks repeat",
+      "2026-11-01T06:30:20.000Z",
+      "2026-11-01T05:00",
+      { clock_in_at: "2026-11-01T06:30:00.000Z", clock_out_at: "2026-11-01T10:00:00.000Z" },
+    ],
+  ])("%s", async (_name, clockIn, newOut, sent) => {
+    const clockOut = clockIn.startsWith("2026-11")
+      ? "2026-11-01T09:00:10.000Z"
+      : "2026-06-30T22:30:10.456Z";
+    mockedTime.listForReviewPaged.mockResolvedValue(
+      paged([{ ...pendingEntry, clock_in_at: clockIn, clock_out_at: clockOut }]),
+    );
+    mockedTime.edit.mockResolvedValue(pendingEntry);
+    renderReview(false, "America/New_York");
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.edit/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("dashboardTimesheets.manualBreak"), {
+      target: { value: "15" },
+    });
+    if (newOut) {
+      fireEvent.change(within(dialog).getByLabelText("dashboardTimesheets.manualClockOut"), {
+        target: { value: newOut },
+      });
+    }
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /dashboardTimesheets\.editSubmit/ }),
+    );
+    await waitFor(() => expect(mockedTime.edit).toHaveBeenCalledTimes(1));
+    expect(mockedTime.edit.mock.calls[0][2]).toMatchObject({ ...sent, break_minutes: 15 });
+  });
+
+  it.each([
     ["time_entry_open_punch", "conflictOpenPunch"],
     ["time_entry_overlap", "conflictOverlap"],
     ["CONFLICT", "editError"],
