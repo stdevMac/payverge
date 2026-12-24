@@ -423,6 +423,7 @@ export default function ConvertingBusinessLandingPage({
             onQuoteReady={handleDeliveryQuoteReady}
             currency={business.default_currency || "USD"}
             defaultCountry={business.address?.country || ""}
+            timezone={business.timezone}
             isBusinessOpen={isBusinessOpen}
             fulfillmentContext={fulfillmentContext}
             openAddressEditorToken={addressEditorToken}
