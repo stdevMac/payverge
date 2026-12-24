@@ -501,7 +501,7 @@
   },
   "chat:send": {
     "label": "Chat del equipo — enviar",
-    "description": "Enviar mensajes y mensajes directos al equipo."
+    "description": "Enviar mensajes en los canales del chat del equipo."
   },
   "chat:announce": {
     "label": "Chat del equipo — anuncios",
