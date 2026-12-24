@@ -175,6 +175,9 @@ func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, changedBy string)
 		if shift.Status != ShiftStatusOpen {
 			return ErrShiftNotOpen
 		}
+		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
+			return ErrCoverageExpired
+		}
 		ok, err := txStaffEligible(tx, businessID, staffID, shift.PositionID)
 		if err != nil {
 			return err
@@ -219,6 +222,9 @@ func (d *DB) RequestSwap(businessID, shiftID, staffID uint, kind, target string,
 		}
 		if shift.StaffID == nil || *shift.StaffID != staffID {
 			return ErrSelfCoverage // only the assigned owner may give up / swap their shift
+		}
+		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
+			return ErrCoverageExpired
 		}
 		status := SwapStatusOpen
 		if kind == SwapKindGiveup {
@@ -365,6 +371,9 @@ func (d *DB) AcceptSwap(businessID, swapID, acceptingStaffID uint, changedBy str
 		if err != nil {
 			return err
 		}
+		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
+			return ErrCoverageExpired
+		}
 		ok, err := txStaffEligible(tx, businessID, acceptingStaffID, shift.PositionID)
 		if err != nil {
 			return err
@@ -460,18 +469,19 @@ func (d *DB) DecideSwap(businessID, swapID, deciderStaffID uint, approve bool, c
 }
 
 // applySwapApproval mutates the shift for an approved swap/giveup, guarded by a
-// stale-ownership precondition (still owned by the requester).
+// stale-ownership precondition (still owned by the requester). The shift changes
+// hands, so an already-sent reminder is re-armed for whoever takes it.
 func applySwapApproval(tx *gorm.DB, businessID uint, swap *ShiftSwapRequest) error {
 	q := tx.Model(&Shift{}).
 		Where("id = ? AND business_id = ? AND staff_id = ?", swap.ShiftID, businessID, swap.RequestingStaffID)
 	var res *gorm.DB
 	if swap.Kind == SwapKindGiveup {
-		res = q.Updates(map[string]interface{}{"staff_id": nil, "status": ShiftStatusOpen})
+		res = q.Updates(map[string]interface{}{"staff_id": nil, "status": ShiftStatusOpen, "reminded_at": nil})
 	} else { // swap → acceptor
 		if swap.AcceptingStaffID == nil {
 			return ErrCoverageConflict
 		}
-		res = q.Updates(map[string]interface{}{"staff_id": *swap.AcceptingStaffID, "status": ShiftStatusFilled})
+		res = q.Updates(map[string]interface{}{"staff_id": *swap.AcceptingStaffID, "status": ShiftStatusFilled, "reminded_at": nil})
 	}
 	if res.Error != nil {
 		return res.Error
@@ -522,7 +532,7 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 		if approve {
 			fill := tx.Model(&Shift{}).
 				Where("id = ? AND business_id = ? AND status = ?", claim.ShiftID, businessID, ShiftStatusOpen).
-				Updates(map[string]interface{}{"staff_id": claim.ClaimingStaffID, "status": ShiftStatusFilled})
+				Updates(map[string]interface{}{"staff_id": claim.ClaimingStaffID, "status": ShiftStatusFilled, "reminded_at": nil})
 			if fill.Error != nil {
 				return fill.Error
 			}
@@ -588,7 +598,8 @@ type OpenCoverageResult struct {
 	} `json:"pending_approvals"`
 }
 
-// ListOpenCoverage returns the staff member's eligible open shifts + swap inbox.
+// ListOpenCoverage returns the staff member's eligible open shifts + swap inbox,
+// leaving out shifts that are already over (nobody can cover them any more).
 // When isApprover is true it ALSO returns the business-wide pending-approval
 // queue (manager surface). All reads are narrow-projection joins, bounded.
 func (d *DB) ListOpenCoverage(businessID, staffID uint, isApprover bool) (*OpenCoverageResult, error) {
@@ -596,11 +607,12 @@ func (d *DB) ListOpenCoverage(businessID, staffID uint, isApprover bool) (*OpenC
 	out := &OpenCoverageResult{OpenShifts: []OpenShiftItem{}, SwapInbox: []SwapInboxItem{}}
 	out.PendingApprovals.Swaps = []PendingApprovalItem{}
 	out.PendingApprovals.Claims = []PendingApprovalItem{}
+	now := time.Now().UTC()
 
 	if err := g.Table("shifts AS s").
 		Select("s.id AS shift_id, s.position_id, s.starts_at, s.ends_at, s.break_minutes").
 		Joins("JOIN staff_positions sp ON sp.position_id = s.position_id AND sp.staff_id = ? AND sp.business_id = s.business_id", staffID).
-		Where("s.business_id = ? AND s.status = ?", businessID, ShiftStatusOpen).
+		Where("s.business_id = ? AND s.status = ? AND s.ends_at > ?", businessID, ShiftStatusOpen, now).
 		Order("s.starts_at ASC").Limit(coverageListMax).Scan(&out.OpenShifts).Error; err != nil {
 		return nil, err
 	}
@@ -609,8 +621,8 @@ func (d *DB) ListOpenCoverage(businessID, staffID uint, isApprover bool) (*OpenC
 		Select("sw.id AS swap_id, sw.shift_id, sw.requesting_staff_id, s.position_id, s.starts_at, s.ends_at").
 		Joins("JOIN shifts s ON s.id = sw.shift_id AND s.business_id = sw.business_id").
 		Joins("JOIN staff_positions sp ON sp.position_id = s.position_id AND sp.staff_id = ? AND sp.business_id = sw.business_id", staffID).
-		Where("sw.business_id = ? AND sw.kind = ? AND sw.status = ? AND sw.requesting_staff_id <> ?",
-			businessID, SwapKindSwap, SwapStatusOpen, staffID).
+		Where("sw.business_id = ? AND sw.kind = ? AND sw.status = ? AND sw.requesting_staff_id <> ? AND s.ends_at > ?",
+			businessID, SwapKindSwap, SwapStatusOpen, staffID, now).
 		Order("s.starts_at ASC").Limit(coverageListMax).Scan(&out.SwapInbox).Error; err != nil {
 		return nil, err
 	}

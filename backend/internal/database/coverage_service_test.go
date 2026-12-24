@@ -334,13 +334,14 @@ func TestDecideClaimApproveFillsAndGuardsDoubleFill(t *testing.T) {
 
 func TestListOpenCoverageEligibilityScopedAndBounded(t *testing.T) {
 	d := newCoverageTestDB(t)
+	soon := time.Now().UTC().Add(24 * time.Hour)
 	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
 	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error)
 	// eligible open shift + an open shift for a position 5 is NOT assigned to
-	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusOpen, CreatedByStaffID: 1}).Error)
-	require.NoError(t, db.Create(&Shift{ID: 11, BusinessID: 1, ScheduleID: 1, PositionID: 8, Status: ShiftStatusOpen, CreatedByStaffID: 1}).Error)
+	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusOpen, CreatedByStaffID: 1, StartsAt: soon, EndsAt: soon.Add(8 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&Shift{ID: 11, BusinessID: 1, ScheduleID: 1, PositionID: 8, Status: ShiftStatusOpen, CreatedByStaffID: 1, StartsAt: soon, EndsAt: soon.Add(8 * time.Hour)}).Error)
 	// an open swap by a coworker for the eligible position
-	require.NoError(t, db.Create(&Shift{ID: 12, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(6), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
+	require.NoError(t, db.Create(&Shift{ID: 12, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(6), Status: ShiftStatusFilled, CreatedByStaffID: 1, StartsAt: soon, EndsAt: soon.Add(8 * time.Hour)}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 12, RequestingStaffID: 6, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
 
 	res, err := d.ListOpenCoverage(1, 5, false) // staff, not approver
@@ -497,8 +498,9 @@ func BenchmarkListOpenCoverage(b *testing.B) {
 	defer func() { SetTestDB(prev) }()
 	_ = db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error
 	_ = db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error
+	soon := time.Now().UTC().Add(24 * time.Hour)
 	for i := 0; i < 100; i++ {
-		_ = db.Create(&Shift{BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusOpen, CreatedByStaffID: 1}).Error
+		_ = db.Create(&Shift{BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusOpen, CreatedByStaffID: 1, StartsAt: soon, EndsAt: soon.Add(8 * time.Hour)}).Error
 	}
 	d := GetDBWrapper()
 	b.ReportAllocs()
@@ -683,5 +685,84 @@ func BenchmarkListCoverageHistory(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _ = d.ListCoverageHistory(1, 50)
+	}
+}
+
+// Shifts that are over are not on offer: an unfilled past shift would otherwise
+// sort first forever and hide this weekend's shift.
+func TestListOpenCoverageLeavesOutEndedShifts(t *testing.T) {
+	d := newCoverageTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error)
+	now := time.Now().UTC()
+	mk := func(id uint, staff *uint, status string, start time.Time) {
+		require.NoError(t, db.Create(&Shift{ID: id, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: staff, Status: status,
+			CreatedByStaffID: 1, StartsAt: start, EndsAt: start.Add(2 * time.Hour)}).Error)
+	}
+	mk(10, nil, ShiftStatusOpen, now.Add(-72*time.Hour))
+	mk(11, nil, ShiftStatusOpen, now.Add(-time.Hour)) // running now
+	mk(12, ptrU(6), ShiftStatusFilled, now.Add(-72*time.Hour))
+	mk(13, ptrU(6), ShiftStatusFilled, now.Add(24*time.Hour))
+	for id, shiftID := range map[uint]uint{1: 12, 2: 13} {
+		require.NoError(t, db.Create(&ShiftSwapRequest{ID: id, BusinessID: 1, ShiftID: shiftID, RequestingStaffID: 6, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
+	}
+
+	capture := &sqlCapture{Interface: logger.Default.LogMode(logger.Silent)}
+	db.Logger = capture
+	res, err := d.ListOpenCoverage(1, 5, false)
+	db.Logger = logger.Default.LogMode(logger.Error)
+	require.NoError(t, err)
+	require.Len(t, res.OpenShifts, 1)
+	require.Equal(t, uint(11), res.OpenShifts[0].ShiftID)
+	require.Len(t, res.SwapInbox, 1)
+	require.Equal(t, uint(2), res.SwapInbox[0].SwapID)
+	require.Len(t, capture.matching("SELECT"), 2, "still one bounded query per list")
+	require.Len(t, capture.matching("s.ends_at >"), 2, "ended shifts are filtered in SQL")
+}
+
+func TestCoverageRequestsRejectEndedShifts(t *testing.T) {
+	d := newCoverageTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error)
+	past := time.Now().UTC().Add(-2 * time.Hour)
+	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusOpen, CreatedByStaffID: 1, StartsAt: past.Add(-4 * time.Hour), EndsAt: past}).Error)
+	require.NoError(t, db.Create(&Shift{ID: 11, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(6), Status: ShiftStatusFilled, CreatedByStaffID: 1, StartsAt: past.Add(-4 * time.Hour), EndsAt: past}).Error)
+	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 11, RequestingStaffID: 6, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
+
+	_, err := d.ClaimOpenShift(1, 10, 5, "staff:5")
+	require.ErrorIs(t, err, ErrCoverageExpired)
+	_, err = d.AcceptSwap(1, 1, 5, "staff:5")
+	require.ErrorIs(t, err, ErrCoverageExpired)
+	_, err = d.RequestSwap(1, 11, 6, SwapKindGiveup, SwapTargetAllInRole, nil, "staff:6")
+	require.ErrorIs(t, err, ErrCoverageExpired)
+}
+
+// A shift that changes hands after its reminder went out must remind the new person.
+func TestCoverageApprovalRearmsReminder(t *testing.T) {
+	d := newCoverageTestDB(t)
+	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
+	soon := time.Now().UTC().Add(time.Hour)
+	sent := time.Now().UTC()
+	mk := func(id uint, staff *uint, status string) {
+		require.NoError(t, db.Create(&Shift{ID: id, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: staff, Status: status,
+			CreatedByStaffID: 1, StartsAt: soon, EndsAt: soon.Add(4 * time.Hour), RemindedAt: &sent}).Error)
+	}
+	mk(10, ptrU(5), ShiftStatusFilled)
+	mk(11, ptrU(5), ShiftStatusFilled)
+	mk(12, nil, ShiftStatusOpen)
+	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, AcceptingStaffID: ptrU(6), Kind: SwapKindSwap, Status: SwapStatusPendingApproval}).Error)
+	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 2, BusinessID: 1, ShiftID: 11, RequestingStaffID: 5, Kind: SwapKindGiveup, Status: SwapStatusPendingApproval}).Error)
+	require.NoError(t, db.Create(&OpenShiftClaim{ID: 1, BusinessID: 1, ShiftID: 12, ClaimingStaffID: 6, Status: OpenClaimStatusPending}).Error)
+	_, err := d.DecideSwap(1, 1, 99, true, "mgr:99")
+	require.NoError(t, err)
+	_, err = d.DecideSwap(1, 2, 99, true, "mgr:99")
+	require.NoError(t, err)
+	_, err = d.DecideClaim(1, 1, 99, true, "mgr:99")
+	require.NoError(t, err)
+
+	var shifts []Shift
+	require.NoError(t, db.Order("id").Find(&shifts).Error)
+	for _, sh := range shifts {
+		require.Nil(t, sh.RemindedAt, "shift %d", sh.ID)
 	}
 }
