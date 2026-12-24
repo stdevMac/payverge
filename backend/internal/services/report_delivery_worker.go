@@ -65,6 +65,7 @@ type ReportEmail struct {
 	Language     string
 	WindowStart  time.Time
 	WindowEnd    time.Time
+	ReportDate   string // first day of the window, in the owner's language
 }
 
 type ReportRenderer interface {
@@ -95,31 +96,34 @@ func (r reportAnalyticsRenderer) Render(_ context.Context, schedule database.Rep
 	if owner == "" {
 		owner = "Business Owner"
 	}
+	language := DetermineBusinessOwnerLanguage(business)
+	reportDay := delivery.WindowStart.In(database.ResolveBusinessLocation(business))
 	message := ReportEmail{
 		Frequency:    schedule.Frequency,
 		Recipients:   []string{business.Email},
 		OwnerName:    owner,
 		DashboardURL: BuildBusinessDashboardURL(business),
-		Language:     DetermineBusinessOwnerLanguage(business),
+		Language:     language,
 		WindowStart:  delivery.WindowStart,
 		WindowEnd:    delivery.WindowEnd,
+		ReportDate:   formatLocalizedDate(reportDay, language),
 	}
 	currency := resolveReportCurrency(business)
 
 	switch schedule.Frequency {
 	case database.ReportFrequencyDaily:
-		report, reportErr := r.analytics.GetDailySales(schedule.BusinessID, delivery.WindowStart.In(database.ResolveLocation(schedule.Timezone)))
+		report, reportErr := r.analytics.GetPaymentWindowSummary(schedule.BusinessID, delivery.WindowStart, delivery.WindowEnd)
 		if reportErr != nil {
 			return ReportEmail{}, fmt.Errorf("render daily analytics: %w", reportErr)
 		}
-		message.TotalOrders = fmt.Sprintf("%d", report.TransactionCount)
+		message.TotalOrders = fmt.Sprintf("%d", report.BillCount)
 		message.TotalRevenue = formatReportMoney(report.TotalRevenue, currency)
 		message.AverageBill = formatReportMoney(report.AverageTicket, currency)
 		if _, enqueueErr := EnqueueTelegramDailySummary(PluginDailySummary{
 			BusinessID:   schedule.BusinessID,
-			Date:         delivery.WindowStart,
+			Date:         time.Date(reportDay.Year(), reportDay.Month(), reportDay.Day(), 0, 0, 0, 0, time.UTC),
 			RevenueCents: int64(math.Round(report.TotalRevenue * 100)),
-			OrderCount:   report.TransactionCount,
+			OrderCount:   report.BillCount,
 			PaymentCount: report.TransactionCount,
 			Currency:     currency,
 			GeneratedAt:  time.Now().UTC(),
@@ -135,7 +139,7 @@ func (r reportAnalyticsRenderer) Render(_ context.Context, schedule database.Rep
 		if itemsErr != nil {
 			return ReportEmail{}, fmt.Errorf("render weekly popular items: %w", itemsErr)
 		}
-		message.TotalOrders = fmt.Sprintf("%d", summary.TransactionCount)
+		message.TotalOrders = fmt.Sprintf("%d", summary.BillCount)
 		message.TotalRevenue = formatReportMoney(summary.TotalRevenue, currency)
 		message.AverageBill = formatReportMoney(summary.AverageTicket, currency)
 		message.TopItems = formatWeeklyTopItems(items, message.Language)
@@ -155,7 +159,7 @@ func (s emailReportSender) Send(_ context.Context, message ReportEmail, idempote
 	case database.ReportFrequencyDaily:
 		return s.server.SendDailySummaryEmailIdempotent(
 			message.Recipients, message.OwnerName, message.TotalOrders, message.TotalRevenue,
-			message.AverageBill, message.DashboardURL, message.Language, idempotencyKey,
+			message.AverageBill, message.ReportDate, message.DashboardURL, message.Language, idempotencyKey,
 		)
 	case database.ReportFrequencyWeekly:
 		return s.server.SendWeeklyAnalyticsEmailIdempotent(

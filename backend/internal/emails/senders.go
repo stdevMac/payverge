@@ -229,10 +229,10 @@ func (e *EmailServer) SendDirectorDigestEmail(to []string, ownerName, businessNa
 
 // SendDailySummaryEmailIdempotent is the scheduled-worker variant. Replays of
 // the same report window retain one provider idempotency key.
-func (e *EmailServer) SendDailySummaryEmailIdempotent(to []string, ownerName, totalOrders, totalRevenue, averageBill, dashboardURL, language, idempotencyKey string) error {
+func (e *EmailServer) SendDailySummaryEmailIdempotent(to []string, ownerName, totalOrders, totalRevenue, averageBill, reportDate, dashboardURL, language, idempotencyKey string) error {
 	templateBody := map[string]interface{}{
 		"owner_name": ownerName, "total_orders": totalOrders, "total_revenue": totalRevenue,
-		"average_bill": averageBill, "dashboard_url": dashboardURL,
+		"average_bill": averageBill, "report_date": reportDate, "dashboard_url": dashboardURL,
 	}
 	return e.SendTransactionalEmailIdempotent(to, "daily_summary", templateBody, language, idempotencyKey)
 }

@@ -8,6 +8,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // ReportDeliveryState is the durable state of one scheduled report window.
@@ -47,18 +49,32 @@ type ReportDelivery struct {
 
 func (ReportDelivery) TableName() string { return "report_deliveries" }
 
-// ReportWindowForSchedule returns the business-local, half-open analytics
-// window associated with one scheduled occurrence. Calendar arithmetic keeps
-// the window correct across 23- and 25-hour daylight-saving days.
-func ReportWindowForSchedule(schedule *ReportSchedule, scheduledAt time.Time) (time.Time, time.Time) {
-	loc := ResolveLocation(schedule.Timezone)
-	local := scheduledAt.In(loc)
-	end := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+// ReportWindowForSchedule returns the half-open analytics window of one scheduled
+// occurrence: the last one or seven service days that were finished at scheduledAt,
+// in the venue's own timezone, so the report matches the dashboard for those dates.
+// Calendar arithmetic keeps it correct across 23- and 25-hour days.
+func ReportWindowForSchedule(schedule *ReportSchedule, scheduledAt time.Time, loc *time.Location, serviceDayStartMinute int) (time.Time, time.Time) {
+	end := ServiceDayStart(scheduledAt, loc, serviceDayStartMinute)
 	days := -1
 	if schedule.Frequency == ReportFrequencyWeekly {
 		days = -7
 	}
-	return end.AddDate(0, 0, days), end
+	return reporting.ServiceDayOn(reporting.AddDays(end, days), serviceDayStartMinute, loc), end
+}
+
+// reportCalendar reads the venue's timezone and cutoff. A venue without a timezone
+// keeps the one its schedule was saved with.
+func (db *DB) reportCalendar(schedule *ReportSchedule) (*time.Location, int, error) {
+	var venue Business
+	if err := db.conn.Model(&Business{}).Select("timezone", "service_day_start_minute").
+		Where("id = ?", schedule.BusinessID).Limit(1).Find(&venue).Error; err != nil {
+		return nil, 0, err
+	}
+	tz := venue.Timezone
+	if tz == "" {
+		tz = schedule.Timezone
+	}
+	return ResolveLocation(tz), venue.ServiceDayStartMinute, nil
 }
 
 func reportDeliveryIdempotencyKey(scheduleID uint, start, end time.Time) string {
@@ -82,7 +98,11 @@ func (db *DB) EnsureReportDelivery(schedule *ReportSchedule, scheduledAt time.Ti
 	if existing.ID != 0 {
 		return &existing, false, nil
 	}
-	start, end := ReportWindowForSchedule(schedule, scheduledAt)
+	loc, serviceDayStartMinute, err := db.reportCalendar(schedule)
+	if err != nil {
+		return nil, false, err
+	}
+	start, end := ReportWindowForSchedule(schedule, scheduledAt, loc, serviceDayStartMinute)
 	row := ReportDelivery{
 		ScheduleID:     schedule.ID,
 		BusinessID:     schedule.BusinessID,
