@@ -1182,13 +1182,13 @@
           "disconnectSuccess": "Stripe desconectado",
           "disconnectError": "No se pudo desconectar Stripe. Intentá de nuevo.",
           "disconnectConfirm": "¿Desconectar Stripe de este negocio? Los comensales no van a poder pagar con tarjeta hasta que reconectes o ingreses las claves manualmente.",
-          "oauthConnectedHint": "Este negocio usa Stripe Connect. Los webhooks de la plataforma manejan los eventos de pago. Opcionalmente podés agregar un secreto de firma de webhook por cuenta abajo."
+          "oauthConnectedHint": "Este negocio usa Stripe Connect. Los webhooks de la plataforma manejan los eventos de pago. Opcionalmente podés agregar un secreto de firma de webhook por cuenta abajo.",
+          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de firma de la cuenta nueva: el guardado se borra al guardar."
         },
         "paypal": {
           "setupGuideToast": "Terminá los pasos de configuración y pegá tus credenciales aquí.",
           "credentialsRequiredError": "Ingresá primero el ID y el Secreto de Cliente.",
           "clientSecretDescription": "Tu Secreto de Cliente de aplicación PayPal (mantenelo seguro)",
-          "environmentDescription": "Elegí Sandbox para pruebas, En Vivo para producción",
           "connectAccountMessage": "Conectá tu cuenta de PayPal para configurar y probar los pagos con PayPal",
           "setupInstructions": "Elegí \"Conectar con PayPal\" para configuración guiada o \"Configuración Manual\" para configurar credenciales vos mismo",
           "sandboxNote": "Usá sandbox para probar pagos",
@@ -1198,8 +1198,9 @@
           "description": "Conectá tu cuenta de PayPal para aceptar pagos mundialmente",
           "credentialsHelpCreateApp": "Creá una nueva aplicación o seleccioná una existente",
           "credentialsHelpCopyKeys": "Copiá tu \"Client ID\" y \"Client Secret\"",
-          "credentialsHelpSandbox": "Usá credenciales sandbox para pruebas",
-          "setupGuideDescription": "Abrí el panel de desarrolladores de PayPal en una nueva pestaña, creá una app y pegá las credenciales generadas en este formulario."
+          "credentialsHelpSandbox": "Usá credenciales sandbox solo en un servidor de pruebas",
+          "setupGuideDescription": "Abrí el panel de desarrolladores de PayPal en una nueva pestaña, creá una app y pegá las credenciales generadas en este formulario.",
+          "webhookInfo": "El ID de Webhook habilita notificaciones de pago en tiempo real. En PayPal, suscribí el webhook a \"Checkout order\", \"Payment capture\" y \"Customer dispute created\""
         },
         "mercadopago": {
           "connectAccountMessage": "Conectá tu cuenta de Mercado Pago para comenzar a aceptar pagos en toda América Latina",

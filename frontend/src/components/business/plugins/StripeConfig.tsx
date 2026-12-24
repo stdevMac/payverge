@@ -123,6 +123,7 @@ export default function StripeConfig({
   const [formData, setFormData] = useState(() =>
     buildStripeInitialConfig(config),
   );
+  const [savedPublishableKey] = useState(() => config.publishable_key || "");
   const isTestMode = formData.mode !== "live";
 
   useEffect(() => {
@@ -137,7 +138,15 @@ export default function StripeConfig({
   const hasManualKeys = Boolean(
     formData.secret_key && formData.publishable_key,
   );
-  const isConnected = isOAuthConnected || hasManualKeys;
+  const isConnected = isOAuthConnected || (plugin.is_enabled && hasManualKeys);
+  // The server drops the saved signing secret when both keys change, because it
+  // belongs to the previous account.
+  const replacesSavedAccount =
+    Boolean(savedPublishableKey) &&
+    Boolean(formData.publishable_key) &&
+    formData.publishable_key !== savedPublishableKey &&
+    Boolean(formData.secret_key) &&
+    !isMaskedSecret(formData.secret_key);
 
   const liveKeyDetected =
     formData.secret_key.trim().startsWith("sk_live_") && isTestMode;
@@ -382,6 +391,16 @@ export default function StripeConfig({
             ? t("secretSavedHint")
             : t("webhookSecretDescription")}
         </p>
+        {!formData.webhook_secret && (
+          <p className="mt-1 text-xs text-amber-800">
+            {t("webhookSecretMissing")}
+          </p>
+        )}
+        {replacesSavedAccount && isMaskedSecret(formData.webhook_secret) && (
+          <p role="alert" className="mt-1 text-xs text-amber-800">
+            {t("webhookSecretAccountChanged")}
+          </p>
+        )}
       </div>
     </div>
   );

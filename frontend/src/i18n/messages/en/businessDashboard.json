@@ -3963,7 +3963,9 @@
           "disconnectSuccess": "Stripe disconnected",
           "disconnectError": "Could not disconnect Stripe. Try again.",
           "disconnectConfirm": "Disconnect Stripe for this business? Guests will not be able to pay with card until you reconnect or enter keys manually.",
-          "oauthConnectedHint": "This business uses Stripe Connect. Platform webhooks handle payment events. You can optionally add a per-account webhook signing secret below."
+          "oauthConnectedHint": "This business uses Stripe Connect. Platform webhooks handle payment events. You can optionally add a per-account webhook signing secret below.",
+          "webhookSecretMissing": "No signing secret saved. Unless your administrator set one for the whole server, Payverge will not hear from Stripe about payments, refunds and disputes.",
+          "webhookSecretAccountChanged": "You are changing both keys. Enter the signing secret of the new account too: the saved one is removed when you save."
         },
         "paypal": {
           "title": "Configure PayPal Integration",
@@ -3981,7 +3983,7 @@
           "clientSecretPlaceholder": "Your PayPal Client Secret",
           "clientIdDescription": "Your PayPal application Client ID",
           "clientSecretDescription": "Your PayPal application Client Secret (keep this secure)",
-          "environmentDescription": "Choose Sandbox for testing, Live for production",
+          "environmentDescription": "Live takes real payments. Sandbox is only for a test server; a production server refuses it.",
           "credentialsConfigured": "PayPal credentials configured successfully",
           "secureConnection": "Secure connection with PayPal API",
           "connectAccountMessage": "Connect your PayPal account to configure and test PayPal payments",
@@ -4003,11 +4005,11 @@
           "credentialsHelpLogin": "Log in with your PayPal account",
           "credentialsHelpCreateApp": "Create a new application or select existing one",
           "credentialsHelpCopyKeys": "Copy your \"Client ID\" and \"Client Secret\"",
-          "credentialsHelpSandbox": "Use sandbox credentials for testing",
+          "credentialsHelpSandbox": "Use sandbox credentials only on a test server",
           "advancedSettings": "Advanced Settings",
           "required": "Required",
           "advancedFeaturesInfo": "Advanced Features:",
-          "webhookInfo": "Webhook ID enables real-time payment notifications",
+          "webhookInfo": "Webhook ID enables real-time payment notifications. In PayPal, subscribe the webhook to \"Checkout order\", \"Payment capture\" and \"Customer dispute created\"",
           "brandNameInfo": "Brand name personalizes the checkout experience",
           "setupGuideTitle": "PayPal Setup Guide",
           "setupGuideDescription": "Open the PayPal developer dashboard in a new tab, create an app, then paste the generated credentials back into this form.",

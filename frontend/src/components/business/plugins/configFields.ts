@@ -106,7 +106,8 @@ export function buildPayPalInitialConfig(config: Record<string, any>) {
   return {
     client_id: config.client_id || "",
     client_secret: config.client_secret || "",
-    environment: config.environment || "sandbox",
+    // A new connection starts on live: production servers refuse the sandbox.
+    environment: config.environment || "live",
     webhook_id: config.webhook_id || "",
     brand_name: config.brand_name || "",
   };

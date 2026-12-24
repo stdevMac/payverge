@@ -250,3 +250,45 @@ describe("StripeConfig OAuth UX", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 });
+
+describe("StripeConfig manual webhook secret", () => {
+  const saved = {
+    secret_key: "••••••••",
+    publishable_key: "pk_live_old",
+    webhook_secret: "••••••••",
+    mode: "live",
+  };
+
+  it("says when no signing secret is saved", () => {
+    const { unmount } = renderConfig({ ...saved, webhook_secret: "" });
+    expect(screen.getByText("webhookSecretMissing")).toBeInTheDocument();
+    unmount();
+
+    renderConfig(saved);
+    expect(screen.queryByText("webhookSecretMissing")).toBeNull();
+  });
+
+  it("asks for the new signing secret only when both keys are replaced", () => {
+    renderConfig(saved);
+    fireEvent.change(screen.getByPlaceholderText("secretKeyPlaceholder"), {
+      target: { value: "sk_live_new" },
+    });
+    expect(screen.queryByText("webhookSecretAccountChanged")).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText("publishableKeyPlaceholder"), {
+      target: { value: "pk_live_new" },
+    });
+    expect(screen.getByText("webhookSecretAccountChanged")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("webhookSecretPlaceholder"), {
+      target: { value: "whsec_new" },
+    });
+    expect(screen.queryByText("webhookSecretAccountChanged")).toBeNull();
+  });
+
+  it("does not call a turned-off provider connected", () => {
+    renderConfig(saved, { plugin: { ...plugin, is_enabled: false } });
+    expect(screen.queryByText("connected")).toBeNull();
+    expect(screen.getByText("notConnected")).toBeInTheDocument();
+  });
+});

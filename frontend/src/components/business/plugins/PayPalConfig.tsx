@@ -88,7 +88,6 @@ export default function PayPalConfig({
   onCancel,
 }: PayPalConfigProps) {
   const { locale } = useSimpleLocale();
-  const initialEnvironment = normalizePayPalEnvironment(config.environment);
 
   // Translation helper
   const t = useCallback(
@@ -111,11 +110,16 @@ export default function PayPalConfig({
 
   const [isConnected, setIsConnected] = useState(false);
   const [isSetupGuideOpen, setIsSetupGuideOpen] = useState(false);
-  const [environment, setEnvironment] = useState<"sandbox" | "live">("sandbox");
-  const [formData, setFormData] = useState(() => ({
-    ...buildPayPalInitialConfig(config),
-    environment: initialEnvironment,
-  }));
+  const [formData, setFormData] = useState(() => {
+    const initial = buildPayPalInitialConfig(config);
+    return {
+      ...initial,
+      environment: normalizePayPalEnvironment(initial.environment),
+    };
+  });
+  const [environment, setEnvironment] = useState<"sandbox" | "live">(
+    formData.environment,
+  );
 
   const isClientIdValid = (clientId: string) =>
     Boolean(clientId) && clientId.length > 20 && clientId.length < 200;
@@ -336,7 +340,8 @@ export default function PayPalConfig({
           <Select
             label={t("environment")}
             aria-label={t("environment")}
-            selectedKeys={[formData.environment || "sandbox"]}
+            description={t("environmentDescription")}
+            selectedKeys={[formData.environment]}
             onSelectionChange={(keys) => {
               const next = Array.from(keys)[0] as string | undefined;
               if (!next) return;

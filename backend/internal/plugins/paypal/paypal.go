@@ -91,7 +91,7 @@ func (pp *PayPalPlugin) GetConfigSchema() string {
 				"title": "Environment",
 				"description": "PayPal environment (sandbox or live)",
 				"enum": ["sandbox", "live"],
-				"default": "sandbox"
+				"default": "live"
 			},
 			"webhook_id": {
 				"type": "string",
