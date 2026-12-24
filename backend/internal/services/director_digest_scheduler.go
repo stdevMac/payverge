@@ -118,10 +118,11 @@ func (s *DirectorDigestScheduler) loop() {
 //   - user_id                       — DetermineBusinessOwnerLanguage → GetUserByID
 //   - owner_address                 — DetermineBusinessOwnerLanguage → GetUserByAddress
 //   - director_digest_last_sent_at  — DB-backed dedup claim
+//   - display_currency, default_currency — resolveReportCurrency
 func (s *DirectorDigestScheduler) loadActiveBusinesses() ([]database.Business, error) {
 	var businesses []database.Business
 	q := s.db.
-		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at")
+		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at", "display_currency", "default_currency")
 	err := q.Where("is_active = ?", true).Find(&businesses).Error
 	return businesses, err
 }
@@ -195,7 +196,7 @@ func (s *DirectorDigestScheduler) sendDigestEmail(business *database.Business, l
 	digestDate := formatLocalizedDate(localNow, language)
 	directorConsoleURL := buildDirectorConsoleURL(business)
 
-	insightsSummary := s.buildInsightsSummaryHTML(business.ID, language)
+	insightsSummary := s.buildInsightsSummaryHTML(business.ID, language, resolveReportCurrency(business))
 
 	if err := s.emailServer.SendDirectorDigestEmail(
 		[]string{business.Email},
@@ -234,7 +235,7 @@ func (s *DirectorDigestScheduler) claimDigest(businessID uint, now time.Time) bo
 	return res.RowsAffected == 1
 }
 
-func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, language string) htmltemplate.HTML {
+func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, language, currency string) htmltemplate.HTML {
 	if s.insightsFunc == nil {
 		return htmltemplate.HTML("")
 	}
@@ -250,7 +251,7 @@ func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, lang
 
 	buf := `<ul style="margin:0 0 18px 0;padding-left:20px;">`
 	for _, ins := range insights {
-		buf += `<li style="margin:0 0 8px 0;">` + formatInsightText(ins, language) + `</li>`
+		buf += `<li style="margin:0 0 8px 0;">` + formatInsightText(ins, language, currency) + `</li>`
 	}
 	buf += `</ul>`
 	// buf is constructed from trusted static markup + HTML-escaped user data
@@ -259,27 +260,29 @@ func (s *DirectorDigestScheduler) buildInsightsSummaryHTML(businessID uint, lang
 	return htmltemplate.HTML(buf)
 }
 
-func formatInsightText(ins DigestInsight, language string) string {
+func formatInsightText(ins DigestInsight, language, currency string) string {
 	// waste_high carries amount (dollars) + ingredient rather than count/item_names,
 	// so it gets its own localized line instead of the count-based formatters.
 	if ins.Type == "waste_high" {
 		amount, _ := ins.Params["amount"].(float64)
+		money := html.EscapeString(formatReportMoney(amount, currency))
 		ingredient, _ := ins.Params["ingredient"].(string)
 		ingredient = html.EscapeString(ingredient)
 		if isSpanishLanguage(language) {
-			return fmt.Sprintf("<strong>$%.0f de pérdida de inventario</strong> esta semana — %s es tu mayor pérdida; revisa merma, porciones y conteos.", amount, ingredient)
+			return fmt.Sprintf("<strong>%s de pérdida de inventario</strong> esta semana — %s es tu mayor pérdida; revisa merma, porciones y conteos.", money, ingredient)
 		}
-		return fmt.Sprintf("<strong>$%.0f of inventory loss</strong> this week — %s is your biggest loss; review spoilage, portioning, and counts.", amount, ingredient)
+		return fmt.Sprintf("<strong>%s of inventory loss</strong> this week — %s is your biggest loss; review spoilage, portioning, and counts.", money, ingredient)
 	}
 
 	// labor_high carries pct (fraction) + amount (dollars), no count/item_names.
 	if ins.Type == "labor_high" {
 		pct, _ := ins.Params["pct"].(float64)
 		amount, _ := ins.Params["amount"].(float64)
+		money := html.EscapeString(formatReportMoney(amount, currency))
 		if isSpanishLanguage(language) {
-			return fmt.Sprintf("<strong>El costo laboral es el %.0f%% de las ventas</strong> esta semana ($%.0f) — por encima del objetivo; revisa turnos y horas.", pct*100, amount)
+			return fmt.Sprintf("<strong>El costo laboral es el %.0f%% de las ventas</strong> esta semana (%s) — por encima del objetivo; revisa turnos y horas.", pct*100, money)
 		}
-		return fmt.Sprintf("<strong>Labor is %.0f%% of sales</strong> this week ($%.0f) — above target; review shifts and hours.", pct*100, amount)
+		return fmt.Sprintf("<strong>Labor is %.0f%% of sales</strong> this week (%s) — above target; review shifts and hours.", pct*100, money)
 	}
 
 	count, _ := ins.Params["count"].(int)

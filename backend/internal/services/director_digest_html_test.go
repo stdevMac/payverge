@@ -29,7 +29,7 @@ func TestBuildInsightsSummaryHTML_EscapesItemNamesPreservesMarkup(t *testing.T) 
 		insightsFunc: insightsFn,
 	}
 
-	result := string(scheduler.buildInsightsSummaryHTML(1, "en"))
+	result := string(scheduler.buildInsightsSummaryHTML(1, "en", "USD"))
 
 	// 1. Trusted structural markup must be present and UNESCAPED.
 	for _, tag := range []string{"<ul", "<li", "<strong"} {
@@ -70,7 +70,7 @@ func TestBuildInsightsSummaryHTML_EscapesUnknownInsightType(t *testing.T) {
 
 	// Test both language paths — the default: branch exists in EN and ES.
 	for _, lang := range []string{"en", "es"} {
-		result := string(scheduler.buildInsightsSummaryHTML(1, lang))
+		result := string(scheduler.buildInsightsSummaryHTML(1, lang, "USD"))
 
 		// Raw script tag must NOT appear.
 		if strings.Contains(result, "<script>") {
@@ -91,7 +91,7 @@ func TestBuildInsightsSummaryHTML_EmptyInsightsReturnsCheckmarkParagraph(t *test
 		insightsFunc: InsightsFunc(func(_ uint) []DigestInsight { return nil }),
 	}
 
-	result := string(scheduler.buildInsightsSummaryHTML(1, "en"))
+	result := string(scheduler.buildInsightsSummaryHTML(1, "en", "USD"))
 
 	if !strings.Contains(result, "<p") {
 		t.Errorf("expected <p> in all-good result; got: %s", result)
