@@ -13,7 +13,7 @@ import ShoutoutsFeed, { type ShoutoutsFeedLabels, type ShoutoutTeammate } from "
 // Data container for the staff "More → Recognition" surface. Mounts only when the
 // staff member opens Recognition (StaffMore render-prop). Owns the feed query,
 // the (all-staff) roster query used to resolve author/recipient names + populate
-// the recipient picker (self excluded), and the send mutation. Self-resolves the
+// the recipient picker (self and people who left excluded), and the send mutation. Self-resolves the
 // staffEngagement.recognition namespace. NO money on this wire — the roster shape
 // (id/name/email/role) carries no pay.
 
@@ -78,7 +78,7 @@ export default function ShoutoutsContainer({
   const teammates: ShoutoutTeammate[] = useMemo(
     () =>
       (rosterQuery.data?.staff ?? [])
-        .filter((m) => m.id !== currentStaffId)
+        .filter((m) => m.id !== currentStaffId && m.is_active !== false)
         .map((m) => ({ id: m.id, name: m.name })),
     [rosterQuery.data, currentStaffId],
   );

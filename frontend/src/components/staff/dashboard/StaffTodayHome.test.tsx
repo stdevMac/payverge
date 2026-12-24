@@ -104,6 +104,7 @@ const labels: StaffTodayHomeLabels = {
   openShiftsTitle: "Open shifts to pick up",
   claim: "Claim",
   claiming: "Claiming…",
+  claimPending: "Waiting for your manager",
   claimSuccess: "Claim sent",
   seeAllOpen: "See all open shifts",
   pendingTitle: "Your pending requests",
@@ -207,4 +208,67 @@ describe("StaffTodayHome pending requests", () => {
     fireEvent.click(screen.getByRole("button", { name: /Manage requests/ }));
     expect(onOpenSection).toHaveBeenCalledWith(section);
   });
+});
+
+describe("StaffTodayHome next shift when the schedule does not load", () => {
+  const get = scheduleApi.get as jest.Mock;
+  afterEach(() => get.mockReset().mockResolvedValue({ shifts: [] }));
+
+  it("offers a retry instead of saying there are no shifts", async () => {
+    get.mockRejectedValue(new Error("offline"));
+    renderHome();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByText("No upcoming shifts")).not.toBeInTheDocument();
+    get.mockResolvedValue({ shifts: [] });
+    fireEvent.click(retry);
+    expect(await screen.findByText("No upcoming shifts")).toBeInTheDocument();
+  });
+
+  it("does not present next week's shift as the next one while this week is unknown", async () => {
+    const start = Date.now() + 8 * 24 * 60 * 60 * 1000;
+    get.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+      shifts: [
+        {
+          id: 1, staff_id: 7, position_id: 2, status: "filled", published: true,
+          starts_at: new Date(start).toISOString(),
+          ends_at: new Date(start + 4 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+    });
+    renderHome();
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText("See full schedule")).not.toBeInTheDocument();
+  });
+});
+
+it("shows a claimed shift as waiting, not as free to claim again", async () => {
+  const { coverageApi } = jest.requireMock("@/api/coverage");
+  coverageApi.listOpen.mockResolvedValueOnce({
+    open_shifts: [
+      { shift_id: 2, position_id: 1, starts_at: "2026-07-01T16:00:00Z", ends_at: "2026-07-01T22:00:00Z", break_minutes: 0 },
+    ],
+  });
+  coverageApi.listMine.mockResolvedValueOnce({
+    claims: [{ id: 1, shift_id: 2, status: "pending", created_at: "" }],
+    swaps: [],
+  });
+  renderHome();
+  expect(await screen.findByText("Waiting for your manager")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Claim" })).not.toBeInTheDocument();
+});
+
+it("picks today's checklist by the venue's date, not the phone's", async () => {
+  // At any moment one of these two venues is on another date than this device.
+  const { checklistsApi } = jest.requireMock("@/api/engagement");
+  const { scheduleSettingsApi } = jest.requireMock("@/api/scheduleSettings");
+  for (const timezone of ["Pacific/Kiritimati", "Pacific/Midway"]) {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+    scheduleSettingsApi.get.mockResolvedValueOnce({ week_start_day: 1, timezone });
+    checklistsApi.listRuns.mockResolvedValueOnce([
+      { id: 1, for_date: `${day}T00:00:00Z`, status: "pending" },
+    ]);
+    const { unmount } = renderHome();
+    expect(await screen.findByText("1 left to finish")).toBeInTheDocument();
+    unmount();
+  }
 });

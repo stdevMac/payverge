@@ -5,7 +5,7 @@ import ChecklistRunnerContainer from "./ChecklistRunnerContainer";
 import type { ChecklistRunnerLabels } from "./ChecklistRunner";
 
 // The staff "More → Onboarding" surface. Reuses ChecklistRunnerContainer but
-// narrows to the new-hire (non-shift) runs assigned to the caller and frames
+// narrows to the runs of onboarding templates assigned to the caller and frames
 // them with onboarding-specific copy. NO money on this wire.
 
 export interface OnboardingChecklistProps {

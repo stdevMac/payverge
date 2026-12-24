@@ -9,6 +9,7 @@ import {
   recognitionApi,
 } from "@/api/engagement";
 import { logbookApi } from "@/api/logbook";
+import { getBusinessStaff } from "@/api/staff";
 import { timeclockApi } from "@/api/timeclock";
 import ChecklistRunnerContainer from "./ChecklistRunnerContainer";
 import DocumentsContainer from "./DocumentsContainer";
@@ -32,7 +33,10 @@ jest.mock("@/api/engagement", () => ({
   recognitionApi: { list: jest.fn(), send: jest.fn() },
 }));
 jest.mock("@/api/logbook", () => ({
-  logbookApi: { list: jest.fn(), create: jest.fn() },
+  logbookApi: { listRecent: jest.fn(), create: jest.fn() },
+}));
+jest.mock("@/api/scheduleSettings", () => ({
+  scheduleSettingsApi: { get: jest.fn().mockResolvedValue({}) },
 }));
 jest.mock("@/api/timeclock", () => ({
   timeclockApi: { listMineRange: jest.fn() },
@@ -67,7 +71,7 @@ it.each<[string, jest.Mock, unknown, React.ReactElement, RegExp]>([
   ["checklists", checklistsApi.listRuns as jest.Mock, [], <ChecklistRunnerContainer key="c" businessId="42" locale="en" labels={checklistLabels} />, /checklist\.empty$/],
   ["polls", pollsApi.list as jest.Mock, [], <PollsContainer key="p" businessId="42" />, /polls\.empty$/],
   ["shout-outs", recognitionApi.list as jest.Mock, [], <ShoutoutsContainer key="s" businessId="42" currentStaffId={7} />, /recognition\.empty$/],
-  ["logbook", logbookApi.list as jest.Mock, [], <LogbookContainer key="l" businessId="42" />, /emptyTitle$/],
+  ["logbook", logbookApi.listRecent as jest.Mock, [], <LogbookContainer key="l" businessId="42" />, /emptyTitle$/],
   ["hours", timeclockApi.listMineRange as jest.Mock, [], <HoursHistory key="h" businessId="42" locale="en" labels={hoursLabels} />, /hours\.empty$/],
 ])("%s: a failed load offers a retry, not an empty list", async (_name, load, data, ui, empty) => {
   load.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(data);
@@ -86,13 +90,49 @@ it("a checklist that fails to open offers a retry", async () => {
   wrap(
     <ChecklistRunnerContainer businessId="42" locale="en" labels={checklistLabels} />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "checklist.openRun" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^checklist\.openRun/ }));
   expect(await retry()).toBeInTheDocument();
   expect(screen.queryByText("checklist.itemsEmpty")).not.toBeInTheDocument();
 });
 
+it("shows a checklist's own date in every device timezone, and only onboarding ones there", async () => {
+  (checklistsApi.listRuns as jest.Mock).mockResolvedValue([
+    { id: 1, shift_id: null, for_date: "2026-06-30T00:00:00Z", status: "pending", template_name: "New hire", template_kind: "onboarding" },
+    { id: 2, shift_id: null, for_date: "2026-06-30T00:00:00Z", status: "pending", template_name: "Closing", template_kind: "closing" },
+  ]);
+  const { unmount } = wrap(
+    <ChecklistRunnerContainer businessId="42" locale="en" labels={checklistLabels} />,
+  );
+  expect(await screen.findAllByText("Tue, Jun 30")).toHaveLength(2);
+  unmount();
+  wrap(
+    <ChecklistRunnerContainer businessId="42" locale="en" labels={checklistLabels} onboardingOnly />,
+  );
+  expect(await screen.findByText("New hire")).toBeInTheDocument();
+  expect(screen.queryByText("Closing")).not.toBeInTheDocument();
+});
+
+it("offers only people who still work here for a shout-out", async () => {
+  (recognitionApi.list as jest.Mock).mockResolvedValue([
+    { id: 1, from_staff_id: 9, to_staff_id: 7, message: "Thanks", emoji: "", visibility: "team", created_at: "2026-06-30T00:00:00Z" },
+  ]);
+  (getBusinessStaff as jest.Mock).mockResolvedValueOnce({
+    staff: [
+      { id: 7, name: "Me", is_active: true },
+      { id: 8, name: "Ana", is_active: true },
+      { id: 9, name: "Gone", is_active: false },
+    ],
+  });
+  const { container } = wrap(<ShoutoutsContainer businessId="42" currentStaffId={7} />);
+  // Their name still reads on what they sent.
+  expect(await screen.findByText(/Gone/)).toBeInTheDocument();
+  const options = Array.from(container.querySelectorAll("option"), (o) => o.textContent);
+  expect(options).toContain("Ana");
+  expect(options).not.toContain("Gone");
+});
+
 it("keeps a logbook note that could not be saved, and clears it once saved", async () => {
-  (logbookApi.list as jest.Mock).mockResolvedValue([]);
+  (logbookApi.listRecent as jest.Mock).mockResolvedValue([]);
   (logbookApi.create as jest.Mock)
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue({ id: 1 });
@@ -109,4 +149,9 @@ it("keeps a logbook note that could not be saved, and clears it once saved", asy
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
   await waitFor(() => expect(note).toHaveValue(""));
+  // No date: the server files it under the venue's day.
+  expect(logbookApi.create).toHaveBeenLastCalledWith("42", {
+    category: "sales",
+    content: "Fan rattling",
+  });
 });

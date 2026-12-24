@@ -392,6 +392,7 @@ export default function StaffDashboardShell() {
               openShiftsTitle: tt("openShiftsTitle"),
               claim: tt("claim"),
               claiming: tt("claiming"),
+              claimPending: tcv("status.pendingApproval"),
               claimSuccess: tt("claimSuccess"),
               seeAllOpen: tt("seeAllOpen"),
               pendingTitle: tt("pendingTitle"),
@@ -620,6 +621,7 @@ export default function StaffDashboardShell() {
                   rowSwap: tcv("row.swap"),
                   rowGiveup: tcv("row.giveup"),
                   rowClaim: tcv("row.claim"),
+                  rowCovering: tcv("row.covering"),
                   statusPending: tcv("status.pending"),
                   statusAccepted: tcv("status.accepted"),
                   statusPendingApproval: tcv("status.pendingApproval"),
@@ -870,6 +872,7 @@ function CoverageSection({
     <CoverageBoard
       open={openQuery.data ?? null}
       mine={mineQuery.data ?? null}
+      currentStaffId={staff.id}
       loading={openQuery.isLoading || mineQuery.isLoading}
       error={failedQueries.length > 0}
       retrying={failedQueries.some((query) => query.isFetching)}

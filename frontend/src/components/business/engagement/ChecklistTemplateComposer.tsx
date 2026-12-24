@@ -23,6 +23,7 @@ import {
   type ChecklistKind,
   type ChecklistTemplate,
 } from "@/api/engagement";
+import { DATE_MONTH_DAY, formatBusinessDateTime } from "@/utils/businessTime";
 import { getBusinessStaff } from "@/api/staff";
 import { queryKeys } from "@/api/queryKeys";
 import { getTranslation, useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
@@ -97,9 +98,9 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
     queryFn: () => getBusinessStaff(businessId),
     staleTime: 5 * 60 * 1000,
   });
-  // getBusinessStaff already returns active members; no extra filter needed.
+  // The list also holds people who no longer work here.
   const staffOptions = useMemo(
-    () => staffQuery.data?.staff ?? [],
+    () => (staffQuery.data?.staff ?? []).filter((m) => m.is_active !== false),
     [staffQuery.data],
   );
 
@@ -311,6 +312,8 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
                   </p>
                   <p className="truncate text-xs text-ink-500">
                     {run.assigned_staff_name || t("runUnassigned")}
+                    {" · "}
+                    {formatBusinessDateTime(run.for_date, locale, "UTC", DATE_MONTH_DAY)}
                   </p>
                 </div>
                 <Chip size="sm" variant="flat" color={runStatusChipColor(run.status)}>

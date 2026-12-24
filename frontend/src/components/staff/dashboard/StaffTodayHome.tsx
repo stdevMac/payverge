@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@nextui-org/react";
+import { Button, Chip } from "@nextui-org/react";
 import { SkeletonLine } from "@/components/ui/skeletons";
 import {
   ArrowLeftRight,
@@ -22,6 +22,7 @@ import { chatApi } from "@/api/chat";
 import { queryKeys } from "@/api/queryKeys";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { localDateKey } from "@/lib/localDate";
+import { businessDateKey } from "@/utils/businessTime";
 import {
   resolveWeekStartDay,
   weekStartKey,
@@ -30,6 +31,7 @@ import {
 import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import { useToast } from "@/contexts/ToastContext";
 import type { StaffData } from "@/utils/staffAuth";
+import StaffLoadError from "./StaffLoadError";
 import TodayCard, { type TodayCardLabels } from "./TodayCard";
 import { type Section } from "./StaffMore";
 import {
@@ -38,6 +40,7 @@ import {
   isInProgress,
   latestAnnouncement,
   minutesUntilStart,
+  pendingClaimShiftIds,
   pendingRequestSummary,
   pickNextShift,
   todayChecklistRuns,
@@ -61,6 +64,7 @@ export interface StaffTodayHomeLabels {
   openShiftsTitle: string;
   claim: string;
   claiming: string;
+  claimPending: string;
   claimSuccess: string;
   seeAllOpen: string;
   // Pending requests
@@ -298,11 +302,22 @@ export default function StaffTodayHome({
   const scheduleLoading =
     settingsQuery.isLoading || thisWeekQuery.isLoading || nextWeekQuery.isLoading;
 
+  // Without this week there is no telling which shift is next; without next week,
+  // only that nothing is left this week.
+  const failed = (query: typeof thisWeekQuery) => query.isError && !query.data;
+  const failedWeeks = [thisWeekQuery, nextWeekQuery].filter(failed);
+  const nextShiftUnknown =
+    failed(thisWeekQuery) || (failed(nextWeekQuery) && !nextShift);
+
   const pending = pendingRequestSummary(mineQuery.data ?? null, timeOffQuery.data ?? []);
   const openShifts = openQuery.data?.open_shifts ?? [];
+  const claimedShiftIds = pendingClaimShiftIds(mineQuery.data ?? null);
+  const venueTimeZone = settingsQuery.data?.timezone;
   const todayRuns = todayChecklistRuns(
     runsQuery.data ?? [],
-    localDateKey(new Date(now)),
+    venueTimeZone
+      ? businessDateKey(now, venueTimeZone)
+      : localDateKey(new Date(now)),
   );
   const remainingRuns = incompleteRunCount(todayRuns);
   const announcement = latestAnnouncement(announcementsQuery.data ?? null);
@@ -335,6 +350,11 @@ export default function StaffTodayHome({
               <SkeletonLine width="40%" height="0.75rem" />
             </div>
           </div>
+        ) : nextShiftUnknown ? (
+          <StaffLoadError
+            onRetry={() => failedWeeks.forEach((query) => void query.refetch())}
+            retrying={failedWeeks.some((query) => query.isFetching)}
+          />
         ) : nextShift ? (
           <div className="mt-3 space-y-3">
             <div className="rounded-lg bg-brand-50 px-4 py-3">
@@ -431,16 +451,22 @@ export default function StaffTodayHome({
                     {formatTime(o.ends_at)}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  color="primary"
-                  variant="flat"
-                  isLoading={claimBusyId === o.shift_id}
-                  isDisabled={claimMutation.isPending}
-                  onPress={() => claimMutation.mutate(o.shift_id)}
-                >
-                  {claimBusyId === o.shift_id ? labels.claiming : labels.claim}
-                </Button>
+                {claimedShiftIds.has(o.shift_id) ? (
+                  <Chip size="sm" variant="flat" color="warning" className="shrink-0">
+                    {labels.claimPending}
+                  </Chip>
+                ) : (
+                  <Button
+                    size="sm"
+                    color="primary"
+                    variant="flat"
+                    isLoading={claimBusyId === o.shift_id}
+                    isDisabled={claimMutation.isPending}
+                    onPress={() => claimMutation.mutate(o.shift_id)}
+                  >
+                    {claimBusyId === o.shift_id ? labels.claiming : labels.claim}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

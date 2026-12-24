@@ -6,6 +6,7 @@ import { CalendarClock, ArrowLeftRight, Inbox } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCard } from "@/components/ui/skeletons";
 import StaffLoadError from "./StaffLoadError";
+import { pendingClaimShiftIds } from "./todayHome";
 import type {
   OpenCoverage,
   MyCoverage,
@@ -34,6 +35,7 @@ export interface CoverageBoardLabels {
   rowSwap: string;
   rowGiveup: string;
   rowClaim: string;
+  rowCovering: string;
   statusPending: string;
   statusAccepted: string;
   statusPendingApproval: string;
@@ -53,6 +55,8 @@ export interface CoverageBoardLabels {
 export interface CoverageBoardProps {
   open: OpenCoverage | null;
   mine: MyCoverage | null;
+  /** `mine` also holds trades of others that this person accepted. */
+  currentStaffId: number;
   loading: boolean;
   /** Set when a list failed to load and there is nothing cached to show. */
   error?: boolean;
@@ -100,6 +104,7 @@ function statusColor(s: SwapStatus | OpenClaimStatus): ChipColor {
 export default function CoverageBoard({
   open,
   mine,
+  currentStaffId,
   loading,
   error = false,
   retrying = false,
@@ -131,6 +136,7 @@ export default function CoverageBoard({
     );
   }
 
+  const claimedShiftIds = pendingClaimShiftIds(mine);
   const hasMine = mine.claims.length > 0 || mine.swaps.length > 0;
 
   return (
@@ -166,16 +172,22 @@ export default function CoverageBoard({
                     {formatRange(s.starts_at, s.ends_at)}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  color="primary"
-                  variant="flat"
-                  isDisabled={busyId === s.shift_id}
-                  isLoading={busyId === s.shift_id}
-                  onPress={() => onClaim(s.shift_id)}
-                >
-                  {labels.claim}
-                </Button>
+                {claimedShiftIds.has(s.shift_id) ? (
+                  <Chip size="sm" variant="flat" color="warning" className="shrink-0">
+                    {labels.statusPendingApproval}
+                  </Chip>
+                ) : (
+                  <Button
+                    size="sm"
+                    color="primary"
+                    variant="flat"
+                    isDisabled={busyId === s.shift_id}
+                    isLoading={busyId === s.shift_id}
+                    onPress={() => onClaim(s.shift_id)}
+                  >
+                    {labels.claim}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -227,7 +239,7 @@ export default function CoverageBoard({
         )}
       </div>
 
-      {/* My requests — claims I filed + swaps I requested, with status */}
+      {/* My requests — claims I filed, swaps I requested or accepted, with status */}
       <div className="space-y-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <Inbox className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -245,14 +257,20 @@ export default function CoverageBoard({
           <ul className="space-y-2">
             {mine.swaps.map((s) => {
               const rowKey = `sw-${s.id}`;
-              const cancellable = !TERMINAL_SWAP_STATUS.has(s.status);
+              // Only the person who asked for a trade can take it back.
+              const own = s.requesting_staff_id === currentStaffId;
+              const cancellable = own && !TERMINAL_SWAP_STATUS.has(s.status);
               return (
                 <li
                   key={rowKey}
                   className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-4"
                 >
                   <p className="text-sm text-gray-900">
-                    {s.kind === "giveup" ? labels.rowGiveup : labels.rowSwap}
+                    {!own
+                      ? labels.rowCovering
+                      : s.kind === "giveup"
+                        ? labels.rowGiveup
+                        : labels.rowSwap}
                   </p>
                   <div className="flex items-center gap-2">
                     <Chip size="sm" variant="flat" color={statusColor(s.status)}>

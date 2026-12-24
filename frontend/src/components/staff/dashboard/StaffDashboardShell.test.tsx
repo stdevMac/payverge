@@ -156,6 +156,10 @@ jest.mock("./ChatList", () => ({
   __esModule: true,
   default: () => <div data-testid="chat-view">Chat</div>,
 }));
+jest.mock("./AnnouncementsFeed", () => ({
+  __esModule: true,
+  default: () => <div data-testid="announcements-view">Announcements</div>,
+}));
 
 jest.mock("./StaffMore", () => {
   const actual = jest.requireActual("./StaffMore");
@@ -229,6 +233,12 @@ describe("StaffDashboardShell deep-link resolution", () => {
     mockSearchParams = new URLSearchParams({ tab: "chat" });
     wrap(<StaffDashboardShell />);
     expect(screen.getByTestId("chat-view")).toBeInTheDocument();
+  });
+
+  it("opens the announcements a notification links to when ?tab=announcements", () => {
+    mockSearchParams = new URLSearchParams({ tab: "announcements" });
+    wrap(<StaffDashboardShell />);
+    expect(screen.getByTestId("announcements-view")).toBeInTheDocument();
   });
 
   it("renders the More tab with menu when ?tab=more", () => {
