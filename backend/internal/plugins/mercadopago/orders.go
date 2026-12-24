@@ -11,6 +11,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/stdevmac/payverge/backend/internal/money"
+	"github.com/stdevmac/payverge/backend/internal/plugins"
 )
 
 // Typed errors for Orders / Point terminal flows.
@@ -41,6 +44,15 @@ type mpOrderRequest struct {
 
 type mpOrderTransactions struct {
 	Payments []mpOrderPayment `json:"payments"`
+	// Refunds is only present on responses.
+	Refunds []mpOrderRefund `json:"refunds,omitempty"`
+}
+
+// mpOrderRefund is one refund of an order. Amount is a decimal string, but a
+// number is accepted too: an odd refund row must not make the order unreadable.
+type mpOrderRefund struct {
+	Amount interface{} `json:"amount"`
+	Status string      `json:"status"`
 }
 
 type mpOrderPayment struct {
@@ -68,7 +80,8 @@ type mpQRConfig struct {
 // mpOrder is the Orders API response (create/get).
 type mpOrder struct {
 	ID                string `json:"id"`     // "ORD..."
-	Status            string `json:"status"` // created|processed|canceled|refunded|expired|action_required|failed
+	Status            string `json:"status"` // created|processed|canceled|refunded|charged_back|expired|action_required|failed
+	StatusDetail      string `json:"status_detail"`
 	ExternalReference string `json:"external_reference"`
 	// Currency fields are optional on create responses; webhook settlement prefers
 	// currency_id and falls back to currency when present on GET /v1/orders.
@@ -244,6 +257,64 @@ func mercadoPagoOrderStatus(s string) string {
 	default:
 		return "pending"
 	}
+}
+
+// orderRefundedCents adds up the refunds of an order that went through.
+func orderRefundedCents(order *mpOrder) (int64, error) {
+	var total int64
+	for _, refund := range order.Transactions.Refunds {
+		switch strings.ToLower(strings.TrimSpace(refund.Status)) {
+		case "processed", "approved", "refunded":
+		default: // processing, failed, rejected, …
+			continue
+		}
+		raw := ""
+		switch v := refund.Amount.(type) {
+		case string:
+			raw = strings.TrimSpace(v)
+		case float64:
+			raw = strconv.FormatFloat(v, 'f', 2, 64)
+		}
+		cents, err := money.ParseDollarStringToCents(raw)
+		if err != nil {
+			return 0, fmt.Errorf("invalid order refund amount %q: %w", raw, err)
+		}
+		total += cents
+	}
+	return total, nil
+}
+
+// applyOrderReturnedMoney declares the refunds and the chargeback of an order.
+// A partly refunded order stays "processed", so its refunds ride on "completed".
+func applyOrderReturnedMoney(resp *plugins.WebhookResponse, order *mpOrder) error {
+	refunded, err := orderRefundedCents(order)
+	if err != nil {
+		return err
+	}
+	if resp.Amount > 0 && refunded > resp.Amount {
+		refunded = resp.Amount
+	}
+	if strings.EqualFold(strings.TrimSpace(order.Status), "charged_back") {
+		applyMercadoPagoChargeback(resp, order.StatusDetail, refunded)
+		return nil
+	}
+	switch resp.Status {
+	case "completed":
+		if refunded > 0 {
+			resp.RefundedCumulativeCents = &refunded
+		} else if strings.EqualFold(strings.TrimSpace(order.StatusDetail), "partially_refunded") {
+			resp.RefundNeedsReview = true
+		}
+		noDispute := int64(0)
+		resp.DisputedCents = &noDispute
+	case "refunded":
+		// The order status means everything went back, also when the refund
+		// rows do not add up to it.
+		if refunded > 0 && refunded >= resp.Amount {
+			resp.RefundedCumulativeCents = &refunded
+		}
+	}
+	return nil
 }
 
 func decodeMPOrder(data map[string]interface{}) (*mpOrder, error) {

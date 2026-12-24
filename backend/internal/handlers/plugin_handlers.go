@@ -3429,7 +3429,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 	//   - PayPal's capture-refund webhook sets response.Amount to the REFUNDED
 	//     amount in cents, so a partial refund yields 0 < refunded < captured.
 	//   - MercadoPago only maps a "refunded" status for FULL refunds (partial MP
-	//     refunds keep an "approved"/completed status) and sets response.Amount to
+	//     refunds keep an "approved"/"processed" status) and sets response.Amount to
 	//     the original captured amount, so refunded == captured and it
 	//     classifies as full — which is correct.
 	// The captured baseline is the FULL capture (bill + tip), NOT the bill-only
@@ -3535,18 +3535,35 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			// the PSP on an event we cannot attribute.
 			log.Printf("Refund/reversal %s webhook for payment %s has no resolvable bill or local payment — nothing to reverse", pluginName, response.PaymentID)
 		case response.DisputedCents != nil:
-			change, err := database.SetPluginDisputedCents(txHash, *response.DisputedCents)
-			if err != nil {
-				log.Printf("Failed to apply %s dispute amount for payment %s: %v", pluginName, response.PaymentID, err)
-				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+			// MercadoPago reports an earlier partial refund together with the
+			// chargeback of the rest. It is booked while the payment still
+			// holds money: before a withdrawal, after a reinstatement.
+			hasRefund := response.RefundedCumulativeCents != nil
+			if hasRefund && response.Status == "reversed" &&
+				!ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
 				return
 			}
-			if change != 0 {
-				ph.alertPluginProviderAdjustment(reversalBillID, txHash, response, map[string]any{
-					"disputed_cents":      *response.DisputedCents,
-					"ledger_change_cents": change,
-					"reconciliation_note": "provider dispute withdrawal/reinstatement applied to ledger",
-				})
+			change, ok := ph.applyPluginDispute(c, pluginName, reversalBillID, txHash, response)
+			if !ok {
+				return
+			}
+			if hasRefund && response.Status == "dispute_reinstated" &&
+				!ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
+				return
+			}
+			if response.Status == "dispute_reinstated" && change == 0 && reversalPayment != nil &&
+				reversalPayment.Status == database.PaymentStatusReversed && reversalPayment.ProviderDisputedCents == 0 {
+				// Taken off the bill before disputes were tracked by amount:
+				// nothing says how much to put back, so staff must do it.
+				if bill, _, billErr := database.GetBillByIDLean(reversalBillID); billErr == nil && bill != nil {
+					createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
+						"provider_payment_id": response.PaymentID,
+						"provider_status":     response.Status,
+						"settlement_source":   "plugin_webhook",
+						"ledger_applied":      false,
+						"reconciliation_note": "the provider gave the disputed money back, but this payment was reversed in full earlier; correct the bill by hand",
+					})
+				}
 			}
 		case response.Status == "dispute_reinstated":
 			// A reinstatement without an amount cannot be applied safely; the
@@ -3664,7 +3681,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		// this evaluates to nil and leaves ClosedByStaffID unset.
 		closingStaffID := server.ExtractStaffIDFromContext(c)
 
-		_, _, settlementErr := ph.updateBillPaymentStatus(effectiveBillID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID)
+		_, applied, settlementErr := ph.updateBillPaymentStatus(effectiveBillID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID)
 		err = settlementErr
 		if err != nil {
 			// The guest's money is already captured at the PSP but it cannot be
@@ -3691,6 +3708,19 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			log.Printf("Failed to update bill payment status: %v", err)
 			server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
 			return
+		}
+
+		// A payment recorded earlier may carry a chargeback the venue has won
+		// since. A payment recorded just now cannot.
+		if !applied && response.DisputedCents != nil {
+			if _, ok := ph.applyPluginDispute(c, pluginName, effectiveBillID, "plugin_"+response.PaymentID, response); !ok {
+				return
+			}
+		}
+		if response.RefundNeedsReview {
+			if bill, _, billErr := database.GetBillByIDLean(effectiveBillID); billErr == nil && bill != nil {
+				alertUnknownProviderRefund(bill, response, "plugin_webhook")
+			}
 		}
 
 		// A capture that the provider already partially refunded (MercadoPago
@@ -3736,6 +3766,26 @@ func (ph *PluginHandlers) applyPluginCumulativeRefund(c *gin.Context, pluginName
 		})
 	}
 	return true
+}
+
+// applyPluginDispute moves the ledger to the amount the provider holds back for a
+// dispute and alerts staff when that changed something. It responds 500 and
+// returns false when the ledger write fails so the provider retries.
+func (ph *PluginHandlers) applyPluginDispute(c *gin.Context, pluginName string, billID uint, txHash string, response *plugins.WebhookResponse) (int64, bool) {
+	change, err := database.SetPluginDisputedCents(txHash, *response.DisputedCents)
+	if err != nil {
+		log.Printf("Failed to apply %s dispute amount for payment %s: %v", pluginName, response.PaymentID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+		return 0, false
+	}
+	if change != 0 {
+		ph.alertPluginProviderAdjustment(billID, txHash, response, map[string]any{
+			"disputed_cents":      *response.DisputedCents,
+			"ledger_change_cents": change,
+			"reconciliation_note": "provider dispute withdrawal/reinstatement applied to ledger",
+		})
+	}
+	return change, true
 }
 
 // alertPluginProviderAdjustment raises the refund-review alert for a provider

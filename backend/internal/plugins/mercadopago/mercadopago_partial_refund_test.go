@@ -31,15 +31,15 @@ func TestMercadoPagoRefundedCents(t *testing.T) {
 // declares the cumulative refunded total so the handler can reverse it.
 func TestApplyMercadoPagoCumulativeRefund(t *testing.T) {
 	resp := &plugins.WebhookResponse{Status: "completed"}
-	applyMercadoPagoCumulativeRefund(resp, &PaymentInfo{Status: "approved", TransactionAmount: 100, TransactionAmountRefunded: 30})
+	applyMercadoPagoReturnedMoney(resp, &PaymentInfo{Status: "approved", TransactionAmount: 100, TransactionAmountRefunded: 30})
 	require.NotNil(t, resp.RefundedCumulativeCents)
 	require.EqualValues(t, 3000, *resp.RefundedCumulativeCents)
 
 	resp = &plugins.WebhookResponse{Status: "completed"}
-	applyMercadoPagoCumulativeRefund(resp, &PaymentInfo{Status: "approved", TransactionAmount: 100})
+	applyMercadoPagoReturnedMoney(resp, &PaymentInfo{Status: "approved", TransactionAmount: 100})
 	require.Nil(t, resp.RefundedCumulativeCents, "nothing refunded yet")
 
 	resp = &plugins.WebhookResponse{Status: "disputed"}
-	applyMercadoPagoCumulativeRefund(resp, &PaymentInfo{Status: "in_mediation", TransactionAmountRefunded: 30})
+	applyMercadoPagoReturnedMoney(resp, &PaymentInfo{Status: "in_mediation", TransactionAmountRefunded: 30})
 	require.Nil(t, resp.RefundedCumulativeCents)
 }
