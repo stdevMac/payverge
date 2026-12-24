@@ -1,9 +1,22 @@
 /** @jest-environment jsdom */
-import { render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import {
   GuestTranslationProvider,
   translateKey,
+  useGuestTranslation,
 } from "./GuestTranslationProvider";
+import deMessages from "./guest-messages/de.json";
+
+// French arrives late, as on a slow connection: import() waits for a module
+// that has a `then`.
+jest.mock("./guest-messages/fr.json", () => {
+  const messages = jest.requireActual("./guest-messages/fr.json");
+  return {
+    __esModule: true,
+    then: (resolve: (module: unknown) => void) =>
+      setTimeout(() => resolve({ default: messages }), 50),
+  };
+});
 import { getLocaleDirection } from "./localeRegistry";
 
 describe("GuestTranslationProvider RTL cleanup", () => {
@@ -51,6 +64,31 @@ describe("GuestTranslationProvider RTL cleanup", () => {
 
     expect(document.documentElement.dir).toBe("ltr");
     expect(document.documentElement.lang).toBe("fr");
+  });
+});
+
+describe("GuestTranslationProvider quick language changes", () => {
+  it("ignores a language file that arrives after a later choice", async () => {
+    let choose: ReturnType<typeof useGuestTranslation>["setLanguage"];
+    function Probe() {
+      const { t, setLanguage } = useGuestTranslation();
+      choose = setLanguage;
+      return <p>{t("menu.outOfStock")}</p>;
+    }
+    render(
+      <GuestTranslationProvider initialLanguage="de">
+        <Probe />
+      </GuestTranslationProvider>,
+    );
+    await screen.findByText(deMessages.menu.outOfStock);
+
+    act(() => choose("fr"));
+    act(() => choose("de"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(screen.getByText(deMessages.menu.outOfStock)).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("de");
   });
 });
 
