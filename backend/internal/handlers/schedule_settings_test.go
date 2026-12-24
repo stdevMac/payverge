@@ -173,3 +173,23 @@ func TestScheduleSettingsHandlerHTTP(t *testing.T) {
 	w = doRaw(http.MethodPut, "/b/42/schedule/settings", "{not json")
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+// The staff portal reads the venue's timezone here to tell which day it is.
+func TestScheduleSettingsCarryTheVenueTimezone(t *testing.T) {
+	_, do, _, cleanup := newScheduleSettingsTestServer(t)
+	defer cleanup()
+	require.NoError(t, database.GetDB().Create(&database.Business{ID: 42, BusinessId: "biz-42", Timezone: "America/Argentina/Buenos_Aires"}).Error)
+	for method, body := range map[string]interface{}{http.MethodGet: nil, http.MethodPut: map[string]interface{}{"week_start_day": 0}} {
+		w := do(method, "/b/42/schedule/settings", body)
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			Data struct {
+				Timezone   string `json:"timezone"`
+				BusinessID uint   `json:"business_id"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Equal(t, "America/Argentina/Buenos_Aires", resp.Data.Timezone, method)
+		require.Equal(t, uint(42), resp.Data.BusinessID)
+	}
+}

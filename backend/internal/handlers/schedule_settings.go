@@ -37,6 +37,20 @@ type scheduleSettingsUpdateDTO struct {
 	QuietHoursEndMin      *int `json:"quiet_hours_end_min"`   // 0..1439, or -1 clears (NULL)
 }
 
+// respond writes the settings with the venue's timezone: staff read these settings
+// but not the venue itself, and need to know which day it is there.
+func (h *ScheduleSettingsHandler) respond(c *gin.Context, s *database.BusinessScheduleSettings) {
+	loc, err := database.LoadBusinessLocation(h.db.GetGorm(), s.BusinessID)
+	if err != nil {
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to load schedule settings")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": struct {
+		*database.BusinessScheduleSettings
+		Timezone string `json:"timezone"`
+	}{s, loc.String()}})
+}
+
 func (h *ScheduleSettingsHandler) Get(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
@@ -47,7 +61,7 @@ func (h *ScheduleSettingsHandler) Get(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to load schedule settings")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": s})
+	h.respond(c, s)
 }
 
 func (h *ScheduleSettingsHandler) Put(c *gin.Context) {
@@ -96,7 +110,7 @@ func (h *ScheduleSettingsHandler) Put(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to update schedule settings")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": s})
+	h.respond(c, s)
 }
 
 // scheduleSettingsSetNonNeg validates an optional non-negative bounded int and stages it.
