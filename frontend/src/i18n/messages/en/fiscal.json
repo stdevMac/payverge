@@ -19,7 +19,7 @@
     "lastIssued": "Last invoice",
     "refresh": "Refresh",
     "editSetup": "Edit setup",
-    "sandboxBanner": "Invoices issued here are simulated — not legally valid. Switch to Production from Edit setup after AFIP/ARCA credentials validate.",
+    "sandboxBanner": "Invoices issued here are simulated — not legally valid. When AFIP/ARCA credentials validate, switch to Production from Edit setup, then upload your production certificate and validate again.",
     "sandboxBannerPrefix": "Sandbox",
     "demoBannerPrefix": "Demo",
     "demoBanner": "These invoices are practice documents only — not legally valid tax invoices. Switching Environment to Production here will not make them official."
