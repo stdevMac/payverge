@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/llm"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/services/director_actions"
 )
 
@@ -44,7 +45,7 @@ func (t *ProposePriceChangeTool) Schema() *llm.JSONSchema {
 			"category_name": {Type: llm.TypeString, Description: "Name of ONE category as the owner said it (e.g. 'Drinks'). The server resolves it — use when the owner names a category."},
 			"scope":         {Type: llm.TypeString, Description: "Only when not using item_name/category_name: 'all' (ONLY if the owner explicitly asked to change every item on the menu), 'category:<categoryId>', or 'item:<itemId>' with a known ID."},
 			"mode":          {Type: llm.TypeString, Description: "'percent' or 'flat'. Default: percent.", Enum: []string{"percent", "flat"}},
-			"value":         {Type: llm.TypeNumber, Description: "Positive magnitude. percent: 20 = 20%. flat: dollars."},
+			"value":         {Type: llm.TypeNumber, Description: "Positive magnitude. percent: 20 = 20%. flat: an amount in the venue currency."},
 			"direction":     {Type: llm.TypeString, Description: "'up' or 'down'. Default: up.", Enum: []string{"up", "down"}},
 		},
 		Required: []string{"value"},
@@ -75,12 +76,9 @@ func (t *ProposePriceChangeTool) Run(_ context.Context, args map[string]any, env
 	// own currency (AED, €, …) instead of a hardcoded "$". Best-effort → USD. (audit C6)
 	currency := "USD"
 	if biz, berr := database.GetBusinessByID(env.BusinessID); berr == nil && biz != nil {
-		if biz.DisplayCurrency != "" {
-			currency = biz.DisplayCurrency
-		} else if biz.DefaultCurrency != "" {
-			currency = biz.DefaultCurrency
-		}
+		currency = database.BusinessBillingCurrency(biz)
 	}
+	params.WholeUnits = money.ChargesWholeUnits(currency)
 	_, preview, warnings, reconfirm, err := director_actions.ComputePriceChange(categories, params, currency)
 	if err != nil {
 		return ToolResult{}, err // surfaced to the model as a tool error (e.g. would zero a price)

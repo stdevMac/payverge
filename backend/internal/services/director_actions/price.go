@@ -49,8 +49,12 @@ func resolvePriceCurrency(currency []string) string {
 //   - requiresReconfirm is true if any per-item swing exceeds PriceReconfirmSwingPct.
 //   - The input categories slice is never mutated.
 //
+// Free items are left out of a category or menu-wide change, and so are items
+// whose price would not move after rounding; one warning per reason names them.
+//
 // currency is an optional ISO 4217 code used only for human-readable preview
-// copy (summary/error); when omitted it defaults to USD. (audit C6)
+// copy (summary/error); when omitted it defaults to USD. (audit C6) Rounding
+// follows p.WholeUnits.
 func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams, currency ...string) (
 	[]database.MenuCategory, ActionPreview, []string, bool, error,
 ) {
@@ -60,6 +64,7 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 	var requiresReconfirm bool
 	var examples []PreviewExample
 	affectedCount := 0
+	var free, unchanged []string
 
 	for ci := range copy {
 		cat := &copy[ci]
@@ -75,6 +80,10 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 			}
 
 			oldPrice := item.Price
+			if oldPrice == 0 && !strings.HasPrefix(p.Scope, "item:") {
+				free = append(free, item.Name)
+				continue
+			}
 			var newPrice float64
 			switch p.Mode {
 			case "percent":
@@ -92,8 +101,23 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 				}
 			}
 
-			// Round to 2 decimal places.
-			newPrice = math.Round(newPrice*100) / 100
+			// Round to what the currency can be charged in. The first rounding to
+			// cents drops binary float noise (0.1+0.4) before the second one.
+			exact := newPrice
+			newPrice = math.Round(exact*100) / 100
+			if p.WholeUnits {
+				newPrice = math.Round(newPrice)
+			}
+
+			// Rounding can leave a small price where it was, or take it to 0.
+			movedAsAsked := newPrice > oldPrice
+			if p.Direction == "down" {
+				movedAsAsked = newPrice < oldPrice
+			}
+			if exact > 0 && (newPrice <= 0 || !movedAsAsked) {
+				unchanged = append(unchanged, item.Name)
+				continue
+			}
 
 			// Hard reject: resulting price <= 0.
 			if newPrice <= 0 {
@@ -120,6 +144,20 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 		}
 	}
 
+	if affectedCount == 0 && len(unchanged) > 0 {
+		return nil, ActionPreview{}, nil, false,
+			fmt.Errorf("no price would change: the change is too small once rounded (%s)", nameList(unchanged))
+	}
+	if affectedCount == 0 && len(free) > 0 {
+		return nil, ActionPreview{}, nil, false,
+			fmt.Errorf("no price would change: every item in scope is free (%s)", nameList(free))
+	}
+	if len(free) > 0 {
+		warnings = append(warnings, fmt.Sprintf("Free items were left out: %s.", nameList(free)))
+	}
+	if len(unchanged) > 0 {
+		warnings = append(warnings, fmt.Sprintf("The change is too small for these prices, so they stay the same: %s.", nameList(unchanged)))
+	}
 	if affectedCount == 0 {
 		warnings = append(warnings, fmt.Sprintf("No items matched scope %q", p.Scope))
 	}
@@ -137,6 +175,15 @@ func ComputePriceChange(categories []database.MenuCategory, p PriceChangeParams,
 		Summary:       priceChangeSummary(p, affectedCount, examples, cur),
 	}
 	return copy, preview, warnings, requiresReconfirm, nil
+}
+
+// nameList joins item names for a warning, naming at most ten.
+func nameList(names []string) string {
+	const limit = 10
+	if len(names) > limit {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
+	}
+	return strings.Join(names, ", ")
 }
 
 func priceChangeSummary(p PriceChangeParams, count int, examples []PreviewExample, currency string) string {

@@ -19,6 +19,10 @@ type PriceChangeParams struct {
 	Mode      string  `json:"mode"`      // "percent" | "flat"
 	Value     float64 `json:"value"`     // > 0
 	Direction string  `json:"direction"` // "up" | "down"
+	// WholeUnits is set at propose time for a currency guests can only pay in
+	// whole units (JPY, CLP, COP…). It is stored with the proposal so that
+	// applying it writes exactly the previewed prices.
+	WholeUnits bool `json:"whole_units,omitempty"`
 }
 
 // AvailabilityParams is the validated payload for menu.set_availability.
