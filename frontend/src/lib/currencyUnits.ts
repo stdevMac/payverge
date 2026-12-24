@@ -5,9 +5,11 @@ const WHOLE_UNIT_CURRENCIES = new Set([
   "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
 ]);
 
-// Mirrors threeDecimalCurrencies in backend/internal/money/minorunits.go.
+// Only for reading amounts. Follows threeDecimalCurrencies in
+// backend/internal/money/minorunits.go, without IQD: Iraqi prices are whole
+// dinars in the thousands, so 15.000 is never fifteen.
 const THREE_DECIMAL_CURRENCIES = new Set([
-  "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND",
+  "BHD", "JOD", "KWD", "LYD", "OMR", "TND",
 ]);
 
 const normalizeCode = (code?: string) => (code ?? "").trim().toUpperCase();

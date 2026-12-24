@@ -245,7 +245,7 @@ describe("money fields (currency option)", () => {
     },
   );
 
-  it.each(["USD", "EUR", "MXN", "BRL", ""])(
+  it.each(["USD", "EUR", "MXN", "BRL", "IQD", ""])(
     "refuses one group of three in %p",
     (currency) => {
       expect(tryParseLocaleDecimal("1.500", { currency })).toBeNull();
