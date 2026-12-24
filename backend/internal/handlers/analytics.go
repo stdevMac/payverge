@@ -457,7 +457,7 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": server.ErrCodeInvalidDateRange, "error": "unsupported period: " + period})
 			return
 		}
-		from = win.Start.In(loc)
+		from = reporting.DayStart(win.Start.In(loc), loc)
 		// GetDailySeries treats `to` as an inclusive calendar day. ResolveWindow
 		// is half-open [start, end), so the last included instant is end-ε.
 		last := win.End.In(loc).Add(-time.Nanosecond)
