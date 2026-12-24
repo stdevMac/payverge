@@ -54,6 +54,8 @@ const isGatewayOrNetworkFailure = (err: unknown): boolean => {
 interface AIWizardProps {
   businessId: number;
   onMenuGenerated: (menu: GeneratedMenu) => void;
+  /** True once the operator has answers or a generation to lose. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 interface Message {
@@ -67,6 +69,7 @@ type WizardStep = "idle" | "chatting" | "generating" | "complete";
 export default function AIWizard({
   businessId,
   onMenuGenerated,
+  onBusyChange,
 }: AIWizardProps) {
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -90,6 +93,13 @@ export default function AIWizard({
   const { locale } = useSimpleLocale();
   const t = (key: string, params?: Record<string, string | number>) =>
     getTranslation(`aiMenuOnboarding.wizard.${key}`, locale, params);
+
+  const isBusy =
+    step === "generating" || messages.some(({ role }) => role === "user");
+  useEffect(() => {
+    onBusyChange?.(isBusy);
+    return () => onBusyChange?.(false);
+  }, [isBusy, onBusyChange]);
 
   // Scroll only the chat container — not the whole page.
   // scrollIntoView() bubbles up scrollable ancestors and was yanking the page on each send.

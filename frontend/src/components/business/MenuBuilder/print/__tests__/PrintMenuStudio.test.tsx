@@ -776,6 +776,53 @@ describe("PrintMenuStudio", () => {
     expect(within(panel).getByText("Roast Trout")).toBeInTheDocument();
   });
 
+  it("lets a section that was unticked be ticked again", async () => {
+    const user = userEvent.setup();
+    const categories: MenuCategory[] = [
+      { ...fixtureCategories(1)[0], id: undefined, name: "Desserts" },
+      {
+        ...fixtureCategories(1)[0],
+        id: "cat-mains",
+        items: [makeItem("Roast Trout", 24)],
+      },
+    ];
+    render(<PrintMenuStudio {...baseProps} categories={categories} />);
+    await personalize(user);
+    const panel = await openFineTune(user);
+    const mains = () => within(panel).getByRole("checkbox", { name: "Mains" });
+
+    await user.click(mains());
+    expect(mains()).not.toBeChecked();
+    expect(previewDocument()).toContain("Harvest Bowl");
+    expect(previewDocument()).not.toContain("Roast Trout");
+
+    await user.click(mains());
+    expect(mains()).toBeChecked();
+    expect(previewDocument()).toContain("Roast Trout");
+  });
+
+  it("writes the allergen legend in the menu's language", async () => {
+    const user = userEvent.setup();
+    const categories = fixtureCategories(1);
+    categories[0].items[0].allergens = ["so2", "treenuts"];
+    render(
+      <PrintMenuStudio
+        {...baseProps}
+        categories={categories}
+        languages={[{ language_code: "es", is_default: true } as never]}
+        currentViewLanguage="es"
+        defaultLanguage="es"
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "print.next" })).toBeEnabled(),
+    );
+    await personalize(user);
+    expect(previewDocument()).toContain(
+      "SU Dióxido de azufre · TN Frutos de cáscara",
+    );
+  });
+
   it("re-seeds photo defaults after a language menu finishes loading", async () => {
     const user = userEvent.setup();
     mockUseImageMeasurements.mockReturnValue({

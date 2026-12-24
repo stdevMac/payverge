@@ -57,7 +57,7 @@ export function selectDefaultPrintImages({
     treatment === "photo-led" ? family.photography.maxFeatureImagesPerPage : 1;
   const bySection = model.sections.map((section) =>
     section.items.flatMap((item) => {
-      const url = item.imageCandidates?.find((candidate) => {
+      const urls = (item.imageCandidates ?? []).filter((candidate) => {
         if (failedUrls.has(candidate) || lowResolutionUrls.has(candidate)) {
           return false;
         }
@@ -76,19 +76,24 @@ export function selectDefaultPrintImages({
             : MIN_FEATURE_PRINT_PX;
         return Math.min(measurement.width, measurement.height) >= minimum;
       });
-      return url ? [{ itemId: item.id, url }] : [];
+      return urls.length ? [{ itemId: item.id, urls }] : [];
     }),
   );
   const candidates = [
     ...bySection.flatMap((usable) => (usable[0] ? [usable[0]] : [])),
     ...bySection.flatMap((usable) => usable.slice(1)),
   ];
+  // The planner accepts each dish and each photo once, and venues do reuse one
+  // photo on several dishes.
   const seenItems = new Set<string>();
+  const seenUrls = new Set<string>();
   return candidates
-    .filter(({ itemId }) => {
-      if (seenItems.has(itemId)) return false;
+    .flatMap(({ itemId, urls }) => {
+      const url = urls.find((candidate) => !seenUrls.has(candidate));
+      if (!url || seenItems.has(itemId)) return [];
       seenItems.add(itemId);
-      return true;
+      seenUrls.add(url);
+      return [{ itemId, url }];
     })
     .slice(0, selectionLimit)
     .map((candidate, index) => ({

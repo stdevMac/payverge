@@ -169,3 +169,23 @@ describe("Edit Item progressive disclosure (#117 / #130 / #150)", () => {
     expect(screen.getByTestId("edit-item-cogs")).toHaveValue("0.00");
   });
 });
+
+it.each([
+  ["Extra cheese", ""],
+  ["", "1.50"],
+  ["Extra cheese", "abc"],
+])("does not save half an add-on (%p, %p)", (newOptionName, newOptionPrice) => {
+  const onUpdateItem = jest.fn();
+  const props = { ...baseProps, onUpdateItem, newOptionName, newOptionPrice };
+  const { rerender } = render(<EditItemModal {...props} />);
+  fireEvent.click(screen.getByText("buttons.updateItem"));
+  expect(onUpdateItem).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("items.optionUnfinished");
+
+  rerender(
+    <EditItemModal {...props} newOptionName="Extra cheese" newOptionPrice="1.50" />,
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("buttons.updateItem"));
+  expect(onUpdateItem).toHaveBeenCalledTimes(1);
+});

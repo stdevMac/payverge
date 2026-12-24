@@ -1,3 +1,4 @@
+import { isProfileAddress, normalize as normalizeSocial } from "@/lib/socialHandle";
 import type { CampaignSuggestion, MarketingPlay } from "@/api/marketing";
 import type { Business } from "@/api/business";
 import { formatCurrency } from "@/api/currency";
@@ -208,6 +209,11 @@ export function normalizeHandle(raw?: string): string {
     for (const platform of HANDLE_PLATFORMS) {
       const url = links?.[platform];
       if (typeof url === "string" && url.trim()) {
+        // A Facebook page without a vanity name has an address, not a handle.
+        if (platform === "facebook") {
+          const facebook = normalizeSocial("facebook", url);
+          if (facebook.ok && isProfileAddress(facebook.handle)) continue;
+        }
         const handle = normalizeHandle(url);
         if (handle) return handle;
       }

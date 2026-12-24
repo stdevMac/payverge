@@ -160,6 +160,17 @@ export default function EditItemModal({
     parsedOptionPrice !== null && parsedOptionPrice >= 0;
   const optionPriceInvalid =
     newOptionPrice.trim() !== "" && !optionPriceValid;
+  // Saving takes in a typed add-on that was not added yet, but not half of one.
+  const optionUnfinished =
+    !newOptionName.trim() !== !newOptionPrice.trim() || optionPriceInvalid;
+  const [showUnfinishedOption, setShowUnfinishedOption] = useState(false);
+  const optionRowRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!optionUnfinished) setShowUnfinishedOption(false);
+    else if (showUnfinishedOption) {
+      optionRowRef.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [optionUnfinished, showUnfinishedOption]);
   // #117: progressive disclosure — ops fields first; enrichment behind a tab.
   const [section, setSection] = useState<"basics" | "details">("basics");
   useEffect(() => {
@@ -353,6 +364,15 @@ export default function EditItemModal({
                         {tString("buttons.add")}
                       </Button>
                     </div>
+                    {showUnfinishedOption && (
+                      <p
+                        ref={optionRowRef}
+                        role="alert"
+                        className="text-xs font-medium text-rose-700"
+                      >
+                        {tString("items.optionUnfinished")}
+                      </p>
+                    )}
                     {itemOptions.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {itemOptions.map((option, index) => (
@@ -498,7 +518,9 @@ export default function EditItemModal({
               </button>
               <button
                 type="button"
-                onClick={onUpdateItem}
+                onClick={() =>
+                  optionUnfinished ? setShowUnfinishedOption(true) : onUpdateItem()
+                }
                 disabled={
                   !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
                 }

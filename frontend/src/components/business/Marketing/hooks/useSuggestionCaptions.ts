@@ -92,6 +92,15 @@ const MARKETING_SOCIAL_HOSTS = new Set([
   "www.facebook.com",
 ]);
 const MARKETING_SOCIAL_HANDLE = /^[A-Za-z0-9._-]{1,30}$/;
+/** First path segments of Facebook pages that have no vanity name. */
+const FACEBOOK_NON_HANDLES = new Set([
+  "profile.php",
+  "people",
+  "p",
+  "pages",
+  "groups",
+  "share",
+]);
 const MARKETING_SOCIAL_URL_SHAPE = /^https?:\/\/([^/?#]+)(?:[/?#]|$)/i;
 const MARKETING_SOCIAL_URL_FORBIDDEN = /[\\\u0000-\u001f\u007f]/;
 
@@ -143,6 +152,12 @@ function normalizedMarketingSocialHandle(value?: string): string {
     try {
       selected = decodeURIComponent(path.split("/")[0]);
     } catch {
+      return "";
+    }
+    if (
+      /^(?:www\.)?facebook\.com$/i.test(parsed.hostname) &&
+      FACEBOOK_NON_HANDLES.has(selected.toLowerCase())
+    ) {
       return "";
     }
   } else if (selected.includes("/")) {

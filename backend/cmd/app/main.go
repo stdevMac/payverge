@@ -2074,7 +2074,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/inventory/recipes", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:recipes"), server.ListInventoryRecipes)
 		protectedRoutes.PUT("/businesses/:id/inventory/recipes/:menuItemId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:recipes"), server.ReplaceInventoryRecipe)
 		protectedRoutes.GET("/businesses/:id/inventory/movements", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:read"), server.ListInventoryMovements)
-		protectedRoutes.POST("/businesses/:id/inventory/adjustments", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:adjust"), server.CreateInventoryAdjustment)
+		protectedRoutes.POST("/businesses/:id/inventory/adjustments", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:adjust"), middleware.Idempotency(database.GetDB(), "POST /businesses/:id/inventory/adjustments"), server.CreateInventoryAdjustment)
 		protectedRoutes.GET("/businesses/:id/inventory/summary", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("inventory:read"), server.GetInventorySummary)
 
 		// AI Menu Features (PDF Digitization, AI Wizard, Image Generation) — operational business required

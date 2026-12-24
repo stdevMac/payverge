@@ -80,7 +80,7 @@ export default function MenuReviewEditor({
 
     const [_editingItem, _setEditingItem] = useState<{ catIndex: number; itemIndex: number } | null>(null);
     const [isImporting, setIsImporting] = useState(false);
-    const [regeneratingImage, setRegeneratingImage] = useState<{ catIndex: number; itemIndex: number } | null>(null);
+    const [regeneratingImage, setRegeneratingImage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [sanitizationReview, setSanitizationReview] = useState<MenuSanitizeReport | null>(null);
 
@@ -172,18 +172,31 @@ export default function MenuReviewEditor({
         ]);
     };
 
-    const handleRegenerateImage = async (catIndex: number, itemIndex: number) => {
-        const item = categories[catIndex].items[itemIndex];
-        setRegeneratingImage({ catIndex, itemIndex });
+    // Follows the dish by id: rows can be deleted while the photo is made.
+    const handleRegenerateImage = async (item: MenuItem) => {
+        if (!item.id) return;
+        setRegeneratingImage(item.id);
 
         try {
             const result = await regenerateMenuItemImage(
                 businessId,
                 item.name,
-                item.description
+                item.description,
+                undefined,
+                // A menu read from a photo has "Vegan" among its allergens. The
+                // server picks out the diets that limit what may be pictured.
+                [...(item.dietary_tags ?? []), ...(item.allergens ?? [])],
             );
-            handleItemChange(catIndex, itemIndex, 'image', result.url);
-            handleItemChange(catIndex, itemIndex, 'images', [result.url]);
+            setCategories((prev) =>
+                prev.map((category) => ({
+                    ...category,
+                    items: category.items.map((row) =>
+                        row.id === item.id
+                            ? { ...row, image: result.url, images: [result.url] }
+                            : row,
+                    ),
+                })),
+            );
         } catch (err: unknown) {
             setError(errMessage(err) || (t("errors.generateImage") as string));
         } finally {
@@ -398,8 +411,9 @@ export default function MenuReviewEditor({
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
                                                                 className="absolute -bottom-2 -right-2 z-20 bg-white text-brand shadow-xl shadow-brand/20 transition-transform hover:scale-110"
-                                                                isLoading={regeneratingImage?.catIndex === catIndex && regeneratingImage?.itemIndex === itemIndex}
-                                                                onPress={() => handleRegenerateImage(catIndex, itemIndex)}
+                                                                isLoading={regeneratingImage === item.id}
+                                                                isDisabled={regeneratingImage !== null}
+                                                                onPress={() => handleRegenerateImage(item)}
                                                             >
                                                                 <Sparkles className="w-4 h-4" />
                                                             </Button>

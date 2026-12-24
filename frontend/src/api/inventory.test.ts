@@ -42,7 +42,7 @@ describe("inventory api", () => {
       inventory_item_id: 3,
       quantity_change: -2,
       reason: "spoilage",
-    });
+    }, "key-1");
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/7/inventory/adjustments",
@@ -51,6 +51,7 @@ describe("inventory api", () => {
         quantity_change: -2,
         reason: "spoilage",
       },
+      { headers: { "Idempotency-Key": "key-1" } },
     );
   });
 

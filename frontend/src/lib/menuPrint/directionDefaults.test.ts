@@ -74,6 +74,38 @@ describe("selectDefaultPrintImages", () => {
     expect(selections.some((selection) => selection.url === url)).toBe(false);
   });
 
+  it("uses a photo shared by two dishes only once", () => {
+    const shared = photoRichRestaurantMenu.sections[0].items[0]
+      .imageCandidates![0];
+    const model = {
+      ...photoRichRestaurantMenu,
+      sections: photoRichRestaurantMenu.sections.map((section, index) => ({
+        ...section,
+        items: section.items.map((item, position) =>
+          position === 0 && index < 2
+            ? {
+                ...item,
+                imageCandidates:
+                  index === 0
+                    ? [shared]
+                    : [shared, ...(item.imageCandidates ?? [])],
+              }
+            : item,
+        ),
+      })),
+    };
+    const selections = selectDefaultPrintImages({
+      family: getMenuDesignFamily("gallery"),
+      model,
+      audit: printReadyAudit(),
+      treatment: "photo-led",
+    });
+
+    expect(selections).toHaveLength(2);
+    expect(new Set(selections.map(({ url }) => url)).size).toBe(2);
+    expect(selections[1].itemId).toBe(model.sections[1].items[0].id);
+  });
+
   it("fails closed while image dimensions are still unknown", () => {
     expect(
       selectDefaultPrintImages({

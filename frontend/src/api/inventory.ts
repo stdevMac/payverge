@@ -220,10 +220,13 @@ export const inventoryApi = {
   createAdjustment: async (
     businessId: number,
     payload: InventoryAdjustmentPayload,
+    // One key per attempt, so a retry after a lost answer is not booked twice.
+    idempotencyKey: string,
   ): Promise<{ item: InventoryItem; movement: InventoryMovement }> => {
     const response = await axiosInstance.post<{ item: InventoryItem; movement: InventoryMovement }>(
       `/inside/businesses/${businessId}/inventory/adjustments`,
       payload,
+      { headers: { "Idempotency-Key": idempotencyKey } },
     );
     return response.data;
   },

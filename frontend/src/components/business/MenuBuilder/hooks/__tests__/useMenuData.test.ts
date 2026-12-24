@@ -218,3 +218,88 @@ describe("useMenuData ignores stale language responses", () => {
     expect(result.current.menu[0]?.name).not.toBe("Hauptgerichte");
   });
 });
+
+describe("useMenuData never edits a machine translation of the original", () => {
+  const currency = require("@/api/currency");
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    clearLastGoodOperatorMenu();
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGetBusiness.mockResolvedValue({
+      id: 7,
+      default_currency: "ARS",
+      default_language: "es",
+    });
+    currency.getBusinessLanguages.mockResolvedValue([]);
+    mockGetMenu.mockImplementation((_id: number, language?: string) =>
+      Promise.resolve({
+        language: language || "es",
+        version: 1,
+        parsed_categories: [
+          { name: language === "en" ? "Starters" : "Entradas", items: [] },
+        ],
+        item_orderability: {},
+      }),
+    );
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const loaded = async () => {
+    const hook = renderHook(() => useMenuData(7));
+    await waitFor(() => expect(hook.result.current.menu).toHaveLength(1));
+    await waitFor(() =>
+      expect(hook.result.current.currentViewLanguage).toBe("es"),
+    );
+    expect(hook.result.current.defaultLanguage).toBe("es");
+    expect(hook.result.current.menu[0].name).toBe("Entradas");
+    expect(mockGetMenu).not.toHaveBeenCalledWith(7, "en");
+    return hook;
+  };
+
+  it("uses the venue's own language when it has no language rows", async () => {
+    const { result } = await loaded();
+    expect(result.current.selectedLanguages).toEqual(["es"]);
+  });
+
+  it("uses the venue's own language when the languages request fails", async () => {
+    currency.getBusinessLanguages.mockRejectedValue(new Error("offline"));
+    const { result } = await loaded();
+    // Nothing is preselected, so saving cannot wipe languages we did not see.
+    expect(result.current.selectedLanguages).toEqual([]);
+  });
+
+  it("takes the language from the menu when the venue cannot be read either", async () => {
+    currency.getBusinessLanguages.mockRejectedValue(new Error("offline"));
+    mockGetBusiness.mockRejectedValue(new Error("offline"));
+    await loaded();
+  });
+
+  it("marks a translated menu and never reopens on it", async () => {
+    const { result, unmount } = await loaded();
+    await act(async () => {
+      await result.current.loadMenu("en");
+    });
+    expect(result.current.menu[0].name).toBe("Starters");
+    expect(result.current.isMenuTranslated).toBe(true);
+    unmount();
+
+    mockGetBusiness.mockReturnValue(new Promise(() => undefined));
+    const reopened = renderHook(() => useMenuData(7));
+    expect(reopened.result.current.menu[0].name).toBe("Entradas");
+  });
+
+  it("reports a failed translation in the dashboard's words, not the server's", async () => {
+    const { result } = await loaded();
+    currency.translateEntireMenu.mockResolvedValue({ job_id: "job-1" });
+    currency.getTranslationStatus.mockResolvedValue({
+      status: "failed",
+      message: "Google Translate API error (status 403)",
+    });
+    await act(async () => {
+      await result.current.handleTranslateMenu("en");
+    });
+    expect(result.current.syncError).toMatch(/languages\.syncError$/);
+  });
+});

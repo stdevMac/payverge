@@ -5,6 +5,7 @@ import { Input } from "@nextui-org/react";
 import { Phone, Star, MapPin } from "lucide-react";
 import { BusinessAddress } from "@/api/business";
 import {
+  isProfileAddress,
   normalize,
   type SocialNetwork,
 } from "@/lib/socialHandle";
@@ -40,6 +41,13 @@ function displayHandle(platform: SocialPlatform, raw: string | undefined): strin
   const value = raw || "";
   const result = normalize(platform, value);
   return result.ok ? result.handle : value.replace(/^@+/, "");
+}
+
+/** The fixed "facebook.com/" in front of a handle, but not of a full address. */
+function handlePrefix(value: string, prefix: string) {
+  return isProfileAddress(value) ? undefined : (
+    <span className="text-sm text-ink-500">{prefix}</span>
+  );
 }
 
 function commitSocial(
@@ -218,7 +226,7 @@ export default function ContactEditor({
             errorMessage={socialError("facebook", socialMedia.facebook)}
             size="lg"
             variant="bordered"
-            startContent={<span className="text-sm text-ink-500">facebook.com/</span>}
+            startContent={handlePrefix(displayHandle("facebook", socialMedia.facebook), "facebook.com/")}
             classNames={inputClassNames}
           />
           <Input
@@ -242,7 +250,7 @@ export default function ContactEditor({
             errorMessage={socialError("linkedin", socialMedia.linkedin)}
             size="lg"
             variant="bordered"
-            startContent={<span className="text-sm text-ink-500">linkedin.com/company/</span>}
+            startContent={handlePrefix(displayHandle("linkedin", socialMedia.linkedin), "linkedin.com/company/")}
             classNames={inputClassNames}
           />
           <Input
@@ -254,7 +262,7 @@ export default function ContactEditor({
             errorMessage={socialError("youtube", socialMedia.youtube)}
             size="lg"
             variant="bordered"
-            startContent={<span className="text-sm text-ink-500">youtube.com/@</span>}
+            startContent={handlePrefix(displayHandle("youtube", socialMedia.youtube), "youtube.com/@")}
             classNames={inputClassNames}
           />
           <Input

@@ -1827,7 +1827,11 @@
       },
       "aiOnboarding": {
         "drawerTitle": "Generar o importar un menú",
-        "drawerSubtitle": "Elige por dónde empezar — nosotros nos encargamos del resto."
+        "drawerSubtitle": "Elige por dónde empezar — nosotros nos encargamos del resto.",
+        "discardTitle": "¿Descartar este menú?",
+        "discardBody": "El menú aún no está guardado. Si cierras ahora, se perderá junto con tus cambios.",
+        "discardConfirm": "Descartar",
+        "discardKeep": "Seguir trabajando"
       },
       "search": {
         "placeholder": "Buscar elementos del menú...",
@@ -1863,7 +1867,7 @@
         "syncTranslationsAria": "Traducir el menú a todos los demás idiomas",
         "syncTranslationsTooltip": "Traduce el menú desde el idioma predeterminado a todos los demás idiomas configurados.",
         "syncing": "Sincronizando {done}/{total}…",
-        "syncError": "No se pudieron sincronizar las traducciones",
+        "syncError": "Parte del menú quedó sin traducir. Vuelve a intentarlo más tarde.",
         "syncCancelled": "Sincronización cancelada",
         "syncCancelAria": "Cancelar sincronización de traducciones",
         "hasChanges": "Tienes cambios de idioma sin guardar",
@@ -2263,6 +2267,7 @@
         "optionName": "Nombre de Opción",
         "optionPrice": "Precio de Opción",
         "optionNamePlaceholder": "Ingresa nombre de opción",
+        "optionUnfinished": "Completa este extra con nombre y precio, o vacía los dos campos.",
         "optionPricePlaceholder": "Ingresa precio adicional",
         "currency": "Moneda",
         "imagesSection": "Imágenes",

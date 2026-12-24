@@ -1827,7 +1827,11 @@
       },
       "aiOnboarding": {
         "drawerTitle": "Generate or import a menu",
-        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate."
+        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate.",
+        "discardTitle": "Discard this menu?",
+        "discardBody": "The menu is not saved yet. If you close now, it and your changes are lost.",
+        "discardConfirm": "Discard",
+        "discardKeep": "Keep working"
       },
       "search": {
         "placeholder": "Search menu items...",
@@ -1863,7 +1867,7 @@
         "syncTranslationsAria": "Translate menu into all other languages",
         "syncTranslationsTooltip": "Translate the menu from the default language into every other configured language.",
         "syncing": "Syncing {done}/{total}…",
-        "syncError": "Failed to sync translations",
+        "syncError": "Part of the menu was not translated. Try again later.",
         "syncCancelled": "Sync cancelled",
         "syncCancelAria": "Cancel translation sync",
         "hasChanges": "You have unsaved language changes",
@@ -2263,6 +2267,7 @@
         "optionName": "Option Name",
         "optionPrice": "Option Price",
         "optionNamePlaceholder": "Enter option name",
+        "optionUnfinished": "Finish this add-on with a name and a price, or clear both fields.",
         "optionPricePlaceholder": "Enter additional price",
         "currency": "Currency",
         "imagesSection": "Images",

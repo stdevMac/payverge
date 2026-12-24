@@ -57,8 +57,36 @@ describe("QuickAdjustDrawer", () => {
       movement_type: "restock",
       quantity_change: 10,
       reason: undefined,
-    });
+    }, expect.any(String));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("keeps the key when the same receipt is retried and changes it otherwise", async () => {
+    mockCreateAdjustment
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce(new Error("Network Error"));
+    const { onClose } = setup();
+    const save = () => fireEvent.click(screen.getByTestId("quick-adjust-save"));
+    const type = (value: string) =>
+      fireEvent.change(screen.getByTestId("quick-adjust-quantity"), {
+        target: { value },
+      });
+    type("20");
+    save();
+    await screen.findByRole("alert");
+    save();
+    await waitFor(() => expect(mockCreateAdjustment).toHaveBeenCalledTimes(2));
+    await screen.findByRole("alert");
+    type("25");
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    const [first, retry, changed] = mockCreateAdjustment.mock.calls.map(
+      ([, , key]) => key,
+    );
+    expect(first).toEqual(expect.any(String));
+    expect(retry).toBe(first);
+    expect(changed).not.toBe(first);
   });
 
   describe("L5-39 over-waste / empty quantity explain disable", () => {
@@ -106,7 +134,7 @@ describe("QuickAdjustDrawer", () => {
       movement_type: "waste",
       quantity_change: -3,
       reason: "spoilage",
-    });
+    }, expect.any(String));
   });
 
   it("Count posts the absolute counted value as target_quantity (not a client-side delta)", async () => {

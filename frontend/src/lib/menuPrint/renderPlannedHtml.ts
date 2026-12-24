@@ -6,7 +6,14 @@ import {
   type PrintFontFamilyName,
 } from "./fonts";
 import { formatMenuPrice } from "./formatPrice";
-import { normalizeSemanticMarkers } from "./planner/strategies";
+import { FOLDED_COVER_FORMATS } from "./geometry";
+import {
+  MARKER_FONT_PT,
+  MARKER_LINE_HEIGHT,
+  collectLegendEntries,
+  normalizeSemanticMarkers,
+  semanticMarkerLabel,
+} from "./planner/strategies";
 import type {
   MenuDesignFamilyId,
   PlannedMenuBlock,
@@ -253,11 +260,6 @@ function renderPanelNote(
   return `<div class="panel-note-copy">${primary ? `<p>${escapeHtml(primary)}</p>` : ""}${secondary ? `<span>${escapeHtml(secondary)}</span>` : ""}</div>`;
 }
 
-const FOLDED_COVER_FORMATS: readonly string[] = [
-  "folded-booklet",
-  "takeaway-trifold",
-];
-
 const COVER_MONOGRAM_STOP_WORDS = new Set([
   "the",
   "of",
@@ -411,8 +413,8 @@ function renderItem(
     : "";
   const markers = normalizeSemanticMarkers(item)
     .map(
-      ({ mark, label, source }) =>
-        `<span class="semantic-mark ${source}-mark" aria-label="${escapeHtml(label)}">${escapeHtml(mark)}</span>`,
+      (marker) =>
+        `<span class="semantic-mark ${marker.source}-mark" aria-label="${escapeHtml(semanticMarkerLabel(marker, model.markerLabels))}">${escapeHtml(marker.mark)}</span>`,
     )
     .join("");
   const markerGroup = markers
@@ -502,35 +504,8 @@ function renderFooter(
   return `<div class="${copyClass}">${legend}${address}</div>${qr}`;
 }
 
-/** Unique semantic markers in first-appearance order for the printed legend. */
-function collectDocumentMarkers(
-  model: PrintMenuModel,
-): Array<{ mark: string; label: string }> {
-  const seen = new Set<string>();
-  const markers: Array<{ mark: string; label: string }> = [];
-  for (const section of model.sections) {
-    for (const item of section.items) {
-      for (const marker of normalizeSemanticMarkers(item)) {
-        if (seen.has(marker.mark)) continue;
-        seen.add(marker.mark);
-        markers.push({
-          mark: marker.mark,
-          label: capitalizeMarkerLabel(marker.label),
-        });
-      }
-    }
-  }
-  return markers;
-}
-
-function capitalizeMarkerLabel(label: string): string {
-  const trimmed = label.trim();
-  if (!trimmed) return trimmed;
-  return trimmed.charAt(0).toLocaleUpperCase() + trimmed.slice(1);
-}
-
 function renderMarkerLegend(model: PrintMenuModel): string {
-  const markers = collectDocumentMarkers(model);
+  const markers = collectLegendEntries(model);
   if (!markers.length) return "";
   const pairs = markers
     .map(
@@ -886,8 +861,8 @@ body{font-family:var(--body-font);font-size:${family.typography.bodyFloorPt}pt;l
 .item-price{flex:none;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.94em}
 .price-leaders{display:none}
 .item-description{font-size:.86em;line-height:1.32;margin:.8mm 0 0}
-.semantic-markers{display:flex;flex-wrap:wrap;gap:0 .7em;margin-top:1.1mm;font-size:6.3pt;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.semantic-mark{display:inline-flex;color:inherit}
+.semantic-markers{display:flex;flex-wrap:wrap;gap:0 .7em;margin-top:1.1mm;font-size:${MARKER_FONT_PT}pt;line-height:${MARKER_LINE_HEIGHT};font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.semantic-mark{display:inline-block;max-width:100%;overflow-wrap:anywhere;color:inherit}
 .semantic-mark+.semantic-mark::before{content:"\\00B7";margin-inline-end:.7em;opacity:.6}
 .planned-image,.cover-image{width:100%;height:100%}
 .block-cover{overflow:hidden;display:grid;place-items:center}
@@ -904,14 +879,14 @@ body{font-family:var(--body-font);font-size:${family.typography.bodyFloorPt}pt;l
 .block-cover.has-cover-image .cover-tagline,.block-cover.has-cover-image .cover-contact{color:inherit}
 .crop-cover{object-fit:cover}
 .crop-contain{object-fit:contain}
-.block-footer{max-block-size:12mm;overflow:hidden}
+.block-footer{overflow:hidden}
 .block-panel-note{display:grid;place-items:center;text-align:center;padding:6mm;color:var(--muted)}
 .panel-note-copy{max-width:54mm}.panel-note-copy p{margin:0;font-family:var(--display-font);font-size:13pt;line-height:1.15}.panel-note-copy span{display:block;margin-top:3mm;font-size:7pt;letter-spacing:.14em;text-transform:uppercase}
 .panel-note-ornament{display:grid;place-items:center;width:100%;height:100%}
 .panel-note-rule{display:block;inline-size:14mm;border-block-start:.35mm solid color-mix(in srgb,var(--accent) 70%,transparent)}
-.footer-copy{block-size:12mm;max-block-size:12mm;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:.6mm;padding-block-start:1.4mm;border-block-start:.2mm solid color-mix(in srgb,var(--muted) 32%,transparent);font-size:6.5pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.footer-copy{block-size:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:.6mm;padding-block-start:1.4mm;border-block-start:.2mm solid color-mix(in srgb,var(--muted) 32%,transparent);font-size:6.5pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .footer-copy>*{min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:1.4}
-.footer-marker-legend{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;font-size:6.3pt;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);line-height:1.35;max-block-size:calc(1.35em * 2)}
+.footer-copy>.footer-marker-legend{flex:none;overflow:visible;font-size:${MARKER_FONT_PT}pt;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);line-height:${MARKER_LINE_HEIGHT}}
 .footer-copy.qr-clearance-compact{padding-inline-end:14mm}
 .footer-copy.qr-clearance-captioned{padding-inline-end:32mm}
 .footer-qr{position:absolute;inset-inline-end:0;bottom:0;block-size:12mm;overflow:hidden;display:grid;align-items:center;gap:1.5mm;margin:0;font-size:6pt}

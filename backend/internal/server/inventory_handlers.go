@@ -452,6 +452,12 @@ func CreateInventoryAdjustment(c *gin.Context) {
 		)
 	}
 	if err != nil {
+		// The stock can be corrected and the same request sent again, so this is
+		// a 409: the idempotency middleware would replay a 400 for a day.
+		if strings.HasSuffix(err.Error(), "below zero") {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		respondInventoryWriteError(c, "adjust stock", err)
 		return
 	}

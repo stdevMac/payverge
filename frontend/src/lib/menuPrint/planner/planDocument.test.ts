@@ -12,7 +12,9 @@ import {
   planFixtureDocument,
 } from "../__fixtures__/plannedDocuments";
 import { selectDefaultPrintImages } from "../directionDefaults";
-import { galleryFamily } from "../families";
+import { ALLERGENS } from "@/constants/menu-tags";
+import { galleryFamily, listMenuDesignFamilies } from "../families";
+import { renderPlannedMenuHtml } from "../renderPlannedHtml";
 import type { PlannedMenuDocument, PrintMenuModel } from "../types";
 import { planMenuDocument } from "./planDocument";
 import { estimatePlannedItemHeight } from "./strategies";
@@ -192,7 +194,7 @@ describe("planMenuDocument", () => {
       const mastheadCenter = masthead.rect.xMm + masthead.rect.widthMm / 2;
       expect(mastheadCenter).toBeCloseTo(physicalCenter, 1);
       expect(firstContentTop).toBeGreaterThanOrEqual(
-        masthead.rect.yMm + masthead.rect.heightMm + 5,
+        Number((masthead.rect.yMm + masthead.rect.heightMm + 5).toFixed(2)),
       );
     },
   );
@@ -1718,4 +1720,99 @@ describe("planMenuDocument", () => {
       ]),
     );
   });
+
+  describe("allergen legend", () => {
+    const longLabels = Object.fromEntries(
+      ALLERGENS.map(({ id }) => [id, `Nombre largo del alérgeno ${id}`]),
+    );
+    const withAllergens = (): PrintMenuModel => ({
+      ...sparseRestaurantMenu,
+      markerLabels: longLabels,
+      sections: sparseRestaurantMenu.sections.slice(0, 1).map((section) => ({
+        ...section,
+        items: section.items.slice(0, 2).map((item, index) => ({
+          ...item,
+          dietaryTags: [],
+          allergens:
+            index === 0
+              ? ALLERGENS.map(({ id }) => id)
+              : ["celery", "Kiwi", "May contain traces of buckwheat"],
+        })),
+      })),
+    });
+    const cases = listMenuDesignFamilies().flatMap((family) =>
+      family.supportedTreatments.flatMap((treatment) =>
+        family.supportedFormats.map(
+          (outputFormat) => [family.id, treatment, outputFormat] as const,
+        ),
+      ),
+    );
+
+    it.each(cases)(
+      "fits every allergen on %s %s %s",
+      (familyId, treatment, outputFormat) => {
+        const model = withAllergens();
+        const document = planFixtureDocument({
+          model,
+          familyId,
+          treatment,
+          outputFormat,
+          paperFormat: "a4",
+          contactPlacement: "footer",
+        });
+        expect(document.readiness).not.toBe("blocked");
+        const html = renderPlannedMenuHtml(model, document, { origin: "" });
+        const legend = html.match(
+          /class="footer-marker-legend">([^<]*)<\/span>/,
+        )![1];
+        const entries = legend.split(" · ");
+        expect(entries).toHaveLength(ALLERGENS.length);
+        expect(new Set(entries.map((entry) => entry.split(" ")[0])).size).toBe(
+          ALLERGENS.length,
+        );
+        for (const { id } of ALLERGENS) {
+          expect(entries.some((entry) => entry.endsWith(longLabels[id]))).toBe(
+            true,
+          );
+        }
+        expect(html).toContain(">Kiwi</span>");
+        expect(html).toContain(">May contain traces of buckwheat</span>");
+        for (const footer of document.pages
+          .flatMap(({ blocks }) => blocks)
+          .filter(({ kind }) => kind === "footer")) {
+          // Capitals average well over .6em plus .14em tracking.
+          const lineMm = 6.3 * (25.4 / 72);
+          const lines = Math.ceil(
+            (legend.length * 0.74 * lineMm) / footer.rect.widthMm,
+          );
+          expect(footer.rect.heightMm).toBeGreaterThanOrEqual(
+            1.6 + lines * lineMm * 1.35,
+          );
+        }
+      },
+    );
+  });
+
+  it.each(["atelier", "maison", "field"] as const)(
+    "reserves room for a wrapping address on the %s cover",
+    (familyId) => {
+      const heightWith = (contactPlacement: "none" | "cover") =>
+        planFixtureDocument({
+          model: {
+            ...sparseRestaurantMenu,
+            business: {
+              ...sparseRestaurantMenu.business,
+              logoUrl: "https://example.test/logo.png",
+              address:
+                "Calle de la Constitución 1234, Barrio de Santa Cruz, 41004 Sevilla, Andalucía, España, junto al mercado",
+            },
+          },
+          familyId,
+          contactPlacement,
+        })
+          .pages[0].blocks.find(({ kind }) => kind === "masthead")!.rect
+          .heightMm;
+      expect(heightWith("cover") - heightWith("none")).toBeGreaterThanOrEqual(8);
+    },
+  );
 });

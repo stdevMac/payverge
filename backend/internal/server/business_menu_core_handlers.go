@@ -258,7 +258,7 @@ func GetMenu(c *gin.Context) {
 	}
 
 	// Apply translations if requested language is different from business default language
-	if languageCode != businessDefaultLanguage {
+	if !strings.EqualFold(languageCode, businessDefaultLanguage) {
 		var missing bool
 		categories, missing = applyTranslationsToMenu(uint(businessID), categories, languageCode)
 		if missing {

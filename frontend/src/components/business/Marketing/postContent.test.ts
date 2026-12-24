@@ -800,3 +800,9 @@ describe("downloadPostPack", () => {
     expect(clicked).toHaveLength(0);
   });
 });
+
+it("does not turn a Facebook page address into a handle", () => {
+  expect(
+    normalizeHandle('{"facebook":"https://facebook.com/profile.php?id=1000123"}'),
+  ).toBe("");
+});

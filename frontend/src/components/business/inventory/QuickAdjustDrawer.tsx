@@ -2,11 +2,17 @@
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Textarea } from "@nextui-org/react";
 import { ArrowDownCircle, ClipboardCheck, PackagePlus } from "lucide-react";
 
-import { InventoryItem, InventoryMovement, inventoryApi } from "@/api/inventory";
+import {
+  InventoryAdjustmentPayload,
+  InventoryItem,
+  InventoryMovement,
+  inventoryApi,
+} from "@/api/inventory";
+import { randomUUID } from "@/lib/randomUUID";
 import {
   INVENTORY_FRACTION_DIGITS,
   parseInventoryDecimal,
@@ -55,9 +61,14 @@ export default function QuickAdjustDrawer({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The last thing sent and its key. Pressing Save again on the same values is
+  // a retry and keeps the key; a changed form or a new opening gets another.
+  const attempt = useRef<{ body: string; key: string } | null>(null);
+
   // Re-hydrate on every open so nothing leaks between items.
   useEffect(() => {
     if (isOpen) {
+      attempt.current = null;
       setVerb("receive");
       setQuantity("");
       // A count is never negative, so an oversold item starts blank.
@@ -156,8 +167,7 @@ export default function QuickAdjustDrawer({
           : verb === "count"
             ? "physical_count"
             : note.trim() || undefined;
-      const result = await inventoryApi.createAdjustment(
-        businessId,
+      const payload: InventoryAdjustmentPayload =
         verb === "count"
           ? {
               inventory_item_id: item.id,
@@ -170,7 +180,15 @@ export default function QuickAdjustDrawer({
               movement_type: movementType,
               quantity_change: delta,
               reason: reasonText,
-            },
+            };
+      const body = JSON.stringify(payload);
+      if (attempt.current?.body !== body) {
+        attempt.current = { body, key: randomUUID() };
+      }
+      const result = await inventoryApi.createAdjustment(
+        businessId,
+        payload,
+        attempt.current.key,
       );
       await onSaved(result);
       onClose();

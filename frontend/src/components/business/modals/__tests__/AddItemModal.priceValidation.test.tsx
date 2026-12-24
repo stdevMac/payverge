@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("../../MultipleImageUpload", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../MenuBuilder/components/AIImageTools", () => ({ AIImageTools: () => null }));
@@ -146,4 +146,24 @@ it("waits for a running photo upload before it creates the item", () => {
   expect(
     screen.getByText("buttons.uploadingPhoto").closest("button"),
   ).toBeDisabled();
+});
+
+it.each([
+  ["Extra cheese", ""],
+  ["", "1.50"],
+  ["Extra cheese", "abc"],
+])("does not save half an add-on (%p, %p)", (newOptionName, newOptionPrice) => {
+  const onAddItem = jest.fn();
+  const props = { ...baseProps, onAddItem, newOptionName, newOptionPrice };
+  const { rerender } = render(<AddItemModal {...props} />);
+  fireEvent.click(screen.getByText("buttons.createItem"));
+  expect(onAddItem).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("items.optionUnfinished");
+
+  rerender(
+    <AddItemModal {...props} newOptionName="Extra cheese" newOptionPrice="1.50" />,
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("buttons.createItem"));
+  expect(onAddItem).toHaveBeenCalledTimes(1);
 });

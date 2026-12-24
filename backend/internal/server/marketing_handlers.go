@@ -1128,6 +1128,9 @@ func marketingSocialHandle(raw string) string {
 			return ""
 		}
 		value = decoded
+		if strings.HasSuffix(strings.ToLower(parsed.Hostname()), "facebook.com") && facebookNonHandles[strings.ToLower(value)] {
+			return ""
+		}
 	} else if strings.Contains(value, "/") {
 		return ""
 	}
@@ -1139,6 +1142,17 @@ func marketingSocialHandle(raw string) string {
 }
 
 var marketingSocialHandlePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,30}$`)
+
+// facebookNonHandles are the first path segments of Facebook pages that have no
+// vanity name. Keep in step with useSuggestionCaptions.ts.
+var facebookNonHandles = map[string]bool{
+	"profile.php": true,
+	"people":      true,
+	"p":           true,
+	"pages":       true,
+	"groups":      true,
+	"share":       true,
+}
 
 func isRecognizedMarketingSocialHost(host string) bool {
 	switch strings.ToLower(strings.TrimSpace(host)) {

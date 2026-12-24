@@ -18,6 +18,8 @@ import { PremiumPanel } from "../../premium";
 interface PDFDigitizerProps {
     businessId: number;
     onExtracted: (menu: ExtractedMenu) => void;
+    /** True while a file is being read by the AI. */
+    onBusyChange?: (busy: boolean) => void;
 }
 
 interface PageImage {
@@ -93,6 +95,7 @@ function readBlobBytes(file: Blob): Promise<ArrayBuffer> {
 export default function PDFDigitizer({
     businessId,
     onExtracted,
+    onBusyChange,
 }: PDFDigitizerProps) {
     const [selected, setSelected] = useState<SelectedMenuFile | null>(null);
     const [isReadingFile, setIsReadingFile] = useState(false);
@@ -127,6 +130,12 @@ export default function PDFDigitizer({
             stopPolling();
         };
     }, []);
+
+    const isBusy = !["idle", "complete", "error"].includes(step);
+    useEffect(() => {
+        onBusyChange?.(isBusy);
+        return () => onBusyChange?.(false);
+    }, [isBusy, onBusyChange]);
 
     const isRunActive = (runGeneration: number) =>
         isMountedRef.current && runGenerationRef.current === runGeneration;

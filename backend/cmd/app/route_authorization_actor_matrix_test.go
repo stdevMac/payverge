@@ -312,6 +312,9 @@ func authorizationMiddlewareFromSource(t *testing.T, key string, route sourcePro
 			// Rate limiting is inherited by admin routes but is orthogonal to the
 			// actor authorization matrix. Authentication is still sourced from the
 			// real route declaration above.
+		case "Idempotency":
+			// Replays a repeated Idempotency-Key and lets requests without one
+			// through; it decides nothing about the actor.
 		default:
 			t.Fatalf("%s has unsupported authorization middleware %s", key, selector.Sel.Name)
 		}

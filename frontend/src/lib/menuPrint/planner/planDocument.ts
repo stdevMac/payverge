@@ -1,6 +1,6 @@
 import { effectivePrintDpi, type MenuPrintAudit } from "../audit";
 import { getMenuDesignFamily } from "../families";
-import { resolvePrintGeometry } from "../geometry";
+import { FOLDED_COVER_FORMATS, resolvePrintGeometry } from "../geometry";
 import type {
   DiagnosticSeverity,
   MenuArtDirection,
@@ -16,8 +16,12 @@ import type {
 } from "../types";
 import { PRINT_CONTACT_PLACEMENTS, PRINT_TYPOGRAPHY_BY_FAMILY } from "../types";
 import {
+  MARKER_FONT_PT,
+  MARKER_LINE_HEIGHT,
+  collectLegendEntries,
   estimatePlannedItemHeight,
   isCompactPaper,
+  markerGlyphWidthFactor,
   planBalancedSection,
   planCompactSection,
   planPhotoLedSection,
@@ -351,6 +355,24 @@ function mastheadHeightMm(
           ) + 0.24,
       }).heightMm + 4
     : 0;
+  // Rendered .cover-contact: 7.5pt with .08em tracking, 2.5mm margin and the 2mm
+  // lockup gap. Folded covers own their whole panel and need no reserve.
+  const contact =
+    direction.contactPlacement === "cover" &&
+    model.business.address &&
+    !FOLDED_COVER_FORMATS.includes(direction.outputFormat)
+      ? estimateTextBox({
+          text: model.business.address,
+          widthMm: copyWidth,
+          fontPt: 7.5,
+          lineHeight: 1.35,
+          glyphWidthFactor:
+            resolveTextGlyphWidthFactor(
+              family.typography.body,
+              model.business.address,
+            ) + 0.08,
+        }).heightMm + 4.5
+      : 0;
   // Rendered logo heights: contained 11mm, mark-only 8mm, wordmark 7mm,
   // plus the 2mm identity-lockup gap below the logo.
   const logo =
@@ -374,7 +396,39 @@ function mastheadHeightMm(
             ? 5
             : 0;
   return roundMm(
-    Math.max(24, logo + name.heightMm + tagline + verticalInset + 5),
+    Math.max(24, logo + name.heightMm + tagline + contact + verticalInset + 5),
+  );
+}
+
+const FOOTER_HEIGHT_MM = 12;
+
+/**
+ * The allergen legend must print in full, so the footer grows with it. Mirrors
+ * the rendered .footer-copy: 1.6mm of rule and padding, the legend, and one
+ * address line below it. The QR code keeps its column free on every footer.
+ */
+function footerHeightMm(model: PrintMenuModel, widthMm: number): number {
+  const entries = collectLegendEntries(model);
+  if (!entries.length) return FOOTER_HEIGHT_MM;
+  const legend = entries
+    .map(({ mark, label }) => `${mark} ${label}`)
+    .join(" \u00B7 ")
+    .toLocaleUpperCase();
+  const qrClearanceMm = model.business.customUrl
+    ? widthMm >= 64
+      ? 32
+      : 14
+    : 0;
+  const box = estimateTextBox({
+    text: legend,
+    widthMm: Math.max(1, widthMm - qrClearanceMm),
+    fontPt: MARKER_FONT_PT,
+    lineHeight: MARKER_LINE_HEIGHT,
+    glyphWidthFactor: markerGlyphWidthFactor(legend),
+  });
+  const addressMm = model.business.address ? 3.8 : 0;
+  return roundMm(
+    Math.max(FOOTER_HEIGHT_MM, 1.6 + box.heightMm + addressMm + 0.5),
   );
 }
 
@@ -479,13 +533,13 @@ function planMenuDocumentOnce(
   const contentLeft = geometry.safeArea.left;
   const contentWidth =
     geometry.widthMm - geometry.safeArea.left - geometry.safeArea.right;
-  const footerHeight = 12;
-  const foldedSurface =
-    direction.outputFormat === "folded-booklet" ||
-    direction.outputFormat === "takeaway-trifold";
+  const foldedSurface = FOLDED_COVER_FORMATS.includes(direction.outputFormat);
   const maxPages = FIXED_SURFACES.has(direction.outputFormat)
     ? geometry.minimumPages
     : Number.POSITIVE_INFINITY;
+  const pageFooterMm = foldedSurface
+    ? FOOTER_HEIGHT_MM
+    : footerHeightMm(input.model, contentWidth);
   const pages: PageState[] = [];
   let identityOverflowed = false;
   const explicitCoverSelection = direction.imageSelections.find(
@@ -498,19 +552,20 @@ function planMenuDocumentOnce(
       : undefined);
 
   const createRegions = (): PlannedRect[] => {
-    const heightMm = roundMm(
-      geometry.heightMm -
-        geometry.safeArea.top -
-        geometry.safeArea.bottom -
-        footerHeight,
-    );
+    const regionHeight = (footerMm: number): number =>
+      roundMm(
+        geometry.heightMm -
+          geometry.safeArea.top -
+          geometry.safeArea.bottom -
+          footerMm,
+      );
     if (!foldedSurface) {
       return [
         {
           xMm: contentLeft,
           yMm: geometry.safeArea.top,
           widthMm: contentWidth,
-          heightMm,
+          heightMm: regionHeight(pageFooterMm),
         },
       ];
     }
@@ -526,12 +581,20 @@ function planMenuDocumentOnce(
             ? geometry.safeArea.right
             : gutterMm),
       ]);
-    return edges.map(([left, right]) => ({
-      xMm: roundMm(left),
-      yMm: geometry.safeArea.top,
-      widthMm: roundMm(right - left),
-      heightMm,
-    }));
+    // Folded sheets print their only footer under the first panel of page one.
+    return edges.map(([left, right], index) => {
+      const widthMm = roundMm(right - left);
+      return {
+        xMm: roundMm(left),
+        yMm: geometry.safeArea.top,
+        widthMm,
+        heightMm: regionHeight(
+          index === 0 && pages.length === 0
+            ? footerHeightMm(input.model, widthMm)
+            : pageFooterMm,
+        ),
+      };
+    });
   };
 
   const addPage = (): PageState | undefined => {
@@ -600,7 +663,7 @@ function planMenuDocumentOnce(
     const mastheadWidth = mastheadWidthMm(family, identityRegion.widthMm);
     const mastheadHeight = roundMm(
       foldedSurface
-        ? identityRegion.heightMm + footerHeight
+        ? identityRegion.heightMm + FOOTER_HEIGHT_MM
         : Math.min(requiredMastheadHeight, identityRegion.heightMm * 0.42),
     );
     identityOverflowed = requiredMastheadHeight > mastheadHeight;
@@ -1230,7 +1293,12 @@ function planMenuDocumentOnce(
           xMm: region.xMm,
           yMm: roundMm(region.yMm + region.heightMm),
           widthMm: region.widthMm,
-          heightMm: footerHeight,
+          heightMm: roundMm(
+            geometry.heightMm -
+              geometry.safeArea.bottom -
+              region.yMm -
+              region.heightMm,
+          ),
         },
       });
     });

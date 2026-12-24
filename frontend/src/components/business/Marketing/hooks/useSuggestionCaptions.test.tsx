@@ -1126,3 +1126,21 @@ it("forwards React Query cancellation and aborts an unmounted caption request", 
   unmount();
   expect(forwardedSignal?.aborted).toBe(true);
 });
+
+it.each([
+  "profile.php?id=1000123",
+  "people/Casa-Sur/1000123",
+  "p/Casa-Sur-1000123",
+  "pages/Casa-Sur/1000123",
+  "groups/casasur",
+  "share/1AbC",
+])("gives no handle for a Facebook page without a name: %s", (path) => {
+  const fingerprint = (social_media: string) =>
+    businessGroundingFingerprint({ ...business, social_media });
+  const url = `https://facebook.com/${path}`;
+  expect(fingerprint(url)).toBe(fingerprint(""));
+  expect(fingerprint(JSON.stringify({ facebook: url }))).toBe(fingerprint(""));
+  expect(fingerprint("https://www.facebook.com/casasur")).toBe(
+    fingerprint("@casasur"),
+  );
+});
