@@ -13,5 +13,7 @@
   "addOnsQuantity": "Add-ons",
   "total": "Total",
   "cancel": "Cancel",
-  "addToCart": "Add to Cart"
+  "addToCart": "Add to Cart",
+  "decreaseQuantity": "Decrease quantity",
+  "increaseQuantity": "Increase quantity"
 }

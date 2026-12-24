@@ -349,7 +349,8 @@
     "partial": "Parcial",
     "paid": "Pagada",
     "closed": "Cerrada",
-    "voided": "Anulada"
+    "voided": "Anulada",
+    "abandoned": "Abandonada"
   },
   "bills": {
     "awaitingConfirmation": "Pendiente de confirmación",

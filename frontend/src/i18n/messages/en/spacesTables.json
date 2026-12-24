@@ -425,7 +425,8 @@
     "noTablesMatch": "No tables match these filters",
     "unplacedTitle": "Not on this layout",
     "unplacedBody": "Active tables that are not drawn on the published floor plan still appear here so you can open them.",
-    "unplacedEmpty": "Every active table is on this layout"
+    "unplacedEmpty": "Every active table is on this layout",
+    "noLiveData": "No live data"
   },
   "assign": {
     "title": "Unassigned tables",

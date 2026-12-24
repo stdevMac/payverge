@@ -568,7 +568,8 @@
       "ai_takeover": "AI needs a human",
       "print_queue_stale": "Ticket not printed",
       "fiscal_issue_failed": "Fiscal receipt failed",
-      "payment_reorg_suspected": "Crypto payment to verify"
+      "payment_reorg_suspected": "Crypto payment to verify",
+      "report_delivery_failed": "Report not sent"
     },
     "operationalTypeDescriptions": {
       "order_new": "Alerts bills staff when a customer or staff member creates an order.",
