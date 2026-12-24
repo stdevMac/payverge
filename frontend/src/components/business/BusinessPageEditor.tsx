@@ -42,7 +42,7 @@ import GalleryImageUploader from "./GalleryImageUploader";
 import OperatingHoursEditor, { hasRepeatedExceptionDates } from "./OperatingHoursEditor";
 import SpecialFeaturesEditor from "./SpecialFeaturesEditor";
 import GoogleBusinessSearch from "./GoogleBusinessSearch";
-import { TIMEZONE_OPTIONS } from "@/utils/timezones";
+import { timezoneOptionsFor } from "@/utils/timezones";
 import { parseSocialMedia, parseBannerImages, parseDesignSettings } from "@/utils/businessDataParsers";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import { BusinessPageToggle } from "./BusinessPageToggle";
@@ -1258,14 +1258,14 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                 labelPlacement="outside"
                                                 classNames={{ trigger: "bg-white" }}
                                             >
-                                                {TIMEZONE_OPTIONS.map((tz) => (
-                                                    <SelectItem
-                                                        key={tz.value}
-                                                        textValue={`${tz.label} (${tz.offset})`}
-                                                    >
-                                                        {tz.label} ({tz.offset})
-                                                    </SelectItem>
-                                                ))}
+                                                {timezoneOptionsFor(profile.timezone).map((tz) => {
+                                                    const text = tz.offset ? `${tz.label} (${tz.offset})` : tz.label;
+                                                    return (
+                                                        <SelectItem key={tz.value} textValue={text}>
+                                                            {text}
+                                                        </SelectItem>
+                                                    );
+                                                })}
                                             </LabelledSelect>
                                         </div>
                                         <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">

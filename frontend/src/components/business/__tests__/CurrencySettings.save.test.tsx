@@ -69,4 +69,19 @@ describe("CurrencySettings load and save", () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     expect(await screen.findByText(/failed to save language/i)).toBeInTheDocument();
   });
+
+  it.each([
+    ["America/Bogota", "Bogotá"],
+    ["Pacific/Easter", "Pacific/Easter"],
+  ])("shows the saved timezone %s", async (timezone, label) => {
+    getBusiness.mockResolvedValue({
+      default_currency: "USD",
+      display_currency: "USD",
+      timezone,
+    });
+    render(<CurrencySettings businessId={1} />);
+    expect(await screen.findByTestId("venue-timezone-select")).toHaveTextContent(
+      label,
+    );
+  });
 });

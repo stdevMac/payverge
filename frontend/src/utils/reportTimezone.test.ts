@@ -35,15 +35,9 @@ describe("resolveReportTimezone", () => {
 });
 
 describe("reportTimezoneSelectOptions (L6-33)", () => {
-  // Geodefaults AR zone — curated TIMEZONE_OPTIONS only had America/Buenos_Aires
-  // so Select selectedKeys could not match resolveReportTimezone's default.
   const AR_GEODEFAULT = "America/Argentina/Buenos_Aires";
 
   it("includes the geodefaults AR IANA zone (not only the legacy city alias)", () => {
-    const curated = TIMEZONE_OPTIONS.map((o) => o.value);
-    // Documents the historical gap the fix closes.
-    expect(curated).not.toContain(AR_GEODEFAULT);
-
     const ids = listIanaTimezoneIds(AR_GEODEFAULT);
     expect(ids).toContain(AR_GEODEFAULT);
     expect(ids).toContain("UTC");
@@ -59,7 +53,7 @@ describe("reportTimezoneSelectOptions (L6-33)", () => {
     const defaultTz = resolveReportTimezone(null, AR_GEODEFAULT);
     const options = reportTimezoneSelectOptions(AR_GEODEFAULT);
     expect(options.some((o) => o.value === defaultTz)).toBe(true);
-    // Full IANA list is far larger than the ~35-city curated set.
+    // Full IANA list is far larger than the curated set.
     expect(options.length).toBeGreaterThan(TIMEZONE_OPTIONS.length);
   });
 });

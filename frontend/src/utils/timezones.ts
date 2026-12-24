@@ -16,9 +16,21 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   
   // Europe
   { value: "Europe/London", label: "London (GMT/BST)", offset: "UTC+0/+1" },
-  { value: "Europe/Paris", label: "Paris / Berlin / Rome (CET)", offset: "UTC+1/+2" },
+  { value: "Europe/Paris", label: "Paris", offset: "UTC+1/+2" },
   { value: "Europe/Madrid", label: "Madrid", offset: "UTC+1/+2" },
   { value: "Europe/Amsterdam", label: "Amsterdam", offset: "UTC+1/+2" },
+  { value: "Europe/Berlin", label: "Berlin", offset: "UTC+1/+2" },
+  { value: "Europe/Rome", label: "Rome", offset: "UTC+1/+2" },
+  { value: "Europe/Brussels", label: "Brussels", offset: "UTC+1/+2" },
+  { value: "Europe/Vienna", label: "Vienna", offset: "UTC+1/+2" },
+  { value: "Europe/Zurich", label: "Zurich", offset: "UTC+1/+2" },
+  { value: "Europe/Copenhagen", label: "Copenhagen", offset: "UTC+1/+2" },
+  { value: "Europe/Oslo", label: "Oslo", offset: "UTC+1/+2" },
+  { value: "Europe/Stockholm", label: "Stockholm", offset: "UTC+1/+2" },
+  { value: "Europe/Warsaw", label: "Warsaw", offset: "UTC+1/+2" },
+  { value: "Europe/Dublin", label: "Dublin", offset: "UTC+0/+1" },
+  { value: "Europe/Lisbon", label: "Lisbon", offset: "UTC+0/+1" },
+  { value: "Europe/Athens", label: "Athens", offset: "UTC+2/+3" },
   { value: "Europe/Istanbul", label: "Istanbul", offset: "UTC+3" },
   { value: "Europe/Moscow", label: "Moscow", offset: "UTC+3" },
   
@@ -30,7 +42,17 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   { value: "America/Toronto", label: "Toronto", offset: "UTC-5/-4" },
   { value: "America/Mexico_City", label: "Mexico City", offset: "UTC-6/-5" },
   { value: "America/Sao_Paulo", label: "São Paulo", offset: "UTC-3" },
-  { value: "America/Buenos_Aires", label: "Buenos Aires", offset: "UTC-3" },
+  { value: "America/Argentina/Buenos_Aires", label: "Buenos Aires", offset: "UTC-3" },
+  { value: "America/Santiago", label: "Santiago", offset: "UTC-4/-3" },
+  { value: "America/Bogota", label: "Bogotá", offset: "UTC-5" },
+  { value: "America/Lima", label: "Lima", offset: "UTC-5" },
+  { value: "America/Montevideo", label: "Montevideo", offset: "UTC-3" },
+  { value: "America/Asuncion", label: "Asunción", offset: "UTC-3" },
+  { value: "America/La_Paz", label: "La Paz", offset: "UTC-4" },
+  { value: "America/Guayaquil", label: "Guayaquil / Quito", offset: "UTC-5" },
+  { value: "America/Costa_Rica", label: "San José (Costa Rica)", offset: "UTC-6" },
+  { value: "America/Panama", label: "Panama City", offset: "UTC-5" },
+  { value: "America/Santo_Domingo", label: "Santo Domingo", offset: "UTC-4" },
   
   // Asia Pacific
   { value: "Asia/Singapore", label: "Singapore", offset: "UTC+8" },
@@ -53,6 +75,29 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   // Other
   { value: "UTC", label: "UTC (Coordinated Universal Time)", offset: "UTC+0" },
 ];
+
+// Older venues may have saved the former name of the Buenos Aires zone.
+const LEGACY_ZONE_NAMES: Record<string, string> = {
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+};
+
+/**
+ * Options for a venue timezone picker. The saved zone is always one of them, so
+ * the picker never looks empty for a venue that has a timezone.
+ */
+export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
+  const zone = (saved ?? "").trim();
+  if (!zone || TIMEZONE_OPTIONS.some((tz) => tz.value === zone)) {
+    return TIMEZONE_OPTIONS;
+  }
+  const currentName = LEGACY_ZONE_NAMES[zone];
+  if (currentName) {
+    return TIMEZONE_OPTIONS.map((tz) =>
+      tz.value === currentName ? { ...tz, value: zone } : tz,
+    );
+  }
+  return [...TIMEZONE_OPTIONS, { value: zone, label: zone, offset: "" }];
+}
 
 // Helper function to get timezone display name
 export function getTimezoneLabel(timezone: string): string {

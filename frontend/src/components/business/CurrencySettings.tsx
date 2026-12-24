@@ -43,7 +43,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import { TIMEZONE_OPTIONS } from "@/utils/timezones";
+import { timezoneOptionsFor } from "@/utils/timezones";
 import {
   applyUnlockedLanguageDraft,
   buildBusinessLanguagesPayload,
@@ -730,7 +730,7 @@ const CurrencySettings = forwardRef<
                 classNames={controlClassNames}
                 data-testid="venue-timezone-select"
               >
-                {TIMEZONE_OPTIONS.map((tz) => (
+                {timezoneOptionsFor(venueSettings.timezone).map((tz) => (
                   <SelectItem key={tz.value} textValue={tz.label}>
                     {tz.label}
                   </SelectItem>
