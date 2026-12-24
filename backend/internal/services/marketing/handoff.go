@@ -4,7 +4,8 @@ import "strings"
 
 // Activity handoff statuses (S2-E). No due dates, no schedule, no queue clock.
 //
-// Wire values live in marketing_activities.status (string column — no migration).
+// Wire values live in marketing_activities.status. A new one needs a migration
+// that widens marketing_activities_status_check.
 //
 //	draft is implicit: no row yet (or creative still open in the editor).
 //	ready      — creator finished craft; waiting owner/manager review

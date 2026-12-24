@@ -116,8 +116,11 @@ func GuestTableEvents(c *gin.Context) {
 
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
+	closing := events.StreamsClosing()
 	for {
 		select {
+		case <-closing:
+			return
 		case <-c.Request.Context().Done():
 			return
 		case update, open := <-updates:

@@ -17,7 +17,9 @@ reference is in [deploy/README.md](../../deploy/README.md#backups).
 | `rclone/rclone.conf` | no | Keep it with `.env`. |
 
 Sets land in `./backups` (`BACKUP_DIR`) at `BACKUP_TIME` (03:30 UTC by
-default), with 7 daily, 4 weekly and 6 monthly sets kept. The variables are
+default), with 7 daily, 4 weekly and 6 monthly sets kept. To keep a set longer,
+rename its directory (`daily/before-menu-change`): it is then never deleted
+for you, and `restore latest` skips it; restore it by its name. The variables are
 in [configuration.md](configuration.md#deploy-stack-only).
 
 ## The three rules
@@ -56,10 +58,16 @@ the restored data, also run `docker compose -p payverge-drill up -d` with
 `EDGE_SUBNET=172.30.1.0/24` (the live stack holds the default subnet) set in
 the drill's `.env`, and remove it the same way.
 
-What `restore` does: it verifies `SHA256SUMS`, refuses to run while anything
-else is connected to the database, drops and re-creates the database, runs
-`pg_restore`, and replaces the uploads (and MinIO) volume. `--skip-storage`
-restores only the database. The backend must be the version in the set's
+What `restore` does: it verifies `SHA256SUMS` and refuses to run while
+anything else is connected to the database. It then runs `pg_restore` into a
+temporary database (`<database>_restore`) and unpacks the uploads (and MinIO
+data) into a staging directory inside each volume. Only when all of that
+succeeded does it rename the restored database into place and swap the volume
+contents, so a failure before the swap leaves the live data unchanged. If
+swapping a volume fails after the rename, the previous database is kept as
+`<database>_pre_restore`, but that volume may be incomplete: fix the cause and
+follow the error message to restore the set again. `--skip-storage` restores
+only the database. The backend must be the version in the set's
 `MANIFEST`, or newer.
 
 ### Evidence for this page
@@ -72,11 +80,8 @@ restores only the database. The backend must be the version in the set's
   that restore refuses a set with bad checksums and refuses while another
   client is connected. It ended with `all checks passed (PostgreSQL 14.22)`.
 - **Not run:** the full Compose drill (backup service, `restore` service and
-  the real `postgres:18` image in containers). Docker was not available when
-  these docs were written. A script that runs it end to end against a
-  throwaway project (marker row and uploaded file, backup, delete, restore,
-  compare) is kept with the release work and is to be run before the docs are
-  published.
+  the real `postgres:18` image in containers). Run the drill above on your own
+  install before you rely on its backups.
 
 ## Rolling back an upgrade
 

@@ -287,11 +287,15 @@ Recovery:
 
 There are no enable/disable flags; enablement follows credentials.
 
-To stop event enqueue during phased rollout:
+To stop enqueueing events, set the allow-list to a value that matches no event
+type, then recreate the backend with `docker compose up -d`:
 
 ```bash
-TELEGRAM_NOTIFICATION_EVENTS=
+TELEGRAM_NOTIFICATION_EVENTS=none
 ```
+
+Do not leave it empty: empty (or `*`) enqueues every event. Events already in
+the outbox are still delivered.
 
 To disable the webhook route, unset `TELEGRAM_WEBHOOK_SECRET` (the route only
 registers when both `TELEGRAM_TOKEN` and the secret are set). Unsetting

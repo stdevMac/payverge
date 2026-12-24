@@ -10,13 +10,12 @@ import {
   ModalFooter,
   Button,
   Textarea,
-  Pagination,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import {
   getBill,
   getBusinessBills,
   BillWithItemsResponse,
-  closeBill,
   Bill,
   isActiveBillStatus,
 } from "../../api/bills";
@@ -55,15 +54,15 @@ const BillDetailsModal = dynamic(
 // SSE-relevant change while open. "Show older" re-fetches the full history.
 const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
-import ConfirmationModal from "./modals/ConfirmationModal";
+import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
 import SegmentedTabs from "./shared/SegmentedTabs";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
-import { getBillPaymentCapabilities } from "@/utils/staffAuth";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { isForeignBill } from "@/utils/isForeignBill";
-import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { resolveBillsListHonesty } from "./billsListHonesty";
 
 interface BillManagerProps {
@@ -91,8 +90,6 @@ interface BillManagerProps {
     approvedBy?: string,
     reason?: string,
   ) => Promise<void>;
-  /** True when the viewer is the business owner (wallet/OAuth), not staff. */
-  isBusinessOwner?: boolean;
 }
 
 export const BillManager: React.FC<BillManagerProps> = ({
@@ -110,13 +107,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
   kitchenStatusLoading: kitchenOrdersLoading,
   onKitchenStatusChange,
   onOrderStatusChange,
-  isBusinessOwner = false,
 }) => {
-  const { permissions } = useStaffPermissionsContext();
-  const paymentCapabilities = getBillPaymentCapabilities(
-    permissions,
-    isBusinessOwner,
-  );
+  const { canCreateBill } = useBillCapabilities();
   const { locale: currentLocale } = useSimpleLocale();
   const operationalAlerts = useOptionalOperationalAlerts();
 
@@ -245,6 +237,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
   // When a deep-link tableId arrives, open BillCreator automatically
   useEffect(() => {
     if (
+      canCreateBill &&
       deepLinkTableId !== undefined &&
       deepLinkConsumedRef.current !== deepLinkTableId
     ) {
@@ -256,7 +249,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     if (deepLinkTableId === undefined) {
       deepLinkConsumedRef.current = undefined;
     }
-  }, [deepLinkTableId]);
+  }, [deepLinkTableId, canCreateBill]);
 
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<string>(initialBillTab);
@@ -781,9 +774,41 @@ export const BillManager: React.FC<BillManagerProps> = ({
     }
   }, [deepLinkBillId, handleViewBill]);
 
+  // Re-reads the bill on screen without opening anything: when the operator has
+  // left the dialog meanwhile (a void closes it), the response is dropped
+  // instead of bringing the dialog and its URL back.
+  const openBillIdRef = useRef<number | null>(null);
+  openBillIdRef.current =
+    showBillDetails && selectedBill ? selectedBill.bill.id : null;
+  const refreshRequestIdRef = useRef(0);
+  const refreshOpenBill = React.useCallback(
+    async (billId: number) => {
+      if (openBillIdRef.current !== billId) return;
+      const requestId = ++refreshRequestIdRef.current;
+      const viewId = viewRequestIdRef.current;
+      const isCurrent = () =>
+        openBillIdRef.current === billId &&
+        refreshRequestIdRef.current === requestId &&
+        viewRequestIdRef.current === viewId;
+      try {
+        const details = await getBill(
+          billId,
+          undefined,
+          DEFAULT_BILL_HISTORY_LIMIT,
+        );
+        if (isCurrent()) setSelectedBill(details);
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Error refreshing bill details:", error);
+        toast.error(tString("messages.viewBillError"));
+      }
+    },
+    [tString],
+  );
+
   // Guarded refresh used by BillDetailsModal after item mutations.
   // Rapid +/- clicks in BillItemEditor previously fired loadBills() and
-  // handleViewBill() in parallel, producing flickering stale intermediate
+  // the detail refresh in parallel, producing flickering stale intermediate
   // states when responses interleaved. This in-flight guard serializes the
   // refresh so at most one round-trip is live at a time; clicks that land
   // while a refresh is already running are coalesced.
@@ -794,12 +819,12 @@ export const BillManager: React.FC<BillManagerProps> = ({
       refreshingItemChangeRef.current = true;
       try {
         await loadBills();
-        await handleViewBill(billId);
+        await refreshOpenBill(billId);
       } finally {
         refreshingItemChangeRef.current = false;
       }
     },
-    [handleViewBill, loadBills],
+    [refreshOpenBill, loadBills],
   );
 
   // M9: refresh the OPEN bill modal on SSE payment/mutation events. globalBills
@@ -808,8 +833,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
   // stale while a guest pays by QR (which would invite a duplicate manual
   // payment). We only refetch when the open bill's own row actually changed
   // (updated_at / money / status), guarded by an in-flight ref so a burst of
-  // events can't stack refetches. handleViewBill's viewRequestIdRef still drops
-  // any superseded response.
+  // events can't stack refetches. refreshOpenBill drops any superseded response.
   const prevGlobalBillsForOpenRef = useRef(globalBills);
   const refreshingOpenBillRef = useRef(false);
   useEffect(() => {
@@ -832,41 +856,27 @@ export const BillManager: React.FC<BillManagerProps> = ({
     refreshingOpenBillRef.current = true;
     void (async () => {
       try {
-        await handleViewBill(openId);
+        await refreshOpenBill(openId);
       } finally {
         refreshingOpenBillRef.current = false;
       }
     })();
-  }, [globalBills, showBillDetails, selectedBill, handleViewBill]);
+  }, [globalBills, showBillDetails, selectedBill, refreshOpenBill]);
 
   // Opens confirmation modal instead of closing directly
   const handleCloseBill = (billId: number) => {
     setCloseBillConfirm(billId);
   };
 
-  // Actually closes the bill after confirmation
-  const confirmCloseBill = async () => {
-    if (closeBillConfirm === null) return;
-    const billId = closeBillConfirm;
+  const handleBillClosed = async (billId: number) => {
     setCloseBillConfirm(null);
-    setActionLoading(billId);
-    try {
-      await closeBill(billId);
-      await loadBills();
-      // Close details modal if viewing this bill
-      if (selectedBill && selectedBill.bill.id === billId) {
-        setShowBillDetails(false);
-        setSelectedBill(null);
-      }
-    } catch (error) {
-      console.error("Error closing bill:", error);
-      // Surface the failure — without this the spinner just clears and the bill
-      // stays open with no explanation, so the operator can't tell a failed
-      // close from a no-op. Mirrors the cancel-order toast pattern below.
-      toast.error(tString("messages.closeBillError"));
-    } finally {
-      setActionLoading(null);
+    if (selectedBill?.bill.id === billId) {
+      setShowBillDetails(false);
+      setSelectedBill(null);
+      setRecordPaymentBillId(null);
+      clearBillIdSearchParam();
     }
+    await loadBills();
   };
 
   const handleApproveOrder = async (orderId: number) => {
@@ -1195,11 +1205,6 @@ export const BillManager: React.FC<BillManagerProps> = ({
     );
   }, [closeBillConfirm, activeBills, historyBills, displayBills, selectedBill]);
 
-  const closeConfirmUsesUnpaidCopy =
-    billPendingClose != null &&
-    billPendingClose.status === "open" &&
-    (billPendingClose.paid_amount ?? 0) === 0;
-
   // If business is not entitled (inactive or suspended), show lockdown.
   if (!accessLoading && (!hasAccess || isSuspended)) {
     return (
@@ -1231,6 +1236,65 @@ export const BillManager: React.FC<BillManagerProps> = ({
     );
   }
 
+  // Shared by the list and the full-screen display, which can both open them.
+  const dialogs = (
+    <>
+      <BillDetailsModal
+        isOpen={showBillDetails}
+        onClose={() => {
+          setShowBillDetails(false);
+          setRecordPaymentBillId(null);
+          // L9-3: closing the detail clears the addressable deep-link.
+          clearBillIdSearchParam();
+        }}
+        bill={selectedBill}
+        onCloseBill={handleCloseBill}
+        onBillUpdated={() => {
+          if (selectedBill) {
+            void handleBillItemsRefresh(selectedBill.bill.id);
+          } else {
+            void loadBills();
+          }
+        }}
+        waitingOrderIds={waitingOrderIdsOf(
+          selectedBill ? orders[selectedBill.bill.id] : undefined,
+        )}
+        businessId={businessId}
+        tString={tString}
+        currency={selectedBill?.bill?.currency || billsCurrency}
+        businessTimezone={businessTimezone}
+        country={businessCountry}
+        onBillVoided={handleBillVoided}
+        onLoadFullHistory={handleLoadFullBillHistory}
+        autoOpenRecordPayment={
+          selectedBill != null &&
+          selectedBill.bill.id === recordPaymentBillId
+        }
+      />
+
+      <BillCreator
+        isOpen={showBillCreator}
+        onClose={() => setShowBillCreator(false)}
+        businessId={businessId}
+        onBillCreated={loadBills}
+        initialTableId={deepLinkTableId}
+        currency={billsCurrency}
+        onViewBill={handleViewBill}
+        onRecordPayment={(billId) => {
+          setRecordPaymentBillId(billId);
+          void handleViewBill(billId);
+        }}
+      />
+
+      <CloseBillModal
+        bill={billPendingClose}
+        onDismiss={() => setCloseBillConfirm(null)}
+        onClosed={handleBillClosed}
+        tString={tString}
+      />
+    </>
+  );
+
   // Bill Display Mode (full-screen kanban)
   if (viewMode === "display") {
     return (
@@ -1245,7 +1309,6 @@ export const BillManager: React.FC<BillManagerProps> = ({
           businessId={businessId}
           tString={tString}
           currency={billsCurrency}
-          canRecordPayment={paymentCapabilities.canRecordPayment}
           businessTimezone={businessTimezone}
           country={businessCountry}
         />
@@ -1254,28 +1317,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
             {tString("warnings.activeBillsCapped")}
           </div>
         )}
-        <ConfirmationModal
-          isOpen={closeBillConfirm !== null}
-          onOpenChange={() => setCloseBillConfirm(null)}
-          isDanger
-          title={tString(
-            closeConfirmUsesUnpaidCopy
-              ? "confirmation.closeWithoutPaymentTitle"
-              : "confirmation.closeBillTitle",
-          )}
-          description={tString(
-            closeConfirmUsesUnpaidCopy
-              ? "confirmation.closeWithoutPaymentDescription"
-              : "confirmation.closeBillDescription",
-          )}
-          confirmLabel={tString(
-            closeConfirmUsesUnpaidCopy
-              ? "confirmation.closeWithoutPaymentConfirm"
-              : "confirmation.closeBillConfirm",
-          )}
-          cancelLabel={tString("confirmation.closeBillCancel")}
-          onConfirm={confirmCloseBill}
-        />
+        {dialogs}
       </>
     );
   }
@@ -1314,14 +1356,16 @@ export const BillManager: React.FC<BillManagerProps> = ({
             >
               {tString("buttons.launchDisplay")}
             </Button>
-            <Button
-              className="bg-brand text-white font-medium hover:bg-brand-dark"
-              radius="full"
-              startContent={<Plus className="w-4 h-4" />}
-              onPress={() => setShowBillCreator(true)}
-            >
-              {tString("buttons.createBill")}
-            </Button>
+            {canCreateBill ? (
+              <Button
+                className="bg-brand text-white font-medium hover:bg-brand-dark"
+                radius="full"
+                startContent={<Plus className="w-4 h-4" />}
+                onPress={() => setShowBillCreator(true)}
+              >
+                {tString("buttons.createBill")}
+              </Button>
+            ) : null}
           </>
         ) : undefined,
       }}
@@ -1611,75 +1655,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
           </PremiumPanel>
           </DashboardTabTransition>
 
-          {/* Modals */}
-          <BillDetailsModal
-            isOpen={showBillDetails}
-            onClose={() => {
-              setShowBillDetails(false);
-              setRecordPaymentBillId(null);
-              // L9-3: closing the detail clears the addressable deep-link.
-              clearBillIdSearchParam();
-            }}
-            bill={selectedBill}
-            onCloseBill={handleCloseBill}
-            onBillUpdated={() => {
-              if (selectedBill) {
-                void handleBillItemsRefresh(selectedBill.bill.id);
-              } else {
-                void loadBills();
-              }
-            }}
-            businessId={businessId}
-            tString={tString}
-            currency={selectedBill?.bill?.currency || billsCurrency}
-            canRecordPayment={paymentCapabilities.canRecordPayment}
-            businessTimezone={businessTimezone}
-            country={businessCountry}
-            onBillVoided={handleBillVoided}
-            onLoadFullHistory={handleLoadFullBillHistory}
-            autoOpenRecordPayment={
-              selectedBill != null &&
-              selectedBill.bill.id === recordPaymentBillId
-            }
-          />
-
-          <BillCreator
-            isOpen={showBillCreator}
-            onClose={() => setShowBillCreator(false)}
-            businessId={businessId}
-            onBillCreated={loadBills}
-            initialTableId={deepLinkTableId}
-            currency={billsCurrency}
-            onViewBill={handleViewBill}
-            onRecordPayment={(billId) => {
-              setRecordPaymentBillId(billId);
-              void handleViewBill(billId);
-            }}
-          />
-
-          {/* Close Bill Confirmation Modal */}
-          <ConfirmationModal
-            isOpen={closeBillConfirm !== null}
-            onOpenChange={() => setCloseBillConfirm(null)}
-            isDanger
-            title={tString(
-              closeConfirmUsesUnpaidCopy
-                ? "confirmation.closeWithoutPaymentTitle"
-                : "confirmation.closeBillTitle",
-            )}
-            description={tString(
-              closeConfirmUsesUnpaidCopy
-                ? "confirmation.closeWithoutPaymentDescription"
-                : "confirmation.closeBillDescription",
-            )}
-            confirmLabel={tString(
-              closeConfirmUsesUnpaidCopy
-                ? "confirmation.closeWithoutPaymentConfirm"
-                : "confirmation.closeBillConfirm",
-            )}
-            cancelLabel={tString("confirmation.closeBillCancel")}
-            onConfirm={confirmCloseBill}
-          />
+          {dialogs}
         </>
       )}
     </DashboardTabShell>

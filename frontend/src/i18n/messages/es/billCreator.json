@@ -82,13 +82,14 @@
   "messages": {
     "billCreated": "Cuenta creada correctamente",
     "billCreateFailed": "No se pudo crear la cuenta",
-    "orderCreateFailed": "La cuenta se guardó, pero no se pudo enviar el pedido a la cocina. Abre la cuenta para reenviarlo a la cocina.",
+    "orderCreateFailed": "La cuenta se guardó, pero la cocina no recibió el pedido. Envíalo de nuevo.",
     "tableOccupied": "Esa mesa ya tiene una cuenta abierta. Ciérrala primero o elige otra mesa.",
     "locationOccupied": "Ese lugar ya tiene una cuenta abierta. Abriéndola ahora.",
     "loadError": "No se pudo cargar el menú. Comprueba tu conexión e intenta de nuevo.",
     "loadingQuote": "Actualizando total",
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
-    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Elimínalo antes de crear la cuenta."
+    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Elimínalo antes de crear la cuenta.",
+    "orderAlreadyHandled": "Estos artículos ya están en un pedido de cocina o la cuenta cambió. Revisa la cuenta."
   },
   "inventoryWarnings": {
     "outBadge": "Inventario agotado",
@@ -113,5 +114,14 @@
     "quotePending": "Esperando cotización de precio…",
     "quoteError": "Falló la cotización — ajusta los ítems e inténtalo de nuevo",
     "quoteInvalid": "La cotización está incompleta — revisa disponibilidad"
+  },
+  "unsentOrder": {
+    "title": "Cuenta guardada para {location}, pero sin enviar a la cocina",
+    "subtitle": "Los artículos ya están en la cuenta. Envíalos de nuevo a la cocina; el pedido nunca se crea dos veces.",
+    "resend": "Reenviar a la cocina",
+    "leaveTitle": "¿Salir sin enviar a la cocina?",
+    "leaveDescription": "La cuenta queda abierta con estos artículos, pero la cocina no los preparará. Después no podrás enviar este pedido desde la cuenta.",
+    "leave": "Salir sin enviar",
+    "stay": "Volver"
   }
 }

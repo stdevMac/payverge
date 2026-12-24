@@ -25,6 +25,7 @@ import {
     isMenuItemInventoryOut,
     menuItemManualAvailable,
 } from "../menuAvailabilityFilter";
+import { formatControlName } from "@/components/ui/namedControl";
 
 interface MenuItemCardProps {
     item: MenuItem;
@@ -43,6 +44,8 @@ interface MenuItemCardProps {
     dragHandleProps?: React.HTMLAttributes<HTMLElement>;
     /** L3-7: false while viewing a translated language — edit/delete disabled. */
     canMutate?: boolean;
+    /** Edit, delete and 86 need menu:items; hidden without it. */
+    canEditItems?: boolean;
     /**
      * L3-41: native name of the language the operator must switch to in order
      * to edit. Interpolated into the `translatedEditBlocked` template.
@@ -273,6 +276,7 @@ export function MenuItemCard({
     inventoryStatus,
     dragHandleProps,
     canMutate = true,
+    canEditItems = true,
     editLanguageName,
 }: MenuItemCardProps) {
     // Thread the operator locale so es/es-AR businesses see comma-grouped money
@@ -403,6 +407,7 @@ export function MenuItemCard({
                     )}
                     {/* Persistently visible row actions (Task 35). Delete lives
                         in an overflow menu so it is not next to Edit (#116). */}
+                    {canEditItems ? (
                     <div className="absolute top-2 right-2 z-20 flex gap-1">
                         {handleToggleEightySix ? (
                             <button
@@ -412,7 +417,7 @@ export function MenuItemCard({
                                 disabled={!canMutate || eightySixBusy}
                                 className={`${eightySixBtnClass} border border-white/70 bg-white/95 text-amber-800 shadow-sm backdrop-blur transition hover:-translate-y-px hover:bg-amber-50 focus-visible:ring-amber-300`}
                                 title={mutateBlockedTitle ?? eightySixTitle}
-                                aria-label={eightySixAria}
+                                aria-label={formatControlName(eightySixLabel, eightySixAria)}
                             >
                                 <EightySixIcon className="w-3.5 h-3.5" aria-hidden />
                                 <span className="text-[10px] font-semibold leading-none">
@@ -462,6 +467,7 @@ export function MenuItemCard({
                             </DropdownMenu>
                         </Dropdown>
                     </div>
+                    ) : null}
                 </div>
 
                 {/* Body */}
@@ -577,6 +583,7 @@ export function MenuItemCard({
             </span>
 
             {/* Persistently visible list actions. Delete in overflow (#116). */}
+            {canEditItems ? (
             <div className="flex items-center gap-1">
                 {handleToggleEightySix ? (
                     <button
@@ -586,7 +593,7 @@ export function MenuItemCard({
                         disabled={!canMutate || eightySixBusy}
                         className={`${eightySixBtnClass} text-amber-800 transition hover:bg-amber-50 focus-visible:ring-amber-300`}
                         title={mutateBlockedTitle ?? eightySixTitle}
-                        aria-label={eightySixAria}
+                        aria-label={formatControlName(eightySixLabel, eightySixAria)}
                     >
                         <EightySixIcon className="w-3.5 h-3.5" aria-hidden />
                         <span className="text-[10px] font-semibold leading-none">
@@ -638,6 +645,7 @@ export function MenuItemCard({
                     </DropdownMenu>
                 </Dropdown>
             </div>
+            ) : null}
         </div>
     );
 }

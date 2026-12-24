@@ -469,3 +469,82 @@ func TestTelegramNotificationWorker_PerMessageDeliveredMark(t *testing.T) {
 	assert.Equal(t, database.PluginNotificationDeliveryStatusRetry, statusOf("order:b"))
 	assert.Equal(t, database.PluginNotificationDeliveryStatusDelivered, statusOf("order:c"))
 }
+
+// slowSender takes 12 s of simulated time per message; meanwhile the other
+// worker of the process runs.
+type slowSender struct {
+	clock *time.Time
+	other *PluginNotificationWorker
+	sent  map[uint]int
+	fail  func(database.PluginNotificationDelivery) *PluginNotificationSendResult
+}
+
+func (s *slowSender) SendPluginNotification(ctx context.Context, delivery database.PluginNotificationDelivery) PluginNotificationSendResult {
+	s.sent[delivery.ID]++
+	*s.clock = s.clock.Add(12 * time.Second)
+	if s.other != nil {
+		_, _ = s.other.ProcessDue(ctx)
+	}
+	if s.fail != nil {
+		if result := s.fail(delivery); result != nil {
+			return *result
+		}
+	}
+	return PluginNotificationSendResult{ProviderMessageID: "ok"}
+}
+
+func TestTelegramNotificationWorkers_SlowAPISendsEachAlertOnce(t *testing.T) {
+	db, business := setupPluginNotificationOutboxTestDB(t)
+	clock := time.Date(2026, 5, 11, 12, 0, 0, 0, time.UTC)
+	const alerts = 25
+	for i := 0; i < alerts; i++ {
+		seedDelivery(t, business.ID, fmt.Sprintf("order:%d", i), database.PluginNotificationDeliveryStatusPending, clock)
+	}
+	sent := map[uint]int{}
+	newWorker := func(other *PluginNotificationWorker) *PluginNotificationWorker {
+		w := NewPluginNotificationWorker("telegram", &slowSender{clock: &clock, other: other, sent: sent})
+		w.Now = func() time.Time { return clock }
+		return w
+	}
+	second := newWorker(nil)
+	second.BatchSize = 1
+	first := newWorker(second)
+	for i := 0; i < 3; i++ {
+		_, err := first.ProcessDue(context.Background())
+		require.NoError(t, err)
+	}
+
+	require.Len(t, sent, alerts)
+	var rows []database.PluginNotificationDelivery
+	require.NoError(t, db.GetGorm().Find(&rows).Error)
+	for _, row := range rows {
+		assert.Equal(t, 1, sent[row.ID], "alert %d", row.ID)
+		assert.Equal(t, 1, row.AttemptCount, "waiting its turn must not use up attempts")
+		assert.Equal(t, database.PluginNotificationDeliveryStatusDelivered, row.Status)
+	}
+}
+
+// Telegram's retry-after counts from its answer, not from the start of a batch
+// that may have taken minutes by then.
+func TestTelegramNotificationWorker_RetryAfterCountsFromTheAnswer(t *testing.T) {
+	db, business := setupPluginNotificationOutboxTestDB(t)
+	clock := time.Date(2026, 5, 11, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		seedDelivery(t, business.ID, fmt.Sprintf("order:%d", i), database.PluginNotificationDeliveryStatusPending, clock)
+	}
+	sender := &slowSender{clock: &clock, sent: map[uint]int{}, fail: func(d database.PluginNotificationDelivery) *PluginNotificationSendResult {
+		if d.EventID != "order:4" {
+			return nil
+		}
+		return &PluginNotificationSendResult{Err: errors.New("429"), ErrorCode: "telegram_rate_limited", RetryAfter: 30 * time.Second}
+	}}
+	worker := NewPluginNotificationWorker("telegram", sender)
+	worker.Now = func() time.Time { return clock }
+	processed, err := worker.ProcessDue(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 5, processed)
+	var limited database.PluginNotificationDelivery
+	require.NoError(t, db.GetGorm().Where("event_id = ?", "order:4").First(&limited).Error)
+	require.Equal(t, database.PluginNotificationDeliveryStatusRetry, limited.Status)
+	require.WithinDuration(t, clock.Add(30*time.Second), limited.NextAttemptAt, time.Second)
+}

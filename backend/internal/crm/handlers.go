@@ -4,6 +4,8 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"github.com/stdevmac/payverge/backend/internal/auth"
+	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/session"
@@ -24,11 +26,16 @@ import (
 // Handler handles CRM HTTP requests
 type Handler struct {
 	service *Service
+
+	resetMailer  PasswordResetMailer
+	resetLimiter *auth.RateLimiter
+	// background runs work after the response; tests make it synchronous.
+	background func(name string, fn func())
 }
 
 // NewHandler creates a new CRM handler
 func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+	return &Handler{service: service, background: logger.SafeGoNamed}
 }
 
 func getAuthenticatedCustomerID(c *gin.Context) (uint, bool) {
@@ -82,6 +89,10 @@ func (h *Handler) RegisterCustomer(c *gin.Context) {
 		}
 		if errors.Is(err, ErrCustomerNameRequired) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, ErrCustomerNameRequired.Error())
+			return
+		}
+		if errors.Is(err, ErrCustomerPasswordTooLong) {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, ErrCustomerPasswordTooLong.Error())
 			return
 		}
 		log.Printf("[CRM] register customer failed: %v", err)
@@ -394,7 +405,7 @@ func (h *Handler) ConnectCustomerToBusiness(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":    "Connected to business successfully",
-		"connection": connection,
+		"connection": database.NewGuestCustomerBusiness(connection),
 	})
 }
 
@@ -427,7 +438,7 @@ func (h *Handler) GetCustomerBusinesses(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, connections)
+	c.JSON(http.StatusOK, database.NewGuestCustomerBusinesses(connections))
 }
 
 // UpdateCustomerProfileRequest represents the profile update request
@@ -786,9 +797,10 @@ func (h *Handler) GetBusinessCustomers(c *gin.Context) {
 	var err error
 	switch {
 	case segment != "":
-		// A segment drilldown scopes the whole base to one behavioral band; the
-		// tier chip / free-text search do not combine with it in the UI.
-		customers, total, err = h.service.GetBusinessCustomersSegment(business.ID, page, pageSize, segment)
+		// A segment drilldown scopes the whole base to one behavioral band, which
+		// the free-text search narrows further. Tier and sort do not apply: the UI
+		// disables both while a segment is open.
+		customers, total, err = h.service.GetBusinessCustomersSegment(business.ID, page, pageSize, segment, search)
 	case sortBy != "":
 		customers, total, err = h.service.GetBusinessCustomersSorted(business.ID, page, pageSize, search, tier, sortBy, sortDir)
 	default:
@@ -800,9 +812,14 @@ func (h *Handler) GetBusinessCustomers(c *gin.Context) {
 	}
 
 	// Aggregates for the dashboard cards (audit L6 #3 / L5-2): not the current
-	// page, but the same search+tier scope as the list so stat cards and table
-	// totals agree when the operator filters. topTier stays "" → "Gold".
-	summary, err := h.service.GetBusinessCustomerSummary(business.ID, search, tier, "")
+	// page, but the same scope as the list so stat cards and table totals agree
+	// when the operator filters. topTier stays "" → the venue's highest tier.
+	var summary BusinessCustomerSummary
+	if segment != "" {
+		summary, err = h.service.GetBusinessCustomerSegmentSummary(business.ID, segment, search)
+	} else {
+		summary, err = h.service.GetBusinessCustomerSummary(business.ID, search, tier, "")
+	}
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not load customer summary")
 		return
@@ -1004,7 +1021,20 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.AdjustCustomerBusinessLoyaltyPoints(uint(customerBusinessID), req.LoyaltyPoints); err != nil {
+	var audit *database.RBACAuditLog
+	if staffID := server.ExtractStaffIDFromContext(c); staffID != nil {
+		changedBy := strings.TrimSpace(c.GetString("staff_email"))
+		if changedBy == "" {
+			changedBy = fmt.Sprintf("staff:%d", *staffID)
+		}
+		audit = &database.RBACAuditLog{
+			StaffID:   *staffID,
+			ChangedBy: changedBy,
+			IPAddress: c.ClientIP(),
+			UserAgent: c.GetHeader("User-Agent"),
+		}
+	}
+	if err := h.service.AdjustCustomerBusinessLoyaltyPoints(uint(customerBusinessID), req.LoyaltyPoints, req.Reason, audit); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not adjust loyalty points")
 		return
 	}
@@ -1012,7 +1042,8 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message":        "Loyalty points updated",
 		"loyalty_points": req.LoyaltyPoints,
-		"reason":         req.Reason,
+		// False for an owner, whose adjustment has no audit row to carry it.
+		"reason_recorded": audit != nil,
 	})
 }
 
@@ -1297,7 +1328,13 @@ func (h *Handler) GetLoyalty(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not load loyalty program")
 		return
 	}
-	response := gin.H{"program": program, "tiers": program.Tiers, "valid": true}
+	// A venue without a program has no tiers. Clients iterate the list, so send
+	// [] rather than null.
+	tiers := program.Tiers
+	if tiers == nil {
+		tiers = []database.LoyaltyTier{}
+	}
+	response := gin.H{"program": program, "tiers": tiers, "valid": true}
 	if validationErr := validateTierLadder(program.Tiers); validationErr != nil {
 		// Existing drift is surfaced without mutating or silently deleting rows.
 		// The dashboard can show the ladder for repair, but must not preview/save it

@@ -2,6 +2,15 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
+jest.mock("next/navigation", () =>
+  require("@/test/nextNavigationMock").createStatefulNavigationMock(),
+);
+jest.mock("@/components/business/SimpleImageUpload", () => ({
+  __esModule: true,
+  default: ({ type, onImageUploaded }: { type?: string; onImageUploaded: (url: string) => void }) => (
+    <button onClick={() => onImageUploaded("")}>{`remove ${type}`}</button>
+  ),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => {
   const actual = jest.requireActual("@/i18n/getTranslation");
   return { useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }), getTranslation: actual.getTranslation };
@@ -40,6 +49,7 @@ jest.mock("@/api/business", () => ({
 
 import BusinessPageEditor from "@/components/business/BusinessPageEditor";
 import { businessApi } from "@/api/business";
+import { resetTestUrl } from "@/test/nextNavigationMock";
 
 it("sends only fields this surface owns — no name/phone/tax/google_reviews_enabled round-trip", async () => {
   render(<BusinessPageEditor businessId={1} />);
@@ -57,4 +67,27 @@ it("sends only fields this surface owns — no name/phone/tax/google_reviews_ena
   expect(payload).toHaveProperty("phone");
   expect(payload).not.toHaveProperty("tax_rate");
   expect(payload).not.toHaveProperty("google_reviews_enabled");
+  // An unedited logo may be older than the stored one, so it is not re-sent.
+  expect(payload).not.toHaveProperty("logo");
+});
+
+it("clears the logo with the explicit flag, once", async () => {
+  resetTestUrl("/business/1/dashboard?tab=business-page&section=design");
+  (businessApi.getBusiness as jest.Mock).mockResolvedValueOnce({
+    name: "Demo", custom_url: "demo", logo: "/media/logo.png",
+  });
+  render(<BusinessPageEditor businessId={1} />);
+  fireEvent.click(await screen.findByRole("button", { name: "remove business-logo" }));
+  const update = businessApi.updateBusiness as jest.Mock;
+  update.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+  await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalled());
+  expect(update.mock.calls[0][1]).toMatchObject({ clear_logo: true });
+  expect(update.mock.calls[0][1]).not.toHaveProperty("logo");
+
+  // The saved state is the new baseline: another edit does not clear again.
+  fireEvent.click(await screen.findByRole("button", { name: "remove business-logo" }));
+  fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  expect(update.mock.calls[1][1]).not.toHaveProperty("clear_logo");
 });

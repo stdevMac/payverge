@@ -1,13 +1,21 @@
 {
-  "bell": { "aria": "Notifications" },
+  "bell": {
+    "aria": "Notifications"
+  },
   "inbox": {
     "title": "Notifications",
     "empty": "You're all caught up",
-    "markAll": "Mark all read"
+    "markAll": "Mark all read",
+    "loadError": "We couldn't load your notifications.",
+    "retry": "Try again",
+    "markAllError": "We couldn't mark them as read. Try again."
   },
   "push": {
     "prompt": "Turn on alerts to know the moment your schedule, shifts, or team posts change.",
     "enable": "Turn on alerts",
-    "dismiss": "Not now"
+    "dismiss": "Not now",
+    "enabled": "Alerts are on for this device.",
+    "error": "We couldn't turn on alerts. Try again.",
+    "denied": "Notifications are blocked for this site. Allow them in your browser settings, then try again."
   }
 }

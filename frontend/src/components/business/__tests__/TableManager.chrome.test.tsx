@@ -12,6 +12,16 @@ jest.mock("next/navigation", () =>
   require("@/test/nextNavigationMock").createStatefulNavigationMock(),
 );
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: mockPermissions !== null }),
+}));
+
+// null = owner; a list = staff with those effective permissions.
+let mockPermissions: string[] | null = null;
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({ permissions: mockPermissions ?? [] }),
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,
@@ -89,12 +99,26 @@ jest.mock("@/api/business", () => {
 
 jest.mock("../tables/TableDetailModal", () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ onDelete }: { onDelete?: () => void }) => (
+    <div data-testid="detail" data-can-delete={Boolean(onDelete)} />
+  ),
 }));
 
 jest.mock("../spaces/SpacesOverview", () => ({
   __esModule: true,
-  default: () => <div data-testid="spaces-overview" />,
+  default: ({
+    canCreate,
+    canDelete,
+  }: {
+    canCreate: boolean;
+    canDelete: boolean;
+  }) => (
+    <div
+      data-testid="spaces-overview"
+      data-can-create={canCreate}
+      data-can-delete={canDelete}
+    />
+  ),
 }));
 
 jest.mock("../tables/ServiceCallsQueue", () => ({
@@ -130,6 +154,39 @@ function expectTablesChrome() {
 describe("TableManager chrome across Live / Spaces (#188)", () => {
   beforeEach(() => {
     resetTestUrl("/business/1/dashboard?tab=tables");
+    mockPermissions = null;
+  });
+
+  it("opens the Create table dialog from the Spaces view", async () => {
+    resetTestUrl("/business/1/dashboard?tab=tables&tablesView=spaces");
+    render(<TableManager businessId={1} />);
+    await screen.findByTestId("spaces-overview");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /tableManager\.createTable/ }),
+    );
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("hides create and delete controls from a role without those permissions", async () => {
+    mockPermissions = ["tables:read", "tables:write"];
+    render(<TableManager businessId={1} />);
+    fireEvent.click((await screen.findByText("Main Room 1")).closest("tr")!);
+
+    expect(
+      screen.queryByRole("button", { name: /tableManager\.createTable/ }),
+    ).toBeNull();
+    expect(screen.getByTestId("detail")).toHaveAttribute(
+      "data-can-delete",
+      "false",
+    );
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: new RegExp(SPACES_NAV_KEY) }),
+    );
+    const spaces = await screen.findByTestId("spaces-overview");
+    expect(spaces).toHaveAttribute("data-can-create", "false");
+    expect(spaces).toHaveAttribute("data-can-delete", "false");
   });
 
   it("keeps the Tables H1, actions, and summary strip on Live", async () => {

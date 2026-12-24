@@ -57,6 +57,67 @@ func TestHandleAIWaiter_OffTopicRedirectNoLLM(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "menu")
 }
 
+// verdictClassifier returns one fixed verdict.
+type verdictClassifier struct{ verdict guardrails.Verdict }
+
+func (v verdictClassifier) Classify(_ context.Context, _ guardrails.ClassifyRequest) (guardrails.Verdict, error) {
+	return v.verdict, nil
+}
+
+// A strict classifier that could not run fails closed. That must keep the
+// message away from the model, and must not cost guests the answers that come
+// straight from the menu snapshot.
+func TestHandleAIWaiter_ClassifierOutageKeepsMenuAnswers(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAIWaiterTestDB(t)
+	business := createAIWaiterBusiness(t, "guard-outage", true)
+	table := createAIWaiterTable(t, business.ID, "GD-3")
+	require.NoError(t, db.AutoMigrate(&database.Menu{}))
+	require.NoError(t, db.Create(&database.Menu{
+		BusinessID: business.ID, IsActive: true, Version: 1,
+		Categories: `[{"id":"c1","name":"Mains","items":[{"id":"i1","name":"Harvest Bowl","price":12.5,"is_available":true}]}]`,
+	}).Error)
+	conv := createAIWaiterConversation(t, business.ID, "guard-outage-token")
+	conv.TableCode = table.TableCode
+	require.NoError(t, db.Save(conv).Error)
+
+	outage := guardrails.Verdict{Category: guardrails.CategoryOffTopic, Reason: "classifier_error_strict", Failed: true}
+	redirect := services.WaiterOffTopicRedirect("en")
+	for _, tc := range []struct {
+		name         string
+		verdict      guardrails.Verdict
+		message      string
+		wantRedirect bool
+	}{
+		{"menu question during an outage is answered", outage, "What do you recommend?", false},
+		{"model turn during an outage is refused", outage, "Tell me a joke", true},
+		{"a real off-topic verdict is refused", guardrails.Verdict{Category: guardrails.CategoryOffTopic}, "What do you recommend?", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sp := &spyProvider{}
+			svc, _ := services.NewAIService(sp, llm.ModelConfig{Chat: "m", Image: "i", Director: "d", Menu: "mn"})
+			SetAIService(svc)
+			SetAIWaiterClassifier(verdictClassifier{tc.verdict})
+			t.Cleanup(func() { SetAIService(nil); SetAIWaiterClassifier(nil) })
+
+			router := gin.New()
+			router.POST("/ai-waiter/:businessId", HandleAIWaiter)
+			w := performAIWaiterRequest(t, router, http.MethodPost, fmt.Sprintf("/ai-waiter/%d", business.ID), map[string]any{
+				"session_token": "guard-outage-token", "mode": "ordering", "table_code": table.TableCode, "language": "en",
+				"history": []map[string]any{{"role": "user", "content": tc.message}},
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.False(t, sp.called, "an unscreened message must not reach the model")
+			if tc.wantRedirect {
+				assert.Contains(t, w.Body.String(), redirect)
+				assert.NotContains(t, w.Body.String(), "Harvest Bowl")
+			} else {
+				assert.Contains(t, w.Body.String(), "Harvest Bowl")
+			}
+		})
+	}
+}
+
 func TestHandleAIWaiter_RedactsPIIAtIngest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupAIWaiterTestDB(t)

@@ -106,6 +106,7 @@ func RedeemLoyaltyPoints(c *gin.Context) {
 		return
 	}
 	enqueueLoyaltyPaidReceipt(db, bill.ID)
+	RecordVisitIfBillPaid(bill.ID)
 
 	// The redemption changed the bill's total — tell operator dashboards so
 	// they refetch immediately. The summary row loaded above predates the

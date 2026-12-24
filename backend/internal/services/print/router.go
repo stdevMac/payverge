@@ -50,3 +50,21 @@ func (r *Router) Route(businessID uint, locationID *uint, role string) (*databas
 	}
 	return &p, nil
 }
+
+// routeForKind returns the printer for a job kind. Kitchen and bar stand in for
+// each other, so a venue with only one of them still gets its tickets; bills
+// and receipts never go to either.
+func (r *Router) routeForKind(businessID uint, locationID *uint, kind database.PrintJobKind) (*database.Printer, error) {
+	role := roleForKind(kind)
+	printer, err := r.Route(businessID, locationID, role)
+	if !errors.Is(err, ErrNoPrinterForRole) {
+		return printer, err
+	}
+	switch role {
+	case "kitchen":
+		return r.Route(businessID, locationID, "bar")
+	case "bar":
+		return r.Route(businessID, locationID, "kitchen")
+	}
+	return nil, err
+}

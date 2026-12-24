@@ -72,9 +72,9 @@ func TestHermeticFrontendVerificationEntryPoint(t *testing.T) {
 }
 
 func TestReleaseToolchainsUseExactRepositoryVersions(t *testing.T) {
-	const nodeVersion = "26.13.1"
+	const nodeVersion = "26.14.0"
 	const npmVersion = "11.19.1"
-	const goVersion = "1.27.4"
+	const goVersion = "1.27.5"
 
 	if got := strings.TrimSpace(readRepoFile(t, ".nvmrc")); got != nodeVersion {
 		t.Fatalf(".nvmrc = %q, want %q", got, nodeVersion)

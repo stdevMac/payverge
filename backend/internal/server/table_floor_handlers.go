@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // Host Live View floor actions (seat / clear / transfer / merge).
@@ -18,9 +20,12 @@ import (
 // the Tables tab without needing bills:create / bills:close / bills:refund.
 
 type seatTableRequest struct {
-	PartySize     int    `json:"party_size"`
-	ReservationID *uint  `json:"reservation_id"`
-	Notes         string `json:"notes"`
+	PartySize     int   `json:"party_size"`
+	ReservationID *uint `json:"reservation_id"`
+	// WalkIn seats a new party even though a booking on this table could be
+	// checked in now. It cannot be combined with reservation_id.
+	WalkIn bool   `json:"walk_in"`
+	Notes  string `json:"notes"`
 }
 
 type transferTableRequest struct {
@@ -43,13 +48,30 @@ func SeatTable(c *gin.Context) {
 	// Empty body is fine for a plain walk-in seat.
 	_ = c.ShouldBindJSON(&req)
 
-	// Prefer an explicit reservation, else the next assigned pending/confirmed
-	// booking on this table — that's the host "they're here" path.
+	// Prefer an explicit reservation, else the assigned booking that can be
+	// checked in right now — that's the host "they're here" path. Bookings
+	// later tonight or on another day never block a walk-in.
 	reservationID := uint(0)
 	if req.ReservationID != nil && *req.ReservationID > 0 {
+		if req.WalkIn {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Send either reservation_id or walk_in, not both",
+				"code":  "invalid_seat_request",
+			})
+			return
+		}
 		reservationID = *req.ReservationID
-	} else if nextID, found := nextSeatableReservationID(business.ID, table.ID); found {
-		reservationID = nextID
+	} else if !req.WalkIn {
+		now := time.Now()
+		nextID, found, err := database.NextSeatableReservationID(
+			business.ID, table.ID, now, now.Add(services.EarlySeatingGraceMinutes*time.Minute))
+		if err != nil {
+			respondFloorError(c, err)
+			return
+		}
+		if found {
+			reservationID = nextID
+		}
 	}
 
 	if reservationID > 0 {
@@ -228,21 +250,28 @@ func requireFloorTable(c *gin.Context) (*database.Business, *database.Table, boo
 	return business, table, true
 }
 
-func nextSeatableReservationID(businessID, tableID uint) (uint, bool) {
-	var reservation database.TableReservation
-	err := database.GetDB().
-		Where("business_id = ? AND table_id = ? AND status IN ?", businessID, tableID, []string{"pending", "confirmed"}).
-		Order("reservation_time ASC").
-		First(&reservation).Error
-	if err != nil {
-		return 0, false
-	}
-	return reservation.ID, true
-}
-
 func seatReservationFromFloor(c *gin.Context, businessID, reservationID uint) {
 	actor := reservationClaimActor(c)
 	svc := getReservationService()
+
+	// Refuse a booking that is too early to seat before claiming it, so the
+	// refused attempt does not leave the reservation locked for teammates.
+	// A missing row falls through to the claim, which answers not found.
+	var target database.TableReservation
+	err := database.GetDB().Select("id", "reservation_time").
+		Where("id = ? AND business_id = ?", reservationID, businessID).
+		Take(&target).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		respondFloorError(c, err)
+		return
+	}
+	if err == nil && !services.CanSeatReservation(target.ReservationTime, time.Now()) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "cannot seat a future-dated reservation",
+			"code":  "reservation_arrival_window",
+		})
+		return
+	}
 
 	// Claim first so check-in satisfies the exclusive-operator lock. Steal when
 	// the actor is allowed (manager/owner) so a stuck claim cannot block seating.

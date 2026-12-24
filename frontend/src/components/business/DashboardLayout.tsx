@@ -17,9 +17,7 @@ import { Reservation } from "@/api/reservations";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { ConnectivityProvider } from "@/contexts/ConnectivityContext";
 import { OfflineBanner } from "@/components/ui/OfflineBanner";
-import { principalQueueId, setActiveUserId } from "@/lib/mutationQueue";
-import { useAuth } from "@/providers/HybridAuthProvider";
-import { useOfflineMutation } from "@/hooks/useOfflineMutation";
+import { LegacyOfflineQueueNotice } from "./LegacyOfflineQueueNotice";
 import { CommandPaletteProvider } from "./commandPalette/CommandPaletteProvider";
 import CommandPaletteTrigger from "./commandPalette/CommandPaletteTrigger";
 import OpsAssistantWidget from "@/components/opsAssistant/OpsAssistantWidget";
@@ -30,16 +28,12 @@ import type { AccessState } from "./commandPalette/tabAccess";
 import RecentAlertsPopover from "./operational-alerts/RecentAlertsPopover";
 import DashboardShellSkeleton from "./shared/DashboardShellSkeleton";
 import { setOperatorAccessError } from "@/hooks/useOperatorAccessError";
+import { useDialogBehavior } from "@/hooks/useDialogBehavior";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useTabScrollRestore } from "@/hooks/useTabScrollRestore";
 import { shouldReplaceDashboardWithFetchError } from "./dashboardFetchErrorPolicy";
 import { brandLinks } from "@/config/brand";
 import { VENUES_OVERVIEW_PATH } from "@/utils/businessUrl";
-
-function OfflineQueueDrain({ userId }: { userId: string }) {
-  useOfflineMutation(userId);
-  return null;
-}
 
 function DashboardStateFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -147,22 +141,11 @@ export default function DashboardLayout({
   const [tutorialStepIndex, setTutorialStepIndex] = React.useState(0);
   const isMobileNav = useMediaQuery("(max-width: 1023px)");
   const mobileDrawerOpen = isMobileNav && sidebarOpen;
-  const { oauthData, staffData: authStaff, walletAddress } = useAuth();
-  const queueUserId = principalQueueId(
-    oauthData?.userId,
-    staffData?.id ?? authStaff?.id,
-    walletAddress,
-  );
 
   // M2: remember each rail's scroll position (scoped per business) so
   // returning to a tab lands where the operator left off.
   const mainRef = React.useRef<HTMLDivElement>(null);
   useTabScrollRestore(mainRef, activeTab, String(business?.id ?? "anon"));
-
-  React.useEffect(() => {
-    if (queueUserId) setActiveUserId(queueUserId);
-    return () => setActiveUserId("");
-  }, [queueUserId]);
 
   const tString = React.useCallback(
     (key: string): string => {
@@ -195,11 +178,15 @@ export default function DashboardLayout({
     steps.push({
       type: "support" as const,
       title: tString("tutorial.supportTitle"),
-      description: tString("tutorial.supportDescription"),
+      description: tString(
+        aiOff
+          ? "tutorial.supportDescriptionNoAi"
+          : "tutorial.supportDescription",
+      ),
     });
 
     return steps;
-  }, [allowedTabs, tString]);
+  }, [aiOff, allowedTabs, tString]);
 
   const currentTutorialStep = tutorialSteps[tutorialStepIndex] || null;
   const currentTutorialTabKey =
@@ -227,6 +214,29 @@ export default function DashboardLayout({
     setTutorialOpen(false);
     setActiveTab("overview");
   }, [setActiveTab]);
+
+  const tutorialPanelRef = React.useRef<HTMLDivElement>(null);
+  const tutorialTitleId = React.useId();
+  useDialogBehavior({
+    isOpen: tutorialOpen && !!currentTutorialStep,
+    onClose: handleTutorialSkip,
+    containerRef: tutorialPanelRef,
+  });
+
+  // The Help menu that starts the tour unmounts while it runs, so the dialog has
+  // nothing to give focus back to. Send it to the remounted Help button instead
+  // of leaving keyboard users at the top of the page.
+  const tutorialWasOpenRef = React.useRef(false);
+  React.useEffect(() => {
+    const justClosed = tutorialWasOpenRef.current && !tutorialOpen;
+    tutorialWasOpenRef.current = tutorialOpen;
+    if (!justClosed) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    document
+      .querySelector<HTMLElement>('[data-testid="sidebar-help-menu"]')
+      ?.focus();
+  }, [tutorialOpen]);
 
   const handleTutorialFinish = React.useCallback(() => {
     setTutorialOpen(false);
@@ -484,7 +494,7 @@ export default function DashboardLayout({
               paint underneath without a z-index. */}
           <div className="relative flex h-full flex-col">
             <OfflineBanner />
-            {queueUserId ? <OfflineQueueDrain userId={queueUserId} /> : null}
+            <LegacyOfflineQueueNotice />
             {/* Spacer to push content below TopMenu */}
             <div className="h-14 md:h-16 flex-shrink-0" />
 
@@ -519,8 +529,8 @@ export default function DashboardLayout({
                 className={`relative flex min-w-0 flex-1 flex-col overflow-hidden ${
                   tutorialOpen ? "pointer-events-none" : ""
                 }`}
-                aria-hidden={mobileDrawerOpen ? true : undefined}
-                inert={mobileDrawerOpen || undefined}
+                aria-hidden={mobileDrawerOpen || tutorialOpen ? true : undefined}
+                inert={mobileDrawerOpen || tutorialOpen || undefined}
               >
                 {/* Mobile Header */}
                 <div className="relative z-30 border-b border-warm-200/80 bg-white/90 px-3 py-2 shadow-sm shadow-warm-300/20 backdrop-blur-xl sm:px-4 sm:py-3 lg:hidden">
@@ -624,12 +634,23 @@ export default function DashboardLayout({
 
                 <div className="fixed inset-0 z-[200] pointer-events-none flex items-center justify-center p-3 sm:p-6">
                   <div className="w-full max-w-[460px] pointer-events-auto">
-                    <div className="bg-white rounded-2xl border border-warm-200 shadow-2xl overflow-hidden">
+                    <div
+                      ref={tutorialPanelRef}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby={tutorialTitleId}
+                      tabIndex={-1}
+                      className="bg-white rounded-2xl border border-warm-200 shadow-2xl overflow-hidden outline-none"
+                    >
                       <div className="px-4 py-3 sm:px-5 sm:py-4 border-b border-warm-100 flex items-start justify-between gap-4">
-                        <p className="text-xs font-semibold text-brand pt-0.5">
+                        <p
+                          aria-live="polite"
+                          className="text-xs font-semibold text-brand pt-0.5"
+                        >
                           {tutorialStepLabel}
                         </p>
                         <button
+                          type="button"
                           onClick={handleTutorialSkip}
                           className="text-sm font-medium text-ink-500 hover:text-ink-700 transition-colors"
                         >
@@ -641,7 +662,10 @@ export default function DashboardLayout({
                         {currentTutorialStep.type === "support" ? (
                           <div className="rounded-xl border border-warm-200 bg-brand/5 p-4 space-y-3">
                             <div>
-                              <h4 className="text-base font-semibold text-ink-900">
+                              <h4
+                                id={tutorialTitleId}
+                                className="text-base font-semibold text-ink-900"
+                              >
                                 {currentTutorialStep.title}
                               </h4>
                               <p className="text-sm text-ink-600 mt-1">
@@ -686,7 +710,10 @@ export default function DashboardLayout({
                             )}
 
                             <div>
-                              <h4 className="text-base font-semibold text-ink-900">
+                              <h4
+                                id={tutorialTitleId}
+                                className="text-base font-semibold text-ink-900"
+                              >
                                 {currentTutorialStep.title}
                               </h4>
                               <p className="text-sm text-ink-600 mt-1">

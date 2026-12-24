@@ -132,7 +132,7 @@ const ALWAYS_OPEN_HOURS = Array.from({ length: 7 }, (_, day) => ({
   business_id: 85,
   day_of_week: day,
   open_time: "00:00",
-  close_time: "23:59",
+  close_time: "00:00",
   is_closed: false,
   created_at: "",
   updated_at: "",

@@ -1,6 +1,10 @@
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
+
 import { FORMATS, FORMAT_ORDER, isFormatId } from "../formats/formats";
 import {
   CAPTION_GENERATION_MODEL_CEILING,
+  CAPTION_MAX_CHARS,
   captionBudgetLevel,
   captionForClipboard,
   captionGenerationOptionsFor,
@@ -23,6 +27,22 @@ import {
 } from "./destinations";
 
 describe("destinations registry", () => {
+  // A longer caption than the backend records could be exported but never
+  // marked as published.
+  const handler = join(
+    __dirname,
+    "../../../../../../backend/internal/server/marketing_activity_handlers.go",
+  );
+  (existsSync(handler) ? it : it.skip)(
+    "caps captions at the length the backend records",
+    () => {
+      const limit = readFileSync(handler, "utf8").match(
+        /marketingSnapshotMaxCaptionRunes\s*=\s*(\d+)/,
+      );
+      expect(CAPTION_MAX_CHARS).toBe(Number(limit?.[1]));
+    },
+  );
+
   it("keeps DESTINATION_ORDER in sync with DESTINATIONS", () => {
     expect(new Set(DESTINATION_ORDER)).toEqual(
       new Set(Object.keys(DESTINATIONS)),

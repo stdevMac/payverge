@@ -28,24 +28,16 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
-import path from "node:path";
+import { prepareGuestPage } from "../helpers/guest-page";
+import {
+  openVenueAllDay,
+  registerVerifiedOwner,
+} from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
-
-const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-const COMPOSE_FILE = path.resolve(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "docker-compose.yml",
-);
-const POSTGRES_USER = "payverge";
-const POSTGRES_DB = "payverge";
 
 interface LocalAPIProxy {
   server: string;
@@ -117,68 +109,6 @@ async function startLocalAPIProxy(
   };
 }
 
-/** Mark email as verified so POST /auth/login succeeds after register. */
-function markEmailVerified(email: string): void {
-  if (!EMAIL_RE.test(email)) {
-    throw new Error(`refusing to verify non-email value: ${email}`);
-  }
-  const sql = [
-    `UPDATE user_auths`,
-    `SET email_verified = true, updated_at = NOW()`,
-    `WHERE provider = 'email' AND provider_user_id = $$${email}$$;`,
-  ].join(" ");
-
-  if (process.env.PLAYWRIGHT_DIRECT_PSQL === "1") {
-    const dbHost = process.env.PLAYWRIGHT_DB_HOST || "localhost";
-    const dbPort = process.env.PLAYWRIGHT_DB_PORT || "5432";
-    const dbPassword =
-      process.env.PLAYWRIGHT_DB_PASSWORD || "payverge_password";
-    execFileSync(
-      "psql",
-      [
-        "-h",
-        dbHost,
-        "-p",
-        dbPort,
-        "-U",
-        POSTGRES_USER,
-        "-d",
-        POSTGRES_DB,
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-q",
-      ],
-      {
-        input: sql,
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env, PGPASSWORD: dbPassword },
-      },
-    );
-    return;
-  }
-
-  execFileSync(
-    "docker",
-    [
-      "compose",
-      "-f",
-      COMPOSE_FILE,
-      "exec",
-      "-T",
-      "postgres",
-      "psql",
-      "-U",
-      POSTGRES_USER,
-      "-d",
-      POSTGRES_DB,
-      "-v",
-      "ON_ERROR_STOP=1",
-      "-q",
-    ],
-    { input: sql, stdio: ["pipe", "pipe", "pipe"] },
-  );
-}
-
 type ConsoleFailure = { type: string; text: string };
 type ResponseFailure = { url: string; status: number };
 
@@ -196,7 +126,10 @@ function attachStrictObservers(page: Page): {
 
   page.on("console", (msg) => {
     if (msg.type() === "error") {
-      consoleErrors.push({ type: msg.type(), text: msg.text() });
+      consoleErrors.push({
+        type: msg.type(),
+        text: `${msg.text()} ${msg.location().url}`.trim(),
+      });
     }
   });
 
@@ -250,35 +183,6 @@ function attachStrictObservers(page: Page): {
   };
 }
 
-async function registerOwner(
-  api: APIRequestContext,
-  email: string,
-  password: string,
-  name: string,
-): Promise<{ token: string; userId: number }> {
-  const resp = await api.post(`${API_BASE}/auth/register`, {
-    data: { email, password, name },
-  });
-  expect(resp.status(), await resp.text()).toBe(201);
-  const body = await resp.json();
-  expect(body.token, "register must issue a session token").toBeTruthy();
-  return { token: body.token as string, userId: Number(body.user_id) };
-}
-
-async function loginOwner(
-  api: APIRequestContext,
-  email: string,
-  password: string,
-): Promise<string> {
-  const resp = await api.post(`${API_BASE}/auth/login`, {
-    data: { email, password },
-  });
-  expect(resp.status(), await resp.text()).toBe(200);
-  const body = await resp.json();
-  expect(body.token, "login must issue a session token").toBeTruthy();
-  return body.token as string;
-}
-
 async function loadCheckoutRows(
   api: APIRequestContext,
   businessId: number,
@@ -311,12 +215,45 @@ async function loadCheckoutRows(
   };
 }
 
+/**
+ * The site root keeps its venue list for up to 30 seconds (docs/api/home.md),
+ * so right after another spec deletes its venues the root still links them and
+ * prefetching those links logs a 404. Wait until it only links live venues.
+ */
+async function waitForCurrentVenueList(
+  page: Page,
+  api: APIRequestContext,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const live = await api.get(`${API_BASE}/home`);
+        expect(live.status(), await live.text()).toBe(200);
+        const published = new Set(
+          ((await live.json()).venues as Array<{ custom_url: string }>).map(
+            (venue) => venue.custom_url,
+          ),
+        );
+        const root = await (await page.request.get("/")).text();
+        return Array.from(root.matchAll(/href="[^"]*\/b\/([^"/?#]+)/g), (m) =>
+          decodeURIComponent(m[1]),
+        ).filter((slug) => !published.has(slug));
+      },
+      {
+        message: "the site root links venues that no longer exist",
+        intervals: [1_000, 5_000],
+        timeout: 60_000,
+      },
+    )
+    .toEqual([]);
+}
+
 test.describe("Critical release smoke", () => {
   test("covers auth, checkout, provider return, RTL, and the operator dashboard", async ({
     page,
     playwright,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     const stamp = Date.now();
     const email = `release-smoke-${stamp}@payverge.test`;
     const password = "E2e!Release-Smoke-42";
@@ -332,7 +269,13 @@ test.describe("Critical release smoke", () => {
       // self-signed Caddy certificate generated by the workflow.
       ignoreHTTPSErrors: true,
       // Capture Set-Cookie from register/login for /auth/refresh.
-      extraHTTPHeaders: { Accept: "application/json" },
+      // Writes authenticated by those cookies need a trusted Origin.
+      extraHTTPHeaders: {
+        Accept: "application/json",
+        Origin: new URL(
+          process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000",
+        ).origin,
+      },
       ...(localAPIProxy
         ? { proxy: { server: localAPIProxy.server } }
         : undefined),
@@ -343,6 +286,8 @@ test.describe("Critical release smoke", () => {
 
     try {
       // ── 1. Frontend boots ───────────────────────────────────────────────
+      await prepareGuestPage(page);
+      await waitForCurrentVenueList(page, api);
       const home = await page.goto("/", { waitUntil: "domcontentloaded" });
       expect(home, "frontend root must respond").toBeTruthy();
       expect(home!.status(), "frontend root HTTP status").toBeLessThan(500);
@@ -356,10 +301,11 @@ test.describe("Critical release smoke", () => {
       expect(ready.status(), await ready.text()).toBe(200);
 
       // ── 3. Register → verify email (SQL) → login → token refresh ───────
-      const registered = await registerOwner(api, email, password, ownerName);
-      token = registered.token;
-      markEmailVerified(email);
-      token = await loginOwner(api, email, password);
+      token = await registerVerifiedOwner(api, {
+        email,
+        password,
+        name: ownerName,
+      });
 
       const loginState = await api.storageState();
       const persistedRefresh = loginState.cookies.find(
@@ -422,6 +368,7 @@ test.describe("Critical release smoke", () => {
       const business = await createResp.json();
       businessNumericId = Number(business.id);
       expect(businessNumericId, "created business id").toBeTruthy();
+      await openVenueAllDay(api, businessNumericId, token);
 
       // Ensure public storefront is published and guest ordering is on.
       const updateResp = await api.put(
@@ -717,10 +664,10 @@ test.describe("Critical release smoke", () => {
       await page.goto(`/t/${tableCode}/bill`, {
         waitUntil: "domcontentloaded",
       });
-      await expect(page.getByRole("button", { name: /PayPal/i })).toBeVisible({
+      await expect(page.getByRole("radio", { name: /PayPal/i })).toBeVisible({
         timeout: 30_000,
       });
-      await page.getByRole("button", { name: /PayPal/i }).click();
+      await page.getByRole("radio", { name: /PayPal/i }).click();
       await Promise.all([
         page.waitForURL(`${providerHandoff}**`, { timeout: 30_000 }),
         page.getByRole("button", { name: /Pay Now/i }).click(),

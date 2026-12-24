@@ -669,6 +669,56 @@ func TestSuggest_HappyHour_OmittedWhenOfferTargetsOOSSteak(t *testing.T) {
 	}
 }
 
+// A private code must not reach a public post, nor use up the offer limit.
+func TestSuggest_LeavesOutOffersThatNeedACode(t *testing.T) {
+	run := func(t *testing.T, withAutomatic bool) (offers, happyHours []string) {
+		db := newMarketingDB(t)
+		g := db.GetGorm()
+		seedWeakEveningDaypart(t, g)
+		if withAutomatic {
+			blank := " "
+			require.NoError(t, g.Create(&database.Offer{
+				BusinessID: 1, Name: "After-Work Special", DiscountType: "percentage", DiscountValue: 10,
+				IsActive: true, Code: &blank,
+			}).Error)
+		}
+		for i := range 6 {
+			code := fmt.Sprintf("VIP%d", i)
+			require.NoError(t, g.Create(&database.Offer{
+				BusinessID: 1, Name: code, DiscountType: "percentage", DiscountValue: 50, IsActive: true, Code: &code,
+			}).Error)
+		}
+		eng := newTestEngine(db, nil, stubMenuEng(menuengineering.Report{Sparse: true}))
+		eng.SetClock(func() time.Time { return time.Date(2026, 8, 12, 18, 0, 0, 0, time.UTC) })
+		got, err := suggest(context.Background(), eng, 1, time.UTC, "en")
+		require.NoError(t, err)
+		for _, s := range got {
+			blob, err := json.Marshal(s)
+			require.NoError(t, err)
+			require.NotContains(t, string(blob), "VIP")
+			switch s.Play {
+			case PlayOffer:
+				offers = append(offers, s.TargetName)
+			case PlayHappyHour:
+				happyHours = append(happyHours, string(blob))
+			}
+		}
+		return offers, happyHours
+	}
+
+	t.Run("only the automatic offer is promoted", func(t *testing.T) {
+		offers, happyHours := run(t, true)
+		require.Equal(t, []string{"After-Work Special"}, offers)
+		require.Len(t, happyHours, 1)
+		require.Contains(t, happyHours[0], "After-Work Special")
+	})
+	t.Run("no offer without a code", func(t *testing.T) {
+		offers, happyHours := run(t, false)
+		require.Empty(t, offers)
+		require.Empty(t, happyHours, "happy hour needs an offer every guest gets")
+	})
+}
+
 func TestSuggest_IDsAreDeterministic(t *testing.T) {
 	db := newMarketingDB(t)
 	rep := menuengineering.Report{Dishes: []menuengineering.DishClass{{

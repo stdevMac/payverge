@@ -47,8 +47,10 @@ docker compose logs --since 10m backend | grep -iE 'migrat|error|fatal'
 curl -fsS https://pay.example.com/api/v1/health/ready
 ```
 
-None of these commands were run for this page; they need a released version
-to upgrade from and to.
+Then reload every open dashboard, kitchen and staff tab, so that none keeps
+running the old version.
+
+None of these commands were run for this page.
 
 ## Rolling back
 
@@ -58,6 +60,20 @@ with `PAYVERGE_VERSION` set back to the old version. Anything written after
 the upgrade is lost. The exact commands are in
 [deploy/README.md](../../deploy/README.md#upgrades); name the set explicitly
 (`daily/<time>`), because `latest` may already be a post-upgrade set.
+
+Running `install.sh` with an older `--version` is not a rollback, so it is
+refused before anything changes. The restore steps do not need the installer.
+Use `--allow-downgrade` only when you know that the older release can run on
+the current database.
+
+**Going back to 1.0.3 or older needs that backup.** The first release after
+1.0.3 contains the first numbered database migration (`000001`). Once it has
+run, a 1.0.0 to 1.0.3 backend stops at startup with `VerifySchemaAtVersion:
+expected no schema_migrations row at head 0, got 1`. Setting
+`PAYVERGE_VERSION` back is not enough: restore the backup taken before the
+upgrade. The migration itself needs nothing from you: it widens the list of
+allowed marketing statuses, changes no row, and runs when the new backend
+starts.
 
 Going back across a PostgreSQL major version is a rollback of the same kind:
 you return to the data as it was before the upgrade, and lose what was

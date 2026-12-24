@@ -16,4 +16,36 @@ describe("es-AR dashboard leftovers (#915)", () => {
     expect(dishesHint).toMatch(/abrí el Menú/);
     expect(dishesHint).not.toMatch(/\babre el Menú\b/);
   });
+
+  it.each([
+    ["dashboard.authentication.subtitle", /^Iniciá sesión/],
+    ["dashboard.authentication.subtitleEmail", /^Iniciá sesión/],
+    ["billCreator.messages.tableOccupied", /Cerrala primero o elegí/],
+    ["billManager.recordPayment.empty", /Usá Registrar pago/],
+    ["aiMenuOnboarding.wizard.errors.generateRetry", /Tocá Generar Menú/],
+    ["directorConsole.errors.deleteFailed", /Intentá nuevamente/],
+    ["authModal.genericAuthError", /Intentalo de nuevo/],
+    ["spacesTables.scan.mobile.doneBody", /abrí el panel/],
+    ["marketingDashboard.defaults.ctaStyle.soft", /^PASÁ A VERNOS$/],
+    ["marketingDashboard.defaults.ctaStyle.direct", /^PEDÍ AHORA$/],
+    ["itemCustomizer.requiredMissing", /^Elegí: /],
+  ])("uses voseo in %s", (key, expected) => {
+    expect(getTranslation(key, "es-AR")).toMatch(expected);
+  });
+
+  it.each(["en", "es", "es-AR"] as const)(
+    "names the real sidebar tab in the Telegram hint (%s)",
+    (locale) => {
+      const tab = getTranslation(
+        "businessDashboard.tabs.plugins",
+        locale,
+      ) as string;
+      expect(
+        getTranslation(
+          "businessSettings.notifications.telegramNotConnected",
+          locale,
+        ),
+      ).toContain(tab);
+    },
+  );
 });

@@ -7,7 +7,9 @@
   },
   "authentication": {
     "connectMessage": "Iniciá sesión con Google o tu correo electrónico para acceder al panel de negocios.",
-    "signMessage": "Completá el inicio de sesión para autenticarte."
+    "signMessage": "Completá el inicio de sesión para autenticarte.",
+    "subtitle": "Iniciá sesión con Google o tu correo electrónico para abrir tu panel de Payverge.",
+    "subtitleEmail": "Iniciá sesión con tu correo electrónico para abrir tu panel de Payverge."
   },
   "businesses": {
     "noneTitle": "Todavía no tenés negocios",
@@ -37,7 +39,8 @@
       "itemPlaceholder": "Describí la tarea",
       "save": "Guardá la lista",
       "emptyHint": "Creá tu primera lista de apertura, cierre o incorporación.",
-      "assignStaffPlaceholder": "Elegí a un miembro del equipo"
+      "assignStaffPlaceholder": "Elegí a un miembro del equipo",
+      "runStartError": "No pudimos iniciarla. Volvé a intentarlo en un momento."
     },
     "documents": {
       "bodyPlaceholder": "Pegá el texto de la política",
@@ -50,7 +53,8 @@
     "polls": {
       "addOption": "Agregá opción",
       "save": "Abrí la encuesta",
-      "emptyHint": "Abrí una encuesta rápida para conocer la opinión de tu equipo."
+      "emptyHint": "Abrí una encuesta rápida para conocer la opinión de tu equipo.",
+      "loadErrorHint": "Tus encuestas están a salvo. Intentá de nuevo."
     }
   }
 }

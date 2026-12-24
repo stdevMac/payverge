@@ -65,6 +65,15 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   },
 }));
 
+let mockAuth: { staffData?: { id: number; role: string } } = {};
+let mockPermissions: string[] = [];
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => mockAuth,
+}));
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({ permissions: mockPermissions }),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     access: null,
@@ -212,5 +221,73 @@ describe("CRMManager list chrome", () => {
     await waitFor(() => {
       expect(screen.getByTestId("crm-add-name")).toBeInTheDocument();
     });
+  });
+});
+
+describe("CRMManager permissions", () => {
+  afterEach(() => {
+    mockAuth = {};
+    mockPermissions = [];
+  });
+  const signInAs = (permissions: string[]) => {
+    mockAuth = { staffData: { id: 5, role: "server" } };
+    mockPermissions = permissions;
+  };
+
+  it("is read-only for staff with crm:read only", async () => {
+    signInAs(["crm:read"]);
+    render(<CRMManager businessId={1} />);
+    expect(await screen.findByText("Ada Guest")).toBeInTheDocument();
+    expect(screen.queryByTestId("crm-add-customer")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("crm-export-customers"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("crm-customer-remove")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("crmToggle.button.disableCRM"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("crm-customer-view"));
+    const actions = await screen.findByTestId("crm-details-actions");
+    expect(
+      within(actions).queryByTestId("crm-adjust-points"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(actions).queryByText("businessDashboard.crm.editNotes"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the loyalty program without letting read-only staff edit it", async () => {
+    signInAs(["crm:read"]);
+    render(<CRMManager businessId={1} subTab="loyalty" />);
+    expect(
+      await screen.findByText("businessDashboard.crm.loyalty.readOnly"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("switch")).toBeDisabled();
+    expect(
+      screen.queryByText("businessDashboard.crm.loyalty.saveChanges"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows each control with its own permission", async () => {
+    signInAs(["crm:read", "crm:export"]);
+    render(<CRMManager businessId={1} />);
+    expect(
+      await screen.findByTestId("crm-export-customers"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("crm-add-customer")).not.toBeInTheDocument();
+  });
+
+  it("does not offer activation without settings:write", async () => {
+    signInAs(["crm:read", "crm:write"]);
+    const { businessCRMAPI } = jest.requireMock("@/api/crm");
+    businessCRMAPI.getCRMStatus.mockResolvedValueOnce({ enabled: false });
+    render(<CRMManager businessId={1} />);
+    expect(
+      await screen.findByText("crmToggle.activationCard.noPermission"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("crmToggle.activationCard.button"),
+    ).not.toBeInTheDocument();
   });
 });

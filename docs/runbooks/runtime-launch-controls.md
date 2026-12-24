@@ -6,25 +6,28 @@ boundary. Control changes and invite-batch creation require the authenticated
 `/api/v1/admin` surface and append durable `runtime_control_audit_events` rows.
 
 No launch control may be changed without a named owner, a non-empty reason, and
-a future expiry. Expired feature controls fail closed. Migration `000181`
-explicitly seeds existing features enabled through 2100 to preserve behavior;
-maintenance and read-only mode seed disabled. Operators should replace those
-bootstrap expiries with reviewed dates before launch.
+a future expiry. Expired feature controls fail closed. A fresh install seeds
+payments, AI, uploads and guest orders enabled through 2100, and maintenance and
+read-only mode disabled. `fiscal_enabled` is seeded **disabled** on purpose: turn
+it on when you are ready to set up invoicing
+([steps](../fiscal/argentina-afip.md#turn-fiscal-on-for-the-server)). Operators
+should replace those bootstrap expiries with reviewed dates before launch.
 
-| Control | Disabled/enabled behavior | Owner seeded by migration |
+| Control | Disabled/enabled behavior | Owner seeded on install |
 |---|---|---|
 | `maintenance_mode` | When enabled, blocks mutations globally. Health, provider webhooks, and authenticated runtime-control recovery remain reachable. | platform on-call |
 | `read_only_mode` | When enabled, blocks mutations globally with the same recovery exclusions. | platform on-call |
 | `payments_enabled` | When disabled, blocks new payment/checkout/quote attempts. Provider webhooks remain available for reconciliation. | payments on-call |
-| `fiscal_enabled` | When disabled, blocks fiscal mutations. | fiscal on-call |
+| `fiscal_enabled` | When disabled, blocks fiscal mutations, including saving a venue's invoice settings. Disabled on a fresh install. | security owner |
 | `ai_enabled` | When disabled, blocks AI mutations. | AI on-call |
 | `uploads_enabled` | When disabled, blocks public and authenticated upload mutations. | platform on-call |
 | `guest_orders_enabled` | When disabled, blocks guest order create, quote, and cancel mutations. | hospitality on-call |
 
 All blocked operations return HTTP 503 with code
-`RUNTIME_CONTROL_DISABLED` and the enforcing control name. A database error
-while evaluating a mutation blocks the mutation rather than guessing that a
-feature is enabled.
+`RUNTIME_CONTROL_DISABLED`. The server log line of the request names the
+enforcing control. A database error while evaluating a mutation blocks the
+mutation rather than guessing that a feature is enabled, and answers a plain
+503 `SERVICE_UNAVAILABLE`.
 
 ## Admin API
 

@@ -326,7 +326,7 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 	})
 	if err != nil {
 		log.Printf("LLM extraction error: %v", err)
-		return nil, fmt.Errorf("AI extraction failed: %v", err)
+		return nil, fmt.Errorf("AI extraction failed: %w", err)
 	}
 
 	if resp == nil || resp.Text == "" {

@@ -19,8 +19,11 @@ manifest (`.github/.release-please-manifest.json`), `frontend/package.json`
 and its lockfile, `tools/payverge-admin-mcp/package.json`, and the default
 image tag in `deploy/docker-compose.yml`, `deploy/.env.example` and the
 Coolify compose file (the `x-release-please` markers). The frontend image
-reports its version through `NEXT_PUBLIC_VERSION`; the backend binary does
-not report one, so identify a backend by its image tag.
+reports its version through `NEXT_PUBLIC_VERSION`, and the backend image in
+the `version` field of the detailed `/api/v1/health` report, which needs
+`HEALTH_DETAIL_TOKEN`. Images built without the `VERSION` build argument, such
+as those from `install.sh --build`, report `dev` there. Up to 1.0.3 that field
+always said `1.0.0`, so identify those backends by their image tag.
 
 Version numbers describe what a **self-hoster** experiences on upgrade.
 
@@ -40,6 +43,9 @@ Rules that follow from this:
   including the genesis baseline, are irreversible placeholders, and there is
   no tested procedure for reverting a whole release with them. Release notes
   therefore always say whether a release contains migrations.
+- Removing a variable that no installation needs is not breaking: 1.1.0 dropped
+  `PAYPAL_WEBHOOK_SECRET` as a minor release because 1.0.3 already verified
+  PayPal events with each venue's own webhook ID, so nobody has to act.
 - Pre-releases use SemVer suffixes: `v1.5.0-rc.1`, `v2.0.0-beta.2`. They are
   marked as pre-releases on GitHub and never receive the `latest` image tag.
 
@@ -77,7 +83,7 @@ and the default images must stay Apache-2.0-compatible.
 GitHub Releases are the canonical changelog. Release notes are generated from
 [Conventional Commit](../../.github/CONTRIBUTING.md#commit-messages) subjects
 and then edited by a maintainer. Every release note has these sections, in this
-order (omit empty ones):
+order (omit empty ones; a short introduction may come first):
 
 1. **Upgrade notes.** Breaking changes, new or renamed environment variables,
    whether the release has migrations, and any manual steps. This section
@@ -87,7 +93,8 @@ order (omit empty ones):
 4. **Fixes** (`fix`, `perf`).
 5. **Other changes**, such as dependencies and documentation, summarized
    rather than listed commit by commit.
-6. **Contributors**, thanking everyone who landed a change, including first-time
+6. **Known limits**, when there are any a reader should know before upgrading.
+7. **Contributors**, thanking everyone who landed a change, including first-time
    contributors.
 
 [`docs/CHANGELOG.md`](../CHANGELOG.md) mirrors the release notes, one section
@@ -116,7 +123,11 @@ Every push to `main` runs the release workflow:
 2. When it is time to release, a maintainer edits the release PR's changelog
    section (the upgrade notes in particular), checks that it passes the
    [release-notes check](#release-notes-check), and merges it once `ci-ok`
-   is green.
+   is green. `ci-ok` covers neither the browser journeys nor the clean
+   install, and the release workflow does not check them: before merging, run
+   the **E2E** and **Acceptance** workflows on `main` (Actions > Run
+   workflow) and wait for both to pass. Do not release while an open
+   [scheduled-run issue](#scheduled-runs) is unexplained.
 3. The merge creates the `vX.Y.Z` tag and a **draft** GitHub Release. The
    same workflow run then:
    - waits for a green `ci.yml` run on the release commit
@@ -152,6 +163,14 @@ run **Actions > Release > Run workflow** from `main` with the existing tag
 creates a tag and never publishes a draft release. When it is green, review
 the draft's notes and publish it with the `gh release edit` command the run
 prints in its summary.
+
+### Scheduled runs
+
+CI and E2E run nightly on `main`, and Acceptance runs weekly. When a scheduled
+run fails, its last job (`scripts/ci/scheduled-run-alert.sh`) opens an issue
+titled "Scheduled <workflow> run is failing", or comments on the one already
+open. The next green scheduled run closes it. Watch the repository's issues to
+be notified. Manual runs neither open nor close these issues.
 
 ### Repository settings the workflow needs
 

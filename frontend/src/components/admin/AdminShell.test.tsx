@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { AdminShell } from "./AdminShell";
 
 jest.mock("next/navigation", () => ({
@@ -24,5 +24,26 @@ describe("AdminShell nav", () => {
     expect(screen.getAllByRole("link", { name: /Businesses/ }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: /Plugins/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: /Stripe/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("AdminShell mobile sidebar", () => {
+  it("is out of the tab order while closed and Escape returns to the toggle", () => {
+    render(<AdminShell><p>content</p></AdminShell>);
+    const sidebar = document.getElementById("admin-sidebar")!;
+    const toggle = screen.getByRole("button", { name: "Open menu" });
+
+    expect(sidebar).toHaveClass("invisible", "lg:visible");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "admin-sidebar");
+
+    fireEvent.click(toggle);
+    expect(sidebar).not.toHaveClass("invisible");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    screen.getAllByRole("link", { name: /Businesses/ })[0].focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(sidebar).toHaveClass("invisible");
+    expect(toggle).toHaveFocus();
   });
 });

@@ -68,6 +68,21 @@ describe("useDirectorStream", () => {
     );
   });
 
+  it("reports an error when the stream closes without a final event", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      makeStreamResponse([
+        "event: tool.call.started\ndata: {\"name\":\"get_revenue_summary\",\"args\":{}}\n\n",
+      ]),
+    );
+    const { result } = renderHook(() => useDirectorStream());
+    await act(async () => {
+      await result.current.start({ url: "/x", body: {} });
+    });
+    expect(result.current.streaming).toBe(false);
+    expect(result.current.complete).toBeNull();
+    expect(result.current.error).not.toBeNull();
+  });
+
   it("aborts in-flight stream via AbortController", async () => {
     (global.fetch as jest.Mock).mockImplementation(() => new Promise(() => {}));
     const { result } = renderHook(() => useDirectorStream());

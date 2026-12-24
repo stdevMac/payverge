@@ -29,9 +29,16 @@ interface Props {
   businessId: number | null;
   /** Raw route param — resolved to a numeric id when `businessId` is null. */
   slug?: string;
+  /** Effective staff permissions; null (the owner) allows every action. */
+  permissions?: readonly string[] | null;
 }
 
-export default function PrintersSettings({ businessId, slug }: Props) {
+export default function PrintersSettings({
+  businessId,
+  slug,
+  permissions = null,
+}: Props) {
+  const canWrite = permissions === null || permissions.includes("printers:write");
   const { locale } = useSimpleLocale();
 
   // The route param under /business/[businessId] can be a slug. Resolve it to a
@@ -102,7 +109,7 @@ export default function PrintersSettings({ businessId, slug }: Props) {
   const shellHeader = {
     title: t("navTitle"),
     subtitle: t("subtitle"),
-    actions: (
+    actions: canWrite ? (
       <Button
         color="primary"
         data-testid="printers-add-button"
@@ -112,7 +119,7 @@ export default function PrintersSettings({ businessId, slug }: Props) {
       >
         {t("addPrinter")}
       </Button>
-    ),
+    ) : undefined,
   };
 
   const load = useCallback(async () => {
@@ -274,13 +281,15 @@ export default function PrintersSettings({ businessId, slug }: Props) {
           subtitle={t("subtitle")}
           panel
           action={
-            <Button
-              color="primary"
-              startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
-              onPress={() => setWizardOpen(true)}
-            >
-              {t("addAPrinter")}
-            </Button>
+            canWrite ? (
+              <Button
+                color="primary"
+                startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onPress={() => setWizardOpen(true)}
+              >
+                {t("addAPrinter")}
+              </Button>
+            ) : undefined
           }
         />
         <AddPrinterWizard
@@ -372,60 +381,68 @@ export default function PrintersSettings({ businessId, slug }: Props) {
                   </Button>
                 )
               )}
-              <Button
-                size="sm"
-                variant="flat"
-                onPress={() => void handleTestPrint(p)}
-                isLoading={testingId === p.id}
-                isDisabled={
-                  !p.enabled || (testingId !== null && testingId !== p.id)
-                }
-              >
-                {t("testPrint")}
-              </Button>
-              <Button
-                isIconOnly
-                aria-label={`${t("edit.action")} ${p.name}`}
-                size="sm"
-                variant="light"
-                onPress={() => setPrinterToEdit(p)}
-              >
-                <Pencil className="h-4 w-4" aria-hidden="true" />
-              </Button>
-              {p.enabled ? (
-                <Button
-                  size="sm"
-                  variant="bordered"
-                  color="danger"
-                  aria-label={`${t("disable")} ${p.name}`}
-                  startContent={
-                    <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  }
-                  onPress={() => handleDisableRequest(p)}
-                >
-                  {t("disable")}
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="bordered"
-                  aria-label={`${t("enable")} ${p.name}`}
-                  startContent={
-                    <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                  }
-                  onPress={() => void handleEnable(p)}
-                  isLoading={enablingId === p.id}
-                  isDisabled={enablingId !== null && enablingId !== p.id}
-                >
-                  {t("enable")}
-                </Button>
+              {canWrite && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="flat"
+                    onPress={() => void handleTestPrint(p)}
+                    isLoading={testingId === p.id}
+                    isDisabled={
+                      !p.enabled || (testingId !== null && testingId !== p.id)
+                    }
+                  >
+                    {t("testPrint")}
+                  </Button>
+                  <Button
+                    isIconOnly
+                    aria-label={`${t("edit.action")} ${p.name}`}
+                    size="sm"
+                    variant="light"
+                    onPress={() => setPrinterToEdit(p)}
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  {p.enabled ? (
+                    <Button
+                      size="sm"
+                      variant="bordered"
+                      color="danger"
+                      aria-label={`${t("disable")} ${p.name}`}
+                      startContent={
+                        <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      }
+                      onPress={() => handleDisableRequest(p)}
+                    >
+                      {t("disable")}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="bordered"
+                      aria-label={`${t("enable")} ${p.name}`}
+                      startContent={
+                        <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                      }
+                      onPress={() => void handleEnable(p)}
+                      isLoading={enablingId === p.id}
+                      isDisabled={enablingId !== null && enablingId !== p.id}
+                    >
+                      {t("enable")}
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>
         ))}
       </div>
       {resolvedId !== null && (
-        <RecentPrintJobs businessId={resolvedId} printers={printers} />
+        <RecentPrintJobs
+          businessId={resolvedId}
+          printers={printers}
+          permissions={permissions}
+        />
       )}
       <AddPrinterWizard
         businessId={resolvedId ?? 0}

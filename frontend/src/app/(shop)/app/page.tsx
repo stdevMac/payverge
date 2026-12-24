@@ -172,7 +172,7 @@ export default function AppLaunchPage() {
       aria-live="polite"
       className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-ink-700"
     >
-      <Spinner color="primary" aria-label={opening} />
+      <Spinner role="status" color="primary" aria-label={opening} />
       <p className="text-sm">{opening}</p>
     </section>
   );

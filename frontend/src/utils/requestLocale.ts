@@ -131,14 +131,25 @@ export function preferStoredOperatorLocale({
   return storedLocale;
 }
 
+/**
+ * Internal query marker the middleware puts on its own /es* -> bare path
+ * rewrites. When Next proxies such a rewrite, middleware runs again on the bare
+ * path without the original request headers, and only the query survives.
+ * Deliberately not `?lang=`, which must stay without effect here (#37).
+ */
+export const REWRITTEN_PATH_LOCALE_PARAM = "__path_locale";
+
 /** Resolve the operator locale used by middleware for SSR and first hydration. */
 export function resolveOperatorRequestLocale({
   pathname,
+  rewrittenPathLocale,
   explicitLocale,
   persistedLocale,
   acceptLanguage,
 }: {
   pathname: string;
+  /** Value of REWRITTEN_PATH_LOCALE_PARAM, if any. */
+  rewrittenPathLocale?: string | null;
   explicitLocale?: string | null;
   persistedLocale?: string | null;
   acceptLanguage?: string | null;
@@ -148,7 +159,7 @@ export function resolveOperatorRequestLocale({
 
   // Path is the SEO source of truth for unprefixed public marketing URLs.
   if (isUnprefixedPublicPagePath(pathname)) {
-    return "en";
+    return canonicalOperatorLocale(rewrittenPathLocale) ?? "en";
   }
 
   // Operator chrome (/dashboard, /business/:id, …): cookie and ?lang= only.

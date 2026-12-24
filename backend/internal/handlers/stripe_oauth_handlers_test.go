@@ -100,6 +100,27 @@ func TestStripeOAuthCallbackRejectsForgedState(t *testing.T) {
 	assert.Equal(t, "state", loc.Query().Get("reason"))
 }
 
+// Stripe sends the state back with a denial, so the owner returns to the
+// dashboard that started it, where the reason is shown.
+func TestStripeOAuthCallbackDenialReturnsToTheDashboard(t *testing.T) {
+	h := NewStripeOAuthHandlers(nil, &stripe.OAuthClient{ClientID: "ca", ClientSecret: "sk"})
+	h.frontendBase = func() string { return "https://app.payverge.io" }
+	h.stateStore.Put("denied-state", stripeOAuthState{businessID: 42, expiresAt: time.Now().Add(time.Minute)})
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/callback?error=access_denied&state=denied-state", nil)
+	h.HandleOAuthCallback(c)
+
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "/business/42/dashboard", loc.Path)
+	assert.Equal(t, "plugins", loc.Query().Get("tab"))
+	assert.Equal(t, "denied", loc.Query().Get("reason"))
+	_, ok := h.stateStore.Consume("denied-state")
+	assert.False(t, ok, "state must be single-use")
+}
+
 func TestStripeOAuthCallbackRejectsMissingCode(t *testing.T) {
 	client := &stripe.OAuthClient{ClientID: "ca", ClientSecret: "sk"}
 	h := NewStripeOAuthHandlers(nil, client)

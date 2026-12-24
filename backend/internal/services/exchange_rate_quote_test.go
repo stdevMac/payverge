@@ -5,17 +5,16 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 func newQuoteRateService(t *testing.T) (*ExchangeRateService, *gorm.DB) {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
+	gormDB := testdb.OpenSQLite(t, &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, gormDB.AutoMigrate(&database.ExchangeRate{}))
 	svc := &ExchangeRateService{db: &database.DB{}, cacheDuration: time.Minute}
 	svc.db.CurrencyService = database.NewCurrencyService(gormDB)

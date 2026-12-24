@@ -1,3 +1,4 @@
+import { randomUUID } from "@/lib/randomUUID";
 import { hasAnalyticsConsent } from "./consentGate";
 
 export const ACTIVATION_SCHEMA_VERSION = 1 as const;
@@ -138,7 +139,7 @@ export function createActivationEmitter(
 ) {
   const storage = options.storage ?? browserStorage();
   const consent = options.hasConsent ?? hasAnalyticsConsent;
-  const randomUUID = options.randomUUID ?? (() => crypto.randomUUID());
+  const newUUID = options.randomUUID ?? randomUUID;
   const transport =
     options.transport ??
     (async (event) => {
@@ -156,7 +157,7 @@ export function createActivationEmitter(
   const funnelID = () => {
     const existing = storage.getItem(FUNNEL_KEY);
     if (existing && UUID.test(existing)) return existing;
-    const generated = randomUUID();
+    const generated = newUUID();
     if (!UUID.test(generated))
       throw new Error("randomUUID returned an invalid UUID");
     storage.setItem(FUNNEL_KEY, generated);

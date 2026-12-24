@@ -17,6 +17,9 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 let mockSearch = new URLSearchParams();
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("next/navigation", () => ({
   useSearchParams: () => mockSearch,
   usePathname: () => "/business/demo/dashboard",

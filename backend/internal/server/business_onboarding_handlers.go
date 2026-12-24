@@ -169,7 +169,8 @@ func GetSetupStatus(c *gin.Context) {
 	var activePluginCount int64
 	if err := db.Model(&database.BusinessPlugin{}).
 		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
-		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ?", business.ID, true, true).
+		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ? AND plugins.category = ?",
+			business.ID, true, true, database.PluginCategoryPayment).
 		Count(&activePluginCount).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query plugins"})
 		return

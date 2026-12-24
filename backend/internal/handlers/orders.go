@@ -29,11 +29,24 @@ import (
 // at insert time. The pre-check can race a close.
 var errOrderBillNotOpen = errors.New("bill is not open for new orders")
 
+// orderItemsNotOnBillCode is the stable code for ErrOrderLinesNotOnBill.
+const orderItemsNotOnBillCode = "order_items_not_on_bill"
+
 // CreateOrderRequest represents the request to create a new order
 type CreateOrderRequest struct {
 	BillID uint                     `json:"bill_id" binding:"required"`
 	Notes  string                   `json:"notes"`
 	Items  []CreateOrderItemRequest `json:"items" binding:"required"`
+	// ItemsOnBill says whether the bill already charges these items.
+	//   - true: staff created the bill with them. The order is linked to those
+	//     lines, so approving it does not charge them again and they can never
+	//     be sent to the kitchen twice.
+	//   - false: they are extra, and approving the order always charges them.
+	//   - missing: dashboards up to 1.0.3 do not send it. An order for exactly
+	//     the dishes the bill was given in the two minutes before is taken as
+	//     the order for those lines (database.CreateOperatorOrderTx); any other
+	//     order is charged on approval.
+	ItemsOnBill *bool `json:"items_on_bill"`
 }
 
 // CreateOrderItemRequest represents individual items in the order
@@ -55,8 +68,59 @@ type CreateOrderItemRequest struct {
 // deployments/tests that never wire printing.
 var sharedPrintService *print.Service
 
-// SetSharedPrintService wires the shared print service. Called from main.go.
-func SetSharedPrintService(svc *print.Service) { sharedPrintService = svc }
+// SetSharedPrintService wires the shared print service and subscribes it to
+// order changes. Called from main.go.
+func SetSharedPrintService(svc *print.Service) {
+	sharedPrintService = svc
+	database.SetOrderTicketChangePublisher(enqueueOrderChangeTicket)
+	services.SetApprovedOrderTicketPrinter(func(order *database.Order) {
+		ctx, cancel := context.WithTimeout(context.Background(), orderChangeTicketTimeout)
+		defer cancel()
+		enqueueKitchenTicketForApprovedOrder(ctx, order)
+	})
+}
+
+// orderChangeTicketTimeout bounds how long a cancel, void or delivery payment
+// waits for its kitchen ticket.
+const orderChangeTicketTimeout = 5 * time.Second
+
+// enqueueOrderChangeTicket tells the kitchen to stop preparing an order, or one
+// of its lines, that it already has a ticket for. The change has committed by
+// now, so failures are logged and never reach the caller. It uses its own
+// context because a client that hangs up must not cost the kitchen the ticket.
+func enqueueOrderChangeTicket(change database.OrderTicketChange) {
+	if sharedPrintService == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orderChangeTicketTimeout)
+	defer cancel()
+	db := database.GetDB().WithContext(ctx)
+	if !print.BusinessHasEnabledKitchenPrinter(db, change.BusinessID) {
+		return
+	}
+	// A failed lookup is not proof the kitchen has nothing, so it still prints.
+	sent, err := database.KitchenMayHaveTicket(db, change.OrderID)
+	if err != nil {
+		log.Printf("order change ticket check failed: business_id=%d order_id=%d error=%v", change.BusinessID, change.OrderID, err)
+	} else if !sent {
+		return
+	}
+	kind := database.PrintJobKindModify
+	if change.OrderCancelled {
+		kind = database.PrintJobKindVoid
+	}
+	if _, err := sharedPrintService.Enqueue(ctx, print.EnqueueParams{
+		BusinessID: change.BusinessID,
+		Kind:       kind,
+		SourceType: print.SourceTypeBillEvent,
+		SourceID:   change.BillEventID,
+		OrderID:    &change.OrderID,
+		Language:   print.BusinessPrintLanguage(db, change.BusinessID),
+		CreatedBy:  change.Actor,
+	}); err != nil {
+		log.Printf("order change ticket enqueue failed: business_id=%d order_id=%d kind=%s error=%v", change.BusinessID, change.OrderID, kind, err)
+	}
+}
 
 // enqueueKitchenTicketForApprovedOrder fires the approve-time kitchen ticket
 // (X-2, the missing IMP-04 caller): only for printer-enabled businesses, only
@@ -374,7 +438,14 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 		if err := services.ValidateOperatorOrderableLinesTx(tx, business, categories, pricedOrder.Lines); err != nil {
 			return err
 		}
-		if err := database.CreateOrderTx(tx, &order, pricedOrder.Lines); err != nil {
+		createOrderTx := database.CreateOperatorOrderTx
+		if req.ItemsOnBill != nil {
+			createOrderTx = database.CreateExtraOrderTx
+			if *req.ItemsOnBill {
+				createOrderTx = database.CreateOrderForBilledLinesTx
+			}
+		}
+		if err := createOrderTx(tx, &order, pricedOrder.Lines); err != nil {
 			return err
 		}
 		if notifyTelegram {
@@ -384,6 +455,11 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 	}); err != nil {
 		if errors.Is(err, errOrderBillNotOpen) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Bill is not open for new orders")
+			return
+		}
+		if errors.Is(err, database.ErrOrderLinesNotOnBill) {
+			server.RespondWithError(c, http.StatusConflict, orderItemsNotOnBillCode,
+				"These items are already on a kitchen order or changed on the bill")
 			return
 		}
 		var unavailable *services.ItemNotOrderableError
@@ -473,7 +549,7 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 // prices only the lines in the order just placed.
 func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order, bill database.Bill, business *database.Business, items []database.OrderItem, source string) error {
 	itemCount, subtotalCents := summarizeOrderItemsForNotification(items)
-	currency := ""
+	currency, billingCurrency := "", ""
 	var taxRate, serviceFeeRate float64
 	if business != nil {
 		currency = business.DisplayCurrency
@@ -482,8 +558,9 @@ func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order
 		}
 		taxRate = business.TaxRate
 		serviceFeeRate = business.ServiceFeeRate
+		billingCurrency = business.DefaultCurrency
 	}
-	_, _, totalCents := services.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate)
+	_, _, totalCents := services.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, billingCurrency)
 	payload := map[string]interface{}{
 		"order_id":     order.ID,
 		"order_number": order.OrderNumber,
@@ -762,6 +839,9 @@ func UpdateOrderStatus(c *gin.Context) {
 	if herr := database.HydrateOrderSnapshotForWire(updatedOrder); herr != nil {
 		log.Printf("order.updated snapshot hydrate failed: order_id=%d error=%v", updatedOrder.ID, herr)
 		updatedOrder.Items = ""
+	}
+	if updatedOrder.Status == database.OrderStatusOrderCancelled || updatedOrder.Status == database.OrderStatusApproved {
+		server.RecordVisitIfBillPaid(updatedOrder.BillID)
 	}
 	events.GetHub().PublishJSON(updatedOrder.BusinessID, "order.updated", updatedOrder)
 	alertSvc := operational_alerts.NewService(database.GetDB())

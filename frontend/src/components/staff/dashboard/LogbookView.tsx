@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Button, Chip, Select, SelectItem, Textarea } from "@nextui-org/react";
+import { Button, Chip, SelectItem, Textarea } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { ClipboardList } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonList } from "@/components/ui/skeletons";
@@ -33,7 +34,13 @@ export interface LogbookViewProps {
   labels: LogbookLabels;
   loading?: boolean;
   submitting?: boolean;
-  onSubmit: (input: { category: ShiftNoteCategory; content: string }) => void;
+  /** Replaces the feed when it could not be loaded; composing stays available. */
+  loadError?: React.ReactNode;
+  /** Rejects when the note was not saved, so the text is kept. */
+  onSubmit: (input: {
+    category: ShiftNoteCategory;
+    content: string;
+  }) => Promise<unknown>;
 }
 
 function noteTime(iso: string): string {
@@ -41,14 +48,25 @@ function noteTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function LogbookView({ notes, labels, loading, submitting, onSubmit }: LogbookViewProps) {
+export default function LogbookView({
+  notes,
+  labels,
+  loading,
+  submitting,
+  loadError,
+  onSubmit,
+}: LogbookViewProps) {
   const [category, setCategory] = useState<ShiftNoteCategory>("sales");
   const [content, setContent] = useState("");
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const trimmed = content.trim();
-    if (!trimmed) return;
-    onSubmit({ category, content: trimmed });
+    if (!trimmed || submitting) return;
+    try {
+      await onSubmit({ category, content: trimmed });
+    } catch {
+      return; // The container reports it; the note stays in the box.
+    }
     setContent("");
   };
 
@@ -62,8 +80,7 @@ export default function LogbookView({ notes, labels, loading, submitting, onSubm
       {/* Compose */}
       <div className="rounded-xl border border-gray-200 p-4">
         <h3 className="mb-3 text-sm font-medium text-gray-900">{labels.composeLabel}</h3>
-        <Select
-          aria-label={labels.categoryLabel}
+        <LabelledSelect
           label={labels.categoryLabel}
           selectedKeys={[category]}
           onChange={(e) => setCategory(e.target.value as ShiftNoteCategory)}
@@ -74,20 +91,21 @@ export default function LogbookView({ notes, labels, loading, submitting, onSubm
               {labels.categories[key]}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
         <Textarea
           aria-label={labels.contentLabel}
           label={labels.contentLabel}
           placeholder={labels.contentPlaceholder}
           value={content}
           onValueChange={setContent}
+          isReadOnly={submitting}
           minRows={2}
           className="mb-3"
         />
         <Button
           color="primary"
           className="w-full bg-brand-dark"
-          onPress={handleSubmit}
+          onPress={() => void handleSubmit()}
           isDisabled={!content.trim()}
           isLoading={submitting}
         >
@@ -98,6 +116,8 @@ export default function LogbookView({ notes, labels, loading, submitting, onSubm
       {/* Feed */}
       {loading ? (
         <SkeletonList rows={3} ariaLabel={labels.loading} />
+      ) : loadError ? (
+        loadError
       ) : notes.length === 0 ? (
         <EmptyState icon={ClipboardList} title={labels.emptyTitle} subtitle={labels.emptySubtitle} />
       ) : (

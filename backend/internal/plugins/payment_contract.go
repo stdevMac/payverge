@@ -18,6 +18,25 @@ func PaymentRequestIdempotencyKey(provider, operation string, binding ...interfa
 	return "pv_" + hex.EncodeToString(digest[:16])
 }
 
+// CheckoutAttemptMetadataKey carries the server-computed identity of one guest
+// checkout attempt into CreateBillPayment. It is opaque and never client-set.
+const CheckoutAttemptMetadataKey = "checkout_attempt"
+
+// CheckoutIdempotencyKey is the retry key for creating a bill checkout. It
+// covers everything that makes two checkouts different payments: the attempt,
+// the split share, the bill/tip breakdown and the request sent to the provider.
+// Two guests paying equal amounts on one bill therefore never share a checkout,
+// while a retried request still replays the original one.
+func CheckoutIdempotencyKey(provider string, businessID, billID uint, metadata map[string]interface{}, request interface{}) string {
+	return PaymentRequestIdempotencyKey(provider, "create_bill_payment", businessID, billID,
+		metadata[CheckoutAttemptMetadataKey],
+		metadata["split_share_id"],
+		metadata["bill_amount_cents"],
+		metadata["tip_amount_cents"],
+		request,
+	)
+}
+
 // PaymentProviderContract is the release-gating manifest for every payment
 // provider that may be exposed by the production plugin catalog. It makes the
 // money-safety obligations reviewable in one place and gives startup a shared,

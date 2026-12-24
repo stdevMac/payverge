@@ -428,3 +428,105 @@ it("unhides a genuine restore only after authoritative suggestions return it", a
   expect(result.current.locallyHidden.has("same-mount")).toBe(false);
   await waitFor(() => expect(result.current.restore.isPending).toBe(false));
 });
+
+describe("activity lists keep to their own filters", () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: 7,
+    business_id: 42,
+    suggestion_id: "a",
+    play: "offer",
+    title: "Offer",
+    status: "ready",
+    created_at: "2026-07-01T00:00:00Z",
+    updated_at: "2026-07-01T00:00:00Z",
+    ...over,
+  });
+  const key = (status: string, from = "", handledFrom = "", perPage = 20) => [
+    "business", "42", "marketing", "activity", status, "", from, "", handledFrom, perPage,
+  ];
+  const setup = (lists: Array<[unknown[], unknown[], number]>) => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    for (const [queryKey, activity, total] of lists) {
+      qc.setQueryData(queryKey, {
+        pages: [{ activity, total, page: 1, per_page: 20 }],
+        pageParams: [1],
+      });
+    }
+    const Wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useMarketingActivityMutations(42), {
+      wrapper: Wrapper,
+    });
+    const read = (queryKey: unknown[]) => {
+      const page = qc.getQueryData<{
+        pages: Array<{ activity: Array<{ status: string }>; total: number }>;
+      }>(queryKey)!.pages[0];
+      return [page.activity.map((r) => r.status), page.total];
+    };
+    return { qc, result, read };
+  };
+
+  it("moves an approved item out of Ready and into Approved", async () => {
+    (api.recordMarketingActivity as jest.Mock).mockResolvedValue(
+      row({ status: "approved" }),
+    );
+    const { result, read } = setup([
+      [key(""), [row()], 1],
+      [key("ready"), [row()], 1],
+      [key("approved"), [], 0],
+      [key("posted"), [], 0],
+      [key("", "", "2026-06-01T00:00:00Z"), [], 0],
+    ]);
+    await act(async () => {
+      await result.current.record.mutateAsync({
+        action: "approve",
+        suggestion: { id: "a", play: "offer", title: "Offer" },
+      });
+    });
+    expect(read(key(""))).toEqual([["approved"], 1]);
+    expect(read(key("ready"))).toEqual([[], 0]);
+    expect(read(key("approved"))).toEqual([["approved"], 1]);
+    expect(read(key("posted"))).toEqual([[], 0]);
+    // The "handled" count is about posted and hidden items only.
+    expect(read(key("", "", "2026-06-01T00:00:00Z"))).toEqual([[], 0]);
+  });
+
+  it("refetches only the lists the cache cannot settle", async () => {
+    (api.recordMarketingActivity as jest.Mock).mockResolvedValue(
+      row({ status: "dismissed" }),
+    );
+    const count = key("", "", "2026-06-01T00:00:00Z", 1);
+    const dated = key("", "2026-07-01");
+    const { qc, result, read } = setup([
+      [count, [row({ id: 1, suggestion_id: "z", status: "posted" })], 12],
+      [dated, [], 0],
+      [key("posted"), [], 0],
+    ]);
+    await act(async () => {
+      await result.current.record.mutateAsync({
+        action: "dismiss",
+        suggestion: { id: "a", play: "offer", title: "Offer" },
+      });
+    });
+    expect(read(count)).toEqual([["posted"], 12]);
+    expect(qc.getQueryState(count)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(dated)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(key("posted"))?.isInvalidated).toBe(false);
+  });
+
+  it("moves a restored post from Hidden back to Posted", async () => {
+    (api.restoreMarketingActivity as jest.Mock).mockResolvedValue(true);
+    const hidden = row({ status: "dismissed", posted_at: "2026-06-30T00:00:00Z" });
+    const { result, read } = setup([
+      [key("dismissed"), [hidden], 1],
+      [key("posted"), [], 0],
+    ]);
+    await act(async () => {
+      await result.current.restore.mutateAsync("a");
+    });
+    expect(read(key("dismissed"))).toEqual([[], 0]);
+    expect(read(key("posted"))).toEqual([["posted"], 1]);
+  });
+});

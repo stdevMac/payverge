@@ -194,7 +194,11 @@ export default function DriverScorecardModal({
                 <X className="h-4 w-4" />
               </Button>
             </ModalHeader>
-            <ModalBody>
+            <ModalBody
+              role="region"
+              aria-label={tString("performance.scorecard.title")}
+              tabIndex={0}
+            >
               {loading ? (
                 <div className="flex justify-center py-10">
                   <Spinner data-testid="scorecard-spinner" />

@@ -34,6 +34,8 @@ interface CartModalProps {
   orderLoading: boolean;
   quotePending: boolean;
   quoteError: unknown | null;
+  /** Ask for the total again after quoteError. */
+  onRetryQuote?: () => void;
   quoteValid: boolean;
   quoteBlocked: boolean;
   /** Reason-mapped blocked copy (#822); falls back to the generic key. */
@@ -89,6 +91,7 @@ export default function CartModal({
   orderLoading,
   quotePending,
   quoteError,
+  onRetryQuote,
   quoteValid,
   quoteBlocked,
   quoteBlockedMessage,
@@ -704,15 +707,25 @@ export default function CartModal({
           {cart.length > 0 && (
             <div className="w-full space-y-2">
               {quoteError || quoteBlocked ? (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-                >
-                  {quoteBlocked
-                    ? quoteBlockedMessage ||
-                      t("menu.orderErrorItemUnavailableGeneric")
-                    : t("errors.menuUnavailableDescription")}
-                </p>
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                  <p role="alert">
+                    {quoteBlocked
+                      ? quoteBlockedMessage ||
+                        t("menu.orderErrorItemUnavailableGeneric")
+                      : t("errors.menuUnavailableDescription")}
+                  </p>
+                  {quoteError && !quoteBlocked && onRetryQuote ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="flat"
+                      onPress={onRetryQuote}
+                      className="flex-shrink-0"
+                    >
+                      {t("bill.retry")}
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
               <div className="flex w-full gap-2">
                 <Button

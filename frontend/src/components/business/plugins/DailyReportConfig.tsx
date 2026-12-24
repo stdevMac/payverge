@@ -108,6 +108,7 @@ export default function DailyReportConfig({
               </p>
             </div>
             <Switch
+              aria-label={t("enableReports")}
               isSelected={enabled}
               onValueChange={setEnabled}
               color="default"
@@ -124,6 +125,7 @@ export default function DailyReportConfig({
                   {t("timeOfDay")}
                 </label>
                 <Select
+                  aria-label={t("timeOfDay")}
                   selectedKeys={[hour.toString()]}
                   onChange={(e) => setHour(parseInt(e.target.value, 10))}
                   placeholder={t("selectTime")}
@@ -154,6 +156,7 @@ export default function DailyReportConfig({
                   {t("timezone")}
                 </label>
                 <Select
+                  aria-label={t("timezone")}
                   selectedKeys={[timezone]}
                   onChange={(e) => setTimezone(e.target.value)}
                   placeholder={t("selectTimezone")}

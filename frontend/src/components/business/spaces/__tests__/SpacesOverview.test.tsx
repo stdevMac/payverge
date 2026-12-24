@@ -28,7 +28,11 @@ jest.mock("react-hot-toast", () => ({
 
 jest.mock("../editor/SpaceEditorPage", () => ({
   __esModule: true,
-  default: () => <div data-testid="space-editor-mock">editor</div>,
+  default: ({ canCreateTables }: { canCreateTables?: boolean }) => (
+    <div data-testid="space-editor-mock" data-can-create={canCreateTables}>
+      editor
+    </div>
+  ),
 }));
 
 const mockList = jest.fn();
@@ -88,6 +92,50 @@ describe("SpacesOverview", () => {
     expect(screen.getByTestId("spaces-empty-scan")).toBeInTheDocument();
     expect(screen.getByTestId("spaces-empty-draw")).toBeInTheDocument();
     expect(screen.getByText("spacesTables.empty.title")).toBeInTheDocument();
+  });
+
+  it("offers no create, duplicate or delete to a role without those permissions", async () => {
+    mockList.mockResolvedValue([
+      {
+        id: 7,
+        business_id: 1,
+        name: "Main",
+        space_type: "indoor",
+        floor_level: 0,
+        sort_order: 0,
+        measurement_unit: "m",
+        status: "draft",
+        layout_schema_version: 1,
+        draft_revision: 1,
+        published_revision: 0,
+        has_unpublished_changes: false,
+        created_at: "2026-07-01T00:00:00Z",
+        updated_at: "2026-07-01T00:00:00Z",
+      },
+    ]);
+    render(<SpacesOverview businessId={1} canCreate={false} canDelete={false} />);
+    await screen.findByTestId("space-card-7");
+    expect(screen.queryByTestId("spaces-create-button")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "spacesTables.card.actionsAria" }),
+    );
+    expect(await screen.findByText("spacesTables.card.rename")).toBeInTheDocument();
+    expect(screen.queryByText("spacesTables.card.duplicate")).toBeNull();
+    expect(screen.queryByText("spacesTables.card.delete")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("space-open-7"));
+    expect(await screen.findByTestId("space-editor-mock")).toHaveAttribute(
+      "data-can-create",
+      "false",
+    );
+  });
+
+  it("offers no create CTA on the empty state without tables:create", async () => {
+    render(<SpacesOverview businessId={1} canCreate={false} />);
+    expect(await screen.findByTestId("spaces-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("spaces-empty-scan")).toBeNull();
+    expect(screen.queryByTestId("spaces-empty-draw")).toBeNull();
   });
 
   it("frames unassigned tables as waiting-to-place and offers place-existing", async () => {

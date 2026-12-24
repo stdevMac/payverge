@@ -174,6 +174,9 @@ describe("Director console layout", () => {
 
     const dropdown = await screen.findByRole("combobox", { name: /threads/i });
     expect(dropdown.tagName).toBe("SELECT");
+    // Undo history and archived threads stay reachable without the sidebar.
+    expect(screen.getByTestId("dc-applied-toggle")).toBeVisible();
+    expect(screen.getByTestId("dc-archived-toggle")).toBeVisible();
   });
 
   it("keeps applied/archived toggles outside the thread scroller so they cannot clip (#179)", async () => {

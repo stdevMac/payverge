@@ -26,7 +26,7 @@ describe("SegmentsTab", () => {
     const onJump = jest.fn();
     render(<SegmentsTab businessId={1} onJumpToCustomers={onJump} />);
     // The atRisk card must map to the backend param "at-risk".
-    const card = await screen.findByRole("button", { name: /At Risk — 2/i });
+    const card = await screen.findByRole("button", { name: /At Risk.*2/i });
     fireEvent.click(card);
     expect(onJump).toHaveBeenCalledWith("at-risk");
   });

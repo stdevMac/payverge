@@ -993,6 +993,63 @@ describe("MarketingDashboard smoke", () => {
     expect(mockRecordMutate).toHaveBeenCalledTimes(2);
   });
 
+  it("asks staff to send a feed post for approval instead of recording it", async () => {
+    tier({});
+    mockStaffData = { id: 5, role: "manager" };
+    mockPermissions = ["marketing:read", "marketing:write"];
+    (useMarketingSuggestions as jest.Mock).mockReturnValue({
+      suggestions: [
+        {
+          id: "one",
+          play: "featured_dish",
+          title: "Feature Carbonara",
+          why_data: "Menu signal",
+          source: "menu_engineering",
+          copy_angle: "Simple",
+          rank: 1,
+          target_name: "Carbonara",
+          image_url: "https://cdn/carbonara.jpg",
+          image_source: "menu",
+        },
+      ],
+      paused: false,
+      emptyReason: "",
+      loading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    render(<MarketingDashboard business={business} />);
+    fireEvent.click(screen.getByTestId("post-card-more-actions"));
+    expect(
+      screen.queryByText("marketingDashboard.card.markPosted"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("marketingDashboard.card.sharePost"));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "marketingDashboard.outcome.approvalTitle",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "marketingDashboard.handoff.markReady",
+      }),
+    );
+    expect(mockRecordMutate).toHaveBeenCalledTimes(1);
+    expect(mockRecordMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "mark_ready" }),
+      expect.any(Object),
+    );
+
+    const [, onRecordError] = (useMarketingActivityMutations as jest.Mock).mock
+      .calls[0];
+    onRecordError(
+      { action: "post" },
+      { response: { data: { code: "approval_required" } } },
+    );
+    expect(jest.requireMock("react-hot-toast").default.error).toHaveBeenCalledWith(
+      "marketingDashboard.errors.approval_required",
+    );
+  });
+
   it("gates captions while creative-profile settings are being persisted", () => {
     tier({});
     (useMarketingSuggestions as jest.Mock).mockReturnValue({

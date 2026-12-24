@@ -10,6 +10,7 @@ import (
 	"log"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,7 @@ type BillListRow struct {
 	CreatedAt           time.Time  `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt           time.Time  `gorm:"column:updated_at" json:"updated_at"`
 	ClosedAt            *time.Time `gorm:"column:closed_at" json:"closed_at"`
+	SettledAt           *time.Time `gorm:"column:settled_at" json:"-"`
 	FeedbackEmailSentAt *time.Time `gorm:"column:feedback_email_sent_at" json:"feedback_email_sent_at,omitempty"`
 }
 
@@ -635,6 +637,15 @@ func ReorderMenuItem(businessID uint, categoryID string, from, to int, expectedV
 	return menu.Version, nil
 }
 
+// keepOmittedCategoryItems keeps the stored dishes when an update carries no
+// items (nil), so a rename cannot change them. An empty list still clears them.
+func keepOmittedCategoryItems(updated, stored MenuCategory) MenuCategory {
+	if updated.Items == nil {
+		updated.Items = stored.Items
+	}
+	return updated
+}
+
 // UpdateMenuCategoryByID updates a category identified by UUID with optimistic
 // version checking. Returns the bumped menu version, the mutated category, and
 // its index so the handler can echo it + key the async translate goroutine
@@ -652,7 +663,7 @@ func UpdateMenuCategoryByID(businessID uint, categoryID string, updatedCategory 
 
 	// Preserve the ID from the existing category
 	updatedCategory.ID = categoryID
-	categories[idx] = updatedCategory
+	categories[idx] = keepOmittedCategoryItems(updatedCategory, categories[idx])
 
 	if err := updateMenuWithVersionCheck(menu, categories, expectedVersion); err != nil {
 		return 0, nil, 0, err
@@ -850,7 +861,7 @@ func UpdateMenuCategory(businessID uint, categoryIndex int, updatedCategory Menu
 	}
 
 	// Update the category
-	categories[categoryIndex] = updatedCategory
+	categories[categoryIndex] = keepOmittedCategoryItems(updatedCategory, categories[categoryIndex])
 
 	// Update menu with modified categories
 	if err := UpdateMenu(menu, categories); err != nil {
@@ -874,7 +885,7 @@ func UpdateMenuCategoryVersioned(businessID uint, categoryIndex int, updatedCate
 		return 0, nil, fmt.Errorf("category index out of range")
 	}
 	updatedCategory.ID = categories[categoryIndex].ID
-	categories[categoryIndex] = updatedCategory
+	categories[categoryIndex] = keepOmittedCategoryItems(updatedCategory, categories[categoryIndex])
 	if err := updateMenuWithVersionCheck(menu, categories, expectedVersion); err != nil {
 		return 0, nil, err
 	}
@@ -1299,8 +1310,8 @@ func normalizeMoneyCents(value float64) int64 {
 // (subtotal + tax + service fee). It does NOT apply the loyalty discount — callers
 // that persist a bill total must run the result through NetBillTotalCents so an
 // applied redemption is not silently erased. See NetBillTotalCents.
-func computeBillTotals(subtotalCents int64, taxRate, serviceFeeRate float64) (int64, int64, int64) {
-	return money.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate)
+func computeBillTotals(subtotalCents int64, taxRate, serviceFeeRate float64, currency string) (int64, int64, int64) {
+	return money.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, currency)
 }
 
 // NetBillTotalCents returns what a bill owes after its loyalty discount, floored
@@ -1337,6 +1348,7 @@ func applyBillTotals(bill *Bill, items []BillItem, business *Business) {
 		bill.Subtotal,
 		business.TaxRate,
 		business.ServiceFeeRate,
+		business.DefaultCurrency,
 	)
 	// Keep TotalAmount net of any loyalty redemption already applied to this bill.
 	// Recompute paths reload the bill, so bill.LoyaltyDiscountCents is populated;
@@ -1388,133 +1400,6 @@ func ApplyBillTotals(bill *Bill, items []BillItem, business *Business) {
 	applyBillTotals(bill, items, business)
 }
 
-// removeCancelledOrderBillItemsTx deletes the bill items contributed by a now-
-// cancelled order and recomputes the bill's totals from what remains. It is the
-// reverse of the approval step (which stamps each new bill item with order_id).
-//
-// It is idempotent and a no-op when no relational bill_items carry this
-// order_id (e.g. legacy staff path that only billed on approve). Guest
-// atomic checkout stamps order_id at create, so guest cancel of a still-
-// pending order does remove those rows and recompute totals.
-//
-// B-8: items that exist only in the bills.items JSON snapshot (legacy bills
-// predating relational bill_items) are matched by UUID and preserved across
-// the rebuild — they have no relational counterpart to rebuild from.
-func removeCancelledOrderBillItemsTx(tx *gorm.DB, billID, orderID uint) error {
-	// Snapshot the legacy JSON-only items BEFORE deleting anything: an item in
-	// bills.items with no relational row at all (by UUID) predates the
-	// relational store and must survive the rebuild.
-	// FOR UPDATE: this function does a read-modify-write of the bill's items,
-	// totals and status, so it must serialize with concurrent approve/adjust/
-	// payment writers on the same bill row. The cancel-branch caller already
-	// holds this lock (business.go), so re-taking it here is a no-op within the
-	// transaction; the clause also protects any future caller.
-	var bill Bill
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
-		return fmt.Errorf("failed to load bill before removing cancelled items: %w", err)
-	}
-
-	var allRelationalIDs []string
-	if err := tx.Model(&BillItem{}).Where("bill_id = ?", billID).Pluck("id", &allRelationalIDs).Error; err != nil {
-		return fmt.Errorf("failed to list relational bill item ids: %w", err)
-	}
-	relationalIDSet := make(map[string]struct{}, len(allRelationalIDs))
-	for _, id := range allRelationalIDs {
-		relationalIDSet[id] = struct{}{}
-	}
-
-	var snapshot []BillItem
-	if strings.TrimSpace(bill.Items) != "" {
-		if err := json.Unmarshal([]byte(bill.Items), &snapshot); err != nil {
-			return fmt.Errorf("failed to parse bill items snapshot: %w", err)
-		}
-	}
-	legacyOnly := make([]BillItem, 0)
-	for _, item := range snapshot {
-		if _, exists := relationalIDSet[item.ID]; !exists {
-			legacyOnly = append(legacyOnly, item)
-		}
-	}
-
-	res := tx.Where("bill_id = ? AND order_id = ?", billID, orderID).Delete(&BillItem{})
-	if res.Error != nil {
-		return fmt.Errorf("failed to remove cancelled order items: %w", res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return nil
-	}
-
-	var business Business
-	if err := tx.First(&business, bill.BusinessID).Error; err != nil {
-		return fmt.Errorf("failed to load business for cancel recompute: %w", err)
-	}
-
-	remaining := []BillItem{}
-	if err := tx.Where("bill_id = ?", billID).Order("created_at ASC, id ASC").Find(&remaining).Error; err != nil {
-		return fmt.Errorf("failed to reload remaining bill items: %w", err)
-	}
-
-	// Final item set = surviving relational rows + JSON-only legacy items.
-	combined := append(remaining, legacyOnly...)
-
-	applyBillTotals(&bill, combined, &business)
-
-	itemsJSON, err := json.Marshal(combined)
-	if err != nil {
-		return fmt.Errorf("failed to marshal remaining bill items: %w", err)
-	}
-
-	updates := map[string]interface{}{
-		"subtotal":           bill.Subtotal,
-		"tax_amount":         bill.TaxAmount,
-		"service_fee_amount": bill.ServiceFeeAmount,
-		"total_amount":       bill.TotalAmount,
-		"items":              string(itemsJSON),
-		"updated_at":         time.Now(),
-	}
-	if bill.Status == BillStatusOpen || bill.Status == BillStatusPartial || bill.Status == BillStatusPaid {
-		newStatus := BillStatusOpen
-		if bill.PaidAmount > billPaymentAmountTolerance {
-			if bill.PaidAmount >= bill.TotalAmount-billPaymentAmountTolerance {
-				newStatus = BillStatusPaid
-			} else {
-				newStatus = BillStatusPartial
-			}
-		}
-		updates["status"] = newStatus
-
-		// A cancel that leaves collected money above the new total is a refund
-		// owed to the guest. The database package can't import the alerts
-		// service (import cycle), so create the alert row directly in-tx.
-		if newStatus == BillStatusPaid && bill.PaidAmount > bill.TotalAmount+billPaymentAmountTolerance {
-			overpaid := bill.PaidAmount - bill.TotalAmount
-			alert := OperationalAlert{
-				BusinessID:   bill.BusinessID,
-				AlertType:    OperationalAlertTypePaymentRefundReview,
-				ResourceType: OperationalAlertResourceTypeBill,
-				ResourceID:   int64(bill.ID),
-				Priority:     OperationalAlertPriorityHigh,
-				Status:       OperationalAlertStatusOpen,
-				Title:        "Cancelled order left the bill overpaid",
-				Body: fmt.Sprintf(
-					"Cancelling order items dropped bill %s to %d¢, but %d¢ was already collected. Refund the guest %d¢.",
-					bill.BillNumber, bill.TotalAmount, bill.PaidAmount, overpaid,
-				),
-				Metadata:    JSONRawMessage(fmt.Sprintf(`{"order_id":%d,"overpaid_cents":%d}`, orderID, overpaid)),
-				LastEventAt: time.Now(),
-			}
-			if err := tx.Create(&alert).Error; err != nil {
-				return fmt.Errorf("failed to record overpayment refund alert: %w", err)
-			}
-		}
-	}
-
-	if err := updateBillLifecycleTx(tx, billID, updates); err != nil {
-		return fmt.Errorf("failed to update bill after cancelling order items: %w", err)
-	}
-	return nil
-}
-
 func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 	if err := lockCounterForBillCreationTx(tx, bill); err != nil {
 		return err
@@ -1547,6 +1432,11 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 		return err
 	}
 
+	// Same ids in the snapshot and in bill_items, or voids and kitchen orders
+	// cannot find the line. See updateBillTx.
+	for i := range items {
+		items[i].ID = normalizeBillItemUUID(items[i].ID)
+	}
 	itemsJSON, err := json.Marshal(items)
 	if err != nil {
 		return fmt.Errorf("failed to marshal items: %w", err)
@@ -1568,7 +1458,6 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 		if items[i].CreatedAt.IsZero() {
 			items[i].CreatedAt = bill.CreatedAt
 		}
-		items[i].ID = normalizeBillItemUUID(items[i].ID)
 	}
 	if len(items) > 0 {
 		if err := tx.Create(&items).Error; err != nil {
@@ -1628,6 +1517,9 @@ func updateBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 		"updated_at":         bill.UpdatedAt,
 	}).Error; err != nil {
 		return fmt.Errorf("failed to update bill: %w", err)
+	}
+	if err := capRedeemedPointsTx(tx, bill); err != nil {
+		return err
 	}
 
 	relationAvailable := true
@@ -1704,20 +1596,29 @@ func billItemsForBillSnapshotConn(conn *gorm.DB, billID uint, raw string) ([]Bil
 		return nil, fmt.Errorf("failed to query bill items: %w", err)
 	}
 	if len(items) > 0 {
-		mergeBillItemSnapshotMetadata(items, raw)
+		MergeBillItemSnapshotMetadata(items, raw)
 		return hydrateBillItemsIfNeeded(conn, billID, items)
 	}
 	return billItemsFromJSONSnapshotConn(conn, billID, raw)
 }
 
-func mergeBillItemSnapshotMetadata(items []BillItem, raw string) {
-	if strings.TrimSpace(raw) == "" {
+// MergeBillItemSnapshotMetadata puts back what only the bills.items snapshot
+// keeps, the bundle link, on lines read from bill_items. Anything that writes
+// lines it read from the rows needs it, or the link is lost from the bill.
+func MergeBillItemSnapshotMetadata(items []BillItem, raw string) {
+	if !strings.Contains(raw, `"bundle_occurrence_id"`) {
 		return
 	}
 	var snapshot []BillItem
 	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
 		return
 	}
+	adoptBillRowIDs(snapshot, items)
+	fillBundleOccurrences(items, snapshot)
+}
+
+// fillBundleOccurrences copies the snapshot-only bundle link onto rows.
+func fillBundleOccurrences(items, snapshot []BillItem) {
 	occurrenceByID := make(map[string]string, len(snapshot))
 	for _, item := range snapshot {
 		if item.BundleOccurrenceID != "" {
@@ -2044,6 +1945,7 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			"bills.created_at",
 			"bills.updated_at",
 			"bills.closed_at",
+			"bills.settled_at",
 			// The businesses row is already joined for the is_active gate, so
 			// the venue's currency rides along for free rather than costing a
 			// second read or a full Business preload (#852/#856).
@@ -2297,7 +2199,7 @@ func updateBillLifecycleTx(tx *gorm.DB, billID uint, updates map[string]interfac
 	}
 	// settled_at is append-once accounting evidence. A terminal transition may
 	// supply its exact effective time through closed_at; otherwise the database
-	// transaction's current time is used. Reversals/refunds can reopen a bill,
+	// transaction's current time is used. An undone payment can reopen a bill,
 	// but must never rewrite when its original settlement occurred.
 	if status, ok := billStatusUpdate(updates["status"]); ok && billStatusIsSettled(status) {
 		settledAt := time.Now().UTC()
@@ -2572,6 +2474,7 @@ func getBillListRowsByBusinessIDFilteredPaginated(filters BillListFilters, p Pag
 			bills.created_at,
 			bills.updated_at,
 			bills.closed_at,
+			bills.settled_at,
 			bills.feedback_email_sent_at`).
 		Joins("LEFT JOIN tables ON tables.id = bills.table_id").
 		Order("bills.created_at DESC, bills.id DESC").
@@ -2814,52 +2717,65 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 }
 
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
-// restores that line's inventory. Missing, foreign, or already-cancelled
-// orders are left alone. Returns whether the order row changed and whether
-// that change cancelled it. Does not remove the bill line.
-func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor, reason string) (bool, bool, error) {
-	if targetItem.OrderID == nil {
-		return false, false, nil
+// restores that line's inventory. Voiding a bundle takes its component dishes
+// off too. Missing, foreign, already-cancelled, or delivered orders are left
+// alone: food that was served was used, so the void only changes the bill.
+// Returns the lines taken off the order (none when the order row did not
+// change) and whether that cancelled the order. Does not remove bill lines.
+func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor, reason string) ([]OrderItem, bool, error) {
+	// A discount row is money only; the kitchen never works on it.
+	if targetItem.OrderID == nil || targetItem.ItemType == billItemTypeDiscount {
+		return nil, false, nil
 	}
 	var order Order
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, *targetItem.OrderID).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, false, nil
+			return nil, false, nil
 		}
-		return false, false, fmt.Errorf("failed to lock order for voided line: %w", err)
+		return nil, false, fmt.Errorf("failed to lock order for voided line: %w", err)
 	}
-	if order.BillID != bill.ID || order.Status == OrderStatusOrderCancelled {
-		return false, false, nil
+	if order.BillID != bill.ID ||
+		order.Status == OrderStatusOrderCancelled || order.Status == OrderStatusOrderDelivered {
+		return nil, false, nil
 	}
 
 	orderItems, err := parseOrderItemsSnapshot(order.Items)
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
+	// The line may not be on this ticket (merged in under another id, or
+	// already trimmed): leave the order and its stock alone. Restoring here
+	// would double-count, because a later cancel of the order restores every
+	// line still on the ticket.
+	matched := findOrderLineForBillItem(orderItems, targetItem)
+	if matched < 0 {
+		return nil, false, nil
+	}
+	target := orderItems[matched]
+	removed := make([]OrderItem, 0, 1)
 	kept := make([]OrderItem, 0, len(orderItems))
-	for _, orderItem := range orderItems {
-		if normalizeBillItemUUID(orderItem.ID) == targetItem.ID {
+	// Bundle and discount rows are money lines, so an order left with only
+	// those has nothing to prepare.
+	cancelled := true
+	for i, orderItem := range orderItems {
+		component := target.ItemType == billItemTypeBundle && target.BundleOccurrenceID != "" &&
+			orderItem.BundleOccurrenceID == target.BundleOccurrenceID
+		if i == matched || component {
+			removed = append(removed, orderItem)
 			continue
 		}
 		kept = append(kept, orderItem)
+		if IsKitchenOrderItem(orderItem) {
+			cancelled = false
+		}
 	}
 
-	// The line is not on this ticket (merged in under another id, or already
-	// trimmed): leave the order and its stock alone. Restoring here would
-	// double-count, because a later cancel of the order restores every line
-	// still on the ticket.
-	if len(kept) == len(orderItems) {
-		return false, false, nil
-	}
-
-	// No item left on the ticket (do not ignore leftovers). Cancel in this
-	// transaction; the bill line is removed by the caller, so do not call
-	// removeCancelledOrderBillItemsTx.
-	cancelled := len(kept) == 0
+	// When cancelled, the bill lines are removed by the caller, so do not call
+	// settleBillAfterCancelTx.
 	itemsJSON, err := json.Marshal(kept)
 	if err != nil {
-		return false, false, fmt.Errorf("failed to marshal items: %w", err)
+		return nil, false, fmt.Errorf("failed to marshal items: %w", err)
 	}
 	now := time.Now()
 	updates := map[string]interface{}{
@@ -2873,13 +2789,90 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 		updates["cancel_reason"] = reason
 	}
 	if err := tx.Model(&Order{}).Where("id = ?", order.ID).Updates(updates).Error; err != nil {
-		return false, false, fmt.Errorf("failed to update order items after void: %w", err)
+		return nil, false, fmt.Errorf("failed to update order items after void: %w", err)
+	}
+	if cancelled {
+		if err := cancelUnprintedKitchenJobsTx(tx, order.ID); err != nil {
+			return nil, false, err
+		}
+		// Nobody can advance the order any more, so its alert must not keep
+		// ringing.
+		if err := resolveOrderAlertsTx(tx, bill.BusinessID, []uint{order.ID}, actor, string(OrderStatusOrderCancelled)); err != nil {
+			return nil, false, err
+		}
 	}
 
-	if err := RestoreOrderLineInventoryTx(tx, &order, targetItem.MenuItemID, targetItem.Quantity, actor); err != nil {
-		return false, false, err
+	// Approval consumed stock for the ordered quantity, which a later edit of
+	// the bill line does not change, so restore from the order lines.
+	for _, item := range removed {
+		menuItemID := strings.TrimSpace(item.MenuItemID)
+		if menuItemID == "" {
+			menuItemID = item.MenuItemName
+		}
+		if err := RestoreOrderLineInventoryTx(tx, &order, menuItemID, item.Quantity, actor); err != nil {
+			return nil, false, err
+		}
 	}
-	return true, cancelled, nil
+	return removed, cancelled, nil
+}
+
+// findOrderLineForBillItem returns the index of the order line a bill line was
+// made from, or -1. Both share one UUID. Orders placed before that was true
+// carry a generated text id the bill line does not have, so for those a single
+// line with the same dish, options and bundle is accepted, using the quantity
+// only to separate several.
+func findOrderLineForBillItem(orderItems []OrderItem, target BillItem) int {
+	var candidates []int
+	for i, item := range orderItems {
+		if item.ID == target.ID {
+			return i
+		}
+		if _, err := uuid.Parse(strings.TrimSpace(item.ID)); err != nil && sameOrderedDish(item, target) {
+			candidates = append(candidates, i)
+		}
+	}
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	match := -1
+	for _, i := range candidates {
+		if orderItems[i].Quantity != target.Quantity {
+			continue
+		}
+		if match >= 0 {
+			return -1
+		}
+		match = i
+	}
+	return match
+}
+
+func sameOrderedDish(item OrderItem, target BillItem) bool {
+	menuItemID := strings.TrimSpace(item.MenuItemID)
+	if menuItemID == "" {
+		menuItemID = item.MenuItemName
+	}
+	itemType := func(value string) string {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+		return "menu_item"
+	}
+	return menuItemID == target.MenuItemID &&
+		itemType(item.ItemType) == itemType(target.ItemType) &&
+		item.BundleOccurrenceID == target.BundleOccurrenceID &&
+		slices.EqualFunc(item.Options, target.Options, func(a, b MenuItemOption) bool { return a.Name == b.Name })
+}
+
+// withoutBundleComponents drops the zero-priced component rows of a voided
+// bundle, which mean nothing on the check without it.
+func withoutBundleComponents(items []BillItem, bundle BillItem) []BillItem {
+	if bundle.ItemType != billItemTypeBundle || bundle.BundleOccurrenceID == "" {
+		return items
+	}
+	return slices.DeleteFunc(items, func(item BillItem) bool {
+		return item.ItemType == billItemTypeBundleItem && item.BundleOccurrenceID == bundle.BundleOccurrenceID
+	})
 }
 
 // AdjustBillItem updates a live bill item quantity or voids the line with an audit event.
@@ -2891,8 +2884,24 @@ func AdjustBillItem(
 	voidItem bool,
 	reason string,
 ) (*Bill, []BillItem, error) {
+	bill, items, _, err := AdjustBillItemWithOrderChange(billID, itemID, actor, quantity, voidItem, reason)
+	return bill, items, err
+}
+
+// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what a void
+// did to the line's kitchen order, or nil when no order changed.
+func AdjustBillItemWithOrderChange(
+	billID uint,
+	itemID string,
+	actor string,
+	quantity *int,
+	voidItem bool,
+	reason string,
+) (*Bill, []BillItem, *OrderTicketChange, error) {
 	var updatedBill *Bill
 	var updatedItems []BillItem
+	// Set when a void took a line off a kitchen ticket.
+	var ticketChange *OrderTicketChange
 
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
@@ -2921,23 +2930,43 @@ func AdjustBillItem(
 			return fmt.Errorf("failed to get business: %w", err)
 		}
 
-		var items []BillItem
-		if strings.TrimSpace(bill.Items) != "" {
-			if err := json.Unmarshal([]byte(bill.Items), &items); err != nil {
-				return fmt.Errorf("failed to unmarshal items: %w", err)
-			}
+		items, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+		if err != nil {
+			return err
 		}
 
-		itemIndex := -1
-		for i := range items {
-			if items[i].ID == itemID {
-				itemIndex = i
-				break
+		itemIndex := slices.IndexFunc(items, func(item BillItem) bool { return item.ID == itemID })
+		if itemIndex == -1 && bill.Items != "" {
+			// The bill list still shows a 1.0.3 bill's snapshot, so its text id
+			// names the line in the same position.
+			var saved []BillItem
+			if err := json.Unmarshal([]byte(bill.Items), &saved); err != nil {
+				return fmt.Errorf("failed to unmarshal items: %w", err)
 			}
+			itemIndex = slices.IndexFunc(saved, func(item BillItem) bool { return item.ID == itemID })
 		}
 
 		if itemIndex == -1 {
 			return fmt.Errorf("item not found in bill")
+		}
+
+		if items[itemIndex].OrderID == nil {
+			// An order from 1.0.3 can still wait for this line. Link it first,
+			// so the change below reaches the order too.
+			linked, err := linkWaitingOrdersTx(tx, bill.ID, items)
+			if err != nil {
+				return err
+			}
+			if linked {
+				lineID := items[itemIndex].ID
+				if items, err = reloadBillLinesTx(tx, &bill); err != nil {
+					return err
+				}
+				itemIndex = slices.IndexFunc(items, func(item BillItem) bool { return item.ID == lineID })
+				if itemIndex == -1 {
+					return fmt.Errorf("item not found in bill")
+				}
+			}
 		}
 
 		if voidItem && quantity != nil {
@@ -2960,18 +2989,19 @@ func AdjustBillItem(
 			}
 
 			items = append(items[:itemIndex], items[itemIndex+1:]...)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, items)
+			items = withoutBundleComponents(items, targetItem)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
 			if err != nil {
 				return err
 			}
 			items = recomputed
 			applyBillTotals(&bill, items, &business)
 
-			orderTouched := false
+			var removedOrderItems []OrderItem
 			orderCancelled := false
 			if targetItem.OrderID != nil {
 				var detachErr error
-				orderTouched, orderCancelled, detachErr = detachVoidedOrderLineTx(tx, &bill, targetItem, actor, trimmedReason)
+				removedOrderItems, orderCancelled, detachErr = detachVoidedOrderLineTx(tx, &bill, targetItem, actor, trimmedReason)
 				if detachErr != nil {
 					return detachErr
 				}
@@ -2986,9 +3016,18 @@ func AdjustBillItem(
 				"total_before":    beforeTotal,
 				"total_after":     bill.TotalAmount,
 			}
-			if orderTouched {
+			if len(removedOrderItems) > 0 {
 				details["order_id"] = *targetItem.OrderID
 				details["order_cancelled"] = orderCancelled
+				// The order no longer has these lines, so the event keeps
+				// them for the kitchen's change ticket.
+				details["order_items"] = removedOrderItems
+				ticketChange = &OrderTicketChange{
+					BusinessID:     bill.BusinessID,
+					OrderID:        *targetItem.OrderID,
+					OrderCancelled: orderCancelled,
+					Actor:          actor,
+				}
 			}
 			historyEvent = &BillHistoryEvent{
 				BillID:     bill.ID,
@@ -3017,12 +3056,17 @@ func AdjustBillItem(
 			// Keep option surcharges and leave bundle children at $0 — bare
 			// Price×Qty was stripping options and inflating bundle checks.
 			NormalizeBillItemLineMoney(&items[itemIndex])
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, items)
+			editedItem := items[itemIndex]
+			scaleBundleComponents(items, editedItem, targetItem.Quantity)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
 			if err != nil {
 				return err
 			}
 			items = recomputed
 			applyBillTotals(&bill, items, &business)
+			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
+				return err
+			}
 
 			historyEvent = &BillHistoryEvent{
 				BillID:     bill.ID,
@@ -3036,7 +3080,7 @@ func AdjustBillItem(
 					"quantity_after":       nextQuantity,
 					"unit_price":           targetItem.Price,
 					"line_subtotal_before": lineSubtotalBefore,
-					"line_subtotal_after":  items[itemIndex].Subtotal,
+					"line_subtotal_after":  editedItem.Subtotal,
 					"subtotal_before":      beforeSubtotal,
 					"subtotal_after":       bill.Subtotal,
 					"total_before":         beforeTotal,
@@ -3048,9 +3092,22 @@ func AdjustBillItem(
 		if err := updateBillTx(tx, &bill, items); err != nil {
 			return err
 		}
+		if ticketChange != nil && ticketChange.OrderCancelled {
+			// Voiding an order's last dish cancels it.
+			if err := settleBillAfterCancelTx(tx, bill.ID); err != nil {
+				return err
+			}
+			if err := tx.First(&bill, bill.ID).Error; err != nil {
+				return fmt.Errorf("failed to reload bill after cancelling its order: %w", err)
+			}
+		}
 
-		if err := createBillHistoryEventsTx(tx, &bill, []BillHistoryEvent{*historyEvent}); err != nil {
+		historyEvents := []BillHistoryEvent{*historyEvent}
+		if err := createBillHistoryEventsTx(tx, &bill, historyEvents); err != nil {
 			return err
+		}
+		if ticketChange != nil {
+			ticketChange.BillEventID = historyEvents[0].ID
 		}
 
 		updatedBill = &bill
@@ -3058,10 +3115,13 @@ func AdjustBillItem(
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	if ticketChange != nil {
+		notifyOrderTicketChanged(*ticketChange)
 	}
 
-	return updatedBill, updatedItems, nil
+	return updatedBill, updatedItems, ticketChange, nil
 }
 
 // CloseBill closes a bill and sets the closed timestamp
@@ -3123,7 +3183,7 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 		// used to flip $37.82 unpaid to abandoned and free the table (#704 / 762).
 		tx.Rollback()
 		return ErrBillHasUnpaidRemaining
-	} else if current.TotalAmount == 0 {
+	} else if current.TotalAmount == 0 && !billCoveredByPoints(&current) {
 		// Empty $0 walk-ins are voids, not closed service (#712/#704).
 		terminalStatus = BillStatusVoided
 	}
@@ -3163,14 +3223,14 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 	// A close that waits behind a guest payment request must not leave durable
 	// capacity reserved on a terminal bill. Expire pending requests and release
 	// split holds in the same transaction as the status transition.
-	if err := expirePendingAlternativePaymentRequestsTx(tx, bill.ID, now); err != nil {
+	if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
 		tx.Rollback()
-		return fmt.Errorf("failed to expire pending alternative payments: %w", err)
+		return err
 	}
-	if tx.Dialector.Name() == "postgres" || tx.Migrator().HasTable(&BillSplitShare{}) {
-		if _, err := releaseActiveBillSplitSharesTx(tx, now, bill.ID); err != nil {
+	if terminalStatus == BillStatusVoided {
+		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
 			tx.Rollback()
-			return fmt.Errorf("failed to release bill split holds: %w", err)
+			return err
 		}
 	}
 	// B-7: a closed bill can never have its pending orders approved (409
@@ -3236,6 +3296,9 @@ func AbandonUnpaidOpenBill(billID uint, actor, reason string) error {
 			}).Error; err != nil {
 			return fmt.Errorf("failed to abandon unpaid bill: %w", err)
 		}
+		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
+			return err
+		}
 		event := BillHistoryEvent{
 			BillID:     bill.ID,
 			BusinessID: bill.BusinessID,
@@ -3268,6 +3331,11 @@ var ErrBillNotPayable = errors.New("bill is not open for payment")
 // ErrPaymentExceedsRemaining so the guest is told staff are on the way rather
 // than that the bill changed.
 var ErrPaymentRequestAlreadyPending = errors.New("a payment request for this bill is already waiting for staff")
+
+// ErrOnlineCheckoutInProgress: another guest's open online checkout is what
+// keeps the amount from being free. No staff were told, and the reservation ends
+// within AlternativePaymentRequestTTL, so the guest is told to try again.
+var ErrOnlineCheckoutInProgress = errors.New("another guest is paying this bill online")
 var ErrBillNotOpen = errors.New("bill is not open")
 var ErrBillHasLiveKitchenTickets = errors.New("bill has live kitchen tickets")
 var ErrBillHasUnpaidRemaining = errors.New("bill has unpaid remaining")
@@ -3369,10 +3437,11 @@ func runBillPaidInTxHook(tx *gorm.DB, bill *Bill, paymentID, alternativePaymentI
 // collected). The caller must persist the paid status in the same transaction
 // before invoking this function.
 //
-// It stamps canonical closure/settlement time, releases counter occupancy, and
-// invokes the in-transaction paid hook with nil payment identities. Any error
-// rolls back the caller's transaction, so a paid row cannot escape without its
-// fiscal outbox/lifecycle side effects.
+// It stamps canonical closure/settlement time, releases counter occupancy, held
+// split shares and waiting payment requests, and invokes the in-transaction paid
+// hook with nil payment identities. Any error rolls back the caller's
+// transaction, so a paid row cannot escape without its fiscal outbox/lifecycle
+// side effects.
 func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime time.Time) error {
 	if tx == nil || bill == nil {
 		return errors.New("paid bill transition requires transaction and bill")
@@ -3402,6 +3471,9 @@ func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime 
 		tx, bill.ID, bill.BusinessID, bill.CounterID, bill.Status,
 	); err != nil {
 		return fmt.Errorf("release paid bill occupancy: %w", err)
+	}
+	if err := releaseBillReservationsTx(tx, bill.ID, settlementTime); err != nil {
+		return err
 	}
 	if err := runBillPaidInTxHook(tx, bill, nil, nil); err != nil {
 		return fmt.Errorf("run paid bill hook: %w", err)
@@ -3440,6 +3512,10 @@ type ConfirmedPaymentInput struct {
 	// every non-quote settlement path.
 	CryptoQuoteID              uint
 	CryptoQuoteExactMicrounits int64
+	// CryptoTransferMinedAt is the verified transfer's block time. When set, the
+	// quote's expiry is judged against it instead of the time of the request, so
+	// a transfer sent in time but reported late still settles.
+	CryptoTransferMinedAt *time.Time
 	// PayerGuestSession is the guestsession.Fingerprint of the guest browser
 	// session that paid. Nil for staff, webhook and
 	// operator settlements. It is attribution only: it never takes part in
@@ -3704,7 +3780,7 @@ func applyConfirmedPaymentTx(tx *gorm.DB, input ConfirmedPaymentInput, closingSt
 		return nil, nil, false, fmt.Errorf("failed to create payment: %w", err)
 	}
 	if input.CryptoQuoteID != 0 {
-		if err := consumeCryptoPaymentQuoteTx(tx, input.CryptoQuoteID, input.BillID, input.CryptoQuoteExactMicrounits, txHash, payment.ID, now); err != nil {
+		if err := consumeCryptoPaymentQuoteTx(tx, input.CryptoQuoteID, input.BillID, input.CryptoQuoteExactMicrounits, txHash, payment.ID, now, input.CryptoTransferMinedAt); err != nil {
 			return nil, nil, false, err
 		}
 	}
@@ -3801,6 +3877,10 @@ func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 		if payment.IdempotencyKey != "" {
 			if err := tx.Where("bill_id = ? AND idempotency_key = ?", payment.BillID, payment.IdempotencyKey).
 				First(&existing).Error; err == nil {
+				if existing.Amount != payment.Amount || existing.TipAmountCents != payment.TipAmountCents ||
+					existing.PaymentMethod != payment.PaymentMethod {
+					return ErrAlternativePaymentRequestConflict
+				}
 				return nil // already processed (retry of the same request)
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("failed to check existing alternative payment: %w", err)
@@ -3893,6 +3973,11 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 	now := time.Now()
 
 	err := db.Transaction(func(tx *gorm.DB) error {
+		// Bill first, then request and share: the order every other path that
+		// needs these rows uses.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updatedBill, billID).Error; err != nil {
+			return fmt.Errorf("failed to lock bill: %w", err)
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&payment, requestID).Error; err != nil {
 			return fmt.Errorf("failed to get alternative payment request: %w", err)
 		}
@@ -3918,9 +4003,6 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		tipCents := payment.TipAmountCents
 		if splitShare != nil && splitShare.TipCents > tipCents {
 			tipCents = splitShare.TipCents
-		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updatedBill, billID).Error; err != nil {
-			return fmt.Errorf("failed to lock bill: %w", err)
 		}
 		previousPaidAmount := updatedBill.PaidAmount
 		if err := applyBillPaymentAmounts(tx, &updatedBill, payment.Amount, tipCents, closingStaffID, now); err != nil {
@@ -4393,6 +4475,8 @@ func lockOrderBillTx(tx *gorm.DB, orderID uint) (uint, error) {
 	return ref.BillID, nil
 }
 
+var errBillNotOpenForOrder = errors.New("bill is not open for approved order items")
+
 func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, allowDeliveryLinkedCancel bool) error {
 	// Start a transaction
 	tx := db.Begin()
@@ -4513,26 +4597,20 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			tx.Rollback()
 			return fmt.Errorf("failed to get bill for integration: %w", err)
 		}
-		// A guest can pay a share (status partial) while this order is still
-		// pending. Approval must still land the items; every other status stays
+		// A guest can pay a share (status partial) or the whole bill (paid)
+		// while this order is still pending. A paid bill takes the order only
+		// when it already charges it (checked below); every other status stays
 		// rejected with the same error.
-		if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial {
+		if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial && bill.Status != BillStatusPaid {
 			tx.Rollback()
-			return fmt.Errorf("bill is not open for approved order items")
-		}
-
-		if err := DeductApprovedOrderInventoryTx(tx, &currentOrder, orderItems, actor); err != nil {
-			tx.Rollback()
-			return err
+			return errBillNotOpenForOrder
 		}
 
 		// Parse existing bill items from JSON
-		var billItems []BillItem
-		if bill.Items != "" {
-			if err := json.Unmarshal([]byte(bill.Items), &billItems); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to unmarshal bill items: %w", err)
-			}
+		billItems, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+		if err != nil {
+			tx.Rollback()
+			return err
 		}
 		existingItemCount := len(billItems)
 		alreadyBilled := false
@@ -4541,6 +4619,30 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 				alreadyBilled = true
 				break
 			}
+		}
+		if !alreadyBilled {
+			// An order from 1.0.3 can be for lines the bill already charges.
+			linkedItems, linked, err := linkPendingOrderToBillLinesTx(tx, &currentOrder, orderItems)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+			orderItems, alreadyBilled = linkedItems, linked
+		} else if takeBillQuantities(orderItems, linesOfOrder(billItems, currentOrder.ID)) {
+			// Changed on the bill by a version that did not tell the order.
+			if err := saveOrderItemsTx(tx, &currentOrder, orderItems); err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
+		if !alreadyBilled && bill.Status == BillStatusPaid {
+			tx.Rollback()
+			return errBillNotOpenForOrder
+		}
+
+		if err := DeductApprovedOrderInventoryTx(tx, &currentOrder, orderItems, actor); err != nil {
+			tx.Rollback()
+			return err
 		}
 
 		if !alreadyBilled {
@@ -4620,13 +4722,14 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 				newSubtotal,
 				business.TaxRate,
 				business.ServiceFeeRate,
+				business.DefaultCurrency,
 			)
 			// Approving an order onto a bill that already has a loyalty redemption
 			// must keep the total net of that discount — otherwise the discount is
 			// silently erased the moment a new order lands on the bill.
 			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents)
 
-			// Same paid-vs-total rule as removeCancelledOrderBillItemsTx: the
+			// Same paid-vs-total rule as settledBillStatusTx: the
 			// share already collected may now cover the larger total, fall
 			// short of it, or be only rounding dust.
 			approvedBillStatus := BillStatusOpen
@@ -4677,6 +4780,13 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 					return fmt.Errorf("failed to create bill items relation: %w", err)
 				}
 			}
+			// The tax or service rate was lowered since the guests paid.
+			if approvedBillStatus == BillStatusPaid {
+				if err := finishBillPaidWithoutPaymentTx(tx, currentOrder.BillID); err != nil {
+					tx.Rollback()
+					return err
+				}
+			}
 
 			historyEvents = append(historyEvents, BillHistoryEvent{
 				BillID:      currentOrder.BillID,
@@ -4692,7 +4802,8 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 				},
 			})
 		} else {
-			// Atomic guest checkout already persisted these order-linked bill rows.
+			// The bill already carries these order-linked rows: guest checkout, or
+			// a bill staff created with its items.
 			// Approval still performs inventory deduction and status/history work,
 			// but must not append or charge the same physical items a second time.
 			historyEvents = append(historyEvents, BillHistoryEvent{
@@ -4723,7 +4834,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 
 		// Lock the bill FOR UPDATE before touching inventory or bill items. The
 		// cancel path does a read-modify-write of the bill's items JSON, totals and
-		// status (removeCancelledOrderBillItemsTx); without this lock a concurrent
+		// status (settleBillAfterCancelTx); without this lock a concurrent
 		// approve of a sibling order on the same bill (which locks the bill at
 		// business.go:3335, appends its items and recomputes totals) would be
 		// clobbered by this cancel's blind write, undercharging the guest and
@@ -4742,11 +4853,24 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			return err
 		}
 
+		// A waiting order from 1.0.3 is not linked to the lines that charge it.
+		if currentOrder.Status == OrderStatusPending {
+			if err := linkCancelledOrderTx(tx, &currentOrder); err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
+
 		// Remove this order's items from the bill and recompute the total. Without
-		// this, cancelling an order that was already approved (its items live on the
-		// bill) leaves the guest charged for a cancelled order — inventory is
-		// restored but the money is not. No-op for orders cancelled while pending.
-		if err := removeCancelledOrderBillItemsTx(tx, currentOrder.BillID, currentOrder.ID); err != nil {
+		// this, cancelling an order whose items live on the bill leaves the guest
+		// charged for a cancelled order — inventory is restored but the money is
+		// not. No-op for an order the bill does not charge yet.
+		if err := settleBillAfterCancelTx(tx, currentOrder.BillID); err != nil {
+			tx.Rollback()
+			return err
+		}
+
+		if err := cancelUnprintedKitchenJobsTx(tx, currentOrder.ID); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -4776,6 +4900,18 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	for _, event := range historyEvents {
+		if event.EventType == BillHistoryEventOrderCanceled {
+			notifyOrderTicketChanged(OrderTicketChange{
+				BusinessID:     currentOrder.BusinessID,
+				OrderID:        currentOrder.ID,
+				BillEventID:    event.ID,
+				OrderCancelled: true,
+				Actor:          actor,
+			})
+		}
+	}
+
 	return nil
 }
 
@@ -4785,7 +4921,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 //
 // Guest checkout bills items immediately (atomic already_billed path), so cancel
 // must also remove this order's bill_items and recompute totals — otherwise the
-// guest remains charged for a cancelled pending order. removeCancelledOrderBillItemsTx
+// guest remains charged for a cancelled pending order. settleBillAfterCancelTx
 // is a no-op when no rows exist for the order_id (legacy staff-pending-then-cancel).
 // The conditional UPDATE means a lost race with approval returns (false, nil)
 // and writes nothing.
@@ -4821,15 +4957,23 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		}
 		updated = true
 
-		// The bill is already locked above; removeCancelledOrderBillItemsTx
-		// re-takes FOR UPDATE (no-op in this tx).
 		if order.BillID != 0 {
 			// Pending guest orders do not deduct inventory (deduction is on approve).
 			// Restore is still safe: no consumption rows → no-op.
 			if err := RestoreCancelledOrderInventoryTx(tx, order, "guest"); err != nil {
 				return err
 			}
-			if err := removeCancelledOrderBillItemsTx(tx, order.BillID, order.ID); err != nil {
+			if createdByStaff(order) {
+				// The row may have changed since the caller read it.
+				var locked Order
+				if err := tx.First(&locked, order.ID).Error; err != nil {
+					return fmt.Errorf("failed to reload cancelled order: %w", err)
+				}
+				if err := linkCancelledOrderTx(tx, &locked); err != nil {
+					return err
+				}
+			}
+			if err := settleBillAfterCancelTx(tx, order.BillID); err != nil {
 				return err
 			}
 		}

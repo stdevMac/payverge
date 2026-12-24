@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   deliveryApi,
+  getDeliveryClaimConflict,
   type DeliveryDriver,
   type DeliveryOrder,
   type DeliveryStatus,
@@ -30,6 +31,7 @@ import { formatCurrency } from "@/api/currency";
 import { formatBusinessTime } from "@/utils/businessTime";
 import { DriverAssignment } from "./DriverAssignment";
 import { getOperatorNextStatus } from "./OrderRow";
+import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 
 export interface OrderDetailDrawerProps {
   businessId: number;
@@ -44,6 +46,23 @@ export interface OrderDetailDrawerProps {
   currency?: string;
   locale?: string;
   businessTimezone?: string | null;
+  /** Claim / release / steal handlers for the multi-operator lock. */
+  onClaim?: (
+    order: ClaimableOrder,
+    opts?: { steal?: boolean },
+  ) => void | Promise<void>;
+  onRelease?: (order: ClaimableOrder) => void | Promise<void>;
+  /**
+   * The parent's live copy of this order. It is refreshed on claim, release and
+   * realtime events, so the holder shown here cannot go stale.
+   */
+  liveClaim?: ClaimableOrder;
+  /** Current operator staff id (null for owner principal). */
+  myStaffId?: number | null;
+  /** When true, show take-over for claims held by someone else. */
+  canSteal?: boolean;
+  /** False for read-only staff: hides every control that changes the order. */
+  canEdit?: boolean;
   /** Optional callback after a successful detail mutation so the board refreshes. */
   onMutated?: () => void;
 }
@@ -75,6 +94,12 @@ export default function OrderDetailDrawer({
   currency = "USD",
   locale = "en",
   businessTimezone = null,
+  onClaim,
+  onRelease,
+  liveClaim,
+  myStaffId = null,
+  canSteal = false,
+  canEdit = true,
   onMutated,
 }: OrderDetailDrawerProps) {
   const prefersReducedMotion = !!useReducedMotion();
@@ -87,8 +112,11 @@ export default function OrderDetailDrawer({
   const [editApartment, setEditApartment] = useState("");
   const [editInstructions, setEditInstructions] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
+    setEditing(false);
+    setSaveError(null);
     if (!isOpen || orderId == null) {
       setDetail(null);
       setError(false);
@@ -117,6 +145,11 @@ export default function OrderDetailDrawer({
   const isTerminal = ["delivered", "cancelled", "failed"].includes(
     detail?.status ?? "",
   );
+  // Not accepted (pending) or not paid (confirmed) yet: a driver cannot be
+  // assigned until the order reaches the kitchen. Same rule as DispatchCard.
+  const isIntake =
+    detail?.status === "pending" || detail?.status === "confirmed";
+  const canChange = canEdit && !isTerminal;
   const history = [...(detail?.status_history ?? [])].sort(
     (a, b) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
@@ -215,6 +248,17 @@ export default function OrderDetailDrawer({
 
             {detail && !loading && (
               <div className="space-y-6">
+                {canChange && (onClaim || onRelease) && (
+                  <ClaimControls
+                    order={liveClaim ?? detail}
+                    onClaim={onClaim ? (opts) => onClaim(detail, opts) : undefined}
+                    onRelease={onRelease ? () => onRelease(detail) : undefined}
+                    myStaffId={myStaffId}
+                    canSteal={canSteal}
+                    t={(key) => tString(`dispatch.${key}`)}
+                  />
+                )}
+
                 {/* Customer */}
                 <section className="space-y-2">
                   <h3 className="text-label font-semibold uppercase tracking-wide text-ink-500">
@@ -345,7 +389,12 @@ export default function OrderDetailDrawer({
                       {tString("dispatch.detail.noDriver")}
                     </p>
                   )}
-                  {!isTerminal && !detail.driver && (
+                  {detail.status === "pending" && (
+                    <p className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
+                      {tString("dispatch.card.awaitingAcceptance")}
+                    </p>
+                  )}
+                  {canChange && !isIntake && !detail.driver && (
                     <DriverAssignment
                       drivers={drivers}
                       onAssign={handleAssign}
@@ -401,7 +450,7 @@ export default function OrderDetailDrawer({
                 </section>
 
                 {/* Operator edit — contact / apartment / instructions */}
-                {!isTerminal && (
+                {canChange && (
                   <section className="space-y-2 border-t border-warm-200 pt-4">
                     {!editing ? (
                       <Button
@@ -416,6 +465,7 @@ export default function OrderDetailDrawer({
                           setEditInstructions(
                             detail.delivery_instructions || "",
                           );
+                          setSaveError(null);
                           setEditing(true);
                         }}
                       >
@@ -442,6 +492,15 @@ export default function OrderDetailDrawer({
                           variant="bordered"
                           minRows={2}
                         />
+                        {saveError && (
+                          <p
+                            role="alert"
+                            data-testid="delivery-order-detail-save-error"
+                            className="text-sm text-rose-700"
+                          >
+                            {saveError}
+                          </p>
+                        )}
                         <div className="flex gap-2">
                           <Button
                             size="sm"
@@ -451,6 +510,7 @@ export default function OrderDetailDrawer({
                             onPress={() => {
                               void (async () => {
                                 setSavingEdit(true);
+                                setSaveError(null);
                                 try {
                                   const updated =
                                     await deliveryApi.patchDeliveryOrder(
@@ -465,9 +525,19 @@ export default function OrderDetailDrawer({
                                   setDetail(updated);
                                   setEditing(false);
                                   onMutated?.();
-                                } catch {
-                                  // Parent toast path not wired; surface via loadError pattern.
-                                  setError(true);
+                                } catch (err) {
+                                  // The form stays open with the typed values.
+                                  const conflict =
+                                    getDeliveryClaimConflict(err);
+                                  setSaveError(
+                                    conflict?.claimed_by_name
+                                      ? tString("dispatch.claim.conflict", {
+                                          name: conflict.claimed_by_name,
+                                        })
+                                      : conflict
+                                        ? tString("dispatch.claim.needClaim")
+                                        : tString("dispatch.detail.saveError"),
+                                  );
                                 } finally {
                                   setSavingEdit(false);
                                 }
@@ -490,7 +560,7 @@ export default function OrderDetailDrawer({
                 )}
 
                 {/* Actions */}
-                {!isTerminal && (
+                {canChange && (
                   <div className="flex flex-wrap gap-2 border-t border-warm-200 pt-4">
                     {nextStatus && (
                       <Button

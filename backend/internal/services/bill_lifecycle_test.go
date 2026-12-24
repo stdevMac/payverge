@@ -291,3 +291,24 @@ func TestBillLifecycle_DefaultNotifyPublishesSSE(t *testing.T) {
 		t.Fatal("expected bill.abandoned SSE event")
 	}
 }
+
+// Points on a swept bill go back when nothing was ordered in the end. Points
+// that cover food on it were used.
+func TestBillLifecycle_ReturnsUnusedPoints(t *testing.T) {
+	g := newBillLifecycleDB(t)
+	require.NoError(t, g.AutoMigrate(&database.CustomerBusiness{}))
+	customer := uint(9)
+	require.NoError(t, g.Create(&database.CustomerBusiness{CustomerID: customer, BusinessID: 1602, LoyaltyPoints: 100, IsActive: true}).Error)
+	stale := time.Now().Add(-30 * time.Hour)
+	for i, subtotal := range []int64{0, 300} {
+		bill := seedOpenBill(t, g, 1602, fmt.Sprintf("POINTS-%d", i), stale, uint(20+i))
+		require.NoError(t, g.Model(bill).Updates(map[string]any{"subtotal": subtotal, "loyalty_discount_cents": 300,
+			"loyalty_points_redeemed": 300, "loyalty_redeemed_by_customer_id": customer}).Error)
+	}
+	n, err := NewBillLifecycleSweeper(g, BillLifecycleConfig{DefaultThreshold: 24 * time.Hour, BatchSize: 50}).RunOnce(time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	var row database.CustomerBusiness
+	require.NoError(t, g.First(&row).Error)
+	require.Equal(t, 400, row.LoyaltyPoints)
+}

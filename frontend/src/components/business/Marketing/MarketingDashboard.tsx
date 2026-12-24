@@ -14,7 +14,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { getApiErrorCode, getSafeApiErrorMessage } from "@/utils/apiError";
 import DashboardLockedTabView from "../DashboardLockedTabView";
 import { AiProviderNotice } from "../AiProviderNotice";
 import { PremiumPanel } from "../premium";
@@ -188,10 +188,12 @@ export default function MarketingDashboard({
   // it (only to have it reappear on the next refetch, never reaching Library).
   const { record, restore, locallyHidden } = useMarketingActivityMutations(
     business.id,
-    (vars) =>
+    (vars, error) =>
       toast.error(
         t(
-          vars.action === "post"
+          getApiErrorCode(error) === "approval_required"
+            ? "errors.approval_required"
+            : vars.action === "post"
             ? "errors.mark_posted_failed"
             : vars.action === "mark_ready"
               ? "errors.mark_ready_failed"
@@ -221,7 +223,10 @@ export default function MarketingDashboard({
       creative_snapshot: selection.creative,
     });
   };
-  const handleMarkReady = (selection: MarketingCreativeSelection) => {
+  const handleMarkReady = (
+    selection: MarketingCreativeSelection,
+    callbacks?: { onSuccess: () => void; onError: (error: unknown) => void },
+  ) => {
     record.mutate(
       {
         action: "mark_ready",
@@ -229,7 +234,11 @@ export default function MarketingDashboard({
         creative_snapshot: selection.creative,
       },
       {
-        onSuccess: () => toast.success(t("handoff.markReadySuccess")),
+        onSuccess: () => {
+          toast.success(t("handoff.markReadySuccess"));
+          callbacks?.onSuccess();
+        },
+        onError: callbacks?.onError,
       },
     );
   };
@@ -312,17 +321,23 @@ export default function MarketingDashboard({
     React.useState<CampaignSuggestion | null>(null);
   const [activeCreative, setActiveCreative] =
     React.useState<MarketingCreativeSnapshot | null>(null);
+  // The Library item open in the editor. Feed ideas have no status yet.
+  const [reusedActivity, setReusedActivity] =
+    React.useState<MarketingActivity | null>(null);
   const [editorSession, setEditorSession] = React.useState(0);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [handoff, setHandoff] = React.useState<MarketingCreativeHandoff | null>(
     null,
   );
+  // Staff may record a post only once the owner approved it.
+  const [handoffNeedsApproval, setHandoffNeedsApproval] = React.useState(false);
   const [handoffError, setHandoffError] = React.useState<string | null>(null);
 
   const openEditor = (s: CampaignSuggestion | null) => {
     if (!marketingCapabilities.canEdit) return;
     setActiveSuggestion(s);
     setActiveCreative(null);
+    setReusedActivity(null);
     setEditorSession((session) => session + 1);
     setDrawerOpen(true);
   };
@@ -343,6 +358,7 @@ export default function MarketingDashboard({
         image_url: creative.image_url,
       });
       setActiveCreative(creative);
+      setReusedActivity(activity);
       setEditorSession((session) => session + 1);
       setDrawerOpen(true);
     },
@@ -360,11 +376,26 @@ export default function MarketingDashboard({
 
   const handleHandoff = React.useCallback(
     (nextHandoff: MarketingCreativeHandoff) => {
-      setHandoff(nextHandoff);
       setHandoffError(null);
       setDrawerOpen(false);
+      const status =
+        reusedActivity?.suggestion_id === nextHandoff.suggestion.id
+          ? reusedActivity.status
+          : undefined;
+      // Nothing to record: a hidden idea has to be restored first, and only the
+      // owner may record an already posted one again.
+      if (
+        status === "dismissed" ||
+        (status === "posted" && !marketingCapabilities.isOwner)
+      ) {
+        return;
+      }
+      setHandoffNeedsApproval(
+        !marketingCapabilities.isOwner && status !== "approved",
+      );
+      setHandoff(nextHandoff);
     },
-    [],
+    [reusedActivity, marketingCapabilities.isOwner],
   );
 
   const confirmPublished = React.useCallback(
@@ -388,6 +419,11 @@ export default function MarketingDashboard({
             setHandoffError(null);
           },
           onError: (error) => {
+            // The approval this screen knew about may have been withdrawn.
+            if (getApiErrorCode(error) === "approval_required") {
+              setHandoffNeedsApproval(true);
+              return;
+            }
             // FIND-058: safe product copy; handoff UI must not show dumps.
             setHandoffError(getSafeApiErrorMessage(error, "record_failed"));
           },
@@ -396,6 +432,15 @@ export default function MarketingDashboard({
     },
     [record],
   );
+
+  const markHandoffReady = (selection: MarketingCreativeHandoff) => {
+    setHandoffError(null);
+    handleMarkReady(selection, {
+      onSuccess: () => setHandoff(null),
+      onError: (error) =>
+        setHandoffError(getSafeApiErrorMessage(error, "record_failed")),
+    });
+  };
 
   const closeHandoff = React.useCallback(() => {
     setHandoff(null);
@@ -512,13 +557,15 @@ export default function MarketingDashboard({
           }
           onHandoff={marketingCapabilities.canEdit ? handleHandoff : undefined}
           onMarkPosted={
-            !showingExamples && marketingCapabilities.canEdit
+            // Feed ideas are never approved yet, and only the owner may post
+            // without an approval.
+            !showingExamples && marketingCapabilities.isOwner
               ? handleMarkPosted
               : undefined
           }
           onMarkReady={
             !showingExamples && marketingCapabilities.canEdit
-              ? handleMarkReady
+              ? (selection) => handleMarkReady(selection)
               : undefined
           }
           onReadinessChange={handleReadinessChange}
@@ -599,6 +646,7 @@ export default function MarketingDashboard({
           readyCount={readyCount}
           handledCount={handledRecentlyCount}
           isExample={showingExamples}
+          aiOff={instanceFeatureOff("ai")}
         />
       ) : null}
 
@@ -706,7 +754,8 @@ export default function MarketingDashboard({
         onNotYet={closeHandoff}
         onConfirmPublished={confirmPublished}
         error={handoffError}
-        onRetry={() => handoff && confirmPublished(handoff)}
+        needsApproval={handoffNeedsApproval}
+        onMarkReady={markHandoffReady}
         isConfirming={record.isPending}
         t={t}
       />

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/locales"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"github.com/stdevmac/payverge/backend/internal/money"
@@ -64,6 +66,17 @@ func resolveBusinessID(identifier string) (uint, error) {
 var guestBillPaymentPluginSupported = func(pluginName string) bool {
 	switch strings.ToLower(strings.TrimSpace(pluginName)) {
 	case "stripe", "paypal", "mercadopago":
+		return true
+	default:
+		return false
+	}
+}
+
+// guestCryptoRail reports whether a payment plugin settles on-chain to the
+// venue's own wallet.
+func guestCryptoRail(pluginName string) bool {
+	switch strings.ToLower(strings.TrimSpace(pluginName)) {
+	case guestPaymentMethodUSDC, guestPaymentMethodCrossChain:
 		return true
 	default:
 		return false
@@ -522,6 +535,17 @@ func pluginTrackerNameHasProviderTrackerID(value string, trackerID string) bool 
 	return false
 }
 
+// providerTrackerIDFromPluginTrackerName returns the checkout id a tracker was
+// created with, or "" when it still has it as participant_addr.
+func providerTrackerIDFromPluginTrackerName(value string) string {
+	for _, part := range strings.Split(value, "|") {
+		if key, raw, found := strings.Cut(strings.TrimSpace(part), "="); found && key == "provider_tracker_id" {
+			return strings.TrimSpace(raw)
+		}
+	}
+	return ""
+}
+
 func pluginTrackerNameWithProviderTrackerID(value string, trackerID string) string {
 	trackerID = strings.TrimSpace(trackerID)
 	if trackerID == "" || pluginTrackerNameHasProviderTrackerID(value, trackerID) {
@@ -545,9 +569,7 @@ func currencyCanRepresentCents(cents int64, currency string) bool {
 	if cents == 0 {
 		return true
 	}
-	code := strings.ToUpper(strings.TrimSpace(currency))
-	// MP zero-decimal (incl. COP): only whole major units are representable.
-	if code == "COP" || money.DecimalDigits(code) == 0 {
+	if money.ChargesWholeUnits(currency) {
 		return cents%100 == 0
 	}
 	return money.FromMinorUnits(money.MinorUnits(cents, currency), currency) == cents
@@ -1127,6 +1149,25 @@ func (ph *PluginHandlers) GetBusinessPaymentPlugins(c *gin.Context) {
 		}
 	}
 
+	// Crypto rails settle to the venue's wallet. Without one the quote is
+	// refused, so do not offer them. The wallet is read only when a crypto rail
+	// is enabled.
+	if slices.ContainsFunc(candidateNames, guestCryptoRail) {
+		var wallets []string
+		if err := database.GetDB().Model(&database.Business{}).Where("id = ?", businessID).
+			Limit(1).Pluck("settlement_addr", &wallets).Error; err != nil {
+			log.Printf("Failed to load settlement wallet for business %d: %v", businessID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
+			return
+		}
+		if len(wallets) == 0 || strings.TrimSpace(wallets[0]) == "" {
+			candidates = slices.DeleteFunc(candidates, func(bp map[string]interface{}) bool {
+				return guestCryptoRail(stringFromAny(bp["name"]))
+			})
+			candidateNames = slices.DeleteFunc(candidateNames, guestCryptoRail)
+		}
+	}
+
 	// One batched config load replaces the per-plugin IsPluginEnabledForBusiness
 	// + GetBusinessPluginConfig pair. A DB fault here must surface as 500,
 	// consistent with the GetBusinessPlugins error handling above — never show
@@ -1372,6 +1413,31 @@ func applyGuestPaymentPluginTranslations(paymentPlugins []map[string]interface{}
 	}
 }
 
+// roundOldBillForPluginCheckout rounds a bill that owes a fraction of a
+// whole-unit currency before it is paid in full online, and tells open operator
+// and guest screens when the total changed. A tip the currency cannot charge
+// leaves the bill alone: that checkout is refused anyway. When rounding fails
+// the bill keeps its fraction and the representability guard refuses it.
+func roundOldBillForPluginCheckout(bill *database.Bill, currency string, tipAmountCents int64) {
+	if currencyCanRepresentCents(bill.TotalAmount-bill.PaidAmount, currency) || !currencyCanRepresentCents(tipAmountCents, currency) {
+		return
+	}
+	rounded, err := database.RoundOpenBillToWholeUnits(bill, currency, time.Now().UTC())
+	if err != nil {
+		log.Printf("Failed to round bill %d to whole %s units: %v", bill.ID, currency, err)
+		return
+	}
+	if !rounded {
+		return
+	}
+	// The checkout loads only a few bill columns, so send ids, not the row.
+	events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{
+		"bill_id": bill.ID,
+		"source":  "whole_unit_rounding",
+	})
+	events.NotifyTableBillChanged(bill)
+}
+
 // CreatePluginPayment initiates a payment through a plugin (public)
 func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 	billNumber := strings.TrimSpace(c.Param("bill_token"))
@@ -1441,8 +1507,68 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		return
 	}
 
+	// Get the payment plugin from registry
+	plugin, exists := plugins.GetPluginByName(request.PluginID)
+	if !exists {
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Payment plugin not found")
+		return
+	}
+
+	paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
+	if !ok {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Plugin is not a payment plugin")
+		return
+	}
+
+	// Check if business has this plugin enabled
+	_, err = database.GetBusinessPluginConfig(business.ID, request.PluginID)
+	if err != nil {
+		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
+			return
+		}
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
+		return
+	}
+
+	production := config.IsProductionMode(false)
+	successPath := fmt.Sprintf("/t/%s/bill?payment=success&method=%s&bill_number=%s", url.PathEscape(bill.Table.TableCode), url.QueryEscape(request.PluginID), url.QueryEscape(bill.BillNumber))
+	cancelPath := fmt.Sprintf("/t/%s/bill?payment=cancelled&method=%s&bill_number=%s", url.PathEscape(bill.Table.TableCode), url.QueryEscape(request.PluginID), url.QueryEscape(bill.BillNumber))
+	returnURL, err := config.AbsoluteRedirectURL(successPath, production)
+	if err != nil {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid return URL")
+		return
+	}
+	cancelURL, err := config.AbsoluteRedirectURL(cancelPath, production)
+	if err != nil {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid cancel URL")
+		return
+	}
+	if strings.TrimSpace(request.ReturnURL) != "" {
+		normalized, err := config.AbsoluteRedirectURL(request.ReturnURL, production)
+		if err != nil {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid return URL")
+			return
+		}
+		returnURL = normalized
+	}
+	if strings.TrimSpace(request.CancelURL) != "" {
+		normalized, err := config.AbsoluteRedirectURL(request.CancelURL, production)
+		if err != nil {
+			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid cancel URL")
+			return
+		}
+		cancelURL = normalized
+	}
+
 	tipAmountCents := dollarsToCents(request.TipAmount)
 	var splitShareID *uint
+	// Bills opened before tax and service were rounded for whole-unit
+	// currencies can still owe a fraction no provider accepts. Settle it now,
+	// once nothing but the provider can still refuse a payment in full.
+	if _, isSplitShare := splitShareIDFromMetadata(request.Metadata); !isSplitShare {
+		roundOldBillForPluginCheckout(bill, authoritativeGuestPluginCurrency(business), tipAmountCents)
+	}
 	totalCharge, err := authoritativeGuestPluginChargeAmount(bill, tipAmountCents)
 	if parsedShareID, ok := splitShareIDFromMetadata(request.Metadata); ok {
 		shareID := parsedShareID
@@ -1503,60 +1629,6 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		}
 	}
 
-	// Get the payment plugin from registry
-	plugin, exists := plugins.GetPluginByName(request.PluginID)
-	if !exists {
-		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Payment plugin not found")
-		return
-	}
-
-	paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
-	if !ok {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Plugin is not a payment plugin")
-		return
-	}
-
-	// Check if business has this plugin enabled
-	_, err = database.GetBusinessPluginConfig(business.ID, request.PluginID)
-	if err != nil {
-		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
-			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
-			return
-		}
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
-		return
-	}
-
-	production := config.IsProductionMode(false)
-	successPath := fmt.Sprintf("/t/%s/bill?payment=success&method=%s&bill_number=%s", url.PathEscape(bill.Table.TableCode), url.QueryEscape(request.PluginID), url.QueryEscape(bill.BillNumber))
-	cancelPath := fmt.Sprintf("/t/%s/bill?payment=cancelled&method=%s&bill_number=%s", url.PathEscape(bill.Table.TableCode), url.QueryEscape(request.PluginID), url.QueryEscape(bill.BillNumber))
-	returnURL, err := config.AbsoluteRedirectURL(successPath, production)
-	if err != nil {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid return URL")
-		return
-	}
-	cancelURL, err := config.AbsoluteRedirectURL(cancelPath, production)
-	if err != nil {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid cancel URL")
-		return
-	}
-	if strings.TrimSpace(request.ReturnURL) != "" {
-		normalized, err := config.AbsoluteRedirectURL(request.ReturnURL, production)
-		if err != nil {
-			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid return URL")
-			return
-		}
-		returnURL = normalized
-	}
-	if strings.TrimSpace(request.CancelURL) != "" {
-		normalized, err := config.AbsoluteRedirectURL(request.CancelURL, production)
-		if err != nil {
-			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid cancel URL")
-			return
-		}
-		cancelURL = normalized
-	}
-
 	// Prepare metadata with bill and business information
 	metadata := request.Metadata
 	if metadata == nil {
@@ -1578,6 +1650,13 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 	metadata["amount_cents"] = totalCharge
 	metadata["tip_amount_cents"] = tipAmountCents
 	metadata["bill_amount_cents"] = totalCharge - tipAmountCents
+	attempt, err := pluginCheckoutAttempt(bill.ID, request.PluginID, time.Now())
+	if err != nil {
+		log.Printf("Failed to load earlier %s checkouts for bill %d: %v", request.PluginID, bill.ID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Payment processing failed")
+		return
+	}
+	metadata[plugins.CheckoutAttemptMetadataKey] = attempt
 
 	// Create payment through plugin using CreateBillPayment method
 	currency := authoritativeGuestPluginCurrency(business)
@@ -2016,6 +2095,32 @@ func pluginTrackerIsActivelyPending(tracker *database.AlternativePayment, now ti
 	return true
 }
 
+// pluginCheckoutRetryWindow is how long a repeated checkout request replays the
+// provider checkout it already opened. PayPal drops unapproved orders after
+// about three hours, so replaying an older one would hand out a dead link.
+const pluginCheckoutRetryWindow = 3 * time.Hour
+
+// pluginCheckoutAttempt numbers the guest checkout about to be created: how many
+// earlier ones for this bill and provider are over (paid, failed, expired, or
+// older than the retry window). A double tap repeats the number, and with it the
+// provider idempotency key; a new checkout after a finished one does not.
+func pluginCheckoutAttempt(billID uint, pluginName string, now time.Time) (int, error) {
+	var trackers []database.AlternativePayment
+	if err := database.GetDB().
+		Select("status", "expires_at", "created_at").
+		Where("bill_id = ? AND payment_method = ?", billID, database.AlternativePaymentMethod(pluginName)).
+		Find(&trackers).Error; err != nil {
+		return 0, err
+	}
+	finished := 0
+	for i := range trackers {
+		if !pluginTrackerIsActivelyPending(&trackers[i], now) || now.Sub(trackers[i].CreatedAt) > pluginCheckoutRetryWindow {
+			finished++
+		}
+	}
+	return finished, nil
+}
+
 // hasPendingPluginTrackerForSplitShare reports whether a still-pending plugin
 // payment tracker already exists for the given split share on this bill. Trackers
 // encode the share id in ParticipantName (see pluginTrackerParticipantName), so
@@ -2263,7 +2368,7 @@ func (ph *PluginHandlers) HandlePayPalReturn(c *gin.Context) {
 	redirectPaymentID := paymentToken
 	capturedPaymentID, failed := ph.capturePayPalReturnPayment(c, billID, paymentToken)
 	if failed {
-		c.Redirect(http.StatusFound, buildGuestBillRedirectURLForProvider("failed", "paypal", billID, ""))
+		c.Redirect(http.StatusFound, buildGuestBillRedirectURLForProvider("failed", "paypal", billID, "", paymentToken))
 		return
 	}
 	if capturedPaymentID != "" {
@@ -2272,7 +2377,7 @@ func (ph *PluginHandlers) HandlePayPalReturn(c *gin.Context) {
 
 	c.Redirect(
 		http.StatusFound,
-		buildGuestBillRedirectURLForProvider("success", "paypal", billID, redirectPaymentID),
+		buildGuestBillRedirectURLForProvider("success", "paypal", billID, redirectPaymentID, paymentToken),
 	)
 }
 
@@ -2340,30 +2445,48 @@ func (ph *PluginHandlers) capturePayPalReturnPayment(c *gin.Context, billIDRaw s
 		log.Printf("PayPal return capture bill mismatch: callback bill %d response bill %d", bill.ID, effectiveBillID)
 		return "", false
 	}
-	if strings.ToLower(strings.TrimSpace(response.Status)) != "completed" {
-		return response.PaymentID, false
+	if status := strings.ToLower(strings.TrimSpace(response.Status)); status != "completed" {
+		// No settled money yet (or none kept). The tracker still holds the order
+		// id, so the guest keeps polling that rather than the capture id.
+		log.Printf("PayPal return capture for bill %d order %s is %s", bill.ID, orderID, status)
+		if !isPluginTerminalFailedStatus(status) {
+			return "", false
+		}
+		// The order is spent. Close the attempt now, or an immediate retry finds
+		// the split share still held or replays this same order.
+		if _, err := database.ResolvePendingPluginPayment(bill.ID, "paypal", orderID, database.AltPaymentStatusFailed, time.Now()); err != nil {
+			log.Printf("PayPal return capture failed to close tracker for bill %d order %s: %v", bill.ID, orderID, err)
+		}
+		return "", true
 	}
 	if err := rekeyTrackedPluginPayment(bill.ID, orderID, response.PaymentID); err != nil {
 		log.Printf("PayPal return capture failed to re-key tracker for bill %d order %s capture %s: %v", bill.ID, orderID, response.PaymentID, err)
 		return response.PaymentID, false
 	}
 	localBill, localTip, hasLocal := lookupPluginPaymentBreakdown(bill.ID, response.PaymentID)
-	if ph.settleReturnCapture(c, plugin, "paypal", bill, response, localBill, localTip, hasLocal) {
+	if ph.settleReturnCapture(plugin, "paypal", bill, response, localBill, localTip, hasLocal, server.ExtractStaffIDFromContext(c), "plugin_return").failed() {
 		return response.PaymentID, true
 	}
 	return response.PaymentID, false
 }
 
+// rekeyTrackedPluginPayment renames a tracker from the checkout id it was created
+// with to the id of the captured payment. The checkout id stays in the tracker
+// name so guests polling it, and the reconciliation sweep, can still find the row.
+//
+// Reconciliation used to settle under the checkout id. A payment recorded that
+// way is renamed in the same transaction, so the provider's webhook for the same
+// capture is recognized as already recorded instead of being applied again, and
+// refunds use an id the provider accepts.
 func rekeyTrackedPluginPayment(billID uint, oldPaymentID string, newPaymentID string) error {
 	oldPaymentID = strings.TrimSpace(oldPaymentID)
 	newPaymentID = strings.TrimSpace(newPaymentID)
 	if billID == 0 || oldPaymentID == "" || newPaymentID == "" || oldPaymentID == newPaymentID {
 		return nil
 	}
-	if strings.HasPrefix(oldPaymentID, "mp_tracker_") {
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
 		var tracker database.AlternativePayment
-		if err := database.GetDB().
-			Select("id", "participant_name").
+		if err := tx.Select("id", "participant_name").
 			Where("bill_id = ? AND participant_addr = ?", billID, oldPaymentID).
 			First(&tracker).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -2371,18 +2494,21 @@ func rekeyTrackedPluginPayment(billID uint, oldPaymentID string, newPaymentID st
 			}
 			return err
 		}
-		return database.GetDB().
-			Model(&database.AlternativePayment{}).
+		if err := tx.Model(&database.AlternativePayment{}).
 			Where("id = ?", tracker.ID).
 			Updates(map[string]interface{}{
 				"participant_addr": newPaymentID,
 				"participant_name": pluginTrackerNameWithProviderTrackerID(tracker.ParticipantName, oldPaymentID),
-			}).Error
-	}
-	return database.GetDB().
-		Model(&database.AlternativePayment{}).
-		Where("bill_id = ? AND participant_addr = ?", billID, oldPaymentID).
-		Update("participant_addr", newPaymentID).Error
+			}).Error; err != nil {
+			return err
+		}
+		newTxHash := "plugin_" + newPaymentID
+		return tx.Model(&database.Payment{}).
+			Where("bill_id = ? AND tx_hash = ?", billID, "plugin_"+oldPaymentID).
+			Where("NOT EXISTS (?)", tx.Session(&gorm.Session{NewDB: true}).
+				Table("payments AS recorded").Select("1").Where("recorded.tx_hash = ?", newTxHash)).
+			Update("tx_hash", newTxHash).Error
+	})
 }
 
 // hasPendingPayPalTracker returns true when a locally-initiated, not-yet-settled
@@ -2428,6 +2554,7 @@ func (ph *PluginHandlers) HandleMercadoPagoReturn(c *gin.Context) {
 		strings.TrimSpace(c.Query("payment_id")),
 		strings.TrimSpace(c.Query("collection_id")),
 	)
+	trackerID := strings.TrimSpace(c.Query("tracker_id"))
 	// Prefer external_reference for bill resolution when bill_id is missing.
 	if billID == "" {
 		if ref := strings.TrimSpace(c.Query("external_reference")); ref != "" {
@@ -2437,12 +2564,13 @@ func (ph *PluginHandlers) HandleMercadoPagoReturn(c *gin.Context) {
 		}
 	}
 
-	log.Printf("MercadoPago return callback - Bill ID: %s, Payment ID: %s", billID, paymentID)
+	// The payment id opens the guest bill through this route, so it is not logged.
+	log.Printf("MercadoPago return callback - Bill ID: %s, has payment: %t", billID, paymentID != "")
 
 	redirectPaymentID := paymentID
 	capturedPaymentID, failed := ph.captureMercadoPagoReturnPayment(c, billID, paymentID)
 	if failed {
-		c.Redirect(http.StatusFound, buildGuestBillRedirectURLForProvider("failed", "mercadopago", billID, ""))
+		c.Redirect(http.StatusFound, buildGuestBillRedirectURLForProvider("failed", "mercadopago", billID, "", trackerID, paymentID))
 		return
 	}
 	if capturedPaymentID != "" {
@@ -2451,7 +2579,7 @@ func (ph *PluginHandlers) HandleMercadoPagoReturn(c *gin.Context) {
 
 	c.Redirect(
 		http.StatusFound,
-		buildGuestBillRedirectURLForProvider("success", "mercadopago", billID, redirectPaymentID),
+		buildGuestBillRedirectURLForProvider("success", "mercadopago", billID, redirectPaymentID, trackerID, paymentID),
 	)
 }
 
@@ -2540,7 +2668,7 @@ func (ph *PluginHandlers) captureMercadoPagoReturnPayment(c *gin.Context, billID
 		// Also try rekeyed tracker path for breakdown lookup by scanning pending.
 		localBill, localTip, hasLocal = lookupPluginPaymentBreakdown(bill.ID, pluginTrackerIDFromWebhookMetadata(response.Metadata))
 	}
-	if ph.settleReturnCapture(c, plugin, "mercadopago", bill, response, localBill, localTip, hasLocal) {
+	if ph.settleReturnCapture(plugin, "mercadopago", bill, response, localBill, localTip, hasLocal, server.ExtractStaffIDFromContext(c), "plugin_return").failed() {
 		return response.PaymentID, true
 	}
 	return response.PaymentID, false
@@ -2564,16 +2692,103 @@ func hasPendingMercadoPagoTracker(billID uint) bool {
 // HandlePayPalCancel handles PayPal cancel URL callbacks
 func (ph *PluginHandlers) HandlePayPalCancel(c *gin.Context) {
 	billID := c.Query("bill_id")
+	orderID := strings.TrimSpace(c.Query("token"))
 
 	log.Printf("PayPal cancel callback - Bill ID: %s", billID)
 
+	if payPalOrderHoldsMoney(cancelAbandonedPayPalOrder(billID, orderID)) {
+		// The guest approved or paid this order before landing here. Let the
+		// status checker follow it instead of offering to pay again.
+		c.Redirect(
+			http.StatusFound,
+			buildGuestBillRedirectURLForProvider("success", "paypal", billID, orderID, orderID),
+		)
+		return
+	}
+
 	c.Redirect(
 		http.StatusFound,
-		buildGuestBillRedirectURLForProvider("cancelled", "paypal", billID, ""),
+		buildGuestBillRedirectURLForProvider("cancelled", "paypal", billID, "", orderID),
 	)
 }
 
-func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, paymentID string) string {
+func payPalOrderHoldsMoney(status string) bool {
+	return status == plugins.PaymentStatusApproved || isPluginTerminalCompletedStatus(status)
+}
+
+// cancelAbandonedPayPalOrder closes the pending tracker of an order the guest
+// backed out of, which also releases its split share, and returns the order's
+// status at PayPal. The cancel URL is public, so PayPal has to confirm that the
+// order holds no money; when it cannot, the tracker stays for reconciliation.
+func cancelAbandonedPayPalOrder(billIDRaw, orderID string) string {
+	billID, err := strconv.ParseUint(strings.TrimSpace(billIDRaw), 10, 32)
+	if err != nil || !hasPendingPayPalTracker(uint(billID), orderID) {
+		return ""
+	}
+	businessID, err := database.GetBillBusinessIDByBillID(uint(billID))
+	if err != nil || businessID == 0 {
+		log.Printf("PayPal cancel: cannot resolve business for bill %d: %v", billID, err)
+		return ""
+	}
+	plugin, _ := plugins.GetPluginByName("paypal")
+	paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
+	if !ok {
+		return ""
+	}
+	status, err := paymentPlugin.GetPaymentStatus(businessID, orderID)
+	if err != nil {
+		log.Printf("PayPal cancel: status of order %s for bill %d unknown, leaving it pending: %v", orderID, billID, err)
+		return ""
+	}
+	status = strings.ToLower(strings.TrimSpace(status))
+	if payPalOrderHoldsMoney(status) {
+		return status
+	}
+	if _, err := database.ResolvePendingPluginPayment(uint(billID), "paypal", orderID, database.AltPaymentStatusCancelled, time.Now()); err != nil {
+		log.Printf("PayPal cancel: failed to close order %s for bill %d: %v", orderID, billID, err)
+	}
+	return status
+}
+
+// startedPluginCheckout reports whether one of checkoutIDs, as the provider sent
+// it back, names a payment this server started for the bill. Any status counts,
+// and so does the checkout id kept in the tracker name after re-keying.
+func startedPluginCheckout(billID uint, paymentMethod string, checkoutIDs []string) bool {
+	known := make(map[string]bool, len(checkoutIDs))
+	for _, id := range checkoutIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			known[id] = true
+		}
+	}
+	if billID == 0 || len(known) == 0 {
+		return false
+	}
+	var trackers []struct {
+		ParticipantAddr string
+		ParticipantName string
+	}
+	if err := database.GetDB().
+		Model(&database.AlternativePayment{}).
+		Select("participant_addr", "participant_name").
+		Where("bill_id = ? AND payment_method = ?", billID, database.AlternativePaymentMethod(paymentMethod)).
+		Find(&trackers).Error; err != nil {
+		log.Printf("Failed to look up %s checkouts of bill %d: %v", paymentMethod, billID, err)
+		return false
+	}
+	for _, tracker := range trackers {
+		if known[tracker.ParticipantAddr] || known[providerTrackerIDFromPluginTrackerName(tracker.ParticipantName)] {
+			return true
+		}
+	}
+	return false
+}
+
+// buildGuestBillRedirectURLForProvider returns the guest page to show after a
+// provider sent the guest back. The callbacks are public and bill ids are
+// sequential, so the bill's guest token and the delivery number, which both open
+// guest data, are only given to a caller holding the id of a checkout of this
+// bill. Without it the bill page falls back to the token in its own storage.
+func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, paymentID string, checkoutIDs ...string) string {
 	params := url.Values{}
 	params.Set("payment", paymentStatus)
 	params.Set("method", paymentMethod)
@@ -2591,8 +2806,9 @@ func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, 
 	if err != nil {
 		return "/?" + params.Encode()
 	}
-	if strings.TrimSpace(bill.BillNumber) != "" {
-		params.Set("bill_number", bill.BillNumber)
+	proven := startedPluginCheckout(bill.ID, paymentMethod, checkoutIDs)
+	if token := strings.TrimSpace(bill.PublicToken); proven && token != "" {
+		params.Set("bill_token", token)
 	}
 
 	if bill.TableID != 0 {
@@ -2600,6 +2816,17 @@ func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, 
 		if err == nil && strings.TrimSpace(table.TableCode) != "" {
 			return fmt.Sprintf("/t/%s/bill?%s", url.PathEscape(table.TableCode), params.Encode())
 		}
+	}
+
+	if !proven {
+		return "/?" + params.Encode()
+	}
+
+	// A delivery bill has no table: the guest came from the delivery's pay page.
+	var delivery database.DeliveryOrder
+	if err := database.GetDB().Select("delivery_number").
+		Where("bill_id = ?", bill.ID).Take(&delivery).Error; err == nil && delivery.DeliveryNumber != "" {
+		return fmt.Sprintf("/delivery/%s/pay?%s", url.PathEscape(delivery.DeliveryNumber), params.Encode())
 	}
 
 	return "/?" + params.Encode()
@@ -2935,6 +3162,27 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		}
 	}
 
+	// A capture Payverge already refunded is not income, whatever the bill's state
+	// is by now.
+	if response.Status == "completed" {
+		returned, err := pluginCaptureWasAutoRefunded(pluginName, response.PaymentID)
+		if err != nil {
+			log.Printf("Failed to check earlier refund of %s payment %s: %v", pluginName, response.PaymentID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+			return
+		}
+		if returned {
+			if webhookID != "" {
+				if err := database.GetDBWrapper().MarkWebhookEventProcessed(providerKey, webhookID); err != nil {
+					log.Printf("Failed to mark webhook as processed for %s: %v", pluginName, err)
+				}
+			}
+			recordPluginWebhookSuccessHealth(businessID, pluginName)
+			c.JSON(http.StatusOK, gin.H{"message": "Capture was already refunded; bill unchanged"})
+			return
+		}
+	}
+
 	if response.Status == "completed" && businessID > 0 {
 		defaultCurrency, _, loadErr := database.GetBusinessDefaults(businessID)
 		if loadErr != nil {
@@ -2946,6 +3194,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			return
 		}
 		expectedCurrency := authoritativeGuestPluginCurrency(&database.Business{DefaultCurrency: defaultCurrency})
+		fillUnknownOrderCurrency(pluginName, response, expectedCurrency)
 		actualCurrency := strings.ToUpper(strings.TrimSpace(response.Currency))
 		if actualCurrency != expectedCurrency {
 			currencyErr := fmt.Errorf("%w: provider currency %q does not match business currency %q", errPluginPaymentCurrencyMismatch, actualCurrency, expectedCurrency)
@@ -3149,6 +3398,12 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			}
 		}
 
+		// Only after the ownership checks: this may end an interrupted refund.
+		interruptedRefund, answered := holdNoticeDuringRefund(c, pluginName, reversalPayment, response)
+		if answered {
+			return
+		}
+
 		switch {
 		case reversalBillID == 0:
 			// No bill from the webhook AND no matching local payment: there is
@@ -3219,6 +3474,11 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
 				return
 			}
+			if interruptedRefund {
+				ph.alertPluginProviderAdjustment(reversalBillID, txHash, response, map[string]any{
+					"reconciliation_note": "a refund started by staff was interrupted; the provider's notice was applied to the ledger; review fiscal credit note if required",
+				})
+			}
 		}
 	}
 
@@ -3237,6 +3497,15 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 				log.Printf("Failed to re-key tracked plugin payment for %s bill %d tracker %s payment %s: %v", pluginName, effectiveBillID, trackerID, response.PaymentID, err)
 				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
 				return
+			}
+		}
+
+		if response.RefundedCumulativeCents != nil && *response.RefundedCumulativeCents > 0 {
+			recorded, err := database.GetPaymentByTxHash("plugin_" + response.PaymentID)
+			if err == nil && recorded.BillID == effectiveBillID {
+				if _, answered := holdNoticeDuringRefund(c, pluginName, recorded, response); answered {
+					return
+				}
 			}
 		}
 
@@ -3554,8 +3823,8 @@ var pluginWebhookConfigs = map[string]pluginWebhookConfig{
 		envVars: []string{"STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_PLUGIN_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET"},
 	},
 	"paypal": {
+		// PayPal has no shared secret: each venue's webhook_id verifies its events.
 		signatureHeader: "Paypal-Transmission-Sig",
-		envVars:         []string{"PAYPAL_WEBHOOK_SECRET"},
 	},
 	"mercadopago": {
 		signatureHeader: "x-signature",
@@ -4282,6 +4551,11 @@ func refundUnsettleablePluginCapture(
 
 	txHash := fmt.Sprintf("plugin_%s", response.PaymentID)
 	refundErr := paymentPlugin.RefundPayment(businessID, response.PaymentID, 0)
+	if refundErr != nil && captureAlreadyRefunded(paymentPlugin, businessID, billID, response.PaymentID) {
+		// Asking staff for a manual refund now would pay the guest twice.
+		log.Printf("%s refused the refund of capture %s because it is already refunded: %v", pluginName, response.PaymentID, refundErr)
+		refundErr = nil
+	}
 
 	// Best-effort operator alert regardless of refund outcome. The alert is keyed
 	// off the capture's synthetic txHash so it points at the local Payment row
@@ -4310,14 +4584,41 @@ func refundUnsettleablePluginCapture(
 	}
 	log.Printf("Auto-refund succeeded for unsettleable %s capture %s", pluginName, response.PaymentID)
 	recordPluginCaptureAutoRefunded(pluginName, response.PaymentID)
+	if errors.Is(settlementErr, errPluginSplitShareDoublePaid) {
+		if err := markTrackedPluginPaymentDoublePaid(billID, response.PaymentID); err != nil {
+			log.Printf("Failed to mark double-paid plugin tracker %s on bill %d failed: %v", response.PaymentID, billID, err)
+		}
+	}
 	return nil
+}
+
+// pluginCaptureAlreadySettled reports whether another delivery of the same
+// capture (a paired webhook, the guest return or the sweep) already recorded it
+// on this bill. The bill then looks paid because of this very capture, so it must
+// not be refunded. A double-paid split share is the exception: its ledger row is
+// reversed, so there is nothing to look up. An error means the ledger could not
+// be read, which proves nothing, so the caller must not refund either.
+func pluginCaptureAlreadySettled(billID uint, paymentID string, settlementErr error) (bool, error) {
+	if errors.Is(settlementErr, errPluginSplitShareDoublePaid) {
+		return false, nil
+	}
+	existing, err := database.GetPaymentByTxHash(fmt.Sprintf("plugin_%s", paymentID))
+	if err != nil {
+		if errors.Is(err, database.ErrPaymentNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return existing != nil && existing.BillID == billID, nil
 }
 
 // autoRefundUnsettleablePluginCapture is the webhook wrapper around
 // refundUnsettleablePluginCapture. On a successful refund it marks the webhook
 // processed, clears the plugin health error, and acks 200 (returning true so
-// the caller stops). On a failed or unsupported refund it returns false so the
-// caller responds non-2xx and the PSP retries.
+// the caller stops). A capture that is already in the ledger is acked the same
+// way without a refund. On a failed or unsupported refund, or when the ledger
+// cannot be read, it returns false so the caller responds non-2xx and the PSP
+// retries.
 func (ph *PluginHandlers) autoRefundUnsettleablePluginCapture(
 	c *gin.Context,
 	paymentPlugin plugins.PaymentPlugin,
@@ -4329,27 +4630,52 @@ func (ph *PluginHandlers) autoRefundUnsettleablePluginCapture(
 	webhookID string,
 	settlementErr error,
 ) bool {
-	if refundUnsettleablePluginCapture(paymentPlugin, pluginName, businessID, billID, response, "plugin_webhook", settlementErr) != nil {
+	settled, err := pluginCaptureAlreadySettled(billID, response.PaymentID, settlementErr)
+	if err != nil {
+		log.Printf("%s capture %s ledger check failed for bill %d; not refunding: %v", pluginName, response.PaymentID, billID, err)
+		return false
+	}
+	message := "Capture auto-refunded; bill unchanged"
+	if settled {
+		log.Printf("%s capture %s is already recorded on bill %d; not refunding: %v", pluginName, response.PaymentID, billID, settlementErr)
+		if response.RefundedCumulativeCents != nil && *response.RefundedCumulativeCents > 0 &&
+			!ph.applyPluginCumulativeRefund(c, pluginName, billID, fmt.Sprintf("plugin_%s", response.PaymentID), response) {
+			return true // it has already answered with an error
+		}
+		message = "Payment already recorded"
+	} else if refundUnsettleablePluginCapture(paymentPlugin, pluginName, businessID, billID, response, "plugin_webhook", settlementErr) != nil {
 		return false
 	}
 	if webhookID != "" {
 		if err := database.GetDBWrapper().MarkWebhookEventProcessed(providerKey, webhookID); err != nil {
-			log.Printf("Failed to mark webhook processed after auto-refund for %s: %v", pluginName, err)
+			log.Printf("Failed to mark webhook processed for unsettleable %s capture: %v", pluginName, err)
 		}
 	}
 	recordPluginWebhookSuccessHealth(businessID, pluginName)
-	c.JSON(http.StatusOK, gin.H{"message": "Capture auto-refunded; bill unchanged"})
+	c.JSON(http.StatusOK, gin.H{"message": message})
 	return true
+}
+
+// fillUnknownOrderCurrency gives a MercadoPago Point or QR order that names no
+// currency the business currency, which is what it was created in. The Orders API
+// response may omit the field, and a missing value is no mismatch: it must not
+// refund a genuine in-person payment. Every other capture stays strict.
+func fillUnknownOrderCurrency(pluginName string, response *plugins.WebhookResponse, businessCurrency string) {
+	if pluginName == "mercadopago" && strings.TrimSpace(response.Currency) == "" &&
+		strings.HasPrefix(strings.ToUpper(strings.TrimSpace(response.PaymentID)), "ORD") {
+		response.Currency = businessCurrency
+	}
 }
 
 // returnCaptureCurrencyError reports a mismatch between the provider capture
 // currency and the business currency, mirroring the webhook guard.
-func returnCaptureCurrencyError(businessID uint, response *plugins.WebhookResponse) error {
+func returnCaptureCurrencyError(businessID uint, pluginName string, response *plugins.WebhookResponse) error {
 	defaultCurrency, _, err := database.GetBusinessDefaults(businessID)
 	if err != nil {
 		return err
 	}
 	expected := authoritativeGuestPluginCurrency(&database.Business{DefaultCurrency: defaultCurrency})
+	fillUnknownOrderCurrency(pluginName, response, expected)
 	actual := strings.ToUpper(strings.TrimSpace(response.Currency))
 	if actual != expected {
 		return fmt.Errorf("%w: provider currency %q does not match business currency %q", errPluginPaymentCurrencyMismatch, actual, expected)
@@ -4357,50 +4683,79 @@ func returnCaptureCurrencyError(businessID uint, response *plugins.WebhookRespon
 	return nil
 }
 
-// settleReturnCapture applies a completed return-path capture to the bill. When
+// returnCaptureOutcome is what settleReturnCapture did with a completed capture.
+type returnCaptureOutcome int
+
+const (
+	// returnCaptureSettled: the money is in the ledger.
+	returnCaptureSettled returnCaptureOutcome = iota
+	// returnCaptureDeferred: a transient error; nothing was refunded, and the
+	// webhook or the sweep finishes the settlement.
+	returnCaptureDeferred
+	// returnCaptureRefunded: it could never settle and was refunded.
+	returnCaptureRefunded
+	// returnCaptureRefundFailed: it could never settle and is still held.
+	returnCaptureRefundFailed
+)
+
+// failed reports whether the guest must be sent to the failed state.
+func (o returnCaptureOutcome) failed() bool {
+	return o == returnCaptureRefunded || o == returnCaptureRefundFailed
+}
+
+// settleReturnCapture applies a completed capture found outside the webhook (the
+// guest return or the reconciliation sweep, named by source) to the bill. When
 // the capture cannot settle (terminal bill, overpay, breakdown or currency
-// mismatch) it is refunded at the provider and failed=true is returned so the
-// guest is redirected to a failed state instead of "success".
+// mismatch) it is refunded at the provider, so the guest is redirected to a
+// failed state instead of "success".
 func (ph *PluginHandlers) settleReturnCapture(
-	c *gin.Context,
 	plugin plugins.Plugin,
 	pluginName string,
 	bill *database.Bill,
 	response *plugins.WebhookResponse,
 	localBill, localTip int64,
 	hasLocal bool,
-) (failed bool) {
-	refund := func(settlementErr error) bool {
-		// The webhook may have settled this same capture before the return path
-		// reached any unsettleable branch. A ledger row for the capture on this
-		// bill means the funds landed: never refund it and do not fail the
-		// guest. A lookup failure cannot prove the capture is unsettled, so it
-		// is left for the webhook rather than refunded.
-		existing, lookupErr := database.GetPaymentByTxHash(fmt.Sprintf("plugin_%s", response.PaymentID))
-		if lookupErr == nil && existing != nil && existing.BillID == bill.ID {
-			return false
-		}
-		if lookupErr != nil && !errors.Is(lookupErr, database.ErrPaymentNotFound) {
+	closingStaffID *uint,
+	source string,
+) returnCaptureOutcome {
+	returned, err := pluginCaptureWasAutoRefunded(pluginName, response.PaymentID)
+	if err != nil {
+		log.Printf("%s return capture %s: cannot check for an earlier refund: %v", pluginName, response.PaymentID, err)
+		return returnCaptureDeferred
+	}
+	if returned {
+		return returnCaptureRefunded
+	}
+	refund := func(settlementErr error) returnCaptureOutcome {
+		// The webhook may have settled this same capture first: then the funds
+		// landed and the guest must not be failed. When the ledger cannot be read
+		// the capture is left for the webhook.
+		settled, lookupErr := pluginCaptureAlreadySettled(bill.ID, response.PaymentID, settlementErr)
+		if lookupErr != nil {
 			log.Printf("%s return capture %s ledger check failed for bill %d; not refunding: %v", pluginName, response.PaymentID, bill.ID, lookupErr)
-			return false
+			return returnCaptureDeferred
+		}
+		if settled {
+			return returnCaptureSettled
 		}
 		paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
 		if !ok {
 			log.Printf("%s return capture %s unsettleable for bill %d and plugin cannot refund — MANUAL REFUND REQUIRED: %v", pluginName, response.PaymentID, bill.ID, settlementErr)
-			return true
+			return returnCaptureRefundFailed
 		}
-		if err := refundUnsettleablePluginCapture(paymentPlugin, pluginName, bill.BusinessID, bill.ID, response, "plugin_return", settlementErr); err != nil {
+		if err := refundUnsettleablePluginCapture(paymentPlugin, pluginName, bill.BusinessID, bill.ID, response, source, settlementErr); err != nil {
 			log.Printf("%s return capture %s left unsettled and unrefunded for bill %d: %v", pluginName, response.PaymentID, bill.ID, err)
+			return returnCaptureRefundFailed
 		}
-		return true
+		return returnCaptureRefunded
 	}
-	if err := returnCaptureCurrencyError(bill.BusinessID, response); err != nil {
+	if err := returnCaptureCurrencyError(bill.BusinessID, pluginName, response); err != nil {
 		if errors.Is(err, errPluginPaymentCurrencyMismatch) {
 			return refund(err)
 		}
 		// Transient lookup failure: leave the capture for the webhook to settle.
 		log.Printf("%s return capture currency check failed for bill %d: %v", pluginName, bill.ID, err)
-		return false
+		return returnCaptureDeferred
 	}
 	paymentAmountCents, tipAmountCents, breakdownErr := pluginWebhookSettlementBreakdownCents(response, localBill, localTip, hasLocal)
 	if breakdownErr != nil {
@@ -4408,16 +4763,16 @@ func (ph *PluginHandlers) settleReturnCapture(
 		if unsettleablePluginCaptureError(breakdownErr) {
 			return refund(breakdownErr)
 		}
-		return false
+		return returnCaptureDeferred
 	}
-	closingStaffID := server.ExtractStaffIDFromContext(c)
 	if _, _, err := ph.updateBillPaymentStatus(bill.ID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID); err != nil {
 		log.Printf("%s return capture settlement failed for bill %d payment %s: %v", pluginName, bill.ID, response.PaymentID, err)
 		if unsettleablePluginCaptureError(err) {
 			return refund(err)
 		}
+		return returnCaptureDeferred
 	}
-	return false
+	return returnCaptureSettled
 }
 
 func respondWithPluginSettlementError(c *gin.Context, err error) bool {
@@ -4506,21 +4861,40 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		// matches the original capture amounts by design; a replayed or
 		// refund-carrying "completed" notification is still the same payment.
 		providerAdjusted := existingPayment.ProviderRefundedCents > 0 || existingPayment.ProviderDisputedCents > 0
+		if existingPayment.BillID == billID && existingPayment.Status == database.PaymentStatusReversed && !providerAdjusted {
+			// Taken off the bill as a double payment, but its refund never
+			// finished: ask for it again.
+			owed, err := doublePaidRefundOwed(billID, paymentID)
+			if err != nil {
+				return nil, false, err
+			}
+			if owed {
+				return nil, false, errPluginSplitShareDoublePaid
+			}
+		}
 		if existingPayment.BillID != billID || (!providerAdjusted && !database.PaymentMatchesConfirmedInput(existingPayment, matchInput)) {
 			return nil, false, fmt.Errorf("%w: %s", database.ErrPaymentTxHashConflict, txHash)
+		}
+		bill, _, err := database.GetBillByIDLean(billID)
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to reload bill of recorded plugin payment: %w", err)
+		}
+		flushPluginPendingMilestones(bill.BusinessID)
+		if providerAdjusted {
+			// Its amount no longer equals the share, which is not a double payment.
+			err = settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, method)
+			if errors.Is(err, errPluginSplitShareDoublePaid) {
+				err = nil
+			}
+		} else {
+			err = settlePluginSplitShareOrReverse(bill, paymentID, txHash, tipAmountCents, method)
+		}
+		if err != nil {
+			return bill, false, err
 		}
 		if err := markTrackedPluginPaymentConfirmed(billID, paymentID); err != nil {
 			log.Printf("Failed to sync tracked plugin payment %s for bill %d: %v", paymentID, billID, err)
 			return nil, false, fmt.Errorf("failed to confirm tracked plugin payment: %w", err)
-		}
-		var bill *database.Bill
-		if bill, _, billErr := database.GetBillByIDLean(billID); billErr == nil {
-			flushPluginPendingMilestones(bill.BusinessID)
-			if splitErr := settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, method); splitErr != nil && !errors.Is(splitErr, errPluginSplitShareDoublePaid) {
-				return bill, false, splitErr
-			}
-		} else {
-			log.Printf("Failed to reload already-recorded plugin bill %d: %v", billID, billErr)
 		}
 		log.Printf("Plugin payment %s for bill %d was already recorded, skipping", paymentID, billID)
 		return bill, false, nil
@@ -4547,46 +4921,34 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		return nil, false, fmt.Errorf("failed to apply plugin payment: %w", err)
 	}
 
+	// The tracker is confirmed only once its share is settled: while it is
+	// pending, the reconciliation sweep retries a share that could not be.
+	splitErr := settlePluginSplitShareOrReverse(updatedBill, paymentID, txHash, tipAmountCents, method)
+	if errors.Is(splitErr, errPluginSplitShareDoublePaid) || errors.Is(splitErr, errPluginDoublePaymentNotReversed) ||
+		(splitErr != nil && splitShareSettledByAnother(billID, paymentID, txHash)) {
+		// The surplus is off the bill, or the next delivery takes it off. It must
+		// not be announced: it may make the bill look paid.
+		return updatedBill, false, splitErr
+	}
+
 	if !applied {
+		if splitErr != nil {
+			return updatedBill, false, splitErr
+		}
 		if err := markTrackedPluginPaymentConfirmed(billID, paymentID); err != nil {
 			log.Printf("Failed to sync tracked plugin payment %s for bill %d: %v", paymentID, billID, err)
 			return nil, false, fmt.Errorf("failed to confirm tracked plugin payment: %w", err)
-		}
-		if splitErr := settleTrackedPluginSplitShare(updatedBill, paymentID, txHash, tipAmountCents, method); splitErr != nil && !errors.Is(splitErr, errPluginSplitShareDoublePaid) {
-			return updatedBill, false, splitErr
 		}
 		flushPluginPendingMilestones(updatedBill.BusinessID)
 		log.Printf("Plugin payment %s for bill %d was already recorded, skipping", paymentID, billID)
 		return updatedBill, false, nil
 	}
 
-	if err := markTrackedPluginPaymentConfirmed(billID, paymentID); err != nil {
+	if splitErr != nil {
+		log.Printf("Payment %s is on bill %d but its split share is still open: %v", paymentID, billID, splitErr)
+	} else if err := markTrackedPluginPaymentConfirmed(billID, paymentID); err != nil {
 		log.Printf("Failed to confirm tracked plugin payment %s for bill %d: %v", paymentID, billID, err)
 		// Payment applied; leave tracker pending so webhook retry / recon can sync.
-		// Still attempt split settle below so guests are not stuck.
-	}
-	if splitErr := settleTrackedPluginSplitShare(updatedBill, paymentID, txHash, tipAmountCents, method); splitErr != nil {
-		if errors.Is(splitErr, errPluginSplitShareDoublePaid) {
-			// H3: this payment double-paid a share another payment already settled.
-			// Undo the aggregate we just applied so the surplus does not silently
-			// pay down other guests' still-owed shares, then surface the sentinel so
-			// the webhook handler auto-refunds the capture at the PSP.
-			if reverseErr := database.ReversePluginPayment(txHash); reverseErr != nil {
-				log.Printf("Failed to reverse double-paid split-share plugin payment %s on bill %d: %v", paymentID, billID, reverseErr)
-				return nil, false, fmt.Errorf("failed to reverse double-paid split-share payment: %w", reverseErr)
-			}
-			if markErr := markTrackedPluginPaymentDoublePaid(billID, paymentID); markErr != nil {
-				log.Printf("Failed to mark double-paid plugin tracker %s on bill %d failed: %v", paymentID, billID, markErr)
-			}
-			return updatedBill, false, errPluginSplitShareDoublePaid
-		}
-		// Unexpected settle failure after money applied: reverse local payment so
-		// webhook can retry cleanly rather than leaving share open + bill advanced.
-		if reverseErr := database.ReversePluginPayment(txHash); reverseErr != nil {
-			log.Printf("Failed to reverse after split-settle error for %s on bill %d: %v (settle: %v)", paymentID, billID, reverseErr, splitErr)
-			return nil, false, fmt.Errorf("split settle failed and reverse failed: %w", splitErr)
-		}
-		return nil, false, splitErr
 	}
 
 	flushPluginPendingMilestones(updatedBill.BusinessID)
@@ -4602,7 +4964,7 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		}
 	}
 
-	enqueueTelegramPaymentReceivedNotification(updatedBill, paymentID, paymentAmountCents, tipAmountCents, currency)
+	enqueueTelegramPaymentReceivedNotification(updatedBill, paymentID, paymentAmountCents, tipAmountCents, currency, method)
 	createPaymentReceivedOperationalAlertForTxHash(context.Background(), updatedBill, txHash, map[string]any{
 		"provider_payment_id": paymentID,
 		"amount_cents":        paymentAmountCents,
@@ -4636,10 +4998,12 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		}
 	}
 
-	return updatedBill, true, nil
+	// The payment stays on the bill and is announced above, because a retry only
+	// settles the share. Reversing it instead would make every retry a conflict.
+	return updatedBill, true, splitErr
 }
 
-func enqueueTelegramPaymentReceivedNotification(bill *database.Bill, paymentID string, paymentAmountCents, tipAmountCents int64, currency string) {
+func enqueueTelegramPaymentReceivedNotification(bill *database.Bill, paymentID string, paymentAmountCents, tipAmountCents int64, currency, method string) {
 	if bill == nil {
 		return
 	}
@@ -4656,8 +5020,8 @@ func enqueueTelegramPaymentReceivedNotification(bill *database.Bill, paymentID s
 		"amount_cents":   paymentAmountCents,
 		"tip_cents":      tipAmountCents,
 		"currency":       currency,
-		"payment_method": "plugin",
-		"provider":       "plugin",
+		"payment_method": method,
+		"provider":       method,
 		"status":         string(database.PaymentStatusConfirmed),
 		"confirmed_at":   time.Now().UTC(),
 	}
@@ -4792,14 +5156,18 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 // into the other guests' still-owed shares.
 var errPluginSplitShareDoublePaid = errors.New("plugin split share already settled by another payment")
 
-// settleTrackedPluginSplitShare links a confirmed plugin payment to its split
-// share. It returns nil for regular (non-split) plugin payments and for the
-// idempotent re-settle of the SAME payment. It returns errPluginSplitShareDoublePaid
-// when the share was already finalized by a DIFFERENT payment (H3), so the
-// caller can undo the double charge.
-// markTrackedPluginPaymentDoublePaid flips a tracker row to failed after its
-// capture was reversed as a double-pay, so reconciliation and the operator UI
-// do not treat it as an outstanding pending payment.
+// errPluginDoublePaymentNotReversed: the payment is a double payment, but it is
+// still on the bill because taking it off failed. A retry takes it off.
+var errPluginDoublePaymentNotReversed = errors.New("double-paid split-share payment is still on the bill")
+
+// pluginDoublePaidReason is the tracker's resolution_reason from just before a
+// double payment is taken off the bill. It tells that reversal apart from one
+// the provider reported.
+const pluginDoublePaidReason = "split share already paid by another payment"
+
+// markTrackedPluginPaymentDoublePaid closes the tracker of a double payment once
+// its capture is refunded. Until then it stays pending, so the reconciliation
+// sweep finishes a refund that no redelivery does.
 func markTrackedPluginPaymentDoublePaid(billID uint, paymentID string) error {
 	now := time.Now()
 	return database.GetDB().Model(&database.AlternativePayment{}).
@@ -4810,6 +5178,77 @@ func markTrackedPluginPaymentDoublePaid(billID uint, paymentID string) error {
 		}).Error
 }
 
+// noteTrackedPluginPaymentDoublePaid records why the payment is about to be
+// taken off the bill.
+func noteTrackedPluginPaymentDoublePaid(billID uint, paymentID string) error {
+	return database.GetDB().Model(&database.AlternativePayment{}).
+		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).
+		Update("resolution_reason", pluginDoublePaidReason).Error
+}
+
+// doublePaidRefundOwed reports whether a reversed payment was taken off the bill
+// as a double payment. The caller has already ruled out that it was refunded.
+func doublePaidRefundOwed(billID uint, paymentID string) (bool, error) {
+	var count int64
+	if err := database.GetDB().Model(&database.AlternativePayment{}).
+		Where("bill_id = ? AND participant_addr = ? AND resolution_reason = ? AND status <> ?",
+			billID, paymentID, pluginDoublePaidReason, database.AltPaymentStatusConfirmed).
+		Count(&count).Error; err != nil {
+		return false, fmt.Errorf("check double payment %s on bill %d: %w", paymentID, billID, err)
+	}
+	return count > 0, nil
+}
+
+// splitShareSettledByAnother reports whether the share of this payment belongs
+// to another payment. It runs only after settling the share failed.
+func splitShareSettledByAnother(billID uint, paymentID, txHash string) bool {
+	db := database.GetDB()
+	var tracker database.AlternativePayment
+	if err := db.Select("id", "participant_name").
+		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).First(&tracker).Error; err != nil {
+		return false
+	}
+	shareID, ok := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
+	if !ok {
+		return false
+	}
+	var share database.BillSplitShare
+	if err := db.Select("id", "status", "payment_id").Where("bill_id = ?", billID).First(&share, shareID).Error; err != nil ||
+		share.Status != database.BillSplitShareStatusSettled {
+		return false
+	}
+	if share.PaymentID == nil {
+		return true // settled in cash or by card at the counter
+	}
+	payment, err := database.GetPaymentByTxHash(txHash)
+	return err == nil && payment.ID != *share.PaymentID
+}
+
+// settlePluginSplitShareOrReverse settles the share of a recorded payment. When
+// another payment already settled it (H3), this one is taken off the bill, so the
+// surplus does not pay down the shares other guests still owe, and the sentinel
+// makes the caller refund the capture at the PSP.
+func settlePluginSplitShareOrReverse(bill *database.Bill, paymentID, txHash string, tipAmountCents int64, tender string) error {
+	splitErr := settleTrackedPluginSplitShare(bill, paymentID, txHash, tipAmountCents, tender)
+	if !errors.Is(splitErr, errPluginSplitShareDoublePaid) {
+		return splitErr
+	}
+	err := noteTrackedPluginPaymentDoublePaid(bill.ID, paymentID)
+	if err == nil {
+		err = database.UndoPluginPayment(txHash)
+	}
+	if err != nil {
+		log.Printf("Failed to reverse double-paid split-share plugin payment %s on bill %d: %v", paymentID, bill.ID, err)
+		return fmt.Errorf("%w: %w", errPluginDoublePaymentNotReversed, err)
+	}
+	return splitErr
+}
+
+// settleTrackedPluginSplitShare links a confirmed plugin payment to its split
+// share. It returns nil for regular (non-split) plugin payments and for the
+// idempotent re-settle of the SAME payment. It returns errPluginSplitShareDoublePaid
+// when the share was already finalized by a DIFFERENT payment (H3), so the
+// caller can undo the double charge.
 func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash string, tipAmountCents int64, tender string) error {
 	if bill == nil || strings.TrimSpace(paymentID) == "" {
 		return nil
@@ -4819,10 +5258,10 @@ func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash
 		Select("id", "bill_id", "participant_addr", "participant_name").
 		Where("bill_id = ? AND participant_addr = ?", bill.ID, paymentID).
 		First(&tracker).Error; err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			log.Printf("Failed to load plugin split tracker for bill %d payment %s: %v", bill.ID, paymentID, err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
 		}
-		return nil
+		return fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, bill.ID, err)
 	}
 	shareID, ok := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
 	if !ok {
@@ -4830,8 +5269,7 @@ func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash
 	}
 	payment, err := database.GetPaymentByTxHash(txHash)
 	if err != nil {
-		log.Printf("Failed to load plugin split payment row for bill %d payment %s: %v", bill.ID, paymentID, err)
-		return nil
+		return fmt.Errorf("load split payment %s on bill %d: %w", paymentID, bill.ID, err)
 	}
 	if _, err := database.MarkBillSplitShareSettledByPayment(database.MarkBillSplitShareSettledByPaymentInput{
 		ShareID:        shareID,
@@ -4853,9 +5291,8 @@ func settleTrackedPluginSplitShare(bill *database.Bill, paymentID string, txHash
 			return errPluginSplitShareDoublePaid
 		}
 		log.Printf("Failed to settle split share %d for plugin payment %s: %v", shareID, paymentID, err)
-		// Fail closed: the payment row was applied but the share is still open.
-		// Returning an error lets the webhook path reverse/auto-refund instead of
-		// leaving guests looking unpaid while the bill already advanced.
+		// The payment row was applied but the share is still open. The error
+		// makes the webhook answer non-2xx, and the redelivery settles the share.
 		return fmt.Errorf("settle split share %d for payment %s: %w", shareID, paymentID, err)
 	}
 	if state, err := database.GetBillSplitStateByBillID(bill.ID, time.Now().UTC()); err == nil {

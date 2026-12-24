@@ -106,11 +106,14 @@ var Rules = []Rule{
 	{Method: http.MethodPost, Path: "/api/v1/customer/link-wallet", Kind: KindAccount, Action: "linking wallets"},
 	{Method: http.MethodDelete, Path: "/api/v1/customer/account", Kind: KindAccount, Action: "deleting the account"},
 	{Method: http.MethodPost, Path: "/api/v1/crm/register", Kind: KindAccount, Action: "creating customer accounts"},
+	{Method: http.MethodPost, Path: "/api/v1/crm/password/reset-request", Kind: KindAccount, Action: "changing passwords"},
+	{Method: http.MethodPost, Path: "/api/v1/crm/password/reset", Kind: KindAccount, Action: "changing passwords"},
 
 	// --- Staff access, invites and tokens -------------------------------
 	{Method: http.MethodPost, Path: biz + "/staff/invite", Kind: KindStaffAccess, Action: "inviting users"},
 	{Method: http.MethodPost, Path: biz + "/staff/invitations/:invitationId/resend", Kind: KindStaffAccess, Action: "inviting users"},
 	{Method: http.MethodPost, Path: biz + "/staff/invitations/:invitationId/revoke", Kind: KindStaffAccess, Action: "managing invitations"},
+	{Method: http.MethodPost, Path: biz + "/staff/:staffId/sign-in-link", Kind: KindStaffAccess, Action: "creating staff sign-in links"},
 	{Method: http.MethodPost, Path: biz + "/staff/:staffId/deactivate", Kind: KindStaffAccess, Action: "removing staff access"},
 	{Method: http.MethodPost, Path: biz + "/staff/:staffId/reactivate", Kind: KindStaffAccess, Action: "changing staff access"},
 	{Method: http.MethodDelete, Path: biz + "/staff/:staffId", Kind: KindStaffAccess, Action: "removing staff access"},
@@ -122,6 +125,7 @@ var Rules = []Rule{
 	{Method: http.MethodPost, Path: "/api/v1/inside/staff/:staff_id/pin", Kind: KindStaffAccess, Action: "changing staff PINs"},
 	{Method: http.MethodPost, Path: "/api/v1/staff/request-login-code", Kind: KindStaffAccess, Action: "staff email sign-in (use the demo buttons)"},
 	{Method: http.MethodPost, Path: "/api/v1/staff/verify-login-code", Kind: KindStaffAccess, Action: "staff email sign-in (use the demo buttons)"},
+	{Method: http.MethodPost, Path: "/api/v1/staff/redeem-sign-in-link", Kind: KindStaffAccess, Action: "staff link sign-in (use the demo buttons)"},
 	{Method: http.MethodPost, Path: "/api/v1/staff/accept-invitation", Kind: KindStaffAccess, Action: "accepting invitations"},
 
 	// --- Integrations and their credentials -----------------------------

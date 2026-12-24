@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
   ModalContent,
@@ -48,8 +48,6 @@ interface EditItemModalProps {
   setItemImages: (images: string[]) => void;
   itemAvailable: boolean;
   setItemAvailable: (available: boolean) => void;
-  itemSortOrder: number;
-  setItemSortOrder: (order: number) => void;
   businessId: number;
   itemOptions: MenuItemOption[];
   newOptionName: string;
@@ -100,8 +98,6 @@ export default function EditItemModal({
   setItemImages,
   itemAvailable,
   setItemAvailable,
-  itemSortOrder,
-  setItemSortOrder,
   businessId,
   itemOptions,
   newOptionName,
@@ -132,6 +128,9 @@ export default function EditItemModal({
   isSaving = false,
   dailyLimitReached,
 }: EditItemModalProps) {
+  // An AI photo takes up to a minute; add it to the images as they are then.
+  const latestImages = useRef(itemImages);
+  latestImages.current = itemImages;
   // L3-2 / L3-5: tryParse returns null for garbage; never treat garbage as $0.
   const parsedPrice = tryParseLocaleDecimal(itemPrice);
   const priceValid = parsedPrice !== null && parsedPrice >= 0;
@@ -230,6 +229,7 @@ export default function EditItemModal({
                       placeholder={tString("items.itemNamePlaceholder")}
                       value={itemName}
                       onValueChange={setItemName}
+                      maxLength={255}
                       isRequired
                       variant="bordered"
                     />
@@ -277,25 +277,6 @@ export default function EditItemModal({
                         {tString("items.available")}
                       </span>
                     </Switch>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-ink-500">
-                        {tString("items.sortOrder")}
-                      </span>
-                      <Input
-                        aria-label={tString("items.sortOrder")}
-                        placeholder="0"
-                        value={itemSortOrder.toString()}
-                        onValueChange={(value) =>
-                          setItemSortOrder(parseInt(value, 10) || 0)
-                        }
-                        type="number"
-                        size="sm"
-                        classNames={{
-                          base: "w-20",
-                          inputWrapper: "h-8 min-h-8 border border-warm-200 bg-white",
-                        }}
-                      />
-                    </div>
                   </div>
 
                   {/* Options stay on Basics — common mid-shift tweak. */}
@@ -428,17 +409,17 @@ export default function EditItemModal({
                         onBreakdown={async () => {
                           if (!onGenerateBreakdown || itemImages.length >= 5) return;
                           const url = await onGenerateBreakdown(itemName, itemDescription, itemDietaryTags);
-                          if (url) setItemImages([...itemImages, url]);
+                          if (url) setItemImages([...latestImages.current, url]);
                         }}
                         onGenerate={async () => {
                           if (!onGeneratePhoto || itemImages.length >= 5) return;
                           const url = await onGeneratePhoto(itemName, itemDescription, itemDietaryTags);
-                          if (url) setItemImages([...itemImages, url]);
+                          if (url) setItemImages([...latestImages.current, url]);
                         }}
                         onEnhance={async (imageUrl) => {
                           if (!onEnhancePhoto || itemImages.length >= 5) return;
                           const url = await onEnhancePhoto(itemName, itemDescription, imageUrl, itemDietaryTags);
-                          if (url) setItemImages([...itemImages, url]);
+                          if (url) setItemImages([...latestImages.current, url]);
                         }}
                         dailyLimitReached={dailyLimitReached}
                       />

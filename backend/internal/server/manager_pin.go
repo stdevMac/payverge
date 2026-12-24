@@ -8,7 +8,6 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/auththrottle"
 	"github.com/stdevmac/payverge/backend/internal/database"
-	"github.com/stdevmac/payverge/backend/internal/logger"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -116,32 +115,21 @@ func RequireManagerPIN(targetType, action string) gin.HandlerFunc {
 		}
 		entry.StaffID = staffID
 
-		principal := managerPinPrincipal(*staffID)
-		if managerPinThrottle != nil {
-			locked, _, lerr := managerPinThrottle.IsLocked(principal, managerPinThrottleKind)
-			if lerr != nil {
-				// Fail CLOSED: the PIN lockout backend is unavailable (auth_attempts
-				// missing or DB erroring), so deny this privileged action rather than
-				// wave it through unthrottled. Logged so operators see the degradation.
-				logger.Logger.Errorf("[ManagerPin] throttle backend error for %s; failing closed: %v", principal, lerr)
-				RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
-					"Manager PIN verification is temporarily unavailable. Try again shortly.")
-				c.Abort()
-				return
-			}
-			if locked {
-				RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
-					"Too many incorrect manager PIN attempts. Try again later.")
-				c.Abort()
-				return
-			}
-		}
-
 		hasPin, err := database.StaffHasPin(*staffID)
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			RespondWithError(c, http.StatusInternalServerError, ErrCodeForbidden, "Failed to verify manager PIN")
 			c.Abort()
 			return
+		}
+
+		supplied := strings.TrimSpace(c.GetHeader(managerPinHeader))
+		if !hasPin || supplied == "" {
+			// Nothing to compare, but a locked staffer is still told so.
+			if _, lerr := pinThrottleResult(*staffID, managerPinThrottleKind,
+				managerPinThrottle.Check(c.Request.Context(), managerPinPrincipal(*staffID), managerPinThrottleKind)); lerr != nil {
+				abortManagerPin(c, lerr)
+				return
+			}
 		}
 
 		if !hasPin {
@@ -153,36 +141,37 @@ func RequireManagerPIN(targetType, action string) gin.HandlerFunc {
 			return
 		}
 
-		supplied := strings.TrimSpace(c.GetHeader(managerPinHeader))
 		if supplied == "" {
 			RespondWithError(c, http.StatusForbidden, ErrCodePinRequired, "Manager PIN required")
 			c.Abort()
 			return
 		}
 
-		if err := database.VerifyStaffPin(*staffID, supplied); err != nil {
-			// Treat any verification error (ErrPinInvalid, ErrPinNotSet,
-			// or unexpected DB faults) as an auth failure. ErrPinNotSet
-			// here is defensive — StaffHasPin already returned true.
-			if managerPinThrottle != nil {
-				if rerr := managerPinThrottle.Record(principal, managerPinThrottleKind); rerr != nil {
-					logger.Logger.Errorf("[ManagerPin] failed to record failed PIN attempt for %s: %v", principal, rerr)
-				}
-			}
-			RespondWithError(c, http.StatusForbidden, ErrCodePinInvalid, "Invalid manager PIN")
-			c.Abort()
+		if _, err := verifyThrottledPin(c.Request.Context(), *staffID, supplied, managerPinThrottleKind); err != nil {
+			abortManagerPin(c, err)
 			return
-		}
-
-		if managerPinThrottle != nil {
-			if cerr := managerPinThrottle.Clear(principal, managerPinThrottleKind); cerr != nil {
-				logger.Logger.Errorf("[ManagerPin] failed to clear PIN throttle for %s: %v", principal, cerr)
-			}
 		}
 		entry.PinPresent = true
 		persistAudit(c, entry)
 		c.Next()
 	}
+}
+
+// abortManagerPin answers a request whose PIN was not accepted. Everything that
+// is not a lockout, including ErrPinNotSet and database faults, is an invalid
+// PIN to the caller.
+func abortManagerPin(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, errPinCheckUnavailable):
+		RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
+			"Manager PIN verification is temporarily unavailable. Try again shortly.")
+	case errors.Is(err, ErrKioskPinLocked):
+		RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
+			"Too many incorrect manager PIN attempts. Try again later.")
+	default:
+		RespondWithError(c, http.StatusForbidden, ErrCodePinInvalid, "Invalid manager PIN")
+	}
+	c.Abort()
 }
 
 // persistAudit writes the audit row and stashes a pointer in the request

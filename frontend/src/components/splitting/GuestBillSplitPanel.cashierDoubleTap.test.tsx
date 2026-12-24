@@ -29,6 +29,8 @@ jest.mock("@/api/alternativePayments", () => ({
   requestAlternativePayment: jest.fn(),
 }));
 
+let mockTip = 0;
+
 // Minimal PaymentSection stand-in: surfaces the cashier action and echoes
 // the cashierPaymentLoading prop so the test can pin the wiring.
 jest.mock("../guest/PaymentSection", () => function MockPaymentSection(props: {
@@ -43,7 +45,7 @@ jest.mock("../guest/PaymentSection", () => function MockPaymentSection(props: {
       <button
         type="button"
         data-testid="share-cashier"
-        onClick={() => props.onCashierPayment?.({ tipAmount: 0 })}
+        onClick={() => props.onCashierPayment?.({ tipAmount: mockTip })}
       >
         Cashier
       </button>
@@ -114,7 +116,31 @@ async function holdAShare() {
 describe("GuestBillSplitPanel cashier double-tap", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTip = 0;
     (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue(heldHoldResponse);
+  });
+
+  it("sends share and tip amounts that have no exact float form", async () => {
+    mockTip = 1.13;
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      ...heldHoldResponse,
+      share: {
+        ...heldHoldResponse.share,
+        amount: asDollars(19.81),
+        amount_cents: 1981,
+      },
+    });
+    (requestAlternativePayment as jest.Mock).mockResolvedValue({
+      success: true,
+    });
+    const user = await holdAShare();
+    await user.click(screen.getByTestId("share-cashier"));
+
+    await waitFor(() =>
+      expect(requestAlternativePayment).toHaveBeenCalledTimes(1),
+    );
+    const call = (requestAlternativePayment as jest.Mock).mock.calls[0];
+    expect([call[1], call[5]]).toEqual(["19.81", "1.13"]);
   });
 
   it("files exactly one cash request on a double-tap and exposes the in-flight state", async () => {

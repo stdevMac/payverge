@@ -26,8 +26,9 @@ type PluginNotificationSendResult struct {
 }
 
 type PluginNotificationWorker struct {
-	PluginName               string
-	Sender                   PluginNotificationSender
+	PluginName string
+	Sender     PluginNotificationSender
+	// BatchSize is the most deliveries one ProcessDue sends.
 	BatchSize                int
 	MaxAttempts              int
 	QueueDepthSampleInterval time.Duration
@@ -70,30 +71,37 @@ func (w *PluginNotificationWorker) ProcessDue(ctx context.Context) (int, error) 
 		logger.Logger.Infof("Plugin notification worker (%s) reclaimed %d stranded processing deliveries", w.PluginName, reclaimed)
 	}
 
-	deliveries, err := database.ClaimPluginNotificationDeliveries(w.PluginName, batchSize, now)
-	if err != nil {
-		return 0, err
-	}
-	w.recordQueueDepthIfDue(now)
-
-	for _, delivery := range deliveries {
-		result := w.Sender.SendPluginNotification(ctx, delivery)
-		if successfulPluginNotificationResult(result) {
-			// Mark THIS delivery delivered immediately, in its own transaction,
-			// right after its successful send (N-4). A batched all-or-nothing mark
-			// meant one failed mark tx redelivered up to BatchSize already-sent
-			// messages after the stale-processing reclaim; per-message marking
-			// caps that blast radius at the single row whose mark failed.
-			logPluginNotificationMarkFailure(w.PluginName, "delivered", []uint{delivery.ID},
-				database.MarkPluginNotificationDeliveryDeliveredAttempt(delivery.ID, delivery.AttemptCount, result.ProviderMessageID, now))
-			w.recordDeliveredMetrics(delivery, now)
-			continue
+	// Claim one delivery at a time, right before its send. A claimed batch waits
+	// behind its own sends: when Telegram is slow, its last rows pass the stale
+	// limit, another worker takes them back and both send them.
+	processed := 0
+	for ; processed < batchSize; processed++ {
+		claimedAt := w.now()
+		deliveries, err := database.ClaimPluginNotificationDeliveries(w.PluginName, 1, claimedAt)
+		if err != nil {
+			return processed, err
 		}
-		w.recordNonDeliveredResult(delivery, result, now)
+		w.recordQueueDepthIfDue(claimedAt)
+		if len(deliveries) == 0 {
+			break
+		}
+		w.deliver(ctx, deliveries[0])
 	}
 	w.recordQueueDepthIfDue(w.now())
 
-	return len(deliveries), nil
+	return processed, nil
+}
+
+func (w *PluginNotificationWorker) deliver(ctx context.Context, delivery database.PluginNotificationDelivery) {
+	result := w.Sender.SendPluginNotification(ctx, delivery)
+	now := w.now()
+	if !successfulPluginNotificationResult(result) {
+		w.recordNonDeliveredResult(delivery, result, now)
+		return
+	}
+	logPluginNotificationMarkFailure(w.PluginName, "delivered", []uint{delivery.ID},
+		database.MarkPluginNotificationDeliveryDeliveredAttempt(delivery.ID, delivery.AttemptCount, result.ProviderMessageID, now))
+	w.recordDeliveredMetrics(delivery, now)
 }
 
 func successfulPluginNotificationResult(result PluginNotificationSendResult) bool {
@@ -135,9 +143,8 @@ func (w *PluginNotificationWorker) recordNonDeliveredResult(delivery database.Pl
 
 // logPluginNotificationMarkFailure logs a failed outbox mark write LOUDLY.
 // A silently-failed mark leaves the row in "processing": after the stale
-// reclaim it is redelivered — for the batched delivered-mark that means up to
-// BatchSize duplicate Telegram messages. At-least-once is by design; invisible
-// mark failures are not.
+// reclaim it is redelivered. At-least-once is by design; invisible mark
+// failures are not.
 func logPluginNotificationMarkFailure(pluginName, op string, ids []uint, err error) {
 	if err == nil {
 		return

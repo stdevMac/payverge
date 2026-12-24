@@ -47,7 +47,7 @@ func TestApplyPluginRefundCumulative_ReversesOnlyTheDelta(t *testing.T) {
 	require.EqualValues(t, 2000, applied, "cumulative 50 after 30 reverses only 20")
 	b, p = reloadBillAndPayment(t, bill.ID, txHash)
 	require.EqualValues(t, 5000, b.PaidAmount)
-	require.Equal(t, BillStatusPartial, b.Status)
+	require.Equal(t, BillStatusPaid, b.Status)
 	require.EqualValues(t, 5000, p.Amount)
 	require.EqualValues(t, 5000, p.ProviderRefundedCents)
 	require.Equal(t, PaymentStatusConfirmed, p.Status)
@@ -66,7 +66,7 @@ func TestApplyPluginRefundCumulative_ReversesOnlyTheDelta(t *testing.T) {
 	require.EqualValues(t, 5000, applied)
 	b, p = reloadBillAndPayment(t, bill.ID, txHash)
 	require.Zero(t, b.PaidAmount)
-	require.Equal(t, BillStatusOpen, b.Status)
+	require.Equal(t, BillStatusPaid, b.Status)
 	require.Equal(t, PaymentStatusRefunded, p.Status)
 }
 
@@ -94,7 +94,7 @@ func TestSetPluginDisputedCents_PartialDisputeReversesAndReinstates(t *testing.T
 	require.EqualValues(t, -4000, change)
 	b, p := reloadBillAndPayment(t, bill.ID, txHash)
 	require.EqualValues(t, 6000, b.PaidAmount)
-	require.Equal(t, BillStatusPartial, b.Status)
+	require.Equal(t, BillStatusPaid, b.Status)
 	require.EqualValues(t, 6000, p.Amount)
 	require.Equal(t, PaymentStatusConfirmed, p.Status, "a partial dispute does not reverse the whole payment")
 

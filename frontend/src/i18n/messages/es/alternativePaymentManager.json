@@ -112,5 +112,10 @@
       "title": "Pagos híbridos",
       "description": "Los clientes pueden combinar pagos cripto y tradicionales en la misma cuenta"
     }
+  },
+  "loadError": {
+    "title": "No se pudieron cargar los datos de pago",
+    "message": "Intenta de nuevo antes de registrar o confirmar un pago.",
+    "retry": "Reintentar"
   }
 }

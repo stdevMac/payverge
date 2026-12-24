@@ -60,6 +60,8 @@ func TestApprovalReminderIsTenantMailInTheBookingLane(t *testing.T) {
 	sweeper.notifyOperatorPending(staffMade, now.Add(11*time.Hour))
 
 	require.Len(t, provider.sent, 2)
+	require.NotNil(t, provider.sent[0].ExpiresAt)
+	require.WithinDuration(t, now.Add(11*time.Hour), *provider.sent[0].ExpiresAt, 0, "useless once the request is declined")
 	claims := budget.snapshot()
 	require.Len(t, claims, 2, "every reminder goes through the tenant budget")
 	require.Equal(t, business.ID, claims[0].BusinessID)

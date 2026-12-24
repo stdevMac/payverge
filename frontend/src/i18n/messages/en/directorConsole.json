@@ -19,7 +19,9 @@
     "pulseToday": "Today so far: {revenue} collected across {orders} closed checks (avg check {avgTicket}).",
     "pulseRemaining": "{remaining} remaining on open checks.",
     "asOf": "as of {time}",
-    "openAnalytics": "Open Analytics"
+    "openAnalytics": "Open Analytics",
+    "loadFailed": "We couldn't load your briefing.",
+    "retry": "Try again"
   },
   "honesty": {
     "notEnoughData": "Not enough data",

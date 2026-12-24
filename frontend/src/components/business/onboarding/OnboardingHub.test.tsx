@@ -360,6 +360,13 @@ it("payment chooser shows the payout wallet as already added when the API says s
       name: /setupProgress\.paymentChooser\.walletCta/,
     }),
   ).not.toBeInTheDocument();
+  // USDC also needs its plugin enabled, so the card names the next step.
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /setupProgress\.paymentChooser\.walletEnableCta/,
+    }),
+  );
+  expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("plugins");
 });
 
 it("renders done chips as static (not buttons)", async () => {

@@ -56,7 +56,7 @@ type AdminCloseAccountRequest struct {
 // AdminGetUserDetail returns combined user + business + admin action history.
 // GET /api/v1/admin/users/:id/detail
 func (h *AdminUserHandler) AdminGetUserDetail(c *gin.Context) {
-	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	userID, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid user ID")
 		return
@@ -114,7 +114,7 @@ func (h *AdminUserHandler) AdminGetUserDetail(c *gin.Context) {
 // AdminCloseAccount soft-closes a business account.
 // POST /api/v1/admin/users/:id/close
 func (h *AdminUserHandler) AdminCloseAccount(c *gin.Context) {
-	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	userID, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid user ID")
 		return
@@ -202,7 +202,7 @@ func (h *AdminUserHandler) AdminCloseAccount(c *gin.Context) {
 // AdminResetPassword triggers a password reset email for a user.
 // POST /api/v1/admin/users/:id/reset-password
 func (h *AdminUserHandler) AdminResetPassword(c *gin.Context) {
-	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	userID, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid user ID")
 		return
@@ -229,6 +229,12 @@ func (h *AdminUserHandler) AdminResetPassword(c *gin.Context) {
 		return
 	}
 
+	mailer := emails.EmailServerInstance
+	if mailer == nil {
+		server.RespondWithError(c, http.StatusServiceUnavailable, server.ErrCodeServiceUnavailable, "Email is not available on this server, so no reset link was sent")
+		return
+	}
+
 	// Admin-initiated reset bypasses the public per-email limiter.
 	token, err := h.authService.RequestPasswordResetForAdmin(user.Email)
 	if err != nil {
@@ -241,15 +247,23 @@ func (h *AdminUserHandler) AdminResetPassword(c *gin.Context) {
 	resetLink := adminGetFrontendBaseURL() + "/reset-password?token=" + url.QueryEscape(token)
 	htmlBody, textBody := adminResetPasswordEmailBodies(resetLink)
 
-	if emails.EmailServerInstance != nil {
-		if err := emails.EmailServerInstance.SendCustomEmail([]string{user.Email}, "Reset Your Password", htmlBody, textBody); err != nil {
-			log.Printf("[Admin ResetPassword] Failed to send reset email for user %d: %v", userID, err)
+	if err := mailer.SendCustomEmail([]string{user.Email}, "Reset Your Password", htmlBody, textBody); err != nil {
+		log.Printf("[Admin ResetPassword] Failed to send reset email for user %d: %v", userID, err)
+		if errors.Is(err, emails.ErrRecipientSuppressed) {
+			server.RespondWithError(c, http.StatusConflict, "EMAIL_SUPPRESSED", "This address is on the email suppression list after a bounce or complaint, so no reset link was sent")
+			return
 		}
+		server.RespondWithError(c, http.StatusBadGateway, "EMAIL_SEND_FAILED", "The reset email could not be sent. Check the email settings and try again")
+		return
 	}
 
 	logAdminActionBestEffort(adminUserID, uint(userID), "reset_password", map[string]interface{}{})
 
-	c.JSON(http.StatusOK, gin.H{"success": true})
+	// The "log" provider accepts the message but delivers it to nobody.
+	c.JSON(http.StatusOK, gin.H{
+		"success":       true,
+		"email_enabled": config.EmailProvider() != config.EmailProviderLog,
+	})
 }
 
 // --- Helper functions ---

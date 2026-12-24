@@ -92,7 +92,6 @@ export interface CapturedKeyframe {
   index: number;
   /** JPEG data URL (stripped before upload). */
   dataUrl?: string;
-  pose_position?: { x: number; y: number };
   pose_yaw_deg?: number;
   metric: boolean;
   /** Device orientation snapshot when available. */
@@ -119,10 +118,9 @@ export function buildKeyframeUploadPayload(
   return {
     frames: frames.map((f) => ({
       index: f.index,
-      pose_position: f.pose_position ?? { x: f.index * 0.4, y: 0 },
       pose_yaw_deg: f.pose_yaw_deg,
       metric: f.metric,
-      // Do not upload image blobs — metadata poses only (approximate path).
+      // Do not upload image blobs — metadata only (approximate path).
     })),
     room_width_mm: opts?.room_width_mm,
     room_height_mm: opts?.room_height_mm,

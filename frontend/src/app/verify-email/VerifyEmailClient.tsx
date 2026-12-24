@@ -38,7 +38,7 @@ function VerifyEmailPageInner() {
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("");
   const [resendEmail, setResendEmail] = useState("");
-  const [resendStatus, setResendStatus] = useState<"idle" | "submitting" | "sent">("idle");
+  const [resendStatus, setResendStatus] = useState<"idle" | "submitting" | "sent" | "failed">("idle");
 
   useEffect(() => {
     let cancelled = false;
@@ -93,10 +93,12 @@ function VerifyEmailPageInner() {
     setResendStatus("submitting");
     try {
       await authAPI.resendVerification(resendEmail);
+      setResendStatus("sent");
     } catch {
-      // Swallow — server always returns 200; client treats failure as success too
+      // The server answers 200 whether or not the account exists, so an error
+      // means the request itself failed (offline, rate limited).
+      setResendStatus("failed");
     }
-    setResendStatus("sent");
   };
 
   const label =
@@ -186,6 +188,11 @@ function VerifyEmailPageInner() {
                     }}
                     required
                   />
+                  {resendStatus === "failed" && (
+                    <p role="alert" className="text-sm text-rose-700">
+                      {t("resend.error")}
+                    </p>
+                  )}
                   <Button
                     type="submit"
                     className="w-full rounded-full bg-brand text-white font-semibold hover:bg-brand-dark transition-colors"

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Modal,
   ModalContent,
@@ -137,6 +137,12 @@ function PluginStatusBadge({
 
   return chip;
 }
+
+/** Query parameter each provider's OAuth callback reports its result in. */
+const OAUTH_RESULT_PARAMS = {
+  stripe: "stripe_connect",
+  mercadopago: "mp_connect",
+} as const;
 
 export default function PluginManager({ businessId }: PluginManagerProps) {
   const [plugins, setPlugins] = useState<APIPlugin[]>([]);
@@ -297,6 +303,36 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     }
   }, [loadPlugins, accessLoading, hasAccess]);
 
+  // Back from Stripe or Mercado Pago authorization: say how it went once, then
+  // drop the parameters so a reload does not repeat it. The page has just
+  // loaded, so the list already carries the new connection.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const provider = (["stripe", "mercadopago"] as const).find((name) =>
+      url.searchParams.has(OAUTH_RESULT_PARAMS[name]),
+    );
+    if (!provider) return;
+    const param = OAUTH_RESULT_PARAMS[provider];
+    if (url.searchParams.get(param) === "success") {
+      toast.success(t(`config.${provider}.oauthConnectSuccess`));
+    } else {
+      toast.error(t(`config.${provider}.oauthConnectError`));
+    }
+    url.searchParams.delete(param);
+    url.searchParams.delete("reason");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [t]);
+
+  const handleDisconnected = () => {
+    markConfigClean(pluginConfig);
+    onConfigCloseRaw();
+    void loadPlugins();
+  };
+
   // Handle plugin enable/configure
   const handlePluginEnable = async (plugin: APIPlugin) => {
     if (plugin.coming_soon) {
@@ -327,9 +363,13 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   };
 
   // Handle plugin configuration save
-  const handleConfigSave = async () => {
-    if (!selectedPlugin || !businessId) return;
+  // Reports whether the save landed, so config panels never show a refused save
+  // as connected. A second click while one is in flight does nothing.
+  const savingConfigRef = useRef(false);
+  const handleConfigSave = async (): Promise<boolean> => {
+    if (!selectedPlugin || !businessId || savingConfigRef.current) return false;
 
+    savingConfigRef.current = true;
     try {
       const isFirstTelegramEnable =
         selectedPlugin.name === PLUGIN.telegram && !selectedPlugin.is_enabled;
@@ -372,11 +412,12 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
           is_enabled: true,
         });
         markConfigClean(pluginConfig);
-        return;
+        return true;
       }
 
       markConfigClean(pluginConfig);
       onConfigCloseRaw();
+      return true;
     } catch (error) {
       console.error("Failed to save plugin configuration:", error);
       // Never surface raw gin binding dumps (FIND-031).
@@ -388,6 +429,9 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
       const message =
         raw && !isRawValidatorDump(raw) && raw.length <= 200 ? raw : fallback;
       toast.error(message);
+      return false;
+    } finally {
+      savingConfigRef.current = false;
     }
   };
 
@@ -1052,7 +1096,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                       )}
                     </p>
                     {testState.status === "ok" && (
-                      <p className="mt-1 text-xs font-semibold text-emerald-600">
+                      <p className="mt-1 text-xs font-semibold text-emerald-700">
                         {testState.message ||
                           tOr("test.ok", "Connection successful.")}
                       </p>
@@ -1098,6 +1142,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                 onConfigChange={setPluginConfig}
                 onSave={handleConfigSave}
                 onCancel={onConfigClose}
+                onDisconnected={handleDisconnected}
                 businessId={businessId}
                 businessProfile={businessProfile}
               />

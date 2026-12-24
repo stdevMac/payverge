@@ -185,6 +185,7 @@ export default function CrossChainPaymentConfig({
             </p>
           </div>
           <Switch
+            aria-label={t("crossChainPayment.enablePayments")}
             isSelected={config.enabled !== false}
             onValueChange={(value) => handleToggle("enabled", value)}
             color="primary"

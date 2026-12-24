@@ -88,6 +88,7 @@ func projectAdminBusinessDetail(business *database.Business) AdminBusinessDetail
 type AdminBusinessDetailActivity struct {
 	RecentOrderCount   int64   `json:"recent_order_count"`
 	RecentPaymentCount int64   `json:"recent_payment_count"`
+	Currency           string  `json:"currency"` // the venue's; totals are not converted
 	TotalRevenue       float64 `json:"total_revenue"`
 	TotalTips          float64 `json:"total_tips"`
 }
@@ -144,7 +145,10 @@ func (h *AdminBusinessHandler) GetBusinessDetail(c *gin.Context) {
 
 	// Fetch recent activity (last 30 days)
 	thirtyDaysAgo := time.Now().AddDate(0, 0, -30)
-	activity := AdminBusinessDetailActivity{}
+	activity := AdminBusinessDetailActivity{Currency: business.DefaultCurrency}
+	if activity.Currency == "" {
+		activity.Currency = "USD"
+	}
 
 	// Recent orders count
 	h.DB.Model(&database.Order{}).

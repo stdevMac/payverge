@@ -90,17 +90,12 @@ func (s *DeliveryService) ClaimDeliveryOrder(businessID, deliveryID uint, actor 
 			prevRole = current.ClaimedByRole
 		}
 
-		if actorHoldsDeliveryClaim(current, actor) {
-			// Self re-claim: refresh claimed_at only. Do not audit/notify.
-			prevStaffID, prevName, prevRole = nil, "", ""
-			return tx.Model(&database.DeliveryOrder{}).
-				Where("id = ? AND business_id = ?", deliveryID, businessID).
-				Updates(map[string]interface{}{
-					"claimed_by_staff_id": actor.StaffID,
-					"claimed_by_name":     actor.Name,
-					"claimed_by_role":     actor.Role,
-					"claimed_at":          now,
-				}).Error
+		// Self re-claim: refresh the claim only. Do not audit/notify. It goes
+		// through the guarded update below, so it cannot undo a take-over that
+		// committed after the read above.
+		selfHeld := actorHoldsDeliveryClaim(current, actor)
+		if selfHeld {
+			prevFresh = false
 		}
 
 		if prevFresh {
@@ -122,7 +117,7 @@ func (s *DeliveryService) ClaimDeliveryOrder(businessID, deliveryID uint, actor 
 		// Atomic claim: only land if still free/idle/self or steal authorized.
 		q := tx.Model(&database.DeliveryOrder{}).
 			Where("id = ? AND business_id = ?", deliveryID, businessID)
-		if !steal || !actor.CanSteal {
+		if selfHeld || !steal || !actor.CanSteal {
 			q = applyClaimableWhere(q, idleCutoff, actor)
 		}
 		res := q.Updates(map[string]interface{}{

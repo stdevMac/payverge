@@ -171,7 +171,7 @@ therefore:
   workspace except one a seller's onboarding link created together with the
   account. Any account that was used, which includes every off-mode sign-up
   since sign-up signs it in, gets a `409` instead. With verification `off`,
-  keep signing in with the password and link Google from the account settings.
+  keep signing in with the password; there is no control to link Google to it.
   With verification `required`, open the verification link sent to the
   address (signing in with the password sends a fresh one). After the address
   is verified, Google sign-in attaches to the account as usual.
@@ -188,7 +188,8 @@ To verify an address on a box without mail delivery, request a link with
 backend log (see [The `log` provider](#the-log-provider); this needs
 `EMAIL_LOG_CONTENT=true`). This works in every mode. A password reset
 (`POST /api/v1/auth/password/reset-request`, or "Forgot password" on the
-sign-in page) also writes its link to the log when content logging is on.
+sign-in page) also writes its link to the log when content logging is on, and so
+does a guest's reset (`POST /api/v1/crm/password/reset-request`).
 
 ### Changing the mode on a running instance
 
@@ -203,7 +204,7 @@ sign-in page) also writes its link to the log when content logging is on.
   through a link keep working.
 
 The mode applies to email/password accounts. Google sign-in, wallet sign-in
-and staff PIN sign-in are not affected.
+and staff login codes and sign-in links are not affected.
 
 ## The `log` provider
 
@@ -257,8 +258,16 @@ except loopback. Credentials over `SMTP_TLS=none` therefore work only against
 
 ### Failures and retries
 
-Emails go through a database outbox and are retried with backoff. The SMTP
-reply code decides whether a failure is retried:
+Emails go through a database outbox. A temporary failure is retried after 1, 5
+and 15 minutes and then every hour, for `EMAIL_OUTBOX_TTL_HOURS` (24 hours by
+default), so a mail server that is down for a few hours delays mail but does not
+lose it. An email with a sign-in code, a password reset link, an email
+confirmation link or a staff invitation is retried only while the code or link
+still works, and is never sent after that. The same goes for a reservation
+reminder once the reservation time has come, and for the reminder to approve a
+booking request once the time to answer it is over.
+
+The SMTP reply code decides whether a failure is temporary:
 
 | Reply | Classified as | Retried? |
 |---|---|---|
@@ -266,7 +275,10 @@ reply code decides whether a failure is retried:
 | connection lost after the whole message was sent, before the final reply | `outcome_unknown` | no. The relay may have accepted it, and SMTP has no idempotency key, so a retry could deliver it twice. |
 | `4xx` (for example `421`, `451`, `452`) | `upstream` | yes |
 | `530`, `534`, `535`, `538` | `authentication` | no. Fix the credentials. |
-| other `5xx` (for example `550`, `554`) | `rejected` | no |
+| other `5xx` (for example `550`, `554`), or an address that is not valid | `rejected` | no |
+
+With Resend and Postmark, rate limits and errors on their side (`429`, `5xx`)
+are retried. A message they refuse (other `4xx`) is not.
 
 Each send carries a `Message-ID` derived from its outbox idempotency key, so
 the rare re-send after a crash between delivery and bookkeeping reuses the

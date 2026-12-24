@@ -132,7 +132,7 @@ export default function EntryDetailDrawer({
   }, [entry, pendingVoid, voidMutation, onDuplicate, onClose, t]);
 
   const footer =
-    entry == null ? null : (
+    entry == null || !canWrite ? null : (
       <div className="flex w-full flex-wrap items-center justify-end gap-2">
         <button
           type="button"

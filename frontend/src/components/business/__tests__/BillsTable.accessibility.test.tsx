@@ -36,7 +36,7 @@ const makeBill = (overrides: Partial<Bill> = {}): Bill => ({
 const labels: Record<string, string> = {
   view: "View",
   billLabel: "bill",
-  "buttons.closeWithoutPayment": "Close without payment",
+  "buttons.closeBill": "Close Bill",
   "buttons.close": "Close",
   "buttons.print": "Print",
   "buttons.moreActionsAria": "More actions for bill {number}",

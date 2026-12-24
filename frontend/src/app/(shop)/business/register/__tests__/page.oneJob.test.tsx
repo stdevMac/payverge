@@ -97,6 +97,21 @@ describe("business/register — one job (step 1)", () => {
     ).toBeNull();
   });
 
+  it("says the venue page goes live on the step that creates the business", async () => {
+    mockSearchParamsValue = new URLSearchParams("step=business");
+    const { unmount } = render(<BusinessRegisterPage />);
+    await act(async () => {});
+    expect(screen.queryByTestId("register-publish-notice")).toBeNull();
+    unmount();
+
+    mockSearchParamsValue = new URLSearchParams("step=auth");
+    render(<BusinessRegisterPage />);
+    await act(async () => {});
+    expect(screen.getByTestId("register-publish-notice")).toHaveTextContent(
+      "businessRegister.publishNotice",
+    );
+  });
+
   it("opens on the business step for a bare URL and ignores stale ?plan=", async () => {
     mockSearchParamsValue = new URLSearchParams("plan=ai_pro&billing=annual");
     await act(async () => {

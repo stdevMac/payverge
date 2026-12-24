@@ -147,3 +147,47 @@ func TestPublicGuestBillProjectionCarriesCapability(t *testing.T) {
 	require.Equal(t, "0123456789abcdef0123456789abcdef", summary["public_token"],
 		"bill projection must carry the capability guests need for factura/split/pay (issue 908)")
 }
+
+// The email-receipt endpoint only sends to an address already on the bill, so
+// a settled bill says whether it has one. Open bills are polled and omit it.
+func TestGetBillByNumberPublic_ReportsReceiptEmailAvailabilityWhenSettled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupPublicGuestTableHandlerTestDB(t)
+	business := createSensitiveGuestTableBusiness(t, "RCPT01")
+	table := createGuestPublicTable(t, business.ID, "RCPT01")
+	email := "guest@example.com"
+
+	for name, tc := range map[string]struct {
+		status database.BillStatus
+		email  *string
+		want   any
+	}{
+		"settled without an email": {database.BillStatusPaid, nil, false},
+		"settled with an email":    {database.BillStatusPaid, &email, true},
+		"open":                     {database.BillStatusOpen, &email, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bill := &database.Bill{
+				BusinessID: business.ID, TableID: table.ID,
+				BillNumber: fmt.Sprintf("B-receipt-%d", time.Now().UnixNano()),
+				Items:      "[]", TotalAmount: 1000, Status: tc.status,
+				SettlementAddr: business.SettlementAddr, TippingAddr: business.TippingAddr,
+				FiscalCustomerEmail: tc.email,
+			}
+			require.NoError(t, database.GetDB().Create(bill).Error)
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Params = gin.Params{{Key: "bill_token", Value: bill.PublicToken}}
+			c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+			GetBillByNumberPublic(c)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var body struct {
+				Bill map[string]any `json:"bill"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			assert.Equal(t, tc.want, body.Bill["receipt_email_available"])
+			assert.NotContains(t, w.Body.String(), email)
+		})
+	}
+}

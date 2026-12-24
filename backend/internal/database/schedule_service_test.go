@@ -445,3 +445,87 @@ func TestCopyScheduleWeekEmptySource(t *testing.T) {
 	require.Equal(t, 0, res.Created)
 	require.Equal(t, 0, res.Skipped)
 }
+
+// Copied shifts keep their venue wall-clock times when the clocks change between
+// the two weeks (US clocks go forward on 2026-03-08 and back on 2026-11-01).
+func TestCopyScheduleWeekKeepsLocalTimeAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	for name, monday := range map[string]time.Time{
+		"spring forward": time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC),
+		"fall back":      time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newScheduleTestDB(t)
+			posID, staffID := seedScheduleBusiness(t, 1)
+			require.NoError(t, db.Model(&Business{}).Where("id = 1").Update("timezone", "America/New_York").Error)
+			src, err := d.GetOrCreateDraftSchedule(1, monday, staffID)
+			require.NoError(t, err)
+			start := time.Date(monday.Year(), monday.Month(), monday.Day()+1, 9, 0, 0, 0, loc)
+			require.NoError(t, d.CreateShift(&Shift{BusinessID: 1, ScheduleID: src.ID, PositionID: posID,
+				StartsAt: start.UTC(), EndsAt: start.Add(8 * time.Hour).UTC(), CreatedByStaffID: staffID}))
+
+			toWeek := monday.AddDate(0, 0, 7)
+			_, err = d.CopyScheduleWeek(1, monday, toWeek, staffID, false)
+			require.NoError(t, err)
+			_, shifts, err := d.GetScheduleForWeek(1, toWeek)
+			require.NoError(t, err)
+			require.Len(t, shifts, 1)
+			day := toWeek.AddDate(0, 0, 1).Format("2006-01-02")
+			require.Equal(t, day+" 09:00", shifts[0].StartsAt.In(loc).Format("2006-01-02 15:04"))
+			require.Equal(t, day+" 17:00", shifts[0].EndsAt.In(loc).Format("2006-01-02 15:04"))
+		})
+	}
+}
+
+// A shift ending inside the hour skipped in spring must stay longer than zero.
+func TestCopyScheduleWeekShiftEndingInSkippedHour(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	d := newScheduleTestDB(t)
+	posID, staffID := seedScheduleBusiness(t, 1)
+	require.NoError(t, db.Model(&Business{}).Where("id = 1").Update("timezone", "America/New_York").Error)
+	monday := time.Date(2026, 2, 23, 0, 0, 0, 0, time.UTC)
+	src, err := d.GetOrCreateDraftSchedule(1, monday, staffID)
+	require.NoError(t, err)
+	start := time.Date(2026, 3, 1, 1, 30, 0, 0, loc)
+	require.NoError(t, d.CreateShift(&Shift{BusinessID: 1, ScheduleID: src.ID, PositionID: posID,
+		StartsAt: start.UTC(), EndsAt: start.Add(time.Hour).UTC(), CreatedByStaffID: staffID}))
+	_, err = d.CopyScheduleWeek(1, monday, monday.AddDate(0, 0, 7), staffID, false)
+	require.NoError(t, err)
+	_, shifts, err := d.GetScheduleForWeek(1, monday.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.Len(t, shifts, 1)
+	require.True(t, shifts[0].EndsAt.After(shifts[0].StartsAt))
+}
+
+// A Monday evening shift in Buenos Aires starts on Tuesday in UTC. It must fill
+// Monday, not Tuesday, when copying into empty days.
+func TestCopyScheduleWeekOnlyEmptyDaysUsesVenueWeekday(t *testing.T) {
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	d := newScheduleTestDB(t)
+	posID, staffID := seedScheduleBusiness(t, 1)
+	require.NoError(t, db.Model(&Business{}).Where("id = 1").Update("timezone", "America/Argentina/Buenos_Aires").Error)
+	monday := time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC)
+	shift := func(week time.Time, day, hour int) {
+		sched, err := d.GetOrCreateDraftSchedule(1, week, staffID)
+		require.NoError(t, err)
+		start := time.Date(week.Year(), week.Month(), week.Day()+day, hour, 0, 0, 0, loc)
+		require.NoError(t, d.CreateShift(&Shift{BusinessID: 1, ScheduleID: sched.ID, PositionID: posID,
+			StartsAt: start.UTC(), EndsAt: start.Add(2 * time.Hour).UTC(), CreatedByStaffID: staffID}))
+	}
+	toWeek := monday.AddDate(0, 0, 7)
+	shift(monday, 0, 12)
+	shift(monday, 1, 12)
+	shift(toWeek, 0, 22)
+
+	res, err := d.CopyScheduleWeek(1, monday, toWeek, staffID, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Created, "Tuesday is empty")
+	require.Equal(t, 1, res.Skipped, "Monday already has a shift")
+	_, shifts, err := d.GetScheduleForWeek(1, toWeek)
+	require.NoError(t, err)
+	require.Len(t, shifts, 2)
+	require.Equal(t, time.Tuesday, shifts[1].StartsAt.In(loc).Weekday())
+}

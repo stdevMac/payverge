@@ -1,3 +1,5 @@
+/** @jest-environment jsdom */
+
 import {
   fetchPrinters,
   createPrinter,
@@ -95,6 +97,56 @@ describe("printers api client", () => {
       text: async () => "<html>Bad Gateway</html>",
     });
     await expect(fetchJobs(42)).rejects.toThrow("HTTP 502");
+  });
+
+  describe("when the request fails without a response", () => {
+    let online = true;
+    const failure = new TypeError("Failed to fetch");
+
+    beforeEach(() => {
+      online = true;
+      document.documentElement.lang = "es";
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        get: () => online,
+      });
+      (global.fetch as jest.Mock).mockRejectedValue(failure);
+    });
+
+    afterEach(() => {
+      document.documentElement.lang = "";
+      Reflect.deleteProperty(navigator, "onLine");
+    });
+
+    it("says in the page's language that an offline change was not saved", async () => {
+      online = false;
+      await expect(testPrint(42, 7)).rejects.toMatchObject({
+        offline: true,
+        message:
+          "Sin conexión. No se guardó nada. Inténtalo de nuevo cuando vuelva la conexión.",
+      });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the error of a change cut off midway, which may have arrived", async () => {
+      (global.fetch as jest.Mock).mockImplementation(async () => {
+        online = false;
+        throw failure;
+      });
+      await expect(testPrint(42, 7)).rejects.toBe(failure);
+    });
+
+    it("keeps the error of a read", async () => {
+      online = false;
+      await expect(fetchPrinters(42)).rejects.toBe(failure);
+    });
+
+    it("keeps an abort recognisable while offline", async () => {
+      online = false;
+      const abort = new DOMException("Aborted", "AbortError");
+      (global.fetch as jest.Mock).mockRejectedValue(abort);
+      await expect(claimPrintJob(42, "c", 7)).rejects.toBe(abort);
+    });
   });
 
   it("filters the pending browser queue by the selected printer", async () => {

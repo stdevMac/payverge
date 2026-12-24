@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax -- html2canvas / jsPDF require hex color strings */
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@nextui-org/react";
 import Image from "next/image";
 import { canOptimizeImageSrc } from "@/config/imageOrigins";
@@ -16,7 +16,8 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
-import { emailBillReceipt } from "@/api/bills";
+import { emailBillReceipt, getBillByNumber } from "@/api/bills";
+import { getApiErrorCode } from "@/utils/apiError";
 
 interface ReceiptItem {
   name: string;
@@ -70,6 +71,13 @@ interface ReceiptData {
   };
 }
 
+// The server only emails an address already on the bill, a few times per bill.
+const EMAIL_ERROR_KEYS: Record<string, string> = {
+  receipt_recipient_unbound: "receipt.emailNotOnBill",
+  receipt_send_limit: "receipt.emailLimit",
+  email_budget_exceeded: "receipt.emailLimit",
+};
+
 interface ReceiptGeneratorProps {
   data: ReceiptData;
   onDownloadReceipt?: (pdfBlob: Blob) => void;
@@ -94,6 +102,23 @@ export default function ReceiptGenerator({
   const [email, setEmail] = useState("");
   const [emailSending, setEmailSending] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
+  const [emailOffered, setEmailOffered] = useState(false);
+
+  // A settled bill without an email on it refuses every address, so the form
+  // is offered only when it can work. If the check itself fails, offer it and
+  // let the server answer.
+  const billToken = emailReceipt?.billToken;
+  useEffect(() => {
+    if (!billToken) return;
+    const controller = new AbortController();
+    getBillByNumber(billToken, controller.signal)
+      .then(({ bill }) => bill.receipt_email_available !== false)
+      .catch(() => true)
+      .then((offered) => {
+        if (!controller.signal.aborted) setEmailOffered(offered);
+      });
+    return () => controller.abort();
+  }, [billToken]);
 
   const handleEmailReceipt = async () => {
     if (!emailReceipt) return;
@@ -110,8 +135,13 @@ export default function ReceiptGenerator({
       });
       setEmailSent(true);
       toast.success(t("receipt.emailSent"));
-    } catch {
-      toast.error(t("receipt.emailFailed"));
+    } catch (error) {
+      toast.error(
+        t(
+          EMAIL_ERROR_KEYS[getApiErrorCode(error) ?? ""] ??
+            "receipt.emailFailed",
+        ),
+      );
     } finally {
       setEmailSending(false);
     }
@@ -339,7 +369,7 @@ export default function ReceiptGenerator({
             </div>
           )}
           {(data.bill.loyalty_discount ?? 0) > 0 && (
-            <div className="flex justify-between text-green-600 text-sm">
+            <div className="flex justify-between text-green-700 text-sm">
               {/* Reuses the already-translated bill.loyaltyDiscount key (present
                   in all 21 guest bundles) rather than adding a receipt.* key. */}
               <span>{t("bill.loyaltyDiscount")}:</span>
@@ -350,7 +380,7 @@ export default function ReceiptGenerator({
           )}
           {data.paymentDetails?.tipAmount &&
             data.paymentDetails.tipAmount > 0 && (
-              <div className="flex justify-between text-green-600 text-sm">
+              <div className="flex justify-between text-green-700 text-sm">
                 <span>{t("receipt.tip")}:</span>
                 <span>{fmtCurrency(data.paymentDetails.tipAmount, currency)}</span>
               </div>
@@ -448,7 +478,7 @@ export default function ReceiptGenerator({
           {t("receipt.downloadReceipt")}
         </Button>
       </div>
-      {emailReceipt && !emailSent && (
+      {emailReceipt && emailOffered && !emailSent && (
         <div className="mt-4 flex flex-col items-center gap-2 sm:flex-row sm:justify-center">
           <input
             type="email"

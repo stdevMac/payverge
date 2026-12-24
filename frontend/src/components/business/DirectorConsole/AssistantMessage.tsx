@@ -50,7 +50,7 @@ export interface AssistantMessageProps {
 // clinical dot). High = urgent rose, medium = watch amber, low = calm brand.
 const PRIORITY_TONE: Record<string, string> = {
   high: "bg-rose-50 text-rose-600",
-  medium: "bg-amber-50 text-amber-600",
+  medium: "bg-amber-50 text-amber-700",
   low: "bg-brand/10 text-brand",
 };
 

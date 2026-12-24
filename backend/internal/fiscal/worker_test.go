@@ -724,3 +724,17 @@ func TestApplyOutcomeFailedPermanentRaisesAlert(t *testing.T) {
 		Count(&count).Error)
 	require.EqualValues(t, 1, count, "exhausted fiscal job must raise an urgent operator alert")
 }
+
+// Issuing again cannot help when the tax authority may hold the invoice, so the
+// alert names the voucher to look up.
+func TestFailedJobAdviceNamesAnAttemptedVoucher(t *testing.T) {
+	attempt := "6-3-44"
+	fail := &JobOutcome{ErrorCode: "provider_permanent"}
+	issue := failedJobAdvice(database.FiscalJob{Action: ActionIssueReceipt, AttemptedProviderReceiptID: &attempt}, fail)
+	require.Contains(t, issue, attempt)
+	require.Contains(t, issue, "credit there by hand")
+	note := failedJobAdvice(database.FiscalJob{Action: ActionCreditNote, AttemptedProviderReceiptID: &attempt}, fail)
+	require.Contains(t, note, "already credited")
+	require.Contains(t, failedJobAdvice(database.FiscalJob{Action: ActionCreditNote}, &JobOutcome{ErrorCode: "awaiting_issue_receipt"}), "tax authority")
+	require.Equal(t, "Fix the cause, then re-issue from the bill.", failedJobAdvice(database.FiscalJob{Action: ActionIssueReceipt}, fail))
+}

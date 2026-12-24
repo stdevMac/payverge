@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Card, CardBody } from "@nextui-org/react";
+import toast from "react-hot-toast";
 import {
   guestDeliveryApi,
   type PublicDeliveryTrackingDto,
@@ -18,6 +19,8 @@ import {
   deliveryGuestPath,
   resolveDeliveryInitialLanguage,
 } from "@/lib/deliveryLocale";
+import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
+import { clearPendingProviderPayment } from "@/lib/pendingProviderPayment";
 
 // ── Inner page ────────────────────────────────────────────────────────────────
 
@@ -63,14 +66,55 @@ function DeliveryPayInner() {
 
   // If the guest returns from a plugin redirect with ?payment=success, route
   // them straight to the track page — it polls every 15 s and will show
-  // paid/preparing once the webhook lands. On ?payment=cancelled we stay
-  // (the form re-shows, which is acceptable).
+  // paid/preparing once the webhook lands. On ?payment=failed or
+  // ?payment=cancelled we stay, say what happened and show the form again.
   const paymentReturn = searchParams?.get("payment");
   useEffect(() => {
     if (paymentReturn === "success") {
       router.replace(trackHref);
     }
   }, [paymentReturn, trackHref, router]);
+
+  // Kept in state because the query is stripped right away: a reload must not
+  // repeat the message.
+  const [unpaidReturn] = useState(() =>
+    paymentReturn === "failed" || paymentReturn === "cancelled"
+      ? { status: paymentReturn, method: searchParams?.get("method") }
+      : null,
+  );
+  useEffect(() => {
+    if (!unpaidReturn) return;
+    clearPendingProviderPayment();
+    const url = new URL(window.location.href);
+    for (const key of [
+      "payment",
+      "method",
+      "payment_id",
+      "payment_method",
+      "bill_token",
+    ]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  }, [unpaidReturn]);
+  useEffect(() => {
+    if (!unpaidReturn) return;
+    // `t` changes once when the guest's language finishes loading; the fixed id
+    // then updates this one toast instead of adding another.
+    const options = { id: "delivery-payment-return" };
+    if (unpaidReturn.status === "failed") {
+      toast.error(t("payment.errors.billNotPayable"), options);
+    } else {
+      toast(
+        t("payment.paymentCancelled", {
+          method:
+            paymentMethodLabel(unpaidReturn.method, t) ||
+            t("paymentMethods.cryptoUsdc"),
+        }),
+        options,
+      );
+    }
+  }, [unpaidReturn, t]);
 
   const load = useCallback(async () => {
     try {

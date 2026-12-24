@@ -62,7 +62,13 @@ func driveRefundWebhook(t *testing.T, billID uint, paymentID string, refundedCen
 	plugins.GlobalRegistry.RegisterPlugin(testPlugin)
 	t.Cleanup(func() { plugins.GlobalRegistry.UnregisterPlugin("paypal") })
 
-	t.Setenv("PAYPAL_WEBHOOK_SECRET", "paypal_test_secret")
+	// The stub verifies by shared secret, which the real PayPal plugin never does.
+	originalConfig := pluginWebhookConfigs["paypal"]
+	stubConfig := originalConfig
+	stubConfig.envVars = []string{"TEST_PAYPAL_STUB_SECRET"}
+	pluginWebhookConfigs["paypal"] = stubConfig
+	t.Cleanup(func() { pluginWebhookConfigs["paypal"] = originalConfig })
+	t.Setenv("TEST_PAYPAL_STUB_SECRET", "paypal_test_secret")
 
 	payloadData := map[string]interface{}{
 		"event_type": "PAYMENT.CAPTURE.REFUNDED",
@@ -113,7 +119,7 @@ func TestHandlePaymentWebhook_PartialRefund_AppliesLedger(t *testing.T) {
 
 	refreshed, _, err := database.GetBillByID(bill.ID)
 	require.NoError(t, err)
-	assert.Equal(t, database.BillStatusPartial, refreshed.Status, "partial refund must reopen residual balance")
+	assert.Equal(t, database.BillStatusPaid, refreshed.Status, "a settled bill stays settled")
 	assert.Equal(t, int64(700), refreshed.PaidAmount, "partial refund must decrement paid amount by refunded cents")
 
 	payment, err := database.GetPaymentByTxHash(txHash)
@@ -144,7 +150,7 @@ func TestHandlePaymentWebhook_FullRefund_StillReverses(t *testing.T) {
 
 	refreshed, _, err := database.GetBillByID(bill.ID)
 	require.NoError(t, err)
-	assert.Equal(t, database.BillStatusOpen, refreshed.Status, "full refund must reopen the bill")
+	assert.Equal(t, database.BillStatusPaid, refreshed.Status, "a settled bill stays settled")
 	assert.Equal(t, int64(0), refreshed.PaidAmount, "full refund must zero the paid amount")
 
 	payment, err := database.GetPaymentByTxHash(txHash)
@@ -175,8 +181,8 @@ func TestHandlePaymentWebhook_UnknownRefundAmount_FullyReverses(t *testing.T) {
 
 	refreshed, _, err := database.GetBillByID(bill.ID)
 	require.NoError(t, err)
-	assert.Equal(t, database.BillStatusOpen, refreshed.Status, "unknown refund amount must default to full reversal")
-	assert.Equal(t, int64(0), refreshed.PaidAmount)
+	assert.Equal(t, database.BillStatusPaid, refreshed.Status, "a settled bill stays settled")
+	assert.Equal(t, int64(0), refreshed.PaidAmount, "unknown refund amount must default to full reversal")
 
 	payment, err := database.GetPaymentByTxHash(txHash)
 	require.NoError(t, err)

@@ -221,6 +221,7 @@ func (s *ReservationApprovalSweeper) notifyOperatorPending(res *database.TableRe
 		res.SpecialRequests,
 		dashboardURL,
 		language,
+		deadline,
 	); err != nil {
 		log.Printf("approval sweeper: failed to send reminder email for reservation %d: %v", res.ID, err)
 	}

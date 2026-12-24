@@ -1,5 +1,5 @@
 import { axiosInstance } from "@/api/tools/instance";
-import { hasPerm } from "@/constants/permissions";
+import { hasAllPerms, hasPerm } from "@/constants/permissions";
 import {
   resolveStaffTabs,
   type StaffTabResolveOpts,
@@ -58,9 +58,22 @@ export const clearStaffSession = async (): Promise<void> => {
  * router navigation keeps the auth provider's refresh timer, cached queries
  * and dashboard polling alive for a moment, and they fire 401s against the
  * cleared cookie. `replace` keeps the signed-in page out of history.
+ * `returnTo` brings the staff member back to that path after signing in.
  */
-export const redirectToStaffLogin = (): void => {
-  window.location.replace("/staff/login");
+export const redirectToStaffLogin = (returnTo?: string): void => {
+  window.location.replace(
+    returnTo
+      ? `/staff/login?redirect=${encodeURIComponent(returnTo)}`
+      : "/staff/login",
+  );
+};
+
+/**
+ * Continue after a sign-in that replaced another person's session. The full
+ * page load drops everything the auth provider and caches hold about them.
+ */
+export const openAsNewSession = (path: string): void => {
+  window.location.replace(path);
 };
 
 /**
@@ -177,6 +190,48 @@ export function getReservationCapabilities(
   };
 }
 
+export interface TableCapabilities {
+  /** Create tables and spaces, and duplicate spaces. */
+  canCreate: boolean; // backend: tables:create
+  /** Delete tables and spaces. */
+  canDelete: boolean; // backend: tables:delete
+}
+
+/** Capability flags from effective permissions (tables:*). */
+export function getTableCapabilities(
+  permissions: string[] | null | undefined,
+): TableCapabilities {
+  const p = permissions ?? [];
+  return {
+    canCreate: hasPerm(p, "tables:create"),
+    canDelete: hasPerm(p, "tables:delete"),
+  };
+}
+
+export interface DeliveryCapabilities {
+  canReadSettings: boolean; // backend: delivery:settings:read
+  canEditSettings: boolean; // backend: delivery:settings:write
+  canReadDispatch: boolean; // backend: delivery:dispatch:read
+  canEditDispatch: boolean; // backend: delivery:dispatch:write
+  canReadDrivers: boolean; // backend: delivery:drivers:read
+  canEditDrivers: boolean; // backend: delivery:drivers:write
+}
+
+/** Capability flags from effective permissions (delivery:*). */
+export function getDeliveryCapabilities(
+  permissions: string[] | null | undefined,
+): DeliveryCapabilities {
+  const p = permissions ?? [];
+  return {
+    canReadSettings: hasPerm(p, "delivery:settings:read"),
+    canEditSettings: hasPerm(p, "delivery:settings:write"),
+    canReadDispatch: hasPerm(p, "delivery:dispatch:read"),
+    canEditDispatch: hasPerm(p, "delivery:dispatch:write"),
+    canReadDrivers: hasPerm(p, "delivery:drivers:read"),
+    canEditDrivers: hasPerm(p, "delivery:drivers:write"),
+  };
+}
+
 export interface KitchenCapabilities {
   /** Can the user activate kitchen/orders when feature is off? settings:write. */
   canActivate: boolean;
@@ -184,26 +239,46 @@ export interface KitchenCapabilities {
   canUpdateOrderStatus: boolean;
 }
 
-export interface BillPaymentCapabilities {
-  /** Read payment breakdown, ledger, and pending guest requests (bills:read). */
-  canViewPayments: boolean;
-  /** Record or confirm in-person tender (bills:payment). */
-  canRecordPayment: boolean;
-}
+/** Bill actions and the permissions the backend asks for on each. */
+const BILL_CAPABILITY_PERMISSIONS = {
+  /** Read payment breakdown, ledger, and pending guest requests. */
+  canViewPayments: ["bills:read"],
+  /** Record, confirm or reject an in-person tender. */
+  canRecordPayment: ["bills:payment"],
+  /** The dialog also quotes and sends the kitchen order. */
+  canCreateBill: ["bills:create", "orders:create"],
+  canEditItems: ["bills:items"],
+  /** Bill details such as the fiscal customer. */
+  canEditBill: ["bills:write"],
+  canCloseBill: ["bills:close"],
+  /** Void a bill or refund a payment. Owner-only unless delegated. */
+  canVoidOrRefund: ["bills:refund"],
+  /** MercadoPago Point and counter QR: terminals, charge, status, cancel. */
+  canChargeMercadoPago: ["plugins:payments"],
+  /** List and request noncustodial crypto refunds. */
+  canRequestCryptoRefund: ["refunds:crypto:request"],
+  /** Approve, reject or submit them. */
+  canApproveCryptoRefund: ["refunds:crypto:approve"],
+  canUpdateOrders: ["orders:status"],
+} as const;
 
-/** Bill payment capabilities. Owners are special-cased full access. */
-export function getBillPaymentCapabilities(
+export type BillCapabilities = Record<
+  keyof typeof BILL_CAPABILITY_PERMISSIONS,
+  boolean
+>;
+
+/** Bill capabilities. Owners are special-cased full access. */
+export function getBillCapabilities(
   permissions: string[] | null | undefined,
   isOwner: boolean,
-): BillPaymentCapabilities {
-  if (isOwner) {
-    return { canViewPayments: true, canRecordPayment: true };
-  }
+): BillCapabilities {
   const p = permissions ?? [];
-  return {
-    canViewPayments: hasPerm(p, "bills:read"),
-    canRecordPayment: hasPerm(p, "bills:payment"),
-  };
+  return Object.fromEntries(
+    Object.entries(BILL_CAPABILITY_PERMISSIONS).map(([key, required]) => [
+      key,
+      isOwner || hasAllPerms(p, required),
+    ]),
+  ) as BillCapabilities;
 }
 
 /** Kitchen capabilities from effective permissions. */

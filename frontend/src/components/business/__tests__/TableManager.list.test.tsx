@@ -8,11 +8,15 @@
  */
 
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 let mockLocale = "en";
 
 // i18n: echo keys verbatim so assertions stay deterministic.
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: mockLocale, setLocale: jest.fn() }),
   getTranslation: (key: string) => key,
@@ -100,6 +104,12 @@ jest.mock("../tables/TableDetailModal", () => ({
     open ? <div data-testid="table-detail-modal" /> : null,
 }));
 
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { success: jest.fn(), error: jest.fn() },
+}));
+
+import toast from "react-hot-toast";
 import TableManager from "../TableManager";
 import { businessApi } from "@/api/business";
 
@@ -156,5 +166,41 @@ describe("TableManager (list layout)", () => {
         (businessApi.getTablesWithStatus as jest.Mock).mock.calls.length,
       ).toBeGreaterThan(callsBeforeSwitch),
     );
+  });
+
+  it("reports a refused create as a toast, not behind the open dialog", async () => {
+    (businessApi.createTableWithQR as jest.Mock).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { error: "That name is taken" } },
+    });
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    fireEvent.click(
+      screen.getByRole("button", { name: /tableManager\.createTable/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(dialog.querySelector("input")!, {
+      target: { value: "Patio" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /modals\.create\.create/ }),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("That name is taken"),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("shows a load failure with a retry instead of the first-table panel", async () => {
+    (businessApi.getTablesWithStatus as jest.Mock).mockRejectedValueOnce(
+      new Error("down"),
+    );
+    render(<TableManager businessId={1} />);
+    const retry = await screen.findByText(
+      "businessDashboard.dashboard.tableManager.buttons.refreshAria",
+    );
+    expect(screen.queryByText(/emptyState\.title/)).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText("Main Room 1")).toBeInTheDocument();
   });
 });

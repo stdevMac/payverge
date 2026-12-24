@@ -8,6 +8,9 @@ import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 
 const mockToastError = jest.fn();
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { error: (...a: unknown[]) => mockToastError(...a) },

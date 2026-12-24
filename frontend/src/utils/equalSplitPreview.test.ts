@@ -236,3 +236,16 @@ describe("equalPreviewDollars (seats + cents composition)", () => {
     ).toBe(25);
   });
 });
+
+describe("whole-unit currencies (BE FloorToChargeableCents dual)", () => {
+  it("previews whole shares and leaves the rest to the last payer", () => {
+    // 1000 yen between three people.
+    expect(equalPreviewCents(100_000, 3, 1, true)).toBe(33_300);
+    expect(equalPreviewCents(66_700, 2, 1, true)).toBe(33_300);
+    expect(equalPreviewCents(33_400, 1, 1, true)).toBe(33_400);
+  });
+
+  it("keeps cents for other currencies", () => {
+    expect(equalPreviewCents(100_000, 3, 1)).toBe(33_333);
+  });
+});

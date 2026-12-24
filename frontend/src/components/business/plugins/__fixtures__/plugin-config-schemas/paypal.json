@@ -1,6 +1,6 @@
 {
   "type": "object",
-  "required": ["client_id", "client_secret", "webhook_id", "base_url"],
+  "required": ["client_id", "client_secret", "webhook_id"],
   "properties": {
     "client_id": {
       "type": "string",
@@ -30,28 +30,10 @@
       "title": "Previous Webhook ID",
       "description": "Temporary overlap ID used while rotating PayPal webhooks"
     },
-    "base_url": {
-      "type": "string",
-      "title": "Public API Base URL",
-      "description": "Public backend origin used for PayPal return and cancel callbacks",
-      "format": "uri"
-    },
     "brand_name": {
       "type": "string",
       "title": "Brand Name (Optional)",
       "description": "Your brand name displayed on PayPal checkout"
-    },
-    "return_url": {
-      "type": "string",
-      "title": "Return URL",
-      "description": "URL to redirect after successful payment",
-      "format": "uri"
-    },
-    "cancel_url": {
-      "type": "string",
-      "title": "Cancel URL",
-      "description": "URL to redirect after cancelled payment",
-      "format": "uri"
     }
   }
 }

@@ -40,7 +40,10 @@ type FiscalTicketInfo struct {
 	CAEExpiry     string // DD/MM/YYYY
 	IVAContained  string // preformatted, e.g. "ARS 210,00"
 	OtherTaxes    string // preformatted, e.g. "ARS 0,00"
-	QRDataURI     template.URL
+	// MonotributoLegend is the RG 5003/2021 text for class A documents issued to
+	// a monotributista; empty otherwise.
+	MonotributoLegend string
+	QRDataURI         template.URL
 }
 
 // Receipt renders the post-payment receipt as HTML.
@@ -133,6 +136,7 @@ const receiptTemplate = `<!doctype html>
 {{if .Fiscal.IVAContained}}<div class="fiscal-legend">Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</div>
 <div class="row"><span class="label">IVA Contenido</span><span class="amount">{{.Fiscal.IVAContained}}</span></div>
 <div class="row"><span class="label">Otros Imp. Nac. Indirectos</span><span class="amount">{{.Fiscal.OtherTaxes}}</span></div>{{end}}
+{{if .Fiscal.MonotributoLegend}}<div class="fiscal-legend">{{.Fiscal.MonotributoLegend}}</div>{{end}}
 {{if .Fiscal.QRDataURI}}<div class="fiscal-qr"><img src="{{.Fiscal.QRDataURI}}" alt="QR ARCA"></div>{{end}}
 </div>
 {{end}}

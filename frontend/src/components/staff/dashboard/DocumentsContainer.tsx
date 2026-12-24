@@ -6,6 +6,7 @@ import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvide
 import { useToast } from "@/contexts/ToastContext";
 import { documentsApi } from "@/api/engagement";
 import { queryKeys } from "@/api/queryKeys";
+import StaffLoadError from "./StaffLoadError";
 import DocumentsList, { type DocumentsListLabels } from "./DocumentsList";
 
 // Data container for the staff "More → Documents" surface. Mounts only when the
@@ -46,10 +47,11 @@ export default function DocumentsContainer({ businessId }: { businessId: string 
     [t],
   );
 
-  const { data, isLoading } = useQuery({
+  const listQuery = useQuery({
     queryKey: queryKeys.engagement.documents(businessId),
     queryFn: () => documentsApi.list(businessId),
   });
+  const { data, isLoading } = listQuery;
 
   const docs = useMemo(() => data?.documents ?? [], [data]);
   const serverAcked = data?.acked;
@@ -73,6 +75,15 @@ export default function DocumentsContainer({ businessId }: { businessId: string 
     },
     onError: () => toast.showError(t("documents.ackError")),
   });
+
+  if (listQuery.isError && !data) {
+    return (
+      <StaffLoadError
+        onRetry={() => void listQuery.refetch()}
+        retrying={listQuery.isFetching}
+      />
+    );
+  }
 
   return (
     <DocumentsList

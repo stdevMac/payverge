@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -543,10 +544,14 @@ func respondCryptoVerifyError(c *gin.Context, err error) {
 // payment rail, and the verifier's current chain/token/destination contract.
 // Returning the claims makes the signed destination authoritative for the
 // transfer verification that follows.
-func (h *PaymentHandler) parseAndCheckQuote(c *gin.Context, token string, bill *database.Bill, localCents int64, expectedMethod string) (cryptoQuoteClaims, bool) {
+//
+// allowExpired admits a correctly signed token past its expiry. Only a caller
+// that afterwards requires the transfer to have been mined while the quote was
+// open may pass it: the guest may report an irreversible transfer late.
+func (h *PaymentHandler) parseAndCheckQuote(c *gin.Context, token string, bill *database.Bill, localCents int64, expectedMethod string, allowExpired bool) (cryptoQuoteClaims, bool) {
 	var empty cryptoQuoteClaims
 	claims, err := parseCryptoQuote(token, h.quoteSecret, time.Now())
-	if err != nil {
+	if err != nil && (!allowExpired || !errors.Is(err, errQuoteExpired)) {
 		code := "quote_invalid"
 		if errors.Is(err, errQuoteExpired) {
 			// Guest FE maps crypto_quote_expired (not quote_expired).
@@ -593,6 +598,8 @@ func paymentWriteError(err error) (int, string) {
 		return http.StatusConflict, "Payment exceeds remaining bill balance"
 	case errors.Is(err, database.ErrPaymentTxHashConflict):
 		return http.StatusConflict, "Payment transaction already recorded"
+	case errors.Is(err, database.ErrAlternativePaymentRequestConflict):
+		return http.StatusConflict, "Idempotency key was already used for a different payment"
 	case errors.Is(err, database.ErrCryptoQuoteExpired):
 		return http.StatusConflict, "Payment quote expired before the payment could be recorded"
 	case errors.Is(err, database.ErrCryptoQuoteUnavailable):
@@ -629,6 +636,8 @@ func paymentWriteErrorCode(err error) string {
 		errors.Is(err, database.ErrPaymentTxHashConflict),
 		errors.Is(err, database.ErrBillNotPayable):
 		return "payment_failed"
+	case errors.Is(err, database.ErrAlternativePaymentRequestConflict):
+		return "idempotency_conflict"
 	case errors.Is(err, database.ErrCryptoQuoteExpired):
 		// Checked first: expiry errors also wrap ErrCryptoQuoteUnavailable.
 		return "crypto_quote_expired"
@@ -826,6 +835,7 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestConfirmed)
 
 		if updatedBill.Status == database.BillStatusPaid {
+			recordCRMSettlementVisitForPaidBill(updatedBill, "alternative_payment")
 			enqueueFiscalJobForPaidBillWithAlternativePayment(updatedBill, nil, &altPayment.ID, "alternative_payment")
 			enqueueReceiptForPaidBill(updatedBill)
 		}
@@ -874,6 +884,7 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 			return
 		}
 		if applied && updatedBill.Status == database.BillStatusPaid {
+			recordCRMSettlementVisitForPaidBill(updatedBill, "alternative_payment")
 			enqueueFiscalJobForPaidBillWithAlternativePayment(updatedBill, nil, &altPayment.ID, "alternative_payment")
 			enqueueReceiptForPaidBill(updatedBill)
 		}
@@ -1075,6 +1086,9 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 			// covering this balance, so tell the guest to wait, not that the
 			// bill changed.
 			server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
+		case errors.Is(err, database.ErrOnlineCheckoutInProgress):
+			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
+			server.RespondWithError(c, http.StatusConflict, "online_checkout_in_progress", "Another guest is paying this bill online")
 		case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			// Distinct from generic CONFLICT so guests on partial/paid bills get
@@ -1128,7 +1142,8 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	})
 }
 
-// GetPendingAlternativePayments gets pending alternative payment requests (business owner only)
+// GetPendingAlternativePayments gets pending alternative payment requests
+// (owner, or staff of the bill's business holding bills:read)
 // GET /api/v1/inside/bills/:bill_id/pending-alternative-payments
 func (h *PaymentHandler) GetPendingAlternativePayments(c *gin.Context) {
 	billIDStr := c.Param("bill_id")
@@ -1144,7 +1159,7 @@ func (h *PaymentHandler) GetPendingAlternativePayments(c *gin.Context) {
 		return
 	}
 
-	if _, authorized := h.authorizeBillManagement(c, bill); !authorized {
+	if !h.authorizeBillRead(c, bill) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Access denied: not bill owner")
 		return
 	}
@@ -1315,7 +1330,7 @@ func (h *PaymentHandler) GetBillPaymentBreakdown(c *gin.Context) {
 	}
 
 	if strings.TrimSpace(c.Param("bill_id")) != "" {
-		if _, authorized := h.authorizeBillManagement(c, bill); !authorized {
+		if !h.authorizeBillRead(c, bill) {
 			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Access denied: not bill owner")
 			return
 		}
@@ -1370,28 +1385,22 @@ func (h *PaymentHandler) buildBillPaymentBreakdown(bill *database.Bill) (*databa
 		cryptoPaid = 0
 	}
 
-	remaining := bill.TotalAmount - bill.PaidAmount
-	if remaining < 0 {
-		remaining = 0
-	}
-
 	breakdown := &database.PaymentBreakdown{
 		TotalAmount:     bill.TotalAmount,
 		CryptoPaid:      cryptoPaid,
 		AlternativePaid: alternativePaid,
-		Remaining:       remaining,
+		Remaining:       bill.RemainingCents(),
 		IsComplete:      bill.Status == database.BillStatusPaid,
 	}
 
 	return breakdown, nil
 }
 
-// authorizeBillManagement authorizes destructive bill management (void/refund)
-// and recovery reads (pending alternative payments, audit). It returns
-// (actor, true) for the business owner — matched by the web3 owner address or
-// the linked user_id — and for platform admins (ResolveContextPermissions
-// allAccess). No staff role is authorized here; the mutation routes stay gated
-// on the owner-only bills:refund permission to match.
+// authorizeBillManagement returns (actor, true) for the business owner —
+// matched by the web3 owner address or the linked user_id — and for platform
+// admins (ResolveContextPermissions allAccess). Staff never pass here; each
+// action adds its own staff rule on top (authorizeBillRefund,
+// authorizeBillPayment, authorizeBillRead).
 func (h *PaymentHandler) authorizeBillManagement(c *gin.Context, bill *database.Bill) (string, bool) {
 	if _, allAccess := server.ResolveContextPermissions(c); allAccess {
 		return paymentActorFromContext(c), true
@@ -1424,6 +1433,37 @@ func (h *PaymentHandler) authorizeBillManagement(c *gin.Context, bill *database.
 	return "", false
 }
 
+// authorizeBillRefund authorizes voiding a bill or refunding a payment. Besides
+// owners and platform admins it accepts an identified staff member of the bill's
+// own business to whom the owner granted bills:refund. No role holds that
+// permission, and an explicit deny wins over a grant, wildcards included — hence
+// the permission checker and not the flat list of ResolveContextPermissions.
+func (h *PaymentHandler) authorizeBillRefund(c *gin.Context, bill *database.Bill) (string, bool) {
+	if actor, ok := h.authorizeBillManagement(c, bill); ok {
+		return actor, true
+	}
+	if !isStaffOfBillBusiness(c, bill) || server.ExtractStaffIDFromContext(c) == nil {
+		return "", false
+	}
+	can, _ := server.ResolveContextEventPermissions(c)
+	if can == nil || !can(string(server.PermBillsRefund)) {
+		return "", false
+	}
+	return paymentActorFromContext(c), true
+}
+
+// isStaffOfBillBusiness reports whether the caller is staff of the business that
+// owns the bill. It repeats RequireBillBusinessAccess so the handlers are safe
+// on their own.
+func isStaffOfBillBusiness(c *gin.Context, bill *database.Bill) bool {
+	if c.GetString("token_type") != "staff" {
+		return false
+	}
+	raw, _ := c.Get("staff_business_id")
+	businessID, ok := normalizeContextUint(raw)
+	return ok && businessID == bill.BusinessID
+}
+
 // authorizeBillPayment authorizes recording in-person tender (cash/card/venmo/other).
 // Owners/platform admins pass via authorizeBillManagement or allAccess; floor
 // staff pass when they hold bills:payment on the active business.
@@ -1442,6 +1482,21 @@ func (h *PaymentHandler) authorizeBillPayment(c *gin.Context, bill *database.Bil
 		}
 	}
 	return "", false
+}
+
+// authorizeBillRead authorizes the read-only bill payment endpoints (payment
+// breakdown, pending requests, audit). Owners/platform admins pass via
+// authorizeBillManagement; staff pass when they belong to the bill's business
+// and hold bills:read, the permission those routes are gated on.
+func (h *PaymentHandler) authorizeBillRead(c *gin.Context, bill *database.Bill) bool {
+	if _, ok := h.authorizeBillManagement(c, bill); ok {
+		return true
+	}
+	if !isStaffOfBillBusiness(c, bill) {
+		return false
+	}
+	perms, _ := server.ResolveContextPermissions(c)
+	return slices.Contains(perms, string(server.PermBillsRead))
 }
 
 func paymentActorFromContext(c *gin.Context) string {
@@ -1803,8 +1858,8 @@ func reserveGuestPaymentSplitShare(c *gin.Context, bill *database.Bill, splitSha
 }
 
 // guardCryptoPaymentAmountWithinRemaining rejects an amount that exceeds the
-// cashier remaining: total − paid − pending alternative requests − held
-// split shares (same definition as CreatePendingRequest). reservedByThisQuote
+// cashier remaining: total − paid − pending payments of others − held split
+// shares (same definition as CreatePendingRequest). reservedByThisQuote
 // is the guest's already-held split share and is not reserved twice. Tips are
 // not charged against remaining (same rule as applyBillPaymentAmounts).
 // Settlement paths re-check inside ApplyConfirmedPayment (after tx-hash
@@ -1816,7 +1871,7 @@ func guardCryptoPaymentAmountWithinRemaining(c *gin.Context, bill *database.Bill
 			"Payment exceeds remaining bill balance")
 		return false
 	}
-	exceeds, err := database.CryptoQuoteExceedsRemaining(*bill, amountCents, reservedByThisQuote, time.Now().UTC())
+	exceeds, err := database.CryptoQuoteExceedsRemaining(*bill, amountCents, reservedByThisQuote, guestPayerSession(c), time.Now().UTC())
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to check remaining bill balance")
 		return false
@@ -2057,6 +2112,18 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		return
 	}
 
+	// A guest can only report a transfer that already happened, so refusing
+	// the report never undoes the payment. If one of the checks below refuses
+	// it for good (venue suspended, wallet rotated, method switched off, split
+	// hold lapsed, amounts changed) while the transfer really paid this bill's
+	// quote, staff must hear about it.
+	quoteAccepted := false
+	defer func() {
+		if !quoteAccepted && isFinalGuestRefusal(c.Writer.Status()) {
+			h.reviewRefusedGuestTransfer(c, bill, req.QuoteToken, req.TransactionHash)
+		}
+	}()
+
 	// Reject crypto settlement against suspended/closed businesses. Prevents
 	// replaying a tx hash against a disabled business to appear paid.
 	if billBusiness, err := h.getPaymentLockBusiness(bill.BusinessID); err != nil || billBusiness == nil || !database.IsBusinessOperational(billBusiness) {
@@ -2093,14 +2160,15 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 	// persisted quote whose EXACT amount no other live quote for this wallet
 	// shares, so the on-chain transfer must carry exactly that amount (never
 	// "at least"), and the quote is consumed with the payment insert.
-	quoteClaims, ok := h.parseAndCheckQuote(c, req.QuoteToken, bill, amountCents+tipCents, guestPaymentMethodUSDC)
+	quoteClaims, ok := h.parseAndCheckQuote(c, req.QuoteToken, bill, amountCents+tipCents, guestPaymentMethodUSDC, true)
 	if !ok {
 		return
 	}
-	boundQuote, ok := loadBoundGuestCryptoQuote(c, &quoteClaims, bill, req.TransactionHash, time.Now())
+	boundQuote, ok := loadBoundGuestCryptoQuote(c, &quoteClaims, bill, req.TransactionHash)
 	if !ok {
 		return
 	}
+	quoteAccepted = true
 	lockedUSDMicrounits := boundQuote.ExactMicrounits
 	transferEvidence, err := h.verifyGuestSettlementWithEvidence(
 		c.Request.Context(),
@@ -2132,6 +2200,12 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		return
 	}
 	if !requireTransferAfterQuote(c, quoteClaims, transferEvidence) {
+		return
+	}
+	// The request may arrive after the quote lapsed; the transfer itself must
+	// have been mined while it was open.
+	transferMinedAt, ok := requireTransferWithinQuote(c, bill, boundQuote, req.TransactionHash, transferEvidence, time.Now())
+	if !ok {
 		return
 	}
 	// Normalize the verified proof before settlement and pass it into the DB
@@ -2175,6 +2249,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 
 			CryptoQuoteID:              boundQuote.ID,
 			CryptoQuoteExactMicrounits: boundQuote.ExactMicrounits,
+			CryptoTransferMinedAt:      transferMinedAt,
 		})
 		bill = settledBill
 		applied = wasApplied
@@ -2195,6 +2270,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 
 			CryptoQuoteID:              boundQuote.ID,
 			CryptoQuoteExactMicrounits: boundQuote.ExactMicrounits,
+			CryptoTransferMinedAt:      transferMinedAt,
 			PayerGuestSession:          guestPayerSession(c),
 		}, closingStaffID)
 	}
@@ -2275,7 +2351,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		"amount_paid":      centsToDollars(amountCents),
 		"tip_amount":       req.TipAmount,
 		"bill_status":      bill.Status,
-		"remaining_amount": centsToDollars(bill.TotalAmount - bill.PaidAmount),
+		"remaining_amount": centsToDollars(bill.RemainingCents()),
 	})
 }
 
@@ -2364,7 +2440,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 	// At-least tolerates bridge fees/slippage above the locked floor.
 	// Bridge contract sender is NOT a safe refund destination — require a
 	// guest wallet signature binding the refund address when provided.
-	quoteClaims, ok := h.parseAndCheckQuote(c, req.QuoteToken, bill, amountCents+tipCents, guestPaymentMethodCrossChain)
+	quoteClaims, ok := h.parseAndCheckQuote(c, req.QuoteToken, bill, amountCents+tipCents, guestPaymentMethodCrossChain, false)
 	if !ok {
 		return
 	}
@@ -2553,7 +2629,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		"source_token":     req.SourceToken,
 		"settlement_chain": "base",
 		"bill_status":      bill.Status,
-		"remaining_amount": centsToDollars(bill.TotalAmount - bill.PaidAmount),
+		"remaining_amount": centsToDollars(bill.RemainingCents()),
 	})
 }
 
@@ -2577,8 +2653,11 @@ func resolveBillCRMCustomer(c *gin.Context, bill *database.Bill) *uint {
 	return bill.CRMCustomerID
 }
 
+// recordCRMSettlementVisitForPaidBill records the visit and loyalty points of a
+// paid bill with a known customer. Failures are logged, never propagated: they
+// must not fail the payment, and the CRM settlement job retries them.
 func recordCRMSettlementVisitForPaidBill(bill *database.Bill, source string) {
-	if bill == nil || bill.Status != database.BillStatusPaid {
+	if bill == nil || bill.Status != database.BillStatusPaid || bill.CRMCustomerID == nil {
 		return
 	}
 	service := crm.NewService(database.GetDB())

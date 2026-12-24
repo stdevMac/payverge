@@ -144,4 +144,62 @@ describe("OpenClosedPill", () => {
     expect(screen.getByText(/Open until/)).toBeInTheDocument();
     expect(screen.getByText(/11:00\s?PM/i)).toBeInTheDocument();
   });
+
+  describe("agrees with guest ordering", () => {
+    // Thursday 31 December 2026 to Friday 1 January 2027, in Buenos Aires (UTC-3).
+    const timezone = "America/Argentina/Buenos_Aires";
+    const everyDay = (periods: [string, string][]) =>
+      [0, 1, 2, 3, 4, 5, 6].flatMap((day_of_week) =>
+        periods.map(([open_time, close_time]) => ({ day_of_week, open_time, close_time })),
+      );
+    const pill = (
+      wall: string,
+      periods: [string, string][],
+      exceptions?: React.ComponentProps<typeof OpenClosedPill>["exceptions"],
+    ) => {
+      render(
+        <OpenClosedPill
+          hours={everyDay(periods)}
+          exceptions={exceptions}
+          timezone={timezone}
+          now={new Date(`${wall}:00-03:00`)}
+        />,
+      );
+      return screen.getByTestId("landing-open-pill").textContent?.replace(/\s/g, " ");
+    };
+    const newYear = [{ exception_date: "2027-01-01", is_closed: true }];
+
+    it.each([
+      ["is closed on a date marked closed", "2027-01-01T13:00", "Closed today"],
+      ["stays open until last night's service ends", "2027-01-01T00:30", "Open until 2:00 AM"],
+      ["is closed once last night's service ended", "2027-01-01T02:00", "Closed today"],
+      ["is open the evening before", "2026-12-31T20:00", "Open until 2:00 AM"],
+    ])("%s", (_name, wall, want) => {
+      expect(pill(wall, [["12:00", "02:00"]], newYear)).toBe(want);
+    });
+
+    it("follows longer hours of a special date", () => {
+      const longer = [
+        { exception_date: "2026-12-31", open_time: "09:00", close_time: "23:30", is_closed: false },
+      ];
+      expect(pill("2026-12-31T23:00", [["12:00", "22:00"]], longer)).toBe("Open until 11:30 PM");
+    });
+
+    it.each([
+      ["2026-12-31T13:00", "Open until 3:00 PM"],
+      ["2026-12-31T16:00", "Opens at 7:00 PM"],
+      ["2026-12-31T20:00", "Open until 11:00 PM"],
+    ])("knows both periods of the day at %s", (wall, want) => {
+      expect(pill(wall, [["12:00", "15:00"], ["19:00", "23:00"]])).toBe(want);
+    });
+
+    it("does not read tonight's service back into this morning", () => {
+      const closedEve = [{ exception_date: "2026-12-31", is_closed: true }];
+      expect(pill("2027-01-01T00:30", [["18:00", "02:00"]], closedEve)).toBe("Opens at 6:00 PM");
+    });
+
+    it("names the end of a 24-hour day that runs into a closed date", () => {
+      expect(pill("2027-01-01T05:00", [["09:00", "09:00"]], newYear)).toBe("Open until 9:00 AM");
+    });
+  });
 });

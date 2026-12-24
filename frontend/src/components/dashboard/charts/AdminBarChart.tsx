@@ -70,7 +70,8 @@ export function AdminBarChart({
   };
   return (
     <div style={{ height }} role="img" aria-label={ariaLabel}>
-      <Bar data={data} options={options as ChartOptions<"bar">} />
+      {/* The wrapper is the named image; react-chartjs-2 would add a second, unnamed one. */}
+      <Bar role="presentation" data={data} options={options as ChartOptions<"bar">} />
     </div>
   );
 }

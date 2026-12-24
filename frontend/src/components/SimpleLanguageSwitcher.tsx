@@ -23,6 +23,7 @@ import {
 } from "@/i18n/config";
 import { getLocaleCodeLabel } from "@/i18n/localeRegistry";
 import { useUserStore } from "@/store/useUserStore";
+import { formatControlName } from "@/components/ui/namedControl";
 
 function localeFlag(locale: Locale): string {
   return languageFlags[locale] ?? "🌐";
@@ -108,15 +109,23 @@ export default function SimpleLanguageSwitcher({
     }, 500);
   };
 
+  // Compact mode shows only the code, so name the code before the language.
+  const triggerLabel = compact
+    ? formatControlName(
+        `${t("changeLanguage", "Change language")}: ${getLocaleCodeLabel(locale)}`,
+        localeLabel(locale),
+      )
+    : `${t("changeLanguage", "Change language")}: ${localeLabel(locale)}`;
+
   return (
     <Dropdown placement={compact ? "top-end" : "bottom-end"}>
-      <DropdownTrigger aria-label={t("changeLanguage", "Change language")}>
+      <DropdownTrigger aria-label={triggerLabel}>
         {compact ? (
           <Button
             variant="light"
             size="sm"
             className="h-8 min-w-0 gap-1.5 overflow-visible rounded-lg px-2 text-ink-400 hover:bg-warm-100 hover:text-ink-700"
-            aria-label={`${t("changeLanguage", "Change language")} (${localeLabel(locale)})`}
+            aria-label={triggerLabel}
             isDisabled={isChanging}
           >
             <Globe className="h-4 w-4 flex-shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -129,7 +138,7 @@ export default function SimpleLanguageSwitcher({
             variant="flat"
             size="sm"
             className="shrink-0 overflow-visible whitespace-nowrap px-2.5 font-medium rounded-full border border-neutral-200 hover:bg-neutral-100 transition-colors"
-            aria-label={`${t("changeLanguage", "Change language")} (${localeLabel(locale)})`}
+            aria-label={triggerLabel}
             isDisabled={isChanging}
           >
             <span className="text-lg leading-none" aria-hidden="true">

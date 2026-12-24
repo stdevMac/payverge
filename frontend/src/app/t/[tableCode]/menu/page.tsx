@@ -138,6 +138,12 @@ import {
   buildCartSignature,
   cartItemContainsBlockedMenuItem,
 } from "./_orderSubmission";
+import {
+  clearOrderSubmission,
+  readOrderSubmission,
+  storeOrderSubmission,
+} from "./_orderSubmissionKey";
+import { bundleMatchesDietary } from "./_bundleDietary";
 import CategoryTabs from "@/components/menu/CategoryTabs";
 import type { CartItem, CartMenuItem, StoredCart } from "./_types";
 import {
@@ -149,6 +155,7 @@ import {
   undoPendingCartDelta,
 } from "./_pendingCartRoute";
 import { randomUUID } from "@/lib/randomUUID";
+import { safeLocalStorage } from "@/lib/safeStorage";
 
 /** Thumbnail that hides itself when the source fails to load. */
 function FailsafeImage({
@@ -303,6 +310,7 @@ function GuestMenuPageContent() {
         price: number;
         isAvailable: boolean;
         inventoryStatus?: string;
+        dietary_tags?: string[];
       }
     >();
     effectiveCategories.forEach((category) => {
@@ -326,6 +334,8 @@ function GuestMenuPageContent() {
             // Sticky 86 flag — survives the after-hours business_closed remap
             // in the orderability map, so labels can keep 86 saying 86 (#822).
             inventoryStatus: item.inventory_status,
+            // The bundle dietary filter checks every component's tags.
+            dietary_tags: item.dietary_tags,
           });
         }
       });
@@ -455,7 +465,7 @@ function GuestMenuPageContent() {
       }
     } catch (error) {
       console.error("Error loading cart from localStorage:", error);
-      localStorage.removeItem(CART_STORAGE_KEY);
+      safeLocalStorage.removeItem(CART_STORAGE_KEY);
     } finally {
       setCartRestoreReadyTable(tableCode);
     }
@@ -515,11 +525,32 @@ function GuestMenuPageContent() {
   const [orderSuccessMessage, setOrderSuccessMessage] = useState("");
   // G-3: ONE submission ref for both submit paths. The key is derived from
   // the cart signature (see buildCartSignature) and survives the
-  // create-bill → add-items path switch; it is cleared ONLY on confirmed
-  // success (inside submitCartAsOrder).
+  // create-bill → add-items path switch; it is cleared on confirmed success
+  // (inside submitCartAsOrder) and when the guest empties the cart.
   const orderSubmissionRef = useRef<{ signature: string; key: string } | null>(
     null,
   );
+
+  // The key belongs to the cart it was sent with. Once the guest empties that
+  // cart, by whatever control, the same dishes added again are a new order: with
+  // the old key the server would replay the first order and the kitchen would get
+  // nothing. The empty cart before the restore must not count, since the key has
+  // to survive a reload.
+  const filledCartTableRef = useRef("");
+  useEffect(() => {
+    if (cartRestoreReadyTable !== tableCode) {
+      filledCartTableRef.current = "";
+      return;
+    }
+    if (cart.length > 0) {
+      filledCartTableRef.current = tableCode;
+      return;
+    }
+    if (filledCartTableRef.current !== tableCode) return;
+    filledCartTableRef.current = "";
+    orderSubmissionRef.current = null;
+    clearOrderSubmission(tableCode);
+  }, [cart, cartRestoreReadyTable, tableCode]);
 
   // Filter and search states
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -639,9 +670,9 @@ function GuestMenuPageContent() {
           // No-active-bill now resolves to { bill: null } (H3) — coerce to a
           // falsy currentBill so downstream `!!currentBill` checks stay honest.
           setCurrentBill(billResponse.value.bill ? billResponse.value : null);
-        } else {
-          setCurrentBill(null);
         }
+        // A failed refresh says nothing about the bill: keep the one on screen.
+        // A table change resets it in the effect above.
       } catch (error) {
         if (!isStillActive()) return;
         console.error("Error loading data:", error);
@@ -743,7 +774,7 @@ function GuestMenuPageContent() {
       const preferredLanguage = resolveGuestMenuLanguage({
         currentLanguage,
         saved:
-          localStorage.getItem(`guest-language-${tableData.business.id}`) ??
+          safeLocalStorage.getItem(`guest-language-${tableData.business.id}`) ??
           readGuestLocaleCookie(),
         businessDefault: businessDefaultLanguage,
       });
@@ -1176,22 +1207,14 @@ function GuestMenuPageContent() {
         priceFilters.length === 0 ||
         priceFilters.includes(priceBucketFor(bundle.price) ?? "");
 
-      // A bundle satisfies a dietary filter only if EVERY resolved sub-item
-      // carries that tag — a bundle is vegan only if all its components are.
-      const subItems = parseBundleItems(bundle)
-        .map((ref) =>
-          typeof ref === "string"
-            ? menuItemLookup.byId.get(ref)
-            : menuItemLookup.byId.get(ref.menu_item_id),
-        )
-        .filter(Boolean) as { dietary_tags?: string[] }[];
-      const matchesDietary =
-        dietaryFilters.length === 0 ||
-        dietaryFilters.some(
-          (f) =>
-            subItems.length > 0 &&
-            subItems.every((si) => si.dietary_tags?.includes(f)),
-        );
+      const matchesDietary = bundleMatchesDietary(
+        parseBundleItems(bundle).map((ref) =>
+          menuItemLookup.byId.get(
+            typeof ref === "string" ? ref : ref.menu_item_id,
+          ),
+        ),
+        dietaryFilters,
+      );
 
       return matchesAvailability && matchesPrice && matchesDietary;
     });
@@ -1723,12 +1746,12 @@ function GuestMenuPageContent() {
   const clearCart = useCallback(() => {
     cartEpochRef.current += 1;
     setCart([]);
-    try {
-      localStorage.removeItem(CART_STORAGE_KEY);
-    } catch {
-      // ignore quota / private-mode failures
-    }
-  }, [CART_STORAGE_KEY]);
+    // The attempt belongs to this cart: the same dishes ordered again later are
+    // a new order, not a retry.
+    orderSubmissionRef.current = null;
+    clearOrderSubmission(tableCode);
+    safeLocalStorage.removeItem(CART_STORAGE_KEY);
+  }, [CART_STORAGE_KEY, tableCode]);
 
   // The browser may show the undiscounted cart subtotal while the quote is in
   // flight, but only the server is allowed to calculate promotions.
@@ -1759,6 +1782,7 @@ function GuestMenuPageContent() {
     error: quoteError,
     isValid: quoteValid,
     blockedLines: quoteBlockedLines,
+    refresh: refreshQuote,
   } = useOrderQuote({
     tableCode,
     draft: quoteDraft,
@@ -1826,15 +1850,18 @@ function GuestMenuPageContent() {
         return ref.current.key;
       }
 
-      const generatedKey = randomUUID();
-
-      ref.current = {
+      // After a reload the ref is empty but the restored cart may still belong
+      // to an order whose response was lost: reuse its key.
+      const submission = readOrderSubmission(
+        tableCode,
         signature,
-        key: generatedKey,
-      };
-      return generatedKey;
+        CART_EXPIRY_MS,
+      ) ?? { signature, key: randomUUID() };
+      storeOrderSubmission(tableCode, submission);
+      ref.current = submission;
+      return submission.key;
     },
-    [],
+    [tableCode],
   );
 
   const clearGuestOrderIdempotencyKey = useCallback(
@@ -1842,8 +1869,9 @@ function GuestMenuPageContent() {
       ref: React.MutableRefObject<{ signature: string; key: string } | null>,
     ) => {
       ref.current = null;
+      clearOrderSubmission(tableCode);
     },
-    [],
+    [tableCode],
   );
 
   // G-1/G-9: map backend error codes to truthful, translated messages.
@@ -2494,7 +2522,7 @@ function GuestMenuPageContent() {
                             {offer.name}
                           </p>
                           {offer.description && (
-                            <p className="line-clamp-2 text-xs text-ink-600">
+                            <p dir="auto" className="line-clamp-2 text-xs text-ink-600">
                               {offer.description}
                             </p>
                           )}
@@ -2575,7 +2603,7 @@ function GuestMenuPageContent() {
                                 {bundle.name}
                               </p>
                               {bundle.description ? (
-                                <p className="line-clamp-2 text-xs text-ink-600">
+                                <p dir="auto" className="line-clamp-2 text-xs text-ink-600">
                                   {bundle.description}
                                 </p>
                               ) : (
@@ -2788,6 +2816,7 @@ function GuestMenuPageContent() {
         orderLoading={orderLoading}
         quotePending={quotePending}
         quoteError={quoteError}
+        onRetryQuote={refreshQuote}
         quoteValid={quoteValid}
         quoteBlocked={quoteBlockedLines.length > 0}
         quoteBlockedMessage={quoteBlockedMessage}

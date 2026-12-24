@@ -82,13 +82,14 @@
   "messages": {
     "billCreated": "Bill created successfully",
     "billCreateFailed": "Failed to create the bill",
-    "orderCreateFailed": "Bill saved, but the kitchen order failed to send. Open the bill to resend it to the kitchen.",
+    "orderCreateFailed": "The bill was saved, but the kitchen did not get the order. Send it again.",
     "tableOccupied": "That table already has an open bill. Close it first or choose another table.",
     "locationOccupied": "That location already has an open bill. Opening it now.",
     "loadError": "Could not load the menu. Check your connection and try again.",
     "loadingQuote": "Updating total",
     "quoteFailed": "Live pricing is temporarily unavailable. The undiscounted subtotal is shown.",
-    "quoteBlocked": "An item in this order is no longer available. Remove it before creating the bill."
+    "quoteBlocked": "An item in this order is no longer available. Remove it before creating the bill.",
+    "orderAlreadyHandled": "These items are already on a kitchen order, or the bill changed. Check the bill."
   },
   "inventoryWarnings": {
     "outBadge": "Inventory out",
@@ -113,5 +114,14 @@
     "quotePending": "Waiting for price quote…",
     "quoteError": "Price quote failed — adjust items and try again",
     "quoteInvalid": "Quote is incomplete — check item availability"
+  },
+  "unsentOrder": {
+    "title": "Bill saved for {location}, but not sent to the kitchen",
+    "subtitle": "The items are on the bill. Send them to the kitchen again; this never creates the order twice.",
+    "resend": "Send to kitchen again",
+    "leaveTitle": "Leave without sending to the kitchen?",
+    "leaveDescription": "The bill stays open with these items, but the kitchen will not prepare them. You cannot send this order from the bill later.",
+    "leave": "Leave without sending",
+    "stay": "Go back"
   }
 }

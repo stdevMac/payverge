@@ -175,7 +175,7 @@ export default function TeamChatPanel({
             aria-live="polite"
             className="flex min-h-[20vh] items-center justify-center"
           >
-            <Spinner aria-label={t("chat.loading")} />
+            <Spinner role="status" aria-label={t("chat.loading")} />
           </div>
         ) : channelsQuery.isError ? (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -413,7 +413,7 @@ function OperatorThread({
             aria-live="polite"
             className="flex min-h-[20vh] items-center justify-center"
           >
-            <Spinner aria-label={t("chat.threadLoading")} />
+            <Spinner role="status" aria-label={t("chat.threadLoading")} />
           </div>
         ) : status === "error" ? (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">

@@ -15,7 +15,6 @@ import {
   TableRow,
   TableCell,
   Chip,
-  Pagination,
   Modal,
   ModalContent,
   ModalHeader,
@@ -23,6 +22,7 @@ import {
   ModalFooter,
   Textarea,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import {
   Search,
   Eye,
@@ -58,6 +58,7 @@ import {
 } from "@/utils/customerTags";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import { intlLocaleFor } from "@/utils/intlLocale";
+import CRMLoadError from "./CRMLoadError";
 import { CRMCustomersSkeleton } from "./CRMCustomersSkeleton";
 import { PremiumPanel } from "../premium";
 import ConfirmationModal from "../modals/ConfirmationModal";
@@ -80,6 +81,10 @@ interface CustomersTabProps {
   onAddModalOpenChange?: (open: boolean) => void;
   /** Hide the in-list Add Customer button when the page header already has it. */
   hideListAddButton?: boolean;
+  /** Without crm:write the tab is read-only. */
+  canWrite?: boolean;
+  /** Offer a reason for a points change; off when it could not be recorded. */
+  showPointsReason?: boolean;
 }
 
 /** Human labels for the segment filter chip, keyed by the segment param. */
@@ -90,8 +95,9 @@ const SEGMENT_LABEL_KEYS: Record<string, string> = {
   "at-risk": "segments.atRisk.title",
 };
 
-const TIERS = ["All", "Bronze", "Silver", "Gold"] as const;
-type TierFilter = (typeof TIERS)[number];
+const ALL_TIERS = "All";
+/** The default ladder, used until the venue's own tiers are known. */
+const DEFAULT_TIER_NAMES = ["Bronze", "Silver", "Gold"];
 
 /** Normalize allergies for display — accepts JSON arrays or free text. */
 function formatAllergiesDisplay(raw?: string | null): string {
@@ -151,7 +157,7 @@ function CRMCustomersEmptyPanel({
   onSecondaryAction,
 }: {
   actionLabel: string;
-  onAction: () => void;
+  onAction?: () => void;
   subtitle: string;
   title: string;
   secondaryActionLabel?: string;
@@ -169,13 +175,15 @@ function CRMCustomersEmptyPanel({
             {subtitle}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Button
-              className="bg-brand text-white font-medium hover:bg-brand-dark"
-              startContent={<UserPlus className="h-4 w-4" />}
-              onPress={onAction}
-            >
-              {actionLabel}
-            </Button>
+            {onAction ? (
+              <Button
+                className="bg-brand text-white font-medium hover:bg-brand-dark"
+                startContent={<UserPlus className="h-4 w-4" />}
+                onPress={onAction}
+              >
+                {actionLabel}
+              </Button>
+            ) : null}
             {secondaryActionLabel && onSecondaryAction ? (
               <Button
                 variant="bordered"
@@ -249,6 +257,8 @@ export default function CustomersTab({
   addModalOpen,
   onAddModalOpenChange,
   hideListAddButton = false,
+  canWrite = true,
+  showPointsReason = true,
 }: CustomersTabProps) {
   const { locale } = useSimpleLocale();
   // Resolved BCP-47 tag so operator money grouping follows the operator locale.
@@ -264,6 +274,7 @@ export default function CustomersTab({
   const [loading, setLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const hasLoadedRef = useRef(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -271,7 +282,7 @@ export default function CustomersTab({
   // network call keys on, so typing a name fires one request, not one per key.
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [tier, setTier] = useState<TierFilter>("All");
+  const [tier, setTier] = useState(ALL_TIERS);
   // Monotonic request id: stale responses (slow link / racing keystrokes) are
   // discarded so the table always reflects the latest query.
   const requestIdRef = useRef(0);
@@ -321,6 +332,18 @@ export default function CustomersTab({
   const [detailsRetrying, setDetailsRetrying] = useState(false);
   // L5-6: true while the details modal is open and a fresh fetch is in flight.
   const [detailsLoading, setDetailsLoading] = useState(false);
+  // Same idea as requestIdRef: a slow answer for one guest must not replace the
+  // guest now open, and one that predates a save must not undo it on screen.
+  const detailsRequestIdRef = useRef(0);
+  const dropDetailsRequests = () => {
+    detailsRequestIdRef.current += 1;
+    setDetailsLoading(false);
+    setDetailsRetrying(false);
+  };
+  const closeDetails = () => {
+    dropDetailsRequests();
+    setDetailsModal(false);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -336,10 +359,15 @@ export default function CustomersTab({
     getLoyalty(businessId)
       .then((data) => {
         if (!cancelled) {
-          setLoyaltyTiers(
-            [...(data.tiers || [])].sort(
-              (a, b) => a.min_lifetime_spent - b.min_lifetime_spent,
-            ),
+          const tiers = [...(data.tiers || [])].sort(
+            (a, b) => a.min_lifetime_spent - b.min_lifetime_spent,
+          );
+          setLoyaltyTiers(tiers);
+          // A default chip picked while loading may not exist at this venue.
+          setTier((current) =>
+            tiers.length === 0 || tiers.some((lt) => lt.name === current)
+              ? current
+              : ALL_TIERS,
           );
           setLoyaltyProgram(data.program ?? null);
         }
@@ -398,12 +426,14 @@ export default function CustomersTab({
       setCustomers(response.customers || []);
       setTotalPages(response.total_pages || 1);
       setSummary(response.summary ?? null);
+      setLoadError(false);
     } catch (error) {
       // Only the latest in-flight request surfaces a failure — a stale/raced
       // request that lost the id race stays silent so we don't toast over a
       // newer load that may still succeed.
       if (requestId !== requestIdRef.current) return;
       console.error("Failed to load customers:", error);
+      setLoadError(true);
       toast.error(t("toasts.loadError"));
     } finally {
       if (requestId === requestIdRef.current) {
@@ -433,7 +463,7 @@ export default function CustomersTab({
     setPage(1);
   };
 
-  const handleTierChange = (next: TierFilter) => {
+  const handleTierChange = (next: string) => {
     setTier(next);
     setPage(1);
   };
@@ -472,8 +502,10 @@ export default function CustomersTab({
   // post-save loadCustomers() which swaps the table for a skeleton and
   // unmounts the pressed row before the modal opens.
   const handleViewDetails = async (customer: CustomerBusiness) => {
+    const requestId = ++detailsRequestIdRef.current;
     setSelectedCustomer(customer);
     setDetailsStale(false);
+    setDetailsRetrying(false);
     setDetailsLoading(true);
     setDetailsModal(true);
     try {
@@ -481,13 +513,15 @@ export default function CustomersTab({
         businessId,
         customer.id,
       );
+      if (requestId !== detailsRequestIdRef.current) return;
       setSelectedCustomer(details.customer);
       setDetailsStale(false);
     } catch {
+      if (requestId !== detailsRequestIdRef.current) return;
       // Fresh fetch failed — keep the list-row snapshot but flag degraded data.
       setDetailsStale(true);
     } finally {
-      setDetailsLoading(false);
+      if (requestId === detailsRequestIdRef.current) setDetailsLoading(false);
     }
   };
 
@@ -510,18 +544,20 @@ export default function CustomersTab({
   // Retry the details fetch from inside the modal after a degraded open (fix 8).
   const retryDetails = async () => {
     if (!selectedCustomer) return;
+    const requestId = ++detailsRequestIdRef.current;
     setDetailsRetrying(true);
     try {
       const details = await businessCRMAPI.getCustomerDetails(
         businessId,
         selectedCustomer.id,
       );
+      if (requestId !== detailsRequestIdRef.current) return;
       setSelectedCustomer(details.customer);
       setDetailsStale(false);
     } catch {
       // Stay degraded; the banner remains so the operator knows the data is old.
     } finally {
-      setDetailsRetrying(false);
+      if (requestId === detailsRequestIdRef.current) setDetailsRetrying(false);
     }
   };
 
@@ -543,6 +579,7 @@ export default function CustomersTab({
     // On failure the modal stays open so the operator can retry; only close
     // and refresh once the save actually succeeds.
     if (result === undefined) return;
+    dropDetailsRequests();
     setSelectedCustomer({ ...selectedCustomer, notes });
     setNotesModal(false);
     // L5-10: return to Detalles after a successful notes save.
@@ -566,6 +603,7 @@ export default function CustomersTab({
       },
     );
     if (result === undefined) return;
+    dropDetailsRequests();
     setSelectedCustomer({ ...selectedCustomer, allergies });
     setAllergiesModal(false);
     setDetailsModal(true);
@@ -585,7 +623,7 @@ export default function CustomersTab({
           businessId,
           selectedCustomer.id,
           parsed,
-          pointsReason.trim(),
+          showPointsReason ? pointsReason.trim() : "",
         ),
       {
         success: t("toasts.pointsAdjusted"),
@@ -594,6 +632,7 @@ export default function CustomersTab({
       },
     );
     if (result === undefined) return;
+    dropDetailsRequests();
     setSelectedCustomer({ ...selectedCustomer, loyalty_points: parsed });
     setPointsModal(false);
     setDetailsModal(true);
@@ -617,6 +656,7 @@ export default function CustomersTab({
       },
     );
     if (result === undefined) return;
+    dropDetailsRequests();
     setSelectedCustomer({ ...selectedCustomer, tags: serializedTags });
     setTagsModal(false);
     // L5-10: return to Detalles after a successful tags save.
@@ -726,6 +766,19 @@ export default function CustomersTab({
     );
   };
 
+  const tierNames =
+    loyaltyTiers.length > 0
+      ? loyaltyTiers.map((lt) => lt.name)
+      : DEFAULT_TIER_NAMES;
+  const loadErrorPanel = (
+    <CRMLoadError
+      message={t("toasts.loadError")}
+      retryLabel={t("retry")}
+      retrying={isRefetching}
+      onRetry={() => void loadCustomers()}
+    />
+  );
+
   return (
     <div>
       {/* CRMManager mounts this tab only when CRM is enabled (the manager
@@ -733,8 +786,12 @@ export default function CustomersTab({
           opens straight into the customer list. */}
       {loading && !hasLoaded ? (
         <CRMCustomersSkeleton />
+      ) : loadError && !summary && customers.length === 0 ? (
+        loadErrorPanel
       ) : customers.length === 0 &&
-        tier === "All" &&
+        !loadError &&
+        tier === ALL_TIERS &&
+        !segment &&
         debouncedSearch === "" &&
         (summary ? summary.total_customers === 0 : true) &&
         !isRefetching ? (
@@ -744,7 +801,7 @@ export default function CustomersTab({
           title={t("empty.customers.title")}
           subtitle={t("empty.customers.subtitle")}
           actionLabel={t("addCustomer")}
-          onAction={openAddModal}
+          onAction={canWrite ? openAddModal : undefined}
           secondaryActionLabel={
             onNavigateToTab ? t("empty.customers.captureCta") : undefined
           }
@@ -784,7 +841,7 @@ export default function CustomersTab({
             avgSpent =
               customers.length > 0 ? totalSpentSum / customers.length : 0;
             topTierCount = customers.filter(
-              (c) => c.loyalty_tier === "Gold",
+              (c) => c.loyalty_tier === tierNames[tierNames.length - 1],
             ).length;
           }
           const summaryCards: Array<{
@@ -859,17 +916,16 @@ export default function CustomersTab({
               role="group"
               aria-label={t("filterByTierAria")}
             >
-              {TIERS.map((option) => {
+              {[ALL_TIERS, ...tierNames].map((option) => {
                 const active = tier === option;
-                // Bronze/Silver/Gold are brand-like tier names that stay
-                // identical across locales; only the "All" chip needs to
-                // localize ("Todos" in Spanish).
-                const label = option === "All" ? t("tiers.all") : option;
+                // Tier names are the venue's own words; only the "All" chip is
+                // ours to localize ("Todos" in Spanish).
+                const label = option === ALL_TIERS ? t("tiers.all") : option;
                 const threshold = loyaltyTiers.find(
                   (lt) => lt.name.toLowerCase() === option.toLowerCase(),
                 );
                 const title =
-                  option !== "All" && threshold
+                  option !== ALL_TIERS && threshold
                     ? t("tiers.thresholdHint", {
                         tier: option,
                         amount: formatCurrency(
@@ -975,7 +1031,7 @@ export default function CustomersTab({
       <Card className="rounded-2xl border border-warm-200 bg-white shadow-sm shadow-warm-900/5">
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <h3 className="text-lg font-semibold text-ink-950">{t("customerList")}</h3>
-          {!hideListAddButton ? (
+          {canWrite && !hideListAddButton ? (
             <Button
               onPress={openAddModal}
               className="bg-brand text-white font-medium hover:bg-brand-dark"
@@ -991,6 +1047,8 @@ export default function CustomersTab({
             // Tier/segment filtering AND sort are server-side, so `customers`
             // already holds the correct, correctly-ordered page — render as-is.
             const tierFiltered = customers;
+            // The rows on hand may belong to an earlier search or filter.
+            if (loadError) return loadErrorPanel;
             if (tierFiltered.length === 0) {
               return (
                 <div className="px-6 py-12 text-center">
@@ -1000,14 +1058,14 @@ export default function CustomersTab({
                   <h3 className="text-lg font-semibold text-ink-900 mb-2">
                     {t("noCustomers")}
                   </h3>
-                  {tier !== "All" && (
+                  {tier !== ALL_TIERS && (
                     <p className="mb-6 text-sm text-ink-600">
                       {t("noCustomersInTier")}
                     </p>
                   )}
-                  {tier !== "All" && (
+                  {tier !== ALL_TIERS && (
                     <Button
-                      onPress={() => handleTierChange("All")}
+                      onPress={() => handleTierChange(ALL_TIERS)}
                       className="bg-brand text-white font-medium hover:bg-brand-dark"
                     >
                       {t("clearTierFilter")}
@@ -1122,18 +1180,20 @@ export default function CustomersTab({
                           </Button>
                           {/* Remove is destructive and confirm-gated — keep it
                               icon-only so it never reads equal-weight to View. */}
-                          <Button
-                            size="sm"
-                            isIconOnly
-                            variant="light"
-                            color="danger"
-                            aria-label={`${t("remove.action")} ${customerName(customer)}`}
-                            title={t("remove.action")}
-                            onPress={() => setCustomerToUnlink(customer)}
-                            data-testid="crm-customer-remove"
-                          >
-                            <UserMinus size={16} />
-                          </Button>
+                          {canWrite && (
+                            <Button
+                              size="sm"
+                              isIconOnly
+                              variant="light"
+                              color="danger"
+                              aria-label={`${t("remove.action")} ${customerName(customer)}`}
+                              title={t("remove.action")}
+                              onPress={() => setCustomerToUnlink(customer)}
+                              data-testid="crm-customer-remove"
+                            >
+                              <UserMinus size={16} />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -1144,7 +1204,7 @@ export default function CustomersTab({
           })()}
 
           {/* Pagination */}
-          {totalPages > 1 && (
+          {totalPages > 1 && !loadError && (
             <div className="flex justify-center mt-4">
               <Pagination
                 total={totalPages}
@@ -1162,7 +1222,7 @@ export default function CustomersTab({
       {/* Customer Details Modal */}
       <Modal
         isOpen={detailsModal}
-        onClose={() => setDetailsModal(false)}
+        onClose={closeDetails}
         size="4xl"
         scrollBehavior="inside"
       >
@@ -1345,57 +1405,61 @@ export default function CustomersTab({
                 {t("details.viewBills")}
               </Button>
             ) : null}
+            {canWrite && (
+              <>
+                <Button
+                  variant="light"
+                  className="h-auto min-h-10 whitespace-normal"
+                  onPress={() => {
+                    setNotes(selectedCustomer?.notes || "");
+                    setNotesModal(true);
+                    setDetailsModal(false);
+                  }}
+                >
+                  {t("editNotes")}
+                </Button>
+                <Button
+                  variant="light"
+                  className="h-auto min-h-10 whitespace-normal"
+                  onPress={() => {
+                    setAllergies(
+                      formatAllergiesDisplay(selectedCustomer?.allergies),
+                    );
+                    setAllergiesModal(true);
+                    setDetailsModal(false);
+                  }}
+                >
+                  {t("editAllergies")}
+                </Button>
+                <Button
+                  variant="light"
+                  className="h-auto min-h-10 whitespace-normal"
+                  onPress={() => {
+                    setPointsValue(String(selectedCustomer?.loyalty_points ?? 0));
+                    setPointsReason("");
+                    setPointsModal(true);
+                    setDetailsModal(false);
+                  }}
+                  data-testid="crm-adjust-points"
+                >
+                  {t("adjustPoints")}
+                </Button>
+                <Button
+                  variant="light"
+                  className="h-auto min-h-10 whitespace-normal"
+                  onPress={() => {
+                    setTags(parseCustomerTags(selectedCustomer?.tags).join(", "));
+                    setTagsModal(true);
+                    setDetailsModal(false);
+                  }}
+                >
+                  {t("editTags")}
+                </Button>
+              </>
+            )}
             <Button
-              variant="light"
               className="h-auto min-h-10 whitespace-normal"
-              onPress={() => {
-                setNotes(selectedCustomer?.notes || "");
-                setNotesModal(true);
-                setDetailsModal(false);
-              }}
-            >
-              {t("editNotes")}
-            </Button>
-            <Button
-              variant="light"
-              className="h-auto min-h-10 whitespace-normal"
-              onPress={() => {
-                setAllergies(
-                  formatAllergiesDisplay(selectedCustomer?.allergies),
-                );
-                setAllergiesModal(true);
-                setDetailsModal(false);
-              }}
-            >
-              {t("editAllergies")}
-            </Button>
-            <Button
-              variant="light"
-              className="h-auto min-h-10 whitespace-normal"
-              onPress={() => {
-                setPointsValue(String(selectedCustomer?.loyalty_points ?? 0));
-                setPointsReason("");
-                setPointsModal(true);
-                setDetailsModal(false);
-              }}
-              data-testid="crm-adjust-points"
-            >
-              {t("adjustPoints")}
-            </Button>
-            <Button
-              variant="light"
-              className="h-auto min-h-10 whitespace-normal"
-              onPress={() => {
-                setTags(parseCustomerTags(selectedCustomer?.tags).join(", "));
-                setTagsModal(true);
-                setDetailsModal(false);
-              }}
-            >
-              {t("editTags")}
-            </Button>
-            <Button
-              className="h-auto min-h-10 whitespace-normal"
-              onPress={() => setDetailsModal(false)}
+              onPress={closeDetails}
             >
               {t("close")}
             </Button>
@@ -1488,12 +1552,14 @@ export default function CustomersTab({
               onValueChange={setPointsValue}
               data-testid="crm-points-input"
             />
-            <Input
-              label={t("adjustPointsReason")}
-              placeholder={t("adjustPointsReasonPlaceholder")}
-              value={pointsReason}
-              onValueChange={setPointsReason}
-            />
+            {showPointsReason && (
+              <Input
+                label={t("adjustPointsReason")}
+                placeholder={t("adjustPointsReasonPlaceholder")}
+                value={pointsReason}
+                onValueChange={setPointsReason}
+              />
+            )}
           </ModalBody>
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
             <Button variant="light" onPress={() => setPointsModal(false)}>

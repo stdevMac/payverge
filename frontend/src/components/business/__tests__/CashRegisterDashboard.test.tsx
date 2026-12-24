@@ -23,6 +23,9 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
     params?: Record<string, string | number>,
   ) => {
     const labels: Record<string, string> = {
+      "common.retry": "Retry",
+      "businessDashboard.cashRegisterDashboard.errors.changedElsewhere":
+        "Changed on another device",
       "businessDashboard.cashRegisterDashboard.title": "Caja",
       "businessDashboard.cashRegisterDashboard.subtitle":
         "Cash register control",
@@ -84,8 +87,6 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.cashRegisterDashboard.buttons.previous": "Previous",
       "businessDashboard.cashRegisterDashboard.buttons.next": "Next",
       "businessDashboard.cashRegisterDashboard.inspect": "Inspect",
-      "businessDashboard.cashRegisterDashboard.inspectUnassigned":
-        "Inspect unassigned cash",
       "businessDashboard.cashRegisterDashboard.emptyUnassigned":
         "No unassigned cash tenders",
       "businessDashboard.cashRegisterDashboard.session": "Session",
@@ -104,6 +105,15 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       });
     }
     return out;
+  },
+}));
+
+const mockToastError = jest.fn();
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: {
+    error: (...args: unknown[]) => mockToastError(...args),
+    success: jest.fn(),
   },
 }));
 
@@ -207,14 +217,17 @@ function setupApi({
   mockedApi.getSession.mockResolvedValue(currentSession ?? openSession());
 }
 
-function renderDashboard(businessId = "1") {
+function renderDashboard(
+  businessId = "1",
+  props: Partial<React.ComponentProps<typeof CashRegisterDashboard>> = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const invalidateSpy = jest.spyOn(client, "invalidateQueries");
   const result = render(
     <QueryClientProvider client={client}>
-      <CashRegisterDashboard businessId={businessId} />
+      <CashRegisterDashboard businessId={businessId} {...props} />
     </QueryClientProvider>,
   );
   const rerenderWithBusinessId = (nextBusinessId: string) =>
@@ -339,6 +352,8 @@ describe("CashRegisterDashboard", () => {
     renderDashboard();
 
     await screen.findByRole("heading", { name: "Manual movement" });
+    // The column holds 80 characters; PostgreSQL rejects more.
+    expect(screen.getByLabelText("Reason")).toHaveAttribute("maxlength", "80");
     await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
     await userEvent.type(screen.getByLabelText("Note"), "Manager approved");
     await userEvent.type(screen.getByLabelText("Amount"), "30");
@@ -590,7 +605,9 @@ describe("CashRegisterDashboard", () => {
     });
     expect((openingInput as HTMLInputElement).value).toBe("");
 
-    await userEvent.click(screen.getByRole("button", { name: "Use suggested" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Use suggested" }),
+    );
     expect((openingInput as HTMLInputElement).value).toBe("200");
     expect((openingInput as HTMLInputElement).value).not.toBe("1473.07");
   });
@@ -666,7 +683,9 @@ describe("CashRegisterDashboard", () => {
       screen.queryByText("Last declared opening float: $900.00"),
     ).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Use suggested" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Use suggested" }),
+    );
     const openingInput = screen.getByRole("textbox", {
       name: /opening float/i,
     }) as HTMLInputElement;
@@ -697,7 +716,7 @@ describe("CashRegisterDashboard", () => {
     renderDashboard();
 
     const inspect = await screen.findByRole("button", {
-      name: "Inspect unassigned cash",
+      name: /^Unassigned cash.*Inspect/,
     });
     await userEvent.click(inspect);
 
@@ -740,7 +759,7 @@ describe("CashRegisterDashboard", () => {
     renderDashboard();
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Inspect unassigned cash" }),
+      await screen.findByRole("button", { name: /^Unassigned cash.*Inspect/ }),
     );
 
     await waitFor(() => expect(mockedApi.listUnassigned).toHaveBeenCalled());
@@ -897,5 +916,122 @@ describe("CashRegisterDashboard", () => {
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("$42.75").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
+  const conflict = () =>
+    Object.assign(new Error("conflict"), {
+      status: 409,
+      response: { status: 409, data: { error: "conflict" } },
+    });
+  const currentResponse = (session: any) => ({
+    session,
+    unassigned_cash_total: asDollars(0),
+    unassigned_cash_count: 0,
+    suggested_opening_float: null,
+  });
+
+  it("offers Accounting after closing only when the role can open it", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.closeSession.mockResolvedValue(closedSession);
+    renderDashboard();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Close session" }),
+    );
+    await userEvent.type(screen.getByLabelText("Drawer count"), "360");
+    await userEvent.click(screen.getByRole("button", { name: "Submit close" }));
+
+    const result = await screen.findByTestId("cash-register-close-result");
+    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("keeps the register read-only without the operate permission", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard("1", { canOperate: false });
+    expect(await screen.findByText("Cash sales")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Close session" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Manual movement" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the opening form without the operate permission", async () => {
+    renderDashboard("1", { canOperate: false });
+    expect(
+      await screen.findByRole("heading", { name: "No open session" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Opening float")).not.toBeInTheDocument();
+  });
+
+  it("previews the variance from totals read when the close dialog opens", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+    const close = await screen.findByRole("button", { name: "Close session" });
+
+    let deliver: (value: any) => void = () => {};
+    mockedApi.getCurrent.mockReturnValueOnce(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+    await userEvent.click(close);
+    await userEvent.type(screen.getByLabelText("Drawer count"), "405");
+    expect(
+      screen.queryByTestId("cash-register-close-preview"),
+    ).not.toBeInTheDocument();
+
+    // Another device took 50 more in cash meanwhile.
+    deliver(currentResponse(openSession({ cash_sales: asDollars(300) })));
+    expect(
+      await screen.findByTestId("cash-register-close-preview"),
+    ).toHaveTextContent("Even $0.00");
+  });
+
+  it("leaves the close dialog when the register was already closed elsewhere", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+    const close = await screen.findByRole("button", { name: "Close session" });
+    mockedApi.getCurrent.mockResolvedValue(currentResponse(null));
+    await userEvent.click(close);
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Changed on another device"),
+    );
+    expect(await screen.findByLabelText("Opening float")).toBeInTheDocument();
+  });
+
+  it("loads the current state when opening conflicts with another device", async () => {
+    mockedApi.openSession.mockRejectedValue(conflict());
+    renderDashboard();
+    await userEvent.type(await screen.findByLabelText("Opening float"), "100");
+    mockedApi.getCurrent.mockResolvedValue(currentResponse(openSession()));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Current session" }),
+    ).toBeInTheDocument();
+    expect(mockToastError).toHaveBeenCalledWith("Changed on another device");
+  });
+
+  it("shows an error with retry, not an empty history, when history fails", async () => {
+    mockedApi.listSessions.mockRejectedValueOnce(new Error("down"));
+    renderDashboard();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(
+      screen.queryByText("No closed sessions yet"),
+    ).not.toBeInTheDocument();
+
+    mockedApi.listSessions.mockResolvedValue({
+      sessions: [closedSession],
+      total: 1,
+    });
+    await userEvent.click(retry);
+    expect(
+      await screen.findByRole("table", { name: "History" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
   });
 });

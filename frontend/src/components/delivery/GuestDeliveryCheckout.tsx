@@ -20,8 +20,12 @@ import {
 } from "@nextui-org/react";
 import { ShoppingCart, MapPin, Truck, Clock, AlertCircle, CreditCard, Banknote } from "lucide-react";
 import { guestDeliveryApi, DeliveryCheckoutItemInput } from "@/api/delivery";
-import { asDollars } from "@/types/money";
-import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
+import { asDollars, roundDollars } from "@/types/money";
+import {
+  chargesWholeUnits,
+  formatGuestCurrency,
+  percentageCharge,
+} from "@/utils/guestCurrencyFormatter";
 import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
@@ -81,12 +85,17 @@ function cartToCheckoutItems(cart: CartItem[]): DeliveryCheckoutItemInput[] {
 }
 
 function cartSubtotal(cart: CartItem[]): number {
-  return cart.reduce((sum, item) => {
-    const itemTotal =
-      (item.unit_price + item.options.reduce((s, o) => s + o.price_change, 0)) *
-      item.quantity;
-    return sum + itemTotal;
-  }, 0);
+  // Whole cents: 3 x 4.10 adds up to 12.299999999999999, which would miss a
+  // 12.30 order minimum.
+  return roundDollars(
+    cart.reduce((sum, item) => {
+      const itemTotal =
+        (item.unit_price +
+          item.options.reduce((s, o) => s + o.price_change, 0)) *
+        item.quantity;
+      return sum + itemTotal;
+    }, 0),
+  );
 }
 
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -105,21 +114,6 @@ function currencySymbol(currencyCode: string): string {
   } catch (e) {
     console.error("Failed to resolve currency symbol", e);
     return currencyCode;
-  }
-}
-
-/** Zero-decimal currencies (JPY, KRW, …) have no fractional minor unit. */
-function isZeroDecimalCurrency(currencyCode: string): boolean {
-  try {
-    return (
-      new Intl.NumberFormat(undefined, {
-        style: "currency",
-        currency: currencyCode,
-      }).resolvedOptions().maximumFractionDigits === 0
-    );
-  } catch (e) {
-    console.error("Failed to check zero-decimal currency", e);
-    return false;
   }
 }
 
@@ -197,15 +191,14 @@ export default function GuestDeliveryCheckout({
   // Locale-safe parse so comma-decimal guests ("2,50") aren't truncated.
   // Clamped to >= 0 so a typed "-5" can never understate the displayed total
   // the guest commits to. (DLV-GUEST-4)
-  const tipAmount = Math.max(0, parseLocaleDecimal(driverTip) || 0);
-  // Mirror backend ComputeBillTotals: normalize the subtotal to the nearest cent
-  // first (same rounding the backend applies before computing tax/fee), then
-  // multiply by the percent rate and round to nearest cent.
-  const normalizedSubtotal = Math.round(subtotal * 100) / 100;
-  const taxAmount = taxRate > 0 ? Math.round(normalizedSubtotal * taxRate) / 100 : 0;
-  const serviceFeeAmount = serviceFeeRate > 0 ? Math.round(normalizedSubtotal * serviceFeeRate) / 100 : 0;
-  const total = normalizedSubtotal + taxAmount + serviceFeeAmount + deliveryFee + tipAmount;
-  const zeroDecimal = isZeroDecimalCurrency(currency);
+  const wholeUnits = chargesWholeUnits(currency);
+  const parsedTip = Math.max(0, parseLocaleDecimal(driverTip) || 0);
+  const tipAmount = wholeUnits ? Math.round(parsedTip) : parsedTip;
+  // Mirror backend ComputeBillTotals: apply each rate to the whole-cent subtotal
+  // and round to what the currency can be charged in.
+  const taxAmount = percentageCharge(subtotal, taxRate, currency);
+  const serviceFeeAmount = percentageCharge(subtotal, serviceFeeRate, currency);
+  const total = subtotal + taxAmount + serviceFeeAmount + deliveryFee + tipAmount;
 
   const meetsMinimum = subtotal >= fulfillmentContext.quote.minimum_order_amount;
 
@@ -489,7 +482,7 @@ export default function GuestDeliveryCheckout({
                         </p>
                       )}
                       {item.special_requests && (
-                        <p className="text-xs text-ink-400 mt-0.5 italic">
+                        <p className="text-xs text-ink-500 mt-0.5 italic">
                           {(t("businessPage.checkout.noteLabel") as string) || "Note"}:{" "}
                           {item.special_requests}
                         </p>
@@ -603,7 +596,7 @@ export default function GuestDeliveryCheckout({
               // field can never display an understated total. (DLV-GUEST-4)
               onChange={(e) => setDriverTip(e.target.value.replace(/-/g, ""))}
               type="text"
-              inputMode={zeroDecimal ? "numeric" : "decimal"}
+              inputMode={wholeUnits ? "numeric" : "decimal"}
               startContent={
                 <span className="text-sm text-ink-400">
                   {currencySymbol(currency)}

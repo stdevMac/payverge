@@ -28,6 +28,11 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => ES[key] ?? key,
 }));
 
+const mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
+}));
+
 import { BillVoidRefundActions } from "../BillVoidRefundActions";
 import { getBillAudit, refundBillPayment } from "@/api/bills";
 
@@ -135,6 +140,52 @@ it("refunds a confirmed alternative payment by alternative_payment_id", async ()
   );
 });
 
+it("offers an interrupted card refund again and explains a refusal", async () => {
+  const toast = (await import("react-hot-toast")).default;
+  const showError = jest.spyOn(toast, "error").mockReturnValue("");
+  (refundBillPayment as jest.Mock).mockReset().mockRejectedValue({
+    isAxiosError: true,
+    response: {
+      status: 409,
+      data: { error: "backend English", code: "refund_state_unknown" },
+    },
+  });
+  const bill = makeBill();
+  bill.bill.payments = [
+    { id: 7, status: "refund_pending", payment_method: "stripe", amount: 5 },
+  ] as unknown as typeof bill.bill.payments;
+  render(
+    <BillVoidRefundActions
+      bill={bill}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+
+  fireEvent.click(await screen.findByText("Reembolsar pago"));
+  expect(
+    await screen.findByText("billManager.voidRefund.refundModal.unfinished"),
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "try again" },
+  });
+  const refundButtons = screen.getAllByText("Reembolsar pago");
+  fireEvent.click(refundButtons[refundButtons.length - 1]);
+
+  await waitFor(() =>
+    expect(showError).toHaveBeenCalledWith(
+      "billManager.voidRefund.errors.refundStateUnknown",
+    ),
+  );
+  expect(refundBillPayment).toHaveBeenCalledWith(
+    99,
+    { payment_id: 7, reason: "try again" },
+    expect.anything(),
+  );
+  showError.mockRestore();
+});
+
 it("renders audit timestamps in business timezone, not device local time (R17)", async () => {
   // 18:30 UTC → 15:30 in Buenos Aires (UTC-3). The audit log must show the
   // business wall-clock, never the operator device's local time.
@@ -167,4 +218,55 @@ it("renders audit timestamps in business timezone, not device local time (R17)",
   // Business-time wall clock (15:30) present; the raw UTC hour (18:30) absent.
   expect(screen.getByText(/15:30/)).toBeInTheDocument();
   expect(screen.queryByText(/18:30/)).toBeNull();
+});
+
+it("shows an error with retry when the void/refund log cannot be loaded", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  (getBillAudit as jest.Mock)
+    .mockRejectedValueOnce(new Error("403"))
+    .mockResolvedValueOnce({ entries: [] });
+  render(
+    <BillVoidRefundActions
+      bill={makeBill()}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "billManager.voidRefund.audit.loadError.retry",
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  (console.error as jest.Mock).mockRestore();
+});
+
+it("hides void and refund from staff without bills:refund", async () => {
+  mockStaff.isStaff = true;
+  mockStaff.permissions = ["bills:read"];
+  const bill = makeBill();
+  bill.bill.payments = [
+    { id: 7, status: "confirmed", payment_method: "crypto", amount: 5 },
+  ] as unknown as typeof bill.bill.payments;
+  (getBillAudit as jest.Mock).mockResolvedValueOnce({
+    entries: [
+      { id: 1, action: "refund", target_type: "bill", reason: "cold food" },
+    ],
+  });
+  render(
+    <BillVoidRefundActions
+      bill={bill}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+
+  // The log stays readable.
+  expect(await screen.findByText("cold food")).toBeInTheDocument();
+  expect(screen.queryByRole("button")).toBeNull();
+  mockStaff.isStaff = false;
+  mockStaff.permissions = [];
 });

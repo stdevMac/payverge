@@ -69,15 +69,17 @@ done
 [ "$confirmed" -eq 1 ] || die "restore REPLACES the database and uploads; re-run with --yes"
 : "${PGDATABASE:?PGDATABASE is not set}"
 
+# newest_in DIR: the newest set by its time stamp. A set someone renamed has no
+# date to compare, so it is only restored when it is named.
 newest_in() {
 	[ -d "$1" ] || return 0
-	find "$1" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -exec basename {} \; | sort -r | head -n 1
+	find "$1" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' -exec basename {} \; | sort -r | head -n 1
 }
 
 case $target in
 latest)
 	name=$(newest_in "$BACKUP_ROOT/daily")
-	[ -n "$name" ] || die "no sets in $BACKUP_ROOT/daily"
+	[ -n "$name" ] || die "no dated sets in $BACKUP_ROOT/daily; name the set to restore"
 	set_dir="$BACKUP_ROOT/daily/$name"
 	;;
 daily/* | weekly/* | monthly/*)

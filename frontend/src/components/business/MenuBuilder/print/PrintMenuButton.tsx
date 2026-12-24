@@ -4,6 +4,7 @@ import React from "react";
 import { Button } from "@nextui-org/react";
 import { Printer } from "lucide-react";
 import { btnSecondaryNextUI } from "@/components/ui/buttonStyles";
+import { formatControlName } from "@/components/ui/namedControl";
 
 export interface PrintMenuButtonProps {
   tString: (key: string) => string;
@@ -26,7 +27,10 @@ export function PrintMenuButton({
       radius="full"
       className={btnSecondaryNextUI}
       startContent={<Printer className="h-4 w-4" />}
-      aria-label={tString("print.buttonAria")}
+      aria-label={formatControlName(
+        tString("print.buttonLabel"),
+        tString("print.buttonAria"),
+      )}
       isDisabled={isDisabled}
       onPress={onPress}
     >

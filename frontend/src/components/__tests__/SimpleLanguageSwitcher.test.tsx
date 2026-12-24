@@ -114,4 +114,14 @@ describe("SimpleLanguageSwitcher — compact trigger is Globe + locale code", ()
     render(<SimpleLanguageSwitcher compact />);
     expect(labelText()).toBe("EN");
   });
+
+  // axe drops "(…)" before comparing, so the value must not sit in parentheses.
+  it.each([
+    [false, "Change language: Español (AR)"],
+    [true, "Change language: ES-AR, Español (AR)"],
+  ])("names the current language after the action (compact: %s)", (compact, name) => {
+    mockLocale = "es-AR";
+    render(<SimpleLanguageSwitcher compact={compact} />);
+    expect(screen.getByRole("button")).toHaveAccessibleName(name);
+  });
 });

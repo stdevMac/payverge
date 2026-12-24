@@ -132,7 +132,7 @@ test.describe("QA pipeline — full page inventory crawl", () => {
     await seedOwnerSession(context, cookies);
 
     const deferred: AppPage[] = [];
-    let visited = 0;
+    const visited = new Set<string>();
 
     for (const appPage of APP_PAGES) {
       if (appPage.auth === "skip") {
@@ -286,7 +286,7 @@ test.describe("QA pipeline — full page inventory crawl", () => {
           finalUrl,
           title: await page.title().catch(() => ""),
         });
-        visited++;
+        visited.add(appPage.id);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const f: Finding = {
@@ -322,7 +322,7 @@ test.describe("QA pipeline — full page inventory crawl", () => {
     const invLines = [
       "# Frontend page inventory crawl",
       "",
-      `Visited: ${visited}`,
+      `Visited: ${visited.size}`,
       `Deferred (dynamic): ${deferred.length}`,
       `Inventory entries: ${APP_PAGES.length}`,
       "",
@@ -354,10 +354,13 @@ test.describe("QA pipeline — full page inventory crawl", () => {
 
     // eslint-disable-next-line no-console
     console.log(
-      `[qa] full-page crawl visited=${visited} deferred=${deferred.length} P0=${report.summary.bySeverity.P0} P1=${report.summary.bySeverity.P1}`,
+      `[qa] full-page crawl visited=${visited.size} deferred=${deferred.length} P0=${report.summary.bySeverity.P0} P1=${report.summary.bySeverity.P1}`,
     );
 
-    expect(visited, "must visit a substantial page set").toBeGreaterThan(40);
+    const missed = APP_PAGES.filter(
+      (appPage) => appPage.auth !== "skip" && !visited.has(appPage.id),
+    ).map((appPage) => appPage.path);
+    expect(missed, "every page not marked skip must be visited").toEqual([]);
     expect
       .soft(
         report.summary.bySeverity.P0,

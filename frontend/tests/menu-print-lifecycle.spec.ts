@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { prepareGuestPage } from "./helpers/guest-page";
 import { installMenuPrintWindowStub } from "./helpers/print-dialog-fixture";
 import {
   listOwnerBusinesses,
@@ -50,6 +51,7 @@ test.describe("live menu print window lifecycle", () => {
       );
     }
 
+    await prepareGuestPage(page);
     const printCalls = await installMenuPrintWindowStub(page, "cancel");
     const openStudio = page.getByRole("button", {
       name: /design and print this menu|print menu/i,
@@ -65,19 +67,22 @@ test.describe("live menu print window lifecycle", () => {
         break;
     }
     await expect(openStudio).toBeVisible({ timeout: 75_000 });
-    const cookieChoice = page.getByRole("button", {
-      name: /decline non-essential/i,
-    });
-    if (await cookieChoice.isVisible().catch(() => false)) {
-      await cookieChoice.click();
-    }
     await openStudio.click();
 
     const studio = page.getByTestId("print-workflow-shell");
     await expect(studio).toBeVisible();
-    for (let step = 0; step < 4; step += 1) {
-      await page.getByRole("button", { name: /^next$/i }).click();
-    }
+    // Two stages: pick a look, then personalise and print it.
+    const lookStage = page.getByRole("heading", { name: /choose a look/i });
+    const personalizeStage = page.getByRole("heading", {
+      name: /make it yours/i,
+    });
+    const continueButton = page.getByRole("button", {
+      name: "Continue",
+      exact: true,
+    });
+    await expect(lookStage).toBeVisible();
+    await continueButton.click();
+    await expect(personalizeStage).toBeVisible();
 
     const printButton = page.getByRole("button", { name: /^print menu$/i });
     await expect(printButton).toBeEnabled();
@@ -137,13 +142,9 @@ test.describe("live menu print window lifecycle", () => {
 
     await openStudio.click();
     await expect(studio).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: /choose a look/i }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: /^next$/i }).click();
-    await expect(
-      page.getByRole("heading", { name: /shape the menu/i }),
-    ).toBeVisible();
+    await expect(lookStage).toBeVisible();
+    await continueButton.click();
+    await expect(personalizeStage).toBeVisible();
     await ownerSession?.api.dispose();
   });
 });

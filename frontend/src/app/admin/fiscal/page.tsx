@@ -8,10 +8,10 @@ import {
   Button,
   Spinner,
   Chip,
-  Pagination,
   Tabs,
   Tab,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import { RefreshCw, FileText, RotateCcw } from "lucide-react";
 import {
   getAdminFiscalSummary,
@@ -23,6 +23,7 @@ import {
   type FiscalJobRow,
   type FiscalReceiptRow,
 } from "@/api/adminFiscal";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { AdminPageFrame, formatAdminDate } from "@/components/admin/primitives";
 import { formatAdminCurrency } from "@/utils/adminCurrency";
 import Link from "next/link";
@@ -44,6 +45,7 @@ export default function AdminFiscalPage() {
   const [receiptPage, setReceiptPage] = useState(1);
   const [tab, setTab] = useState("jobs");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [requeueing, setRequeueing] = useState<number | null>(null);
   const [requeueError, setRequeueError] = useState<string | null>(null);
 
@@ -52,6 +54,7 @@ export default function AdminFiscalPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const [sum, jobData, receiptData] = await Promise.all([
         getAdminFiscalSummary(),
@@ -67,6 +70,9 @@ export default function AdminFiscalPage() {
       setJobTotal(jobData.total);
       setReceipts(receiptData.receipts);
       setReceiptTotal(receiptData.total);
+    } catch (err: unknown) {
+      console.error("Failed to load fiscal queue:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -128,8 +134,12 @@ export default function AdminFiscalPage() {
 
           {loading ? (
             <div className="flex justify-center py-12"><Spinner /></div>
+          ) : loadError ? (
+            <div className="py-12">
+              <AdminLoadError noun="the fiscal queue" onRetry={load} />
+            </div>
           ) : tab === "jobs" ? (
-            <div className="mt-4 overflow-x-auto">
+            <div role="region" aria-label="Fiscal jobs" tabIndex={0} className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-default-500">
@@ -191,7 +201,7 @@ export default function AdminFiscalPage() {
               )}
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
+            <div role="region" aria-label="Fiscal receipts" tabIndex={0} className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-default-500">

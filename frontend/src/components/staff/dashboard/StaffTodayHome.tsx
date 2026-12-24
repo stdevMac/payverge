@@ -398,7 +398,7 @@ export default function StaffTodayHome({
           <div className="mt-3 flex flex-col items-center gap-2 rounded-lg bg-gray-50 px-4 py-6 text-center">
             <CalendarClock className="h-6 w-6 text-gray-400" aria-hidden="true" />
             <p className="text-sm font-medium text-gray-600">{labels.noNextShiftTitle}</p>
-            <p className="text-xs text-gray-400">{labels.noNextShiftHint}</p>
+            <p className="text-xs text-gray-500">{labels.noNextShiftHint}</p>
           </div>
         )}
       </section>
@@ -445,12 +445,17 @@ export default function StaffTodayHome({
         </GlanceCard>
       ) : null}
 
-      {/* Pending requests — a read-only glance; manage them in Coverage. */}
+      {/* Pending requests — a read-only glance. Time off is managed on its own screen,
+          so open that one when nothing else is waiting. */}
       {pending.total > 0 ? (
         <GlanceCard
           icon={ArrowLeftRight}
           title={labels.pendingTitle}
-          action={{ label: labels.manageRequests, onClick: () => onOpenSection("coverage") }}
+          action={{
+            label: labels.manageRequests,
+            onClick: () =>
+              onOpenSection(pending.coverage > 0 ? "coverage" : "timeoff"),
+          }}
         >
           <div className="flex flex-wrap gap-2">
             {pending.coverage > 0 ? (

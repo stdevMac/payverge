@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import React from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { NextUIProvider } from "@nextui-org/react";
+import { visibleTextNotInName } from "@/__tests__/_axeNames";
 import { BillCreator } from "../BillCreator";
 
 // --- Mocks for the @/api/* boundaries ---
@@ -75,9 +77,21 @@ jest.mock("@/api/inventory", () => ({
   },
 }));
 
-// ItemCustomizer is irrelevant to these flows.
 jest.mock("../ItemCustomizer", () => ({
-  ItemCustomizer: () => null,
+  ItemCustomizer: ({
+    item,
+    onAddToCart,
+  }: {
+    item: { options: unknown[] };
+    onAddToCart: (...args: unknown[]) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => onAddToCart(item, 2, item.options, "")}
+    >
+      customize now
+    </button>
+  ),
 }));
 
 const occupiedTable = { id: 7, name: "T7", is_active: true, seats: 4 };
@@ -197,6 +211,40 @@ describe("BillCreator accessible empty-location state", () => {
     expect(screen.getByText("billCreator.form.allTablesHaveBills")).toHaveClass(
       "text-amber-800",
     );
+  });
+});
+
+describe("BillCreator location pickers", () => {
+  it("name what they show, so speech users can call them by it", async () => {
+    primeHappyLoad([]);
+    mockGetAvailableCounters.mockResolvedValue({
+      counters: [{ id: 3, name: "Bar", is_active: true }],
+    });
+
+    // Without animations: jsdom would leave the dialog at opacity 0, and axe
+    // skips what cannot be seen.
+    render(
+      <NextUIProvider disableAnimation>
+        <BillCreator
+          isOpen
+          onClose={jest.fn()}
+          businessId={1}
+          onBillCreated={jest.fn()}
+        />
+      </NextUIProvider>,
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "billCreator.form.selectTable billCreator.form.chooseTable",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", {
+        name: "billCreator.form.selectCounter billCreator.form.chooseCounter",
+      }),
+    ).toBeInTheDocument();
+    expect(await visibleTextNotInName(screen.getByRole("dialog"))).toEqual([]);
   });
 });
 
@@ -527,4 +575,140 @@ describe("BillCreator authoritative quote gate", () => {
       }),
     ).toBeDisabled();
   });
+});
+
+describe("BillCreator kitchen resend", () => {
+  async function createWithFailedOrder(onClose = jest.fn()) {
+    primeHappyLoad([]);
+    mockCreateBill.mockResolvedValue({ bill: { id: 99 } });
+    mockCreateOrder.mockRejectedValueOnce(new Error("kitchen down"));
+    render(
+      <BillCreator
+        isOpen
+        onClose={onClose}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={8}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+    fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+    await screen.findByTestId("bill-creator-unsent-order");
+  }
+
+  it("sends the same order again without creating a second bill", async () => {
+    await createWithFailedOrder();
+    // The bill exists, so nothing on screen may create another one.
+    expect(screen.queryByText(/billCreator\.buttons\.createBill/)).toBeNull();
+
+    mockCreateOrder.mockResolvedValueOnce({ order: { id: 1 } });
+    fireEvent.click(screen.getByText("billCreator.unsentOrder.resend"));
+    await screen.findByTestId("bill-creator-success");
+
+    expect(mockCreateBill).toHaveBeenCalledTimes(1);
+    expect(mockCreateOrder).toHaveBeenCalledTimes(2);
+    const [first, second] = mockCreateOrder.mock.calls;
+    expect(second).toEqual(first);
+    expect(first[1]).toMatchObject({ bill_id: 99, items_on_bill: true });
+    expect(first[2].idempotencyKey).toBeTruthy();
+  });
+
+  it("ends the resend when the items already reached a kitchen order", async () => {
+    await createWithFailedOrder();
+    mockCreateOrder.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { code: "order_items_not_on_bill" } },
+    });
+    fireEvent.click(screen.getByText("billCreator.unsentOrder.resend"));
+    await screen.findByTestId("bill-creator-success");
+    expect(mockToastError).toHaveBeenLastCalledWith(
+      "billCreator.messages.orderAlreadyHandled",
+    );
+  });
+
+  it("warns that the kitchen got nothing before leaving", async () => {
+    const onClose = jest.fn();
+    await createWithFailedOrder(onClose);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(await screen.findByText("billCreator.unsentOrder.leave"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+it("sends add-ons as the backend stores them, on top of the dish price", async () => {
+  primeHappyLoad([]);
+  mockGetMenu.mockResolvedValue({
+    categories: [
+      {
+        name: "Mains",
+        items: [
+          {
+            id: "item-1",
+            name: "Burger",
+            price: 10,
+            is_available: true,
+            options: [
+              { id: "cheese", name: "Cheese", price_change: 2, is_required: false },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  mockCreateBill.mockResolvedValue({ bill: { id: 99 } });
+  mockCreateOrder.mockResolvedValue({ order: { id: 1 } });
+  render(
+    <BillCreator
+      isOpen
+      onClose={jest.fn()}
+      businessId={1}
+      onBillCreated={jest.fn()}
+      initialTableId={8}
+    />,
+  );
+  fireEvent.click(await screen.findByText("Burger"));
+  fireEvent.click(await screen.findByText("customize now"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  await waitFor(() => expect(mockCreateOrder).toHaveBeenCalled());
+  const line = {
+    price: 10,
+    quantity: 2,
+    options: [
+      { id: "cheese", name: "Cheese", price_change: 2, is_required: false },
+    ],
+  };
+  expect(mockCreateBill.mock.calls[0][1].items[0]).toMatchObject({
+    ...line,
+    subtotal: 24,
+  });
+  expect(mockCreateOrder.mock.calls[0][1].items[0]).toMatchObject(line);
+});
+
+it("keeps the cart and creates no order when the bill is refused offline", async () => {
+  primeHappyLoad([]);
+  mockCreateBill.mockRejectedValue(
+    Object.assign(new Error("offline"), { code: "ERR_NETWORK", offline: true }),
+  );
+  const onClose = jest.fn();
+  const onBillCreated = jest.fn();
+  render(
+    <BillCreator
+      isOpen
+      onClose={onClose}
+      businessId={1}
+      onBillCreated={onBillCreated}
+      initialTableId={8}
+    />,
+  );
+  fireEvent.click(await screen.findByText("Burger"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+
+  expect(mockCreateOrder).not.toHaveBeenCalled();
+  expect(onBillCreated).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mockToastSuccess).not.toHaveBeenCalled();
+  expect(
+    await screen.findByText(/billCreator\.buttons\.createBill/),
+  ).toBeEnabled();
 });

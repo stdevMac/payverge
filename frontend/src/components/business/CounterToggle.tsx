@@ -184,7 +184,7 @@ export const CounterToggle: React.FC<CounterToggleProps> = ({
                             >
                                 <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
                                     <ModalHeader className="flex flex-col gap-1 border-b border-warm-200/80 bg-warm-50/70 px-6 py-5">
-                                        <div className="flex items-center gap-2 text-amber-600">
+                                        <div className="flex items-center gap-2 text-amber-700">
                                             <AlertTriangle className="w-5 h-5" />
                                             <span className="font-semibold tracking-wide">
                                                 {tString("disableModal.title")}

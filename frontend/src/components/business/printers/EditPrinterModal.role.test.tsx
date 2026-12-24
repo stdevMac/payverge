@@ -66,4 +66,21 @@ describe("L3-33 EditPrinterModal role select", () => {
     const payload = mockUpdatePrinter.mock.calls[0][2];
     expect(payload).toEqual(expect.objectContaining({ role: "kitchen" }));
   });
+
+  it("explains what a bar printer receives, only for that role", () => {
+    const modal = (role: string) => (
+      <EditPrinterModal
+        businessId={1}
+        printer={{ ...printer, id: role === "bar" ? 8 : 7, role } as Printer}
+        open
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    );
+    const { unmount } = render(modal("kitchen"));
+    expect(screen.queryByText("printers.wizard.roleBarHint")).toBeNull();
+    unmount();
+    render(modal("bar"));
+    expect(screen.getByText("printers.wizard.roleBarHint")).toBeInTheDocument();
+  });
 });

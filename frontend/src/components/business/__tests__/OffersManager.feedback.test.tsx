@@ -54,6 +54,11 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => key,
 }));
 
+let mockAiOff = false;
+jest.mock("@/hooks/useInstance", () => ({
+  useInstance: () => ({ isOff: (f: string) => f === "ai" && mockAiOff }),
+}));
+
 jest.mock("../ImageUpload", () => ({
   __esModule: true,
   default: () => null,
@@ -80,6 +85,7 @@ const offer = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAiOff = false;
   mockGetOffers.mockResolvedValue([offer]);
   mockGetBundles.mockResolvedValue([]);
   mockGetMenu.mockResolvedValue({ categories: [] });
@@ -299,4 +305,80 @@ it("closes an in-modal listbox on the first Escape and the modal on the second (
   await waitFor(() =>
     expect(screen.queryByText(`${NS}.modal.editTitle`)).not.toBeInTheDocument(),
   );
+});
+
+it("offers image generation only when the instance has a model", async () => {
+  const open = async () =>
+    fireEvent.click((await screen.findAllByText("businessDashboard.dashboard.menuBuilder.offersManager.createButton"))[0]);
+
+  const withAi = render(<OffersManager businessId={1} />);
+  await open();
+  expect(await screen.findByText("businessDashboard.dashboard.menuBuilder.offersManager.form.generateImage")).toBeInTheDocument();
+  withAi.unmount();
+
+  mockAiOff = true;
+  render(<OffersManager businessId={1} />);
+  await open();
+  await screen.findByText("businessDashboard.dashboard.menuBuilder.offersManager.buttons.create");
+  expect(screen.queryByText("businessDashboard.dashboard.menuBuilder.offersManager.form.generateImage")).not.toBeInTheDocument();
+});
+
+it("sends the typed promo code, and an empty string when it is removed", async () => {
+  mockGetOffers.mockResolvedValue([{ ...offer, code: "SUMMER10" }]);
+  mockUpdateOffer.mockResolvedValue({});
+  render(<OffersManager businessId={1} />);
+
+  fireEvent.click(await screen.findByLabelText(`${NS}.editOfferAria`));
+  const code = await screen.findByLabelText(`${NS}.form.codeLabel`);
+  expect(code).toHaveValue("SUMMER10");
+  fireEvent.change(code, { target: { value: " VIP " } });
+  fireEvent.click(screen.getByText(`${NS}.buttons.update`));
+  await waitFor(() => expect(mockUpdateOffer).toHaveBeenCalledTimes(1));
+  expect(mockUpdateOffer.mock.calls[0][2].code).toBe("VIP");
+
+  fireEvent.click(await screen.findByLabelText(`${NS}.editOfferAria`));
+  fireEvent.change(await screen.findByLabelText(`${NS}.form.codeLabel`), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByText(`${NS}.buttons.update`));
+  await waitFor(() => expect(mockUpdateOffer).toHaveBeenCalledTimes(2));
+  // An omitted code keeps the stored one, so clearing must be explicit.
+  expect(mockUpdateOffer.mock.calls[1][2].code).toBe("");
+});
+
+it("says that the promo code is taken and keeps the editor open", async () => {
+  mockUpdateOffer.mockRejectedValue({
+    response: { status: 409, data: { error: "x", code: "offer_code_taken" } },
+  });
+  render(<OffersManager businessId={1} />);
+  fireEvent.click(await screen.findByLabelText(`${NS}.editOfferAria`));
+  fireEvent.change(await screen.findByLabelText(`${NS}.form.codeLabel`), {
+    target: { value: "VIP20" },
+  });
+  fireEvent.click(screen.getByText(`${NS}.buttons.update`));
+
+  await waitFor(() =>
+    expect(mockToastError).toHaveBeenCalledWith(`${NS}.messages.codeTaken`),
+  );
+  expect(screen.getByLabelText(`${NS}.form.codeLabel`)).toHaveValue("VIP20");
+});
+
+it("shows an error with retry, not the empty state, when offers fail to load", async () => {
+  mockGetOffers.mockRejectedValueOnce(new Error("down"));
+  render(<OffersManager businessId={1} />);
+
+  expect(await screen.findByTestId("offers-load-failed")).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByText("businessDashboard.dashboard.menuBuilder.retryLoad"),
+  );
+  expect(await screen.findByText("Summer Special")).toBeInTheDocument();
+  expect(screen.queryByTestId("offers-load-failed")).not.toBeInTheDocument();
+});
+
+it("is read-only without menu:write", async () => {
+  render(<OffersManager businessId={1} canWrite={false} />);
+  expect(await screen.findByText("Summer Special")).toBeInTheDocument();
+  expect(screen.queryByText(`${NS}.createButton`)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(`${NS}.editOfferAria`)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(`${NS}.deleteOfferAria`)).not.toBeInTheDocument();
 });

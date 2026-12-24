@@ -24,6 +24,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { useDisclosure, Select, SelectItem, Button } from "@nextui-org/react";
 import {
+  AlertCircle,
   LayoutGrid,
   List,
   Map as MapIcon,
@@ -38,6 +39,9 @@ import {
 import toast from "react-hot-toast";
 import { usePolling } from "@/hooks/usePolling";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { getTableCapabilities } from "@/utils/staffAuth";
+import { useAuth } from "@/providers/HybridAuthProvider";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import {
   buildTableViewModel,
   countTableStatuses,
@@ -92,6 +96,39 @@ interface TableManagerProps {
 // the dedicated inactive segment still isolates them for reactivate flows.
 type StatusFilter = TableStatus | "all" | "inactive";
 
+type QRCustomization = {
+  qr_logo_url: string;
+  qr_foreground_color: string;
+  qr_background_color: string;
+  qr_logo_size: number;
+  qr_show_business_name: boolean;
+  qr_show_table_name: boolean;
+  qr_text_font: string;
+};
+
+/**
+ * The table's saved logo, size, labels and font, or `undefined` when they are
+ * all still at the database defaults. New tables start that way and inherit
+ * the business QR style. Nothing stored tells such a table apart from one that
+ * was deliberately saved plain, so that one inherits the business style too.
+ */
+function savedQrStyle(table: Table) {
+  const customised =
+    Boolean(table.qr_logo_url) ||
+    Boolean(table.qr_show_business_name) ||
+    Boolean(table.qr_show_table_name) ||
+    (table.qr_logo_size ?? 20) !== 20 ||
+    (table.qr_text_font || "Verdana") !== "Verdana";
+  if (!customised) return undefined;
+  return {
+    qr_logo_url: table.qr_logo_url,
+    qr_logo_size: table.qr_logo_size,
+    qr_show_business_name: table.qr_show_business_name,
+    qr_show_table_name: table.qr_show_table_name,
+    qr_text_font: table.qr_text_font,
+  };
+}
+
 function toRowData(tws: TableWithStatus): TableRowData {
   const table = tws.table;
   const firstBill =
@@ -137,6 +174,7 @@ function toRowData(tws: TableWithStatus): TableRowData {
     // honors per-table customization without needing the drawer.
     qr_foreground_color: table.qr_foreground_color,
     qr_background_color: table.qr_background_color,
+    ...savedQrStyle(table),
   };
 }
 
@@ -147,7 +185,8 @@ function TableEmptyPanel({
 }: {
   mode: "firstRun" | "filtered";
   tString: (key: string, params?: Record<string, string | number>) => string;
-  onAction: () => void;
+  /** Omitted when the role cannot perform the action. */
+  onAction?: () => void;
 }) {
   if (mode === "firstRun") {
     return (
@@ -161,12 +200,14 @@ function TableEmptyPanel({
           { title: tString("emptyState.stepSeat") },
         ]}
         action={
-          <button
-            onClick={onAction}
-            className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-          >
-            {tString("emptyState.createButton")}
-          </button>
+          onAction ? (
+            <button
+              onClick={onAction}
+              className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
+            >
+              {tString("emptyState.createButton")}
+            </button>
+          ) : null
         }
       />
     );
@@ -195,6 +236,12 @@ export default function TableManager({
 }: TableManagerProps) {
   // Translation setup
   const { locale } = useSimpleLocale();
+  const { isStaffUser } = useAuth();
+  const { permissions } = useStaffPermissionsContext();
+  // Owners have no staff permission list; the backend lets them do everything.
+  const tableCaps = isStaffUser
+    ? getTableCapabilities(permissions)
+    : { canCreate: true, canDelete: true };
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -283,6 +330,7 @@ export default function TableManager({
   const [tables, setTables] = useState<TableWithStatus[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   // Business's configured currency, used by TableRow to format active-bill
   // totals. Defaults to USD until getBusiness() resolves so the column
   // renders something sensible during the initial load.
@@ -435,6 +483,9 @@ export default function TableManager({
   // the open callback was never destructured, so QR customization was
   // unreachable through the UI.
   const [customizingTable, setCustomizingTable] = useState<Table | null>(null);
+  // Keys the dialog, which copies the table's style into its own state when it
+  // mounts: every open must start fresh, also after a cancel.
+  const [customizeSession, setCustomizeSession] = useState(0);
   const [savingCustomization, setSavingCustomization] = useState(false);
   const {
     isOpen: isCustomizeOpen,
@@ -446,10 +497,17 @@ export default function TableManager({
     (tableId: number) => {
       const full = tables.find((t) => t.table.id === tableId);
       if (!full) return;
-      setCustomizingTable(full.table);
+      // Start from what the preview shows: the table's own style, or the
+      // business defaults when it has none, so saving never drops the logo.
+      const { qr_foreground_color: _fg, qr_background_color: _bg, ...defaults } =
+        qrDefaults ?? {};
+      setCustomizingTable(
+        savedQrStyle(full.table) ? full.table : { ...full.table, ...defaults },
+      );
+      setCustomizeSession((n) => n + 1);
       onCustomizeOpen();
     },
-    [tables, onCustomizeOpen],
+    [tables, qrDefaults, onCustomizeOpen],
   );
 
   // Confirmation modal for delete from the drawer's Settings tab.
@@ -463,15 +521,8 @@ export default function TableManager({
 
   // Confirmation for the QR "Apply to All" fan-out — it rewrites every table's
   // branding, so the operator confirms the affected count first (R3-OK LOW).
-  const [pendingApplyAll, setPendingApplyAll] = useState<{
-    qr_logo_url: string;
-    qr_foreground_color: string;
-    qr_background_color: string;
-    qr_logo_size: number;
-    qr_show_business_name: boolean;
-    qr_show_table_name: boolean;
-    qr_text_font: string;
-  } | null>(null);
+  const [pendingApplyAll, setPendingApplyAll] =
+    useState<QRCustomization | null>(null);
   const {
     isOpen: isApplyAllOpen,
     onOpen: onApplyAllOpen,
@@ -488,7 +539,9 @@ export default function TableManager({
       // exposes them under the "Inactive" filter.
       const response = await businessApi.getTablesWithStatus(businessId, true);
       setTables(response.tables || []);
+      setLoadFailed(false);
     } catch (err) {
+      setLoadFailed(true);
       setError(
         getSafeApiErrorMessage(err, tString("error.loadTables")),
       );
@@ -617,7 +670,8 @@ export default function TableManager({
       setTableCapacity(4);
       onCreateOpenChange();
     } catch (err) {
-      setError(
+      // A page banner would sit behind the open dialog.
+      toast.error(
         getSafeApiErrorMessage(err, tString("error.createTable")),
       );
     } finally {
@@ -693,7 +747,7 @@ export default function TableManager({
       // Close the drawer if it was pointing at the deleted row.
       if (selectedId === tableToDelete) setSelectedId(null);
     } catch (err) {
-      setError(
+      toast.error(
         getSafeApiErrorMessage(err, tString("error.deleteTable")),
       );
     } finally {
@@ -702,24 +756,10 @@ export default function TableManager({
     }
   };
 
-  // QR customization save — retained from the previous implementation so
-  // any existing entry point (e.g. drawer's QR tab callback wiring) can
-  // still write through to the API. Currently un-invoked from chrome.
-  type QRCustomization = {
-    qr_logo_url: string;
-    qr_foreground_color: string;
-    qr_background_color: string;
-    qr_logo_size: number;
-    qr_show_business_name: boolean;
-    qr_show_table_name: boolean;
-    qr_text_font: string;
-  };
-
   // Fan-out the branding to every table + the business defaults. Extracted so
   // the "Apply to All" path can run it only after the operator confirms the
   // affected count (R3-OK LOW).
   const runApplyToAll = async (customization: QRCustomization) => {
-    setError(null);
     setSavingCustomization(true);
     try {
       // One transactional request updates every table + the business defaults
@@ -732,7 +772,7 @@ export default function TableManager({
       onCustomizeClose();
     } catch (err) {
       console.error("Failed to save QR customization:", err);
-      setError(
+      toast.error(
         getSafeApiErrorMessage(err, tString("qrCustomizeSaveError")),
       );
     } finally {
@@ -751,7 +791,6 @@ export default function TableManager({
       onApplyAllOpen();
       return;
     }
-    setError(null);
     setSavingCustomization(true);
     try {
       const updateData: UpdateTableRequest = {
@@ -769,7 +808,7 @@ export default function TableManager({
       onCustomizeClose();
     } catch (err) {
       console.error("Failed to save QR customization:", err);
-      setError(
+      toast.error(
         getSafeApiErrorMessage(err, tString("qrCustomizeSaveError")),
       );
     } finally {
@@ -831,14 +870,16 @@ export default function TableManager({
             >
               {tString("printAll.button")}
             </Button>
-            <Button
-              className="bg-brand text-white font-medium hover:bg-brand-dark"
-              radius="full"
-              onPress={onCreateOpen}
-              startContent={<Plus className="h-4 w-4" />}
-            >
-              {tString("createTable")}
-            </Button>
+            {tableCaps.canCreate && (
+              <Button
+                className="bg-brand text-white font-medium hover:bg-brand-dark"
+                radius="full"
+                onPress={onCreateOpen}
+                startContent={<Plus className="h-4 w-4" />}
+              >
+                {tString("createTable")}
+              </Button>
+            )}
           </>
         ),
       }}
@@ -860,8 +901,30 @@ export default function TableManager({
         ariaLabel: tSpaces("nav.ariaLabel"),
       }}
     >
+      {/* A failed first load has its own panel with a retry below. */}
+      {error && !(loadFailed && tables.length === 0 && !isSpacesView) && (
+        <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 mb-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-5 h-5 bg-rose-100 rounded flex items-center justify-center">
+                <X className="w-3 h-3 text-rose-600" />
+              </div>
+              <p className="text-rose-700 text-sm">{error}</p>
+            </div>
+            <button
+              onClick={() => setError(null)}
+              className="text-rose-600 hover:text-rose-800 text-sm"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
       {isSpacesView ? (
         <SpacesOverview
+          canCreate={tableCaps.canCreate}
+          canDelete={tableCaps.canDelete}
           businessId={businessId}
           initialSpaceId={initialSpaceId}
           onOpenSpace={handleOpenSpace}
@@ -985,25 +1048,6 @@ export default function TableManager({
       </Toolbar>
       )}
 
-      {error && (
-        <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 mb-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-5 h-5 bg-rose-100 rounded flex items-center justify-center">
-                <X className="w-3 h-3 text-rose-600" />
-              </div>
-              <p className="text-rose-700 text-sm">{error}</p>
-            </div>
-            <button
-              onClick={() => setError(null)}
-              className="text-rose-600 hover:text-rose-800 text-sm"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* PV-LIVE-20260720-009: open service calls (table + reason + ack/handle) */}
       <ServiceCallsQueue businessId={businessId} />
 
@@ -1039,7 +1083,31 @@ export default function TableManager({
 
       {liveMode !== "map" || !hasPublishedSpace ? (
         tables.length === 0 ? (
-          <TableEmptyPanel mode="firstRun" tString={tString} onAction={onCreateOpen} />
+          loadFailed ? (
+            <EmptyState
+              panel
+              compact
+              icon={AlertCircle}
+              title={tString("error.title")}
+              subtitle={error ?? tString("error.loadTables")}
+              action={
+                <button
+                  type="button"
+                  onClick={() => void loadTables()}
+                  className={btnSecondary}
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  {tString("buttons.refreshAria")}
+                </button>
+              }
+            />
+          ) : (
+            <TableEmptyPanel
+              mode="firstRun"
+              tString={tString}
+              onAction={tableCaps.canCreate ? onCreateOpen : undefined}
+            />
+          )
         ) : filteredRows.length === 0 ? (
           <TableEmptyPanel mode="filtered" tString={tString} onAction={clearSearch} />
         ) : (
@@ -1104,7 +1172,7 @@ export default function TableManager({
           businessName={businessName || businessNameProp}
           qrDefaults={qrDefaults}
           currency={businessCurrency}
-          onDelete={handleDeleteRequest}
+          onDelete={tableCaps.canDelete ? handleDeleteRequest : undefined}
           onToggleActive={handleToggleActive}
           onRename={handleRename}
           onCapacityChange={handleCapacityChange}
@@ -1112,21 +1180,9 @@ export default function TableManager({
         />
       )}
 
-      {/* Create-only modal. Editing moved into the drawer's Settings/Detail
-          tabs, so TableModals no longer carries edit props. */}
-      <TableModals
-        isCreateOpen={isCreateOpen}
-        onCreateOpenChange={onCreateOpenChange}
-        tableName={tableName}
-        setTableName={setTableName}
-        tableCapacity={tableCapacity}
-        setTableCapacity={setTableCapacity}
-        handleCreateTable={handleCreateTable}
-        isCreating={creatingTable}
-      />
-
       {customizingTable && (
         <QRCustomizationModal
+          key={customizeSession}
           isOpen={isCustomizeOpen}
           onClose={onCustomizeClose}
           table={customizingTable}
@@ -1161,6 +1217,19 @@ export default function TableManager({
       />
         </>
       )}
+
+      {/* Create-only modal. Editing moved into the drawer's Settings/Detail
+          tabs, so TableModals no longer carries edit props. */}
+      <TableModals
+        isCreateOpen={isCreateOpen}
+        onCreateOpenChange={onCreateOpenChange}
+        tableName={tableName}
+        setTableName={setTableName}
+        tableCapacity={tableCapacity}
+        setTableCapacity={setTableCapacity}
+        handleCreateTable={handleCreateTable}
+        isCreating={creatingTable}
+      />
     </DashboardTabShell>
   );
 }

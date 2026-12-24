@@ -86,7 +86,8 @@ platform admin stop classes of writes without a deploy:
 fiscal, AI, uploads and guest orders. Reads always pass. Health checks,
 webhooks and the runtime-control API itself always pass, so an operator can
 switch things back on and providers can still deliver events. If the control
-table cannot be read, the request is refused (`503 RUNTIME_CONTROL_DISABLED`).
+table cannot be read, the request is refused too (`503 SERVICE_UNAVAILABLE`); a switched-off control
+answers `503 RUNTIME_CONTROL_DISABLED`.
 
 ### Metrics endpoint
 

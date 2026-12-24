@@ -145,10 +145,18 @@ func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+// PasswordMaxBytes is the longest password bcrypt can hash.
+const PasswordMaxBytes = 72
+
 // ValidatePassword validates password strength
 func ValidatePassword(password string) error {
 	if len(password) < 8 {
 		return errors.New("password must be at least 8 characters")
+	}
+	// bcrypt refuses more than 72 bytes, so answer with the rule instead of a 500.
+	// Bytes, not characters: accents and emoji count for more than one.
+	if len(password) > PasswordMaxBytes {
+		return fmt.Errorf("password must be at most %d bytes long", PasswordMaxBytes)
 	}
 	// Add more validation as needed (uppercase, lowercase, numbers, special chars)
 	return nil

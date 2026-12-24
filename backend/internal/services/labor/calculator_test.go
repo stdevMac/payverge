@@ -46,8 +46,8 @@ func day(n int) time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC).A
 func TestAnalyze_ProratesAndExcludesTips(t *testing.T) {
 	win := &fakeWindow{start: day(0), end: day(7)}
 	pay := &fakePayroll{runs: []database.PayrollRunCost{
-		{ID: 1, PeriodStart: day(0), PeriodEnd: day(14), GrossTotal: 100000, BonusTotal: 0},  // 14d period, frac .5 → $500
-		{ID: 2, PeriodStart: day(3), PeriodEnd: day(5), GrossTotal: 20000, BonusTotal: 5000}, // inside, frac 1 → $250
+		{ID: 1, PeriodStart: day(0), PeriodEnd: day(13), GrossTotal: 100000, BonusTotal: 0},  // 14d period, frac .5 → $500
+		{ID: 2, PeriodStart: day(3), PeriodEnd: day(4), GrossTotal: 20000, BonusTotal: 5000}, // inside, frac 1 → $250
 	}}
 	sales := &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 3000, TotalTips: 900}}
 	c := NewCalculator(pay, sales, win)
@@ -70,13 +70,13 @@ func TestAnalyze_ProratesAndExcludesTips(t *testing.T) {
 func TestAnalyzeWindow_UsesExplicitBounds(t *testing.T) {
 	start, end := day(0), day(14)
 	pay := &fakePayroll{runs: []database.PayrollRunCost{
-		{ID: 1, PeriodStart: day(0), PeriodEnd: day(14), GrossTotal: 100000, BonusTotal: 0},
+		{ID: 1, PeriodStart: day(0), PeriodEnd: day(13), GrossTotal: 100000, BonusTotal: 0},
 	}}
 	sales := &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 2000}}
 	// Window provider must not be consulted for AnalyzeWindow.
 	win := &fakeWindow{start: day(99), end: day(100)}
 	c := NewCalculator(pay, sales, win)
-	rep, err := c.AnalyzeWindow(1, start, end, "custom")
+	rep, err := c.AnalyzeWindow(1, start, end, "custom", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "custom", rep.Period)
 	assert.Equal(t, start, pay.gotStart)
@@ -96,10 +96,10 @@ func TestAnalyzeWindow_UsesExplicitBounds(t *testing.T) {
 func TestAnalyze_LeftStraddleAndContainment(t *testing.T) {
 	win := &fakeWindow{start: day(0), end: day(7)}
 	pay := &fakePayroll{runs: []database.PayrollRunCost{
-		// Left-straddle: [day-3, day3) — overlap [day0,day3)=3d over a 6d run → frac 0.5 → $400.
-		{ID: 1, PeriodStart: day(-3), PeriodEnd: day(3), GrossTotal: 80000, BonusTotal: 0},
-		// Window inside run: [day-7, day14) — overlap == full 7d window over a 21d run → frac 1/3 → $300.
-		{ID: 2, PeriodStart: day(-7), PeriodEnd: day(14), GrossTotal: 90000, BonusTotal: 0},
+		// Left-straddle: day-3 through day2 (inclusive) — overlap [day0,day3)=3d over a 6d run → frac 0.5 → $400.
+		{ID: 1, PeriodStart: day(-3), PeriodEnd: day(2), GrossTotal: 80000, BonusTotal: 0},
+		// Window inside run: day-7 through day13 (inclusive) — overlap == full 7d window over a 21d run → frac 1/3 → $300.
+		{ID: 2, PeriodStart: day(-7), PeriodEnd: day(13), GrossTotal: 90000, BonusTotal: 0},
 	}}
 	c := NewCalculator(pay, &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 1000}}, win)
 	rep, err := c.Analyze(1, "week", nil)
@@ -121,7 +121,7 @@ func TestAnalyze_LeftStraddleAndContainment(t *testing.T) {
 func TestAnalyze_ExcludesNonOverlappingRuns(t *testing.T) {
 	win := &fakeWindow{start: day(10), end: day(17)}
 	pay := &fakePayroll{runs: []database.PayrollRunCost{
-		{ID: 1, PeriodStart: day(0), PeriodEnd: day(5), GrossTotal: 99999}, // entirely before window
+		{ID: 1, PeriodStart: day(0), PeriodEnd: day(4), GrossTotal: 99999}, // entirely before window
 	}}
 	c := NewCalculator(pay, &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 100}}, win)
 	rep, err := c.Analyze(1, "week", nil)
@@ -152,7 +152,7 @@ func TestAnalyze_RejectsDayAndToday(t *testing.T) {
 
 func TestAnalyze_NetSalesZeroGuards(t *testing.T) {
 	win := &fakeWindow{start: day(0), end: day(7)}
-	pay := &fakePayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: day(0), PeriodEnd: day(7), GrossTotal: 50000}}}
+	pay := &fakePayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: day(0), PeriodEnd: day(6), GrossTotal: 50000}}}
 	c := NewCalculator(pay, &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 0}}, win)
 	rep, err := c.Analyze(1, "week", nil)
 	require.NoError(t, err)
@@ -165,7 +165,7 @@ func TestAnalyze_DeductionsAreNotInTheProjection(t *testing.T) {
 	// The reader projects only gross+bonus; the calculator sums gross+bonus. There is
 	// no Deduction field on PayrollRunCost, so labor cost = (gross+bonus)/100 only.
 	win := &fakeWindow{start: day(0), end: day(7)}
-	pay := &fakePayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: day(0), PeriodEnd: day(7), GrossTotal: 80000, BonusTotal: 20000}}}
+	pay := &fakePayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: day(0), PeriodEnd: day(6), GrossTotal: 80000, BonusTotal: 20000}}}
 	c := NewCalculator(pay, &fakeSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 4000}}, win)
 	rep, err := c.Analyze(1, "week", nil)
 	require.NoError(t, err)
@@ -251,4 +251,36 @@ func TestAnalyzeActual_RejectsBadPeriodAndMissingProvider(t *testing.T) {
 	c2 := NewCalculator(&fakePayroll{}, &fakeSales{}, win)
 	_, err = c2.AnalyzeActual(1, "week", nil)
 	require.Error(t, err)
+}
+
+// Payroll periods are inclusive calendar days of the venue: a one-day run counts,
+// the last day of a run carries cost, and adjacent runs neither gap nor overlap.
+func TestAnalyzeWindow_PayrollPeriodsAreInclusiveVenueDays(t *testing.T) {
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	utcDay := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	local := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, loc).UTC() }
+	run := func(id uint, from, to int, gross int64) database.PayrollRunCost {
+		return database.PayrollRunCost{ID: id, PeriodStart: utcDay(from), PeriodEnd: utcDay(to), GrossTotal: gross}
+	}
+	cases := []struct {
+		name     string
+		runs     []database.PayrollRunCost
+		from, to int // [from, to) local days
+		want     float64
+	}{
+		{"one-day run", []database.PayrollRunCost{run(1, 15, 15, 30000)}, 15, 16, 300},
+		{"last day of a 1-15 run", []database.PayrollRunCost{run(1, 1, 15, 150000)}, 15, 16, 100},
+		{"first day of a 1-15 run", []database.PayrollRunCost{run(1, 1, 15, 150000)}, 1, 2, 100},
+		{"day before a run", []database.PayrollRunCost{run(1, 16, 31, 160000)}, 15, 16, 0},
+		{"adjacent runs", []database.PayrollRunCost{run(1, 1, 15, 150000), run(2, 16, 31, 160000)}, 15, 17, 200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewCalculator(&fakePayroll{runs: tc.runs}, &fakeSales{}, &fakeWindow{})
+			rep, err := c.AnalyzeWindow(1, local(tc.from), local(tc.to), "custom", loc)
+			require.NoError(t, err)
+			assert.InDelta(t, tc.want, rep.LaborCost, 0.001)
+		})
+	}
 }

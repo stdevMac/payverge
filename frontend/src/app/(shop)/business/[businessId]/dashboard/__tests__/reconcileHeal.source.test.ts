@@ -36,6 +36,17 @@ describe("dashboard live-reconcile page wiring (#623)", () => {
     );
   });
 
+  it("waits for staff permissions before the first cycle and the poll", () => {
+    // Before they load every leg counts as readable, so an earlier cycle asks
+    // for reservations and tables a kitchen role is refused.
+    expect(SOURCE).toMatch(
+      /effectiveAccess &&\s*authResolved\s*\)\s*\{\s*loadGlobalBills\(\);/,
+    );
+    expect(SOURCE).toMatch(
+      /effectiveAccess &&\s*authResolved &&\s*\(shouldScheduleGlobalBillPoll/,
+    );
+  });
+
   it("does not OR per-leg 429 flags in page.tsx", () => {
     expect(SOURCE).not.toMatch(/rateLimited\s*=\s*rateLimited\s*\|\|/);
     expect(SOURCE).not.toMatch(/ordersLeg\.rateLimited\s*\|\|/);

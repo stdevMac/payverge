@@ -72,7 +72,7 @@ describe("DispatchCard", () => {
   it("turns ETA rose when cutoff < 15 min remain on a logistics order", () => {
     const order = { ...baseOrder, cutoff: new Date(Date.now() + 10 * 60 * 1000).toISOString() };
     render(<DispatchCard order={order} onAdvance={jest.fn()} onCancel={jest.fn()} />);
-    expect(screen.getByTestId("dispatch-eta")).toHaveClass("text-rose-500");
+    expect(screen.getByTestId("dispatch-eta")).toHaveClass("text-rose-700");
   });
 
   it("does NOT flag a delivered order as urgent even with a long-past cutoff", () => {
@@ -82,7 +82,7 @@ describe("DispatchCard", () => {
       cutoff: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
     };
     render(<DispatchCard order={order} onAdvance={jest.fn()} onCancel={jest.fn()} />);
-    expect(screen.getByTestId("dispatch-eta")).not.toHaveClass("text-rose-500");
+    expect(screen.getByTestId("dispatch-eta")).not.toHaveClass("text-rose-700");
   });
 
   it("advance label tracks the real next status (in_transit -> nearby, not delivered)", () => {
@@ -332,5 +332,22 @@ describe("DispatchCard", () => {
     const driverLine = screen.getByText(/Carlos/);
     expect(driverLine.textContent).toMatch(/\d{1,2}:\d{2}/);
     expect(driverLine.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("offers Claim on intake cards, whose cancel and assign need it", () => {
+    for (const status of ["pending", "confirmed"]) {
+      const onClaim = jest.fn();
+      const { unmount } = render(
+        <DispatchCard
+          order={{ ...baseOrder, status }}
+          onAdvance={jest.fn()}
+          onCancel={jest.fn()}
+          onClaim={onClaim}
+        />,
+      );
+      fireEvent.click(screen.getByTestId("dispatch-claim-btn"));
+      expect(onClaim).toHaveBeenCalledTimes(1);
+      unmount();
+    }
   });
 });

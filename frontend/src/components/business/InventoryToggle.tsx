@@ -99,7 +99,7 @@ export default function InventoryToggle({
           >
             <ModalContent className="rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
               <ModalHeader className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-amber-600">
+                <div className="flex items-center gap-2 text-amber-700">
                   <AlertTriangle className="w-5 h-5" />
                   <span className="tracking-wide">
                     {tString("disableModal.title")}

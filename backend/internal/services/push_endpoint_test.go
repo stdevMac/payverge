@@ -64,7 +64,7 @@ func TestDeliverToSubscriptions_SkipsDisallowedStoredEndpoint(t *testing.T) {
 		UserID: 9, BusinessID: 1, Endpoint: srv.URL + "/internal", P256dhKey: p256dh, AuthKey: auth,
 	}).Error)
 
-	require.NoError(t, svc.SendPush(9, "t", "b", "/u"))
+	require.NoError(t, svc.SendStaffPushes(1, []StaffPush{{UserID: 9, Title: "t", Body: "b"}}, "/u"))
 	require.Zero(t, atomic.LoadInt32(&hits), "sender must not POST to a non-allowlisted endpoint")
 }
 
@@ -91,6 +91,6 @@ func TestDeliverToSubscriptions_DoesNotFollowRedirects(t *testing.T) {
 		UserID: 10, BusinessID: 1, Endpoint: redirector.URL + "/push", P256dhKey: p256dh, AuthKey: auth,
 	}).Error)
 
-	require.NoError(t, svc.SendPush(10, "t", "b", "/u"))
+	require.NoError(t, svc.SendStaffPushes(1, []StaffPush{{UserID: 10, Title: "t", Body: "b"}}, "/u"))
 	require.Zero(t, atomic.LoadInt32(&internalHits), "redirect target must never be contacted")
 }

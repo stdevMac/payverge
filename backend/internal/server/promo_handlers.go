@@ -51,16 +51,20 @@ func ValidatePromoCode(c *gin.Context) {
 	now := time.Now().UTC()
 	code := strings.TrimSpace(strings.ToUpper(req.Code))
 
-	var offer database.Offer
+	var candidates []database.Offer
 	result := db.Where(
 		"business_id = ? AND UPPER(code) = ? AND is_active = ? AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?)",
 		table.BusinessID, code, true, now, now,
-	).First(&offer)
+	).Order("id").Find(&candidates)
+	// The weekday and time window must match too, or the guest is told a code
+	// works that pricing then ignores.
+	candidates = database.FilterOffersActiveAt(candidates, database.ScheduleNow(), business.Timezone)
 
-	if result.Error != nil {
+	if result.Error != nil || len(candidates) == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Invalid or expired code"})
 		return
 	}
+	offer := candidates[0]
 
 	c.JSON(http.StatusOK, gin.H{
 		"offer": gin.H{

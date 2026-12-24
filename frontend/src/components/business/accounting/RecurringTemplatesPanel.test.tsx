@@ -78,6 +78,10 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     fireEvent.change(getFieldInput("entryForm.notes"), {
       target: { value: "Lease building A" },
     });
+    expect(getFieldInput("entryForm.reference")).toHaveAttribute(
+      "maxlength",
+      "160",
+    );
     fireEvent.change(getFieldInput("entryForm.reference"), {
       target: { value: "INV-9" },
     });
@@ -94,5 +98,52 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
       reference: "INV-9",
       category: "rent",
     });
+  });
+
+  const row = {
+    id: 5,
+    entry_type: "expense",
+    category: "rent",
+    amount: 1200,
+    currency: "USD",
+    description: "Monthly rent",
+    cadence: "monthly",
+    anchor_day: 1,
+    next_run_on: "2026-04-01",
+    active: true,
+  };
+
+  it("offers a retry after a failed load instead of saying there are none", async () => {
+    listTemplates.mockRejectedValueOnce(new Error("down"));
+    render(<RecurringTemplatesPanel businessId="42" t={(k) => k} />);
+    fireEvent.click(screen.getByText("recurring.manage"));
+    const retry = await screen.findByTestId("recurring-retry");
+    expect(screen.getByText("recurring.loadError")).toBeInTheDocument();
+    expect(screen.queryByText("recurring.empty")).toBeNull();
+    listTemplates.mockResolvedValue([row]);
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Monthly rent/)).toBeInTheDocument();
+  });
+
+  it("says when a delete failed", async () => {
+    listTemplates.mockResolvedValue([row]);
+    (accountingApi.deleteRecurringTemplate as jest.Mock).mockRejectedValue(
+      new Error("nope"),
+    );
+    render(<RecurringTemplatesPanel businessId="42" t={(k) => k} />);
+    fireEvent.click(screen.getByText("recurring.manage"));
+    fireEvent.click(await screen.findByTestId("recurring-delete-5"));
+    expect(await screen.findByText("recurring.deleteError")).toBeInTheDocument();
+  });
+
+  it("is read-only without financial:write", async () => {
+    listTemplates.mockResolvedValue([row]);
+    render(
+      <RecurringTemplatesPanel businessId="42" t={(k) => k} canWrite={false} />,
+    );
+    fireEvent.click(screen.getByText("recurring.manage"));
+    expect(await screen.findByText(/Monthly rent/)).toBeInTheDocument();
+    expect(screen.queryByTestId("recurring-delete-5")).toBeNull();
+    expect(screen.queryByTestId("recurring-create-toggle")).toBeNull();
   });
 });

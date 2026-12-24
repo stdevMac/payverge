@@ -378,6 +378,24 @@ func TestCashRegisterHandlersManualMovementRequiresReason(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 }
 
+// SQLite ignores column lengths; PostgreSQL rejects a reason over varchar(80).
+func TestCashRegisterHandlersManualMovementLimitsReasonLength(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupCashRegisterHandlerDB(t)
+	business := createCashRegisterHandlerBusiness(t, "0xOwnerReasonLength")
+	session := createCashRegisterHandlerOpenSession(t, business.ID, 0)
+	router := cashRegisterHandlerRouter(t, business)
+
+	for length, want := range map[int]int{80: http.StatusCreated, 81: http.StatusBadRequest} {
+		w := performCashRegisterRequest(t, router, http.MethodPost, fmt.Sprintf("/inside/businesses/%d/cash-register/sessions/%d/movements", business.ID, session.ID), map[string]any{
+			"movement_type": "cash_in",
+			"amount":        5,
+			"reason":        strings.Repeat("é", length),
+		})
+		require.Equal(t, want, w.Code, w.Body.String())
+	}
+}
+
 func TestCashRegisterHandlersCloseRejectsDoubleClose(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupCashRegisterHandlerDB(t)

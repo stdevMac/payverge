@@ -75,6 +75,10 @@ export function AccountingTab({
   initialTab = "overview",
   onTabChange,
   canManagePayroll = true,
+  canWriteEntries = canManagePayroll,
+  canIssueInvoices = canManagePayroll,
+  canResendInvoices = canManagePayroll,
+  canRetryInvoices = canManagePayroll,
   businessTimezone = null,
   country = null,
   fiscalEntry = false,
@@ -383,6 +387,23 @@ export function AccountingTab({
     accessLoading,
   ]);
 
+  // Every ledger, payroll and invoice mutation invalidates the accounting root,
+  // which refetches the summary. Reload the badges and the activity feed with
+  // it, so marking a run paid also lowers the draft count.
+  const { dataUpdatedAt: summaryUpdatedAt } = summaryQuery;
+  const activityBaselineRef = useRef<{ range: string; at: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!summaryUpdatedAt) return;
+    const range = `${businessId}:${startDate}:${endDate}`;
+    const baseline = activityBaselineRef.current;
+    activityBaselineRef.current = { range, at: summaryUpdatedAt };
+    if (!baseline || baseline.range !== range) return;
+    if (baseline.at === summaryUpdatedAt) return;
+    void loadData(true);
+  }, [summaryUpdatedAt, businessId, startDate, endDate, loadData]);
+
   const presetLabels = useMemo(
     () => ({
       today: t("dateRange.presets.today"),
@@ -607,6 +628,8 @@ export function AccountingTab({
             type="button"
             onClick={() => {
               if (reportingRangeInvalid) return;
+              // loadData runs below; the summary refetch must not repeat it.
+              activityBaselineRef.current = null;
               // Explicit refresh: revalidate the shared useSummary cache so
               // KPIs/warnings/currency stay in lockstep with activity probes.
               void queryClient.invalidateQueries({
@@ -745,7 +768,8 @@ export function AccountingTab({
               end={endDate}
               locale={locale}
               currency={reportingCurrency}
-              canWrite={canManagePayroll}
+              businessTimezone={businessTimezone}
+              canWrite={canWriteEntries}
               t={t}
               tWith={tWith}
             />
@@ -772,7 +796,9 @@ export function AccountingTab({
               end={endDate}
               locale={locale}
               currency={reportingCurrency}
-              canWrite={canManagePayroll}
+              canIssue={canIssueInvoices}
+              canResend={canResendInvoices}
+              canRetry={canRetryInvoices}
               canManageSensitive={canManagePayroll}
               businessTimezone={businessTimezone}
               initialFilter={invoicesInitialFilter}

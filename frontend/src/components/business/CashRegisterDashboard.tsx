@@ -38,6 +38,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { asDollars, formatDollars } from "@/types/money";
 import { normalizeMoneyInput } from "@/types/alternativePayments";
+import { getApiErrorStatus } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { operatorTenderLabel } from "@/lib/operatorBillNumber";
@@ -65,8 +66,13 @@ import {
 
 interface CashRegisterDashboardProps {
   businessId: string;
-  /** Wave 4: jump into Accounting after close-of-day. */
+  /**
+   * Wave 4: jump into Accounting after close-of-day. Leave it out for a role
+   * that cannot open Accounting.
+   */
   onNavigateToTab?: (tab: string) => void;
+  /** cash_register:operate — opening, closing and recording movements. */
+  canOperate?: boolean;
   /**
    * Fix 7: currency + IANA timezone threaded from the dashboard page so this
    * component doesn't re-fetch getBusiness for them. Optional — a standalone
@@ -299,6 +305,7 @@ function HistorySessionCard({
 export default function CashRegisterDashboard({
   businessId,
   onNavigateToTab,
+  canOperate = true,
   currency: currencyProp,
   businessTimezone: businessTimezoneProp,
 }: CashRegisterDashboardProps) {
@@ -409,8 +416,11 @@ export default function CashRegisterDashboard({
   const historyKey = queryKeys.cashRegister.sessions(businessId, sessionParams);
   const unassignedKey = queryKeys.cashRegister.unassigned(businessId);
 
+  // staleTime 0: cash payments are recorded from the Bills tab and from other
+  // devices, so the drawer totals are read again whenever this tab opens.
   const currentQuery = useQuery({
     queryKey: currentKey,
+    staleTime: 0,
     queryFn: () => cashRegisterApi.getCurrent(businessId),
   });
 
@@ -423,6 +433,7 @@ export default function CashRegisterDashboard({
 
   const unassignedQuery = useQuery({
     queryKey: unassignedKey,
+    staleTime: 0,
     queryFn: () => cashRegisterApi.getUnassigned(businessId),
   });
 
@@ -546,7 +557,26 @@ export default function CashRegisterDashboard({
       toast.error(t("errors.amountInvalid"));
       return;
     }
+    // 409: a colleague opened or closed the register meanwhile. Reload, so the
+    // form that cannot succeed goes away.
+    if (getApiErrorStatus(error) === 409) {
+      toast.error(t("errors.changedElsewhere"));
+      setCloseModalOpen(false);
+      void invalidateCaja(currentQuery.data?.session?.id);
+      return;
+    }
     toast.error(t(failedKey));
+  };
+
+  // The totals behind the variance preview may be old: read them again before
+  // an irreversible close.
+  const startClose = async () => {
+    setCloseModalOpen(true);
+    const { data, isSuccess } = await currentQuery.refetch();
+    if (isSuccess && data.session?.status !== "open") {
+      setCloseModalOpen(false);
+      toast.error(t("errors.changedElsewhere"));
+    }
   };
 
   const openMutation = useMutation({
@@ -617,6 +647,12 @@ export default function CashRegisterDashboard({
   const isError =
     currentQuery.isError || historyQuery.isError || unassignedQuery.isError;
 
+  const retryFailedQueries = () => {
+    for (const query of [currentQuery, historyQuery, unassignedQuery]) {
+      if (query.isError) void query.refetch();
+    }
+  };
+
   const movements = useMemo(
     () =>
       [
@@ -656,6 +692,8 @@ export default function CashRegisterDashboard({
     const cashOut = Number(session.cash_out) || 0;
     return opening + sales - refunds + cashIn - cashOut;
   }, [session]);
+  // Hidden until the refetch of startClose has delivered current totals.
+  const closeTotalsReady = currentSucceeded && !currentQuery.isFetching;
   const countedCashPreview = parseMoneyInput(countedCash);
   const variancePreview =
     expectedCashPreview !== null && countedCashPreview !== null
@@ -743,8 +781,18 @@ export default function CashRegisterDashboard({
       }}
     >
       {isError ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {t("error")}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          <span>{t("error")}</span>
+          <button
+            type="button"
+            onClick={retryFailedQueries}
+            className="font-semibold underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {getTranslation("common.retry", locale)}
+          </button>
         </div>
       ) : null}
 
@@ -801,89 +849,98 @@ export default function CashRegisterDashboard({
         <PremiumPanel as="section" className="p-5" withTexture={false}>
           <div className="mb-4">
             <h2 className={sectionHeadingClass}>{t("noOpenSession")}</h2>
-            <p className="mt-1 text-sm leading-5 text-ink-600">
-              {t("openSession")}
-            </p>
+            {canOperate ? (
+              <p className="mt-1 text-sm leading-5 text-ink-600">
+                {t("openSession")}
+              </p>
+            ) : null}
           </div>
-          <form
-            className="grid gap-4 md:grid-cols-[1fr_2fr_auto]"
-            onSubmit={submitOpen}
-          >
-            <div>
+          {canOperate ? (
+            <form
+              className="grid gap-4 md:grid-cols-[1fr_2fr_auto]"
+              onSubmit={submitOpen}
+            >
+              <div>
+                <label className={labelClass()}>
+                  {t("openingFloat")}
+                  <input
+                    aria-invalid={
+                      openingFloatInvalid || openingFloat.trim() === ""
+                    }
+                    aria-describedby="cash-register-opening-float-hint"
+                    className={fieldClass()}
+                    inputMode="decimal"
+                    name="opening_float"
+                    onChange={(event) => setOpeningFloat(event.target.value)}
+                    required
+                    type="text"
+                    value={openingFloat}
+                  />
+                </label>
+                {openingFloatInvalid ? (
+                  <span
+                    id="cash-register-opening-float-hint"
+                    className="mt-1 block text-xs text-rose-600"
+                  >
+                    {t("errors.amountInvalid")}
+                  </span>
+                ) : openingFloat.trim() === "" ? (
+                  <span
+                    id="cash-register-opening-float-hint"
+                    className="mt-1 block text-xs text-ink-500"
+                  >
+                    {t("openingFloatRequired")}
+                  </span>
+                ) : (
+                  <span
+                    id="cash-register-opening-float-hint"
+                    className="sr-only"
+                  >
+                    {t("openingFloatRequired")}
+                  </span>
+                )}
+                {suggestedOpeningFloat !== null ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-600">
+                    <span>
+                      {t("suggestedFloat", {
+                        amount: formatMoney(suggestedOpeningFloat),
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="font-semibold text-brand-700 underline-offset-2 hover:underline"
+                      onClick={() =>
+                        setOpeningFloat(String(Number(suggestedOpeningFloat)))
+                      }
+                    >
+                      {t("useSuggestedFloat")}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
               <label className={labelClass()}>
-                {t("openingFloat")}
+                {t("openingNote")}
                 <input
-                  aria-invalid={
-                    openingFloatInvalid || openingFloat.trim() === ""
-                  }
-                  aria-describedby="cash-register-opening-float-hint"
                   className={fieldClass()}
-                  inputMode="decimal"
-                  name="opening_float"
-                  onChange={(event) => setOpeningFloat(event.target.value)}
-                  required
+                  name="opening_note"
+                  onChange={(event) => setOpeningNote(event.target.value)}
                   type="text"
-                  value={openingFloat}
+                  value={openingNote}
                 />
               </label>
-              {openingFloatInvalid ? (
-                <span
-                  id="cash-register-opening-float-hint"
-                  className="mt-1 block text-xs text-rose-600"
-                >
-                  {t("errors.amountInvalid")}
-                </span>
-              ) : openingFloat.trim() === "" ? (
-                <span
-                  id="cash-register-opening-float-hint"
-                  className="mt-1 block text-xs text-ink-500"
-                >
-                  {t("openingFloatRequired")}
-                </span>
-              ) : (
-                <span id="cash-register-opening-float-hint" className="sr-only">
-                  {t("openingFloatRequired")}
-                </span>
-              )}
-              {suggestedOpeningFloat !== null ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-600">
-                  <span>
-                    {t("suggestedFloat", {
-                      amount: formatMoney(suggestedOpeningFloat),
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    className="font-semibold text-brand-700 underline-offset-2 hover:underline"
-                    onClick={() =>
-                      setOpeningFloat(String(Number(suggestedOpeningFloat)))
-                    }
-                  >
-                    {t("useSuggestedFloat")}
-                  </button>
-                </div>
-              ) : null}
-            </div>
-            <label className={labelClass()}>
-              {t("openingNote")}
-              <input
-                className={fieldClass()}
-                name="opening_note"
-                onChange={(event) => setOpeningNote(event.target.value)}
-                type="text"
-                value={openingNote}
-              />
-            </label>
-            <button
-              className={`${btnPrimary} mt-6 h-10 justify-center`}
-              disabled={openMutation.isPending || !validOpeningFloat}
-              title={!validOpeningFloat ? t("openingFloatRequired") : undefined}
-              type="submit"
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              {t("buttons.open")}
-            </button>
-          </form>
+              <button
+                className={`${btnPrimary} mt-6 h-10 justify-center`}
+                disabled={openMutation.isPending || !validOpeningFloat}
+                title={
+                  !validOpeningFloat ? t("openingFloatRequired") : undefined
+                }
+                type="submit"
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                {t("buttons.open")}
+              </button>
+            </form>
+          ) : null}
         </PremiumPanel>
       ) : null}
 
@@ -897,14 +954,16 @@ export default function CashRegisterDashboard({
                   {formatDateTime(session.opened_at, locale, businessTimezone)}
                 </p>
               </div>
-              <button
-                className={cashRegisterDangerOutlineButtonClass}
-                onClick={() => setCloseModalOpen(true)}
-                type="button"
-              >
-                <LockKeyhole className="h-4 w-4" aria-hidden />
-                {t("closeSession")}
-              </button>
+              {canOperate ? (
+                <button
+                  className={cashRegisterDangerOutlineButtonClass}
+                  onClick={() => void startClose()}
+                  type="button"
+                >
+                  <LockKeyhole className="h-4 w-4" aria-hidden />
+                  {t("closeSession")}
+                </button>
+              ) : null}
             </div>
             <div className="grid gap-3 md:grid-cols-5">
               <Metric
@@ -934,7 +993,13 @@ export default function CashRegisterDashboard({
             </div>
           </PremiumPanel>
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
+          <div
+            className={
+              canOperate
+                ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]"
+                : "grid gap-5"
+            }
+          >
             <PremiumPanel as="section" className="p-5" withTexture={false}>
               <h2 className={sectionHeadingClass}>{t("movements")}</h2>
               {movements.length === 0 ? (
@@ -945,7 +1010,12 @@ export default function CashRegisterDashboard({
                   variant="movements"
                 />
               ) : (
-                <div className="mt-4 overflow-x-auto">
+                <div
+                  role="region"
+                  aria-label={t("movements")}
+                  tabIndex={0}
+                  className="mt-4 overflow-x-auto"
+                >
                   <table className={`${tableRoot} min-w-[560px]`}>
                     <thead>
                       <tr>
@@ -984,75 +1054,82 @@ export default function CashRegisterDashboard({
               )}
             </PremiumPanel>
 
-            <PremiumPanel as="section" className="p-5" withTexture={false}>
-              <h2 className={sectionHeadingClass}>{t("manualMovement")}</h2>
-              <div className="mt-4 space-y-4">
-                <label className={labelClass()}>
-                  {t("amount")}
-                  <input
-                    aria-invalid={movementAmountInvalid}
-                    className={fieldClass()}
-                    inputMode="decimal"
-                    onChange={(event) => setMovementAmount(event.target.value)}
-                    required
-                    type="text"
-                    value={movementAmount}
-                  />
-                  {movementAmountInvalid ? (
-                    <span className="mt-1 block text-xs text-rose-600">
-                      {t("errors.amountInvalid")}
-                    </span>
-                  ) : null}
-                </label>
-                <label className={labelClass()}>
-                  {t("reason")}
-                  <input
-                    className={fieldClass()}
-                    onChange={(event) => setMovementReason(event.target.value)}
-                    required
-                    type="text"
-                    value={movementReason}
-                  />
-                </label>
-                <label className={labelClass()}>
-                  {t("note")}
-                  <input
-                    className={fieldClass()}
-                    onChange={(event) => setMovementNote(event.target.value)}
-                    type="text"
-                    value={movementNote}
-                  />
-                </label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    className={cashRegisterSuccessButtonClass}
-                    disabled={
-                      movementMutation.isPending ||
-                      !validMovementAmount ||
-                      !movementReason.trim()
-                    }
-                    onClick={() => submitMovement("cash_in")}
-                    type="button"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden />
-                    {t("buttons.addCashIn")}
-                  </button>
-                  <button
-                    className={cashRegisterCashOutButtonClass}
-                    disabled={
-                      movementMutation.isPending ||
-                      !validMovementAmount ||
-                      !movementReason.trim()
-                    }
-                    onClick={() => submitMovement("cash_out")}
-                    type="button"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden />
-                    {t("buttons.addCashOut")}
-                  </button>
+            {canOperate ? (
+              <PremiumPanel as="section" className="p-5" withTexture={false}>
+                <h2 className={sectionHeadingClass}>{t("manualMovement")}</h2>
+                <div className="mt-4 space-y-4">
+                  <label className={labelClass()}>
+                    {t("amount")}
+                    <input
+                      aria-invalid={movementAmountInvalid}
+                      className={fieldClass()}
+                      inputMode="decimal"
+                      onChange={(event) =>
+                        setMovementAmount(event.target.value)
+                      }
+                      required
+                      type="text"
+                      value={movementAmount}
+                    />
+                    {movementAmountInvalid ? (
+                      <span className="mt-1 block text-xs text-rose-600">
+                        {t("errors.amountInvalid")}
+                      </span>
+                    ) : null}
+                  </label>
+                  <label className={labelClass()}>
+                    {t("reason")}
+                    <input
+                      className={fieldClass()}
+                      maxLength={80}
+                      onChange={(event) =>
+                        setMovementReason(event.target.value)
+                      }
+                      required
+                      type="text"
+                      value={movementReason}
+                    />
+                  </label>
+                  <label className={labelClass()}>
+                    {t("note")}
+                    <input
+                      className={fieldClass()}
+                      onChange={(event) => setMovementNote(event.target.value)}
+                      type="text"
+                      value={movementNote}
+                    />
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      className={cashRegisterSuccessButtonClass}
+                      disabled={
+                        movementMutation.isPending ||
+                        !validMovementAmount ||
+                        !movementReason.trim()
+                      }
+                      onClick={() => submitMovement("cash_in")}
+                      type="button"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden />
+                      {t("buttons.addCashIn")}
+                    </button>
+                    <button
+                      className={cashRegisterCashOutButtonClass}
+                      disabled={
+                        movementMutation.isPending ||
+                        !validMovementAmount ||
+                        !movementReason.trim()
+                      }
+                      onClick={() => submitMovement("cash_out")}
+                      type="button"
+                    >
+                      <Minus className="h-4 w-4" aria-hidden />
+                      {t("buttons.addCashOut")}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </PremiumPanel>
+              </PremiumPanel>
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -1063,7 +1140,6 @@ export default function CashRegisterDashboard({
         <button
           type="button"
           onClick={() => setUnassignedDrawerOpen(true)}
-          aria-label={t("inspectUnassigned")}
           className="w-full rounded-xl border border-amber-200 bg-amber-50 p-5 text-left transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <div className="flex items-center justify-between gap-3">
@@ -1084,7 +1160,9 @@ export default function CashRegisterDashboard({
           canShowHistory gate hid all history while a drawer was open. */}
       <PremiumPanel as="section" className="p-5" withTexture={false}>
         <h2 className={sectionHeadingClass}>{t("history")}</h2>
-        {historyPageSessions.length === 0 ? (
+        {historyQuery.isError && !historyQuery.data ? (
+          <p className="mt-4 text-sm text-rose-600">{t("error")}</p>
+        ) : historyPageSessions.length === 0 ? (
           <CashRegisterEmptyPanel
             icon={History}
             title={t("emptyHistory")}
@@ -1360,6 +1438,7 @@ export default function CashRegisterDashboard({
                         const html = buildCashRegisterZReportHTML({
                           session,
                           labels: zLabels,
+                          statusLabel: t(`statuses.${session.status}`),
                           movementTypeLabels,
                           formatMoney,
                           formatDateTime: (value) =>
@@ -1411,6 +1490,7 @@ export default function CashRegisterDashboard({
                             time: t("time"),
                             generatedAt: t("zReport.generatedAt"),
                           },
+                          statusLabel: t(`statuses.${session.status}`),
                           movementTypeLabels: {
                             cash_sale: t("movementTypes.cash_sale"),
                             cash_refund: t("movementTypes.cash_refund"),
@@ -1447,7 +1527,12 @@ export default function CashRegisterDashboard({
                     </p>
                   ) : (
                     <>
-                      <div className="mt-3 overflow-x-auto">
+                      <div
+                        role="region"
+                        aria-label={t("movements")}
+                        tabIndex={0}
+                        className="mt-3 overflow-x-auto"
+                      >
                         <table className={`${tableRoot} min-w-[420px]`}>
                           <thead>
                             <tr>
@@ -1551,7 +1636,12 @@ export default function CashRegisterDashboard({
               <p className="text-sm text-ink-500">{t("emptyUnassigned")}</p>
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div
+                  role="region"
+                  aria-label={t("unassignedCash")}
+                  tabIndex={0}
+                  className="overflow-x-auto"
+                >
                   <table
                     aria-label={t("unassignedCash")}
                     className={`${tableRoot} min-w-[420px]`}
@@ -1682,7 +1772,9 @@ export default function CashRegisterDashboard({
                   </span>
                 ) : null}
               </label>
-              {expectedCashPreview !== null && countedCashPreview !== null ? (
+              {closeTotalsReady &&
+              expectedCashPreview !== null &&
+              countedCashPreview !== null ? (
                 <div
                   data-testid="cash-register-close-preview"
                   className="rounded-2xl border border-warm-200 bg-warm-50/80 px-3 py-3 text-sm text-ink-800"

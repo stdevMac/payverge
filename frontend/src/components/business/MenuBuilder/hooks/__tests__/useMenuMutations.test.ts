@@ -639,3 +639,73 @@ it("handleToggleEightySix restores a hand-pulled dish that is also out of stock 
     expect.stringContaining("eightySix.restoreSuccess"),
   );
 });
+
+// ── categories ───────────────────────────────────────────────────────────────
+
+function renderWithMenu(menu: Parameters<typeof useMenuMutations>[0]["menu"]) {
+  return renderHook(() =>
+    useMenuMutations({
+      businessId: 7,
+      menu,
+      menuVersion: 1,
+      setMenuVersion: jest.fn(),
+      setMenu: jest.fn(),
+      loadMenu: jest.fn().mockResolvedValue(undefined),
+      setError: mockSetError,
+      defaultCurrency: "USD",
+      tString: (key: string) => key,
+    }),
+  );
+}
+
+it("renaming a category does not send its dishes back", async () => {
+  mockUpdateMenuCategory.mockResolvedValue({ version: 2 });
+  const category = {
+    id: "c1",
+    name: "Mains",
+    description: "",
+    items: [
+      {
+        id: "i1",
+        name: "Wagyu",
+        description: "",
+        price: asDollars(25000),
+        is_available: true,
+      },
+    ],
+  };
+  const { result } = renderWithMenu([category]);
+  act(() => {
+    result.current.setSelectedCategoryIndex(0);
+    result.current.setEditingCategory(category);
+  });
+  await act(async () => {
+    await result.current.handleUpdateCategory("Grill", "Hot");
+  });
+
+  const sent = mockUpdateMenuCategory.mock.calls[0][2];
+  expect(sent).toMatchObject({ id: "c1", name: "Grill", description: "Hot" });
+  expect(sent).not.toHaveProperty("items");
+});
+
+it("a second Create category press while the first is saving sends nothing", async () => {
+  let finish!: (v: unknown) => void;
+  mockAddMenuCategory.mockReturnValue(new Promise((r) => (finish = r)));
+  const { result } = renderMutations();
+
+  let first!: Promise<unknown>;
+  let second!: Promise<unknown>;
+  act(() => {
+    first = result.current.handleAddCategory("Desserts", "");
+    second = result.current.handleAddCategory("Desserts", "");
+  });
+  expect(result.current.isSavingCategory).toBe(true);
+  await act(async () => {
+    finish({ version: 2 });
+    await Promise.all([first, second]);
+  });
+
+  expect(mockAddMenuCategory).toHaveBeenCalledTimes(1);
+  expect(mockSetError).not.toHaveBeenCalledWith("categories.addError");
+  expect(result.current.isSavingCategory).toBe(false);
+});

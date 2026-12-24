@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/stretchr/testify/assert"
@@ -98,4 +100,82 @@ func TestSendLocalizedPushToBusiness_SkipsDeactivatedStaffPrincipal(t *testing.T
 
 	// Active staff + owner only — not the deactivated staff.
 	assert.Equal(t, int32(2), atomic.LoadInt32(&hits), "must deliver only to active members (active staff + owner)")
+}
+
+// A staff member who enabled push in the staff app has a staff-principal row
+// with user_id 0. A notification addressed to them must reach that device,
+// with or without a linked account, and only once per device.
+func TestSendStaffPushes_ReachesStaffAppSubscriptions(t *testing.T) {
+	g := setupWebPushFanoutDB(t)
+
+	hits := map[string]int{}
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, "mailto:test@payverge.io")
+	svc.validateEndpoint = func(string) error { return nil }
+
+	p256dh, auth := browserSubscriptionKeys(t)
+	add := func(path, principal string, principalID, userID, businessID uint) {
+		require.NoError(t, g.Create(&database.PushSubscription{
+			UserID: userID, BusinessID: businessID, PrincipalType: principal, PrincipalID: principalID,
+			Endpoint: server.URL + path, P256dhKey: p256dh, AuthKey: auth,
+		}).Error)
+	}
+	add("/no-account", database.PushPrincipalStaff, 11, 0, 1)
+	add("/both", database.PushPrincipalStaff, 12, 0, 1)
+	add("/both", database.PushPrincipalOwnerUser, 70, 70, 1)
+	add("/account", database.PushPrincipalOwnerUser, 70, 70, 2)
+	add("/other-staff", database.PushPrincipalStaff, 13, 0, 1)
+	add("/other-business", database.PushPrincipalStaff, 11, 0, 2)
+
+	require.NoError(t, svc.SendStaffPushes(1, []StaffPush{
+		{StaffID: 11, Title: "t", Body: "b"},
+		{StaffID: 12, UserID: 70, Title: "t", Body: "b"},
+	}, "/schedule"))
+
+	assert.Equal(t, map[string]int{"/no-account": 1, "/both": 1, "/account": 1}, hits)
+}
+
+// NotifyStaff must hand accountless staff to the push channel too.
+func TestNotifyStaff_PushesToStaffWithoutAccount(t *testing.T) {
+	g := setupWebPushFanoutDB(t)
+	require.NoError(t, g.AutoMigrate(&database.StaffNotification{}))
+
+	delivered := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		delivered <- struct{}{}
+	}))
+	defer server.Close()
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, "mailto:test@payverge.io")
+	svc.validateEndpoint = func(string) error { return nil }
+
+	biz := &database.Business{BusinessId: "notify-biz", Name: "Notify", OwnerAddress: "0xowner", IsActive: true}
+	require.NoError(t, g.Create(biz).Error)
+	staff := &database.Staff{BusinessID: biz.ID, Email: "pin@example.com", Name: "Pin", Role: database.StaffRoleServer, IsActive: true, InvitedBy: "0xowner"}
+	require.NoError(t, g.Create(staff).Error)
+	p256dh, auth := browserSubscriptionKeys(t)
+	require.NoError(t, g.Create(&database.PushSubscription{
+		BusinessID: biz.ID, PrincipalType: database.PushPrincipalStaff, PrincipalID: staff.ID,
+		Endpoint: server.URL + "/pin", P256dhKey: p256dh, AuthKey: auth,
+	}).Error)
+
+	NotifyStaff(database.GetDBWrapper(), svc, biz.ID, []uint{staff.ID}, "schedule_published", PushKeyNewOrder, PushArgs{}, "/schedule")
+
+	select {
+	case <-delivered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("staff without an account never received the push")
+	}
 }

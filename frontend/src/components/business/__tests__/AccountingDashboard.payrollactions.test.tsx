@@ -12,6 +12,9 @@ jest.mock("@/api/accounting", () => ({
   accountingApi: {
     getSummary: jest.fn(),
     listEntries: jest.fn(),
+    listAccountingCategories: jest
+      .fn()
+      .mockResolvedValue({ defaults: [], custom: [] }),
     getTimeseries: jest.fn().mockResolvedValue({
       start: "2026-01-01",
       end: "2026-01-31",
@@ -238,5 +241,73 @@ describe("AccountingDashboard — payroll read-only (manager)", () => {
     expect(screen.queryByRole("button", { name: /new payroll run/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /mark paid/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
+  });
+});
+
+describe("AccountingDashboard — after a mutation and per-grant controls", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("reloads the draft badge count once a run is marked paid", async () => {
+    let runs = [draftRun()];
+    setupMocks([]);
+    (accountingApi.listPayrollRunsPage as jest.Mock).mockImplementation(
+      async (_id: string, query?: { status?: string }) => {
+        const rows = runs.filter(
+          (run) => !query?.status || run.status === query.status,
+        );
+        return {
+          runs: rows,
+          total: rows.length,
+          page: 1,
+          page_size: 20,
+          total_pages: 1,
+        };
+      },
+    );
+    (accountingApi.markPayrollRunPaid as jest.Mock).mockImplementation(
+      async () => {
+        runs = [draftRun({ status: "paid", paid_at: "2026-03-20T00:00:00Z" })];
+        return runs[0];
+      },
+    );
+    renderDashboard(<AccountingDashboard businessId="42" initialTab="payroll" />);
+    const tab = await screen.findByRole("tab", { name: /payroll/i });
+    await waitFor(() => expect(tab).toHaveTextContent("1"));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "payroll-actions-7" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: /mark paid/i }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: /mark paid/i,
+      }),
+    );
+    await waitFor(() =>
+      expect(accountingApi.markPayrollRunPaid).toHaveBeenCalled(),
+    );
+    await waitFor(() => expect(tab).not.toHaveTextContent("1"));
+  });
+
+  it("gives a manager entry controls without payroll controls", async () => {
+    setupMocks([]);
+    const props = {
+      businessId: "42",
+      canManagePayroll: false,
+      canWriteEntries: true,
+    };
+    const { unmount } = renderDashboard(
+      <AccountingDashboard {...props} initialTab="entries" />,
+    );
+    expect(
+      (await screen.findAllByRole("button", { name: /(new|add) entry/i }))
+        .length,
+    ).toBeGreaterThan(0);
+    unmount();
+    renderDashboard(<AccountingDashboard {...props} initialTab="payroll" />);
+    await screen.findByRole("tab", { name: /payroll/i });
+    expect(
+      screen.queryByRole("button", { name: /new payroll run/i }),
+    ).toBeNull();
   });
 });

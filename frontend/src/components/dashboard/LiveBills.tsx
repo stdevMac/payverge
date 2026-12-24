@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import toast from "react-hot-toast";
+import CloseBillModal from "@/components/business/modals/CloseBillModal";
 import {
   useSimpleLocale,
   getTranslation,
@@ -97,6 +98,7 @@ export default function LiveBills({
   );
 
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [detailsBill, setDetailsBill] = useState<BillWithItemsResponse | null>(
     null,
   );
@@ -468,7 +470,7 @@ export default function LiveBills({
                         <span className="text-sm text-ink-600">
                           {tString("amounts.remaining")}
                         </span>
-                        <span className="font-semibold text-yellow-600">
+                        <span className="font-semibold text-amber-700">
                           {formatCurrency(bill.remaining_amount)}
                         </span>
                       </div>
@@ -569,7 +571,7 @@ export default function LiveBills({
               </div>
 
               <div className="text-center">
-                <p className="text-2xl font-semibold text-yellow-600">
+                <p className="text-2xl font-semibold text-amber-700">
                   {formatCurrency(
                     bills.reduce((sum, bill) => sum + bill.remaining_amount, 0),
                   )}
@@ -601,10 +603,7 @@ export default function LiveBills({
           setDetailsBill(null);
         }}
         bill={detailsBill}
-        onCloseBill={() => {
-          setDetailsOpen(false);
-          setDetailsBill(null);
-        }}
+        onCloseBill={() => setConfirmClose(true)}
         onBillUpdated={() => {
           void refreshDetailsBill();
           void handleManualRefresh();
@@ -615,6 +614,17 @@ export default function LiveBills({
         businessTimezone={businessTimezone}
         country={businessCountry}
         mode="operator"
+      />
+      <CloseBillModal
+        bill={confirmClose && detailsBill ? detailsBill.bill : null}
+        onDismiss={() => setConfirmClose(false)}
+        onClosed={() => {
+          setConfirmClose(false);
+          setDetailsOpen(false);
+          setDetailsBill(null);
+          void handleManualRefresh();
+        }}
+        tString={billTString}
       />
     </div>
   );

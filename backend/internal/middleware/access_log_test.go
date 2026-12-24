@@ -80,8 +80,8 @@ func TestAccessLoggerRedactsQuerySecrets(t *testing.T) {
 }
 
 func TestRedactAccessLogPath(t *testing.T) {
-	const allSensitive = "/cb?token=a&code=b&state=c&paymentid=d&payerid=e&access_token=f&refresh_token=g&id_token=h&secret=i&signature=j&sig=k&key=l&api_key=m&apikey=n&password=o&otp=p&session_token=q&bill_token=r&public_token=s&invite_code=t&client_secret=u&lang=en"
-	const allRedacted = "/cb?token=REDACTED&code=REDACTED&state=REDACTED&paymentid=REDACTED&payerid=REDACTED&access_token=REDACTED&refresh_token=REDACTED&id_token=REDACTED&secret=REDACTED&signature=REDACTED&sig=REDACTED&key=REDACTED&api_key=REDACTED&apikey=REDACTED&password=REDACTED&otp=REDACTED&session_token=REDACTED&bill_token=REDACTED&public_token=REDACTED&invite_code=REDACTED&client_secret=REDACTED&lang=en"
+	const allSensitive = "/cb?token=a&code=b&state=c&paymentid=d&payerid=e&access_token=f&refresh_token=g&id_token=h&secret=i&signature=j&sig=k&key=l&api_key=m&apikey=n&password=o&otp=p&session_token=q&bill_token=r&public_token=s&invite_code=t&client_secret=u&tracker_id=v&payment_id=w&collection_id=x&preference_id=y&lang=en"
+	const allRedacted = "/cb?token=REDACTED&code=REDACTED&state=REDACTED&paymentid=REDACTED&payerid=REDACTED&access_token=REDACTED&refresh_token=REDACTED&id_token=REDACTED&secret=REDACTED&signature=REDACTED&sig=REDACTED&key=REDACTED&api_key=REDACTED&apikey=REDACTED&password=REDACTED&otp=REDACTED&session_token=REDACTED&bill_token=REDACTED&public_token=REDACTED&invite_code=REDACTED&client_secret=REDACTED&tracker_id=REDACTED&payment_id=REDACTED&collection_id=REDACTED&preference_id=REDACTED&lang=en"
 
 	tests := []struct {
 		name string
@@ -94,6 +94,7 @@ func TestRedactAccessLogPath(t *testing.T) {
 		{name: "every sensitive key", in: allSensitive, want: allRedacted},
 		{name: "ai waiter session token", in: "/api/v1/ai-waiter/stream?session_token=CAP&lang=es", want: "/api/v1/ai-waiter/stream?session_token=REDACTED&lang=es"},
 		{name: "mercadopago return bill token", in: "/api/v1/mp/return?bill_token=CAP&status=approved", want: "/api/v1/mp/return?bill_token=REDACTED&status=approved"},
+		{name: "mercadopago return checkout ids", in: "/api/v1/webhooks/mercadopago/return?bill_id=12&business_id=3&collection_id=9&payment_id=9&status=approved&external_reference=bill_12_business_3&preference_id=PREF&tracker_id=mp_tracker_ab", want: "/api/v1/webhooks/mercadopago/return?bill_id=12&business_id=3&collection_id=REDACTED&payment_id=REDACTED&status=approved&external_reference=bill_12_business_3&preference_id=REDACTED&tracker_id=REDACTED"},
 		{name: "keeps unrelated encoding", in: "/pay?lang=hello%20world&code=abc", want: "/pay?lang=hello%20world&code=REDACTED"},
 		{name: "does not redact a different key", in: "/pay?discount_code=SAVE&lang=en", want: "/pay?discount_code=SAVE&lang=en"},
 		{name: "repeated keys", in: "/pay?token=a&token=b&x=1", want: "/pay?token=REDACTED&token=REDACTED&x=1"},

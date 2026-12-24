@@ -170,3 +170,31 @@ func TestEnqueueIssueJobInTx_BillIssueUniqueViolationIsGracefulNoOp(t *testing.T
 		Where("bill_id = ? AND action = ?", bill.ID, ActionIssueReceipt).Count(&count).Error)
 	require.Equal(t, int64(1), count, "the pre-existing job remains the only one")
 }
+
+// When every order of a partly paid bill is cancelled, the bill is paid with a
+// total of 0 and its money waits to be refunded. That is no sale to invoice, so
+// a refund of part of it has nothing to credit either.
+func TestBillWithEveryOrderCancelledIsNotInvoiced(t *testing.T) {
+	db := newFiscalTestDB(t)
+	outboxTestSettings(t, db, 6, database.FiscalModeAutomaticNonBlocking)
+	bill := database.Bill{BusinessID: 6, BillNumber: "B-all-cancelled", PaidAmount: 500, Status: database.BillStatusPaid}
+	require.NoError(t, db.Create(&bill).Error)
+	svc := NewService(db, NewProviderRegistry())
+	issueJobs := func() (count int64) {
+		require.NoError(t, EnqueueIssueJobInTx(db, &bill, nil, nil, "system"))
+		require.NoError(t, svc.HandleBillPaid(t.Context(), BillPaidInput{BillID: bill.ID, Actor: "system"}))
+		require.NoError(t, db.Model(&database.FiscalJob{}).Where("bill_id = ? AND action = ?", bill.ID, ActionIssueReceipt).Count(&count).Error)
+		return count
+	}
+	require.Zero(t, issueJobs())
+
+	require.NoError(t, db.Model(&bill).Update("paid_amount", 300).Error)
+	job := database.FiscalJob{BusinessID: 6, BillID: bill.ID, Action: ActionCreditNote}
+	outcome, err := svc.processCreditNoteJob(t.Context(), job, &JobContext{Bill: bill}, nil)
+	require.NoError(t, err)
+	require.Equal(t, database.FiscalStatusCancelled, outcome.TerminalStatus)
+
+	// An order approved later is a sale again.
+	require.NoError(t, db.Model(&bill).Update("total_amount", 300).Error)
+	require.Equal(t, int64(1), issueJobs())
+}

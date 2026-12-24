@@ -1,12 +1,19 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { AssistantRichText } from "../AssistantRichText";
 import {
   assistantUrlTransform,
   classifyAssistantHref,
 } from "../assistantLinks";
+
+// The markdown code is a lazy chunk; load it so the first render has it.
+beforeAll(async () => {
+  render(<AssistantRichText content="**ready**" />);
+  await screen.findByText("ready", { selector: "strong" });
+  cleanup();
+});
 
 describe("AssistantRichText", () => {
   it("renders assistant Markdown structure and GFM without flattening the response", () => {

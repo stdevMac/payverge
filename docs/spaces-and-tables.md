@@ -185,7 +185,7 @@ Documented in root `.env.example`.
 1. Create or open a space → **Scan**.
 2. Desktop shows QR + pair code; phone opens `/space-scan/{token}`.
 3. Connect with pair code **or** existing staff/owner session cookies.
-4. Capture guided keyframes (camera). Web path is an **approximate room outline** — not metric RoomPlan and **not automatic table detection**.
+4. Enter the room's width and length and capture guided keyframes (camera). The web path cannot measure the room: the outline is a **rectangle of the entered size** — not metric RoomPlan and **not automatic table detection**.
 5. Upload → processing worker → **review_ready** draft (SSE + poll). Review any candidates, open the editor to place tables, then publish.
 
 ### RoomPlan / native iOS (external prerequisite)
@@ -195,6 +195,10 @@ True Apple RoomPlan capture requires a **native iOS app** (not shipped in this w
 ### Legacy tables
 
 Existing QR tables without a space appear under **Unassigned**. Assign to a space (IDs and QR codes preserved), then place them on the draft canvas.
+
+### QR style
+
+A table shows the venue's default QR style until it has a logo, logo size, label or font of its own. The database does not record that a table was deliberately saved plain, so a table saved with no logo, no labels and the standard size and font also shows the venue's style, and saving its QR dialog again stores that style on the table. To keep one table free of the venue logo, remove the logo and turn on the table name or choose another font.
 
 ### Live map
 

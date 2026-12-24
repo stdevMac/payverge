@@ -114,10 +114,44 @@ func TestRefundBillPayment_PartialBillBecomesOpen(t *testing.T) {
 	require.Equal(t, int64(1000), reloaded.TotalAmount)
 }
 
-func TestRefundedBillStatusUpdates_TerminalStatusesStayPut(t *testing.T) {
-	for _, status := range []BillStatus{BillStatusClosed, BillStatusPaid, BillStatusVoided} {
-		bill := &Bill{Status: status, TotalAmount: 1000}
-		require.Empty(t, refundedBillStatusUpdates(bill, 0), "a refund must not reopen a %s bill", status)
+func TestRefundNeverReopensASettledBill(t *testing.T) {
+	setupOrderTestDB(t)
+	for status, want := range map[BillStatus]BillStatus{
+		BillStatusClosed: BillStatusClosed, BillStatusPaid: BillStatusPaid, BillStatusVoided: BillStatusVoided,
+		BillStatusPartial: BillStatusOpen,
+	} {
+		updates, got, err := settleBillTx(db, &Bill{ID: 1, Status: status, TotalAmount: 1000, PaidAmount: 400}, 0, changeRefund)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.Equal(t, status != want, updates["status"] != nil)
 	}
-	require.Equal(t, BillStatusOpen, refundedBillStatusUpdates(&Bill{Status: BillStatusPartial, TotalAmount: 1000}, 0)["status"])
+}
+
+// Cancelling an order of a bill that was written off unpaid must not put the
+// bill back on the floor. Money taken on it since still does.
+func TestCancelledOrderLeavesAnAbandonedBillAlone(t *testing.T) {
+	for paid, want := range map[int64]BillStatus{0: BillStatusAbandoned, 500: BillStatusPartial} {
+		setupOrderTestDB(t)
+		bill := helperBill(t, helperBusiness(t, 0, 0), nil, 0)
+		order := helperOrder(t, &Business{ID: bill.BusinessID}, bill, []OrderItem{
+			{ID: "o1", MenuItemName: "Steak", Price: 20, Quantity: 1, Subtotal: 20},
+		})
+		require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""))
+		now := time.Now()
+		require.NoError(t, db.Model(bill).Updates(map[string]interface{}{
+			"status": BillStatusAbandoned, "abandoned_at": now, "closed_at": now, "paid_amount": paid,
+		}).Error)
+		var before, after Bill
+		require.NoError(t, db.First(&before, bill.ID).Error)
+		require.EqualValues(t, 2000, before.TotalAmount)
+
+		require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusOrderCancelled, "staff", "guest left"))
+
+		require.NoError(t, db.First(&after, bill.ID).Error)
+		require.Equal(t, want, after.Status, "paid %d", paid)
+		require.Equal(t, before.TotalAmount, after.TotalAmount)
+		require.Equal(t, before.Subtotal, after.Subtotal)
+		require.Equal(t, before.Items, after.Items)
+		require.Equal(t, want == BillStatusAbandoned, after.ClosedAt != nil)
+	}
 }

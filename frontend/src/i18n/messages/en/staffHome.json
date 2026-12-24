@@ -40,5 +40,9 @@
   "more": {
     "title": "More",
     "comingSoon": "More features are on the way."
+  },
+  "loadError": {
+    "message": "We couldn't load this. Check your connection and try again.",
+    "retry": "Retry"
   }
 }

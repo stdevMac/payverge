@@ -61,7 +61,8 @@
     "chooseStationTitle": "Elegí la impresora de este navegador",
     "chooseStationBody": "Seleccioná la estación física que va a atender este navegador. Nunca va a tomar trabajos de otra impresora.",
     "stationLoadError": "No se pudieron cargar las estaciones de impresión.",
-    "noBrowserStations": "Todavía no hay impresoras de navegador activas."
+    "noBrowserStations": "Todavía no hay impresoras de navegador activas.",
+    "stopConfirmBody": "Los tickets de esta impresora van a esperar en la cola hasta que se vuelva a iniciar una estación."
   },
   "edit": {
     "enabledHint": "Las impresoras deshabilitadas se quedan en la lista pero no reciben trabajos nuevos. Podés reactivarlas cuando quieras."
@@ -70,7 +71,7 @@
   "jobs": {
     "subtitle": "Cola de impresión de este negocio. Filtrá por estado o tipo y después cancelá, asigná o reimprimí.",
     "unassignedRecoveryHint": "Hay una impresora disponible — asigná este trabajo para que imprima.",
-    "unassignedAddPrinterHint": "No hay impresora de cuentas habilitada. Agregá una y después asigná este trabajo.",
+    "unassignedAddPrinterHint": "No hay una impresora habilitada para este tipo de trabajo. Agregá una y después asigná este trabajo.",
     "assignPrinter": "Asignar impresora",
     "reprintSuccess": "Reimpresión en cola",
     "reprintFailed": "No se pudo reimprimir",

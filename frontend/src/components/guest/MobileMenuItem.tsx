@@ -17,6 +17,7 @@ import {
   shouldShowItemPromotionOffers,
   shouldShowItemUnavailableBadge,
 } from "./menuItemAvailability";
+import { formatControlName } from "@/components/ui/namedControl";
 
 interface MobileMenuItemProps {
   item: MenuItem & {
@@ -99,8 +100,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
 
   return (
     <div
-      className={`relative bg-white rounded-2xl overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md ${!itemOrderable ? "opacity-60" : ""
-        } ${isAnimating ? "ring-2 ring-emerald-500 shadow-lg" : ""}`}
+      className={`relative ${itemOrderable ? "bg-white" : "bg-warm-50"} rounded-2xl overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md ${isAnimating ? "ring-2 ring-emerald-500 shadow-lg" : ""}`}
     >
       {/* Success Animation */}
       {isAnimating && (
@@ -134,8 +134,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
 
       {/* Horizontal Layout for Mobile */}
       <div className="flex gap-4 p-4">
-        {/* Compact Image */}
-        <div className="relative flex-shrink-0">
+        {/* Compact Image — dimmed when unavailable; the text keeps full contrast */}
+        <div className={`relative flex-shrink-0 ${itemOrderable ? "" : "opacity-60"}`}>
           <div className="w-24 h-24 rounded-xl overflow-hidden bg-warm-100 shadow-sm">
             <ImageCarousel
               key={`carousel-${item.id || item.name}`}
@@ -217,7 +217,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
 
           {/* Description */}
           {item.description && (
-            <p className="text-sm text-ink-600 line-clamp-2 mb-3 leading-relaxed">
+            <p dir="auto" className="text-sm text-ink-600 line-clamp-2 mb-3 leading-relaxed">
               {item.description}
             </p>
           )}
@@ -309,9 +309,10 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                     <Plus className="w-4 h-4" />
                   )
                 }
-                aria-label={t("accessibility.addItemToCart", {
-                  name: item.name,
-                })}
+                aria-label={formatControlName(
+                  isAdded ? t("menu.added") : t("menu.add"),
+                  item.name,
+                )}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (onAddToCart) {
@@ -320,7 +321,6 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                 }}
               >
                 <span className="text-sm">
-                  <span className="sr-only">{item.name} </span>
                   {isAdded ? t("menu.added") : t("menu.add")}
                 </span>
               </Button>

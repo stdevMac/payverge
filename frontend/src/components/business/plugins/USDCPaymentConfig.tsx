@@ -201,6 +201,7 @@ export default function USDCPaymentConfig({
             </p>
           </div>
           <Switch
+            aria-label={t("usdcPayment.enablePayments")}
             isSelected={config.enabled !== false}
             onValueChange={(value) => handleToggle("enabled", value)}
             color="primary"
@@ -217,6 +218,7 @@ export default function USDCPaymentConfig({
             </p>
           </div>
           <Switch
+            aria-label={t("usdcPayment.showRecommended")}
             // Off unless the operator explicitly opts in — crypto must not
             // present as the recommended checkout rail by default.
             isSelected={config.show_recommended === true}

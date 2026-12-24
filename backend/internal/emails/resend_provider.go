@@ -2,6 +2,7 @@ package emails
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -18,8 +19,22 @@ type ResendProvider struct {
 // 30s timeout so a hung endpoint can't block the (often synchronous) email-send
 // goroutine indefinitely — matching PostmarkProvider's behavior.
 func NewResendProvider(apiKey string) *ResendProvider {
-	httpClient := &http.Client{Timeout: 30 * time.Second}
+	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: resendStatusTransport{}}
 	return &ResendProvider{client: resend.NewCustomClient(httpClient, apiKey)}
+}
+
+// resendStatusTransport hands the response status to SendWithReceipt through the
+// request context: the SDK's errors carry only the message text.
+type resendStatusTransport struct{}
+
+type resendStatusKey struct{}
+
+func (resendStatusTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if status, ok := req.Context().Value(resendStatusKey{}).(*int); ok && err == nil {
+		*status = resp.StatusCode
+	}
+	return resp, err
 }
 
 func (p *ResendProvider) Send(ctx context.Context, msg EmailMessage) error {
@@ -53,12 +68,17 @@ func (p *ResendProvider) SendWithReceipt(ctx context.Context, msg EmailMessage) 
 		resp *resend.SendEmailResponse
 		err  error
 	)
+	status := 0
+	ctx = context.WithValue(ctx, resendStatusKey{}, &status)
 	if strings.TrimSpace(msg.IdempotencyKey) != "" {
 		resp, err = p.client.Emails.SendWithOptions(ctx, req, &resend.SendEmailOptions{IdempotencyKey: msg.IdempotencyKey})
 	} else {
 		resp, err = p.client.Emails.SendWithContext(ctx, req)
 	}
 	if err != nil {
+		if rejectedStatus(status) {
+			err = fmt.Errorf("%w: %w", errProviderRejected, err)
+		}
 		return SendResult{}, err
 	}
 	id := ""

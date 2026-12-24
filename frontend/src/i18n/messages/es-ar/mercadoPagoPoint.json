@@ -17,7 +17,7 @@
   "pdvCalloutBody": "Esta terminal no está en modo PDV (integración). Activalo para que Payverge pueda enviar cobros. La terminal se reiniciará brevemente.",
   "pdvActivate": "Activar modo integración (PDV)",
   "pdvActivating": "Cambiando modo…",
-  "pdvActivated": "Modo PDV activado. Espera a que la terminal se reinicie y vuelve a cobrar.",
+  "pdvActivated": "Modo PDV activado. Esperá a que la terminal se reinicie y volvé a cobrar.",
   "pdvActivateFailed": "No se pudo cambiar la terminal a modo PDV.",
   "status": {
     "pending": "Esperando el pago en la terminal…",

@@ -42,6 +42,7 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => ({
+    isStaff: mockIsStaffUser,
     permissions: mockStaffPermissions,
     rolePermissions: [],
     customGrants: [],
@@ -1253,7 +1254,6 @@ describe("L6-3 operator mode fiscal gating", () => {
 const footerLabels: Record<string, string> = {
   "buttons.close": "Close",
   "buttons.printBill": "Print bill",
-  "buttons.closeWithoutPayment": "Close without payment",
   "buttons.closeBill": "Close Bill",
   "recordPayment.actions.record": "Record payment",
 };
@@ -1297,20 +1297,19 @@ it("stacks footer actions so every money label is fully visible", () => {
 
   const close = within(footer).getByRole("button", { name: "Close" });
   const print = within(footer).getByRole("button", { name: "Print bill" });
-  const closeUnpaid = within(footer).getByRole("button", {
-    name: "Close without payment",
-  });
   const record = within(footer).getByRole("button", { name: "Record payment" });
 
   expect(close).toHaveTextContent(/^Close$/);
   expect(print).toHaveTextContent(/^Print bill$/);
-  expect(closeUnpaid).toHaveTextContent(/^Close without payment$/);
   expect(record).toHaveTextContent(/^Record payment$/);
 
-  expect(footer.textContent).toContain("Close without payment");
+  // Money is still owed, so the backend would refuse to close this bill.
+  expect(
+    within(footer).queryByRole("button", { name: "Close Bill" }),
+  ).toBeNull();
   expect(footer.textContent).toContain("Record payment");
 
-  for (const button of [close, print, closeUnpaid, record]) {
+  for (const button of [close, print, record]) {
     expect(button.className).toMatch(/w-full/);
     expect(button.className).toMatch(/whitespace-nowrap/);
     expect(button.className).toMatch(/sm:w-auto/);
@@ -1402,4 +1401,75 @@ it("does not claim 0 items moved when an approved guest order was already billed
   expect(
     screen.getByText("3 item(s) moved into the live bill."),
   ).toBeInTheDocument();
+});
+
+describe("bill actions by permission", () => {
+  const renderOpenBill = (total = 20, paid = 0) => {
+    const bill = fakeBill();
+    Object.assign(bill!.bill, { total_amount: total, paid_amount: paid });
+    return renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+  };
+  afterEach(() => {
+    mockIsStaffUser = false;
+    mockStaffPermissions = [];
+  });
+
+  it("shows a read-only bill to staff who can only read", () => {
+    mockIsStaffUser = true;
+    mockStaffPermissions = ["bills:read"];
+    renderOpenBill(0);
+    for (const label of [
+      "buttons.closeBill",
+      "buttons.editItems",
+      "recordPayment.actions.record",
+      "billManager.voidRefund.actions.voidBill",
+    ]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+  });
+
+  it("shows each action with its permission", () => {
+    mockIsStaffUser = true;
+    mockStaffPermissions = [
+      "bills:close",
+      "bills:items",
+      "bills:payment",
+      "bills:refund",
+    ];
+    renderOpenBill();
+    expect(screen.getByText("buttons.editItems")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("recordPayment.actions.record").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText("billManager.voidRefund.actions.voidBill"),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["unpaid", 20, 0, false],
+    ["partly paid", 20, 5, false],
+    ["covered", 20, 20, true],
+    ["empty", 0, 0, true],
+  ])("offers close on an open bill that is %s: %d/%d", (_n, total, paid, shown) => {
+    mockIsStaffUser = true;
+    mockStaffPermissions = ["bills:close"];
+    renderOpenBill(total, paid);
+    expect(screen.queryAllByText("buttons.closeBill")).toHaveLength(
+      shown ? 1 : 0,
+    );
+  });
 });

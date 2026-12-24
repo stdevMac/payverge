@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Users, Clock } from "lucide-react";
-import type { Table } from "@/api/business";
+import type { Table, TableWithStatus } from "@/api/business";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 
 export interface ActiveBillInfo {
@@ -14,6 +14,12 @@ export interface ActiveBillInfo {
 interface LiveTableGridProps {
   tables: Table[];
   activeBillsByTableId: Record<number, ActiveBillInfo | undefined>;
+  /**
+   * Floor status from `/tables/status`. It also covers tables held by kitchen
+   * tickets or a reservation, so it wins over the bill list when given. A table
+   * missing from it has no known status and shows none.
+   */
+  statusByTableId?: Record<number, TableWithStatus["status"] | undefined>;
   onStartNewOrder: (tableId: number) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
@@ -21,6 +27,7 @@ interface LiveTableGridProps {
 export default function LiveTableGrid({
   tables,
   activeBillsByTableId,
+  statusByTableId,
   onStartNewOrder,
   t,
 }: LiveTableGridProps) {
@@ -42,7 +49,12 @@ export default function LiveTableGrid({
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
       {tables.map((table) => {
         const bill = activeBillsByTableId[table.id];
-        const isOccupied = !!bill;
+        const status = statusByTableId
+          ? statusByTableId[table.id]
+          : bill
+            ? "occupied"
+            : "available";
+        const isOccupied = status === "occupied";
         const ageLabel = bill
           ? humanizeDurationMinutes(bill.oldest_minutes)
           : "";
@@ -62,7 +74,7 @@ export default function LiveTableGrid({
                 {table.name}
               </span>
               <span className="text-label uppercase text-ink-500">
-                {isOccupied ? t("tableGrid.occupied") : t("tableGrid.available")}
+                {status ? t(`tableGrid.${status}`) : null}
               </span>
             </div>
             <div className="flex items-center gap-4 text-body-sm text-ink-600">

@@ -35,7 +35,7 @@ describe("HybridAuthProvider — session death keeps the page mounted (P1-10)", 
   });
 
   test("navigation still happens only from the modal CTA", () => {
-    const modal = SOURCE.match(/<SessionTimeoutWarning[\s\S]{0,800}?\/>/);
+    const modal = SOURCE.match(/<SessionTimeoutWarning[\s\S]{0,1200}?\/>/);
     expect(modal?.[0]).toContain("router.replace");
   });
 });

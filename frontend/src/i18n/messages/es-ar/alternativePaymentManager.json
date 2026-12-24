@@ -40,5 +40,8 @@
     "hybrid": {
       "description": "Los clientes pueden combinar pagos cripto y tradicionales en la misma cuenta"
     }
+  },
+  "loadError": {
+    "message": "Intentá de nuevo antes de registrar o confirmar un pago."
   }
 }

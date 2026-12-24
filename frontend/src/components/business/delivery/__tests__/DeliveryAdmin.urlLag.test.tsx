@@ -4,6 +4,9 @@ import { render, screen, fireEvent } from "@testing-library/react";
 
 const urlState = { sub: "history" as string };
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/hooks/useUrlState", () => ({
   useUrlState: () => [
     urlState.sub,

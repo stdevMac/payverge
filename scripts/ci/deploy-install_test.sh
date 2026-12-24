@@ -44,6 +44,21 @@
 #     and the admin password under a "not answering yet" heading (never
 #     "Payverge is running"), then exits non-zero. Probes that pass leave the
 #     fresh-install cases at exit 0;
+#   - a port another program holds stops a first install before .env is
+#     written (so a rerun can pass other ports); with an .env the warning names
+#     the keys to edit. Only the ports this install's own Caddy publishes are
+#     exempt, and an IPv6-only listener does not block an IPv4 bind address;
+#   - --force keeps an ADMIN_PASSWORD still in .env (a generated one was never
+#     shown) and COMPOSE_PROJECT_NAME;
+#   - --force writes the carried secrets back with their quotes, and keeps a
+#     source install building from source;
+#   - .env values are read as compose reads them (inline comments, spaces at
+#     the end, Windows line ends, "export KEY=v", "KEY =v", "KEY: v" and
+#     indented lines), and a setting that is refused is refused
+#     before the backup, the new files and the new version;
+#   - an older --version is refused before anything changes, except with
+#     --allow-downgrade or after PAYVERGE_VERSION was set back by hand;
+#   - a symlinked .env stays a link, and its target gets the new version;
 #   - a trial or internal-CA name withdraws HSTS (HSTS_POLICY=max-age=0); a
 #     public domain keeps the compose default;
 #   - a release download (install.sh outside a checkout) verifies SHA256SUMS
@@ -82,7 +97,8 @@ case "$1 $2" in
 	;;
 "version "*) echo "27.0.0"; exit 0 ;;
 "volume ls") [[ ${STUB_DB_VOLUME:-0} == 1 ]] && echo "payverge_db"; exit 0 ;;
-"ps "*) exit 0 ;;
+# STUB_CADDY_PORTS: the Ports column of this project's running Caddy.
+"ps "*) [[ -z ${STUB_CADDY_PORTS:-} ]] || printf '%s\n' "$STUB_CADDY_PORTS"; exit 0 ;;
 # STUB_OLD_IMAGES=1: the installed version's images are in the local cache.
 "image inspect") [[ ${STUB_OLD_IMAGES:-0} == 1 ]]; exit ;;
 "image tag") exit 0 ;;
@@ -172,7 +188,14 @@ EOF
 printf '#!/bin/sh\nexit 2\n' >"$STUBS/getent"
 # shellcheck disable=SC2016 # $1 is the stub's own argument, not this script's
 printf '#!/bin/sh\necho "Host $1 not found: 3(NXDOMAIN)"\nexit 1\n' >"$STUBS/host"
-printf '#!/bin/sh\nexit 0\n' >"$STUBS/ss"
+# STUB_LISTEN: space-separated ADDR:PORT sockets other programs listen on.
+cat >"$STUBS/ss" <<'EOF'
+#!/bin/sh
+for l in ${STUB_LISTEN:-}; do
+	[ "$2" != "sport = :${l##*:}" ] || echo "LISTEN 0 511 $l 0.0.0.0:*"
+done
+exit 0
+EOF
 printf '#!/bin/sh\nexit 1\n' >"$STUBS/lsof"
 chmod +x "$STUBS"/*
 
@@ -321,7 +344,11 @@ done
 
 bootstrap ignored "$(log_line info 'ADMIN_PASSWORD ignored: o***@example.com already exists and its password is never overwritten at boot.')"
 expect_contains "ignored: warned" "$out" "its password was NOT changed"
-expect_contains "ignored: summary unchanged" "$out" "Password     unchanged"
+# The password was never shown, and may be the one an unfinished run used.
+pw=$(sed -n 's/^  Password     \([A-Za-z0-9-]*\)$/\1/p' <<<"$out")
+[[ $pw =~ ^[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}$ ]] && pass "ignored: unseen password shown" || fail "ignored: unseen password discarded"
+expect_contains "ignored: says when it works" "$out" "works only if that run created the account"
+expect_contains "ignored: points at the reset" "$out" 'README.md ("Admin access")'
 [[ -z $(env_value ADMIN_PASSWORD "$env_file") ]] && pass "ignored: password removed" || fail "ignored: password kept"
 
 bootstrap silent "$(log_line info 'Server listening on :8080')"
@@ -481,6 +508,114 @@ STUB_DB_VOLUME=1 STUB_OLD_IMAGES=1 STUB_BACKUP_LOG=quiet install "$dir" --yes --
 expect_contains "pre-PostgreSQL-18 unnamed set: images kept" "$calls" "image tag ghcr.io/stdevmac/payverge-backend:1.0.0 ghcr.io/stdevmac/payverge-backend:1.0.0-pg15"
 expect_contains "pre-PostgreSQL-18 unnamed set: rollback uses the kept tag" "$out" "with PAYVERGE_VERSION=1.0.0-pg15 in .env"
 
+# --- 3b. downgrades -------------------------------------------------------------
+
+upgrade_checkout downgrade
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.1.0
+cp "$dir/.env" "$WORK/downgrade.env"
+for older in 1.0.3 v1.0.3 1.1.0-rc.1; do
+	STUB_DB_VOLUME=1 install "$dir" --yes --version "$older"
+	[[ $status -ne 0 ]] && pass "downgrade to $older: refused" || fail "downgrade to $older: exit 0"
+	expect_contains "downgrade to $older: points at the rollback" "$out" 'README.md ("Upgrades")'
+	expect_contains "downgrade to $older: names the flag" "$out" "--allow-downgrade"
+	cmp -s "$dir/.env" "$WORK/downgrade.env" && pass "downgrade to $older: .env unchanged" || fail "downgrade to $older: .env changed"
+	expect_absent "downgrade to $older: no backup" "$calls" "backup once"
+	expect_absent "downgrade to $older: nothing started" "$calls" "compose up"
+done
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.0.3 --allow-downgrade
+[[ $status -eq 0 && $(env_value PAYVERGE_VERSION "$dir/.env") == 1.0.3 ]] && pass "--allow-downgrade: goes back" || fail "--allow-downgrade: exit $status"
+expect_contains "--allow-downgrade: warned" "$out" "going back from 1.1.0 to 1.0.3"
+expect_contains "--allow-downgrade: backup taken" "$calls" "compose run --rm -T backup once"
+STUB_DB_VOLUME=1 PAYVERGE_ALLOW_DOWNGRADE=1 install "$dir" --yes --version 1.0.2
+[[ $status -eq 0 ]] && pass "PAYVERGE_ALLOW_DOWNGRADE=1: goes back" || fail "PAYVERGE_ALLOW_DOWNGRADE=1: exit $status"
+# The documented rollback sets the version back by hand; the installer then
+# brings back the files of that release without the flag.
+cp "$WORK/downgrade.env" "$dir/.env"
+sed -i.bak 's/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=1.0.3/' "$dir/.env"
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.0.3
+[[ $status -eq 0 ]] && pass "documented rollback: no flag needed" || fail "documented rollback: exit $status"
+# 1.10.0 is newer than 1.9.0, and a release is newer than its pre-release.
+for pair in "1.9.0 1.10.0" "1.10.0-rc.1 1.10.0" "1.0.0-pg15 1.0.0" \
+	"1.1.0-rc.1 1.1.0-rc.2" "1.1.0-rc.9 1.1.0-rc.10" "1.1.0-beta.2 1.1.0-rc.1" "1.1.0-rc 1.1.0-rc.1" \
+	"1.1.0-rc.2 1.1.0-rc.2" "1.1.0-rc.2-pg15 1.1.0-rc.2" "1.0.0-pg15 1.0.0-pg15"; do
+	sed -i.bak "s/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=${pair% *}/" "$dir/.env"
+	STUB_DB_VOLUME=1 install "$dir" --yes --version "${pair#* }"
+	[[ $status -eq 0 ]] && pass "upgrade ${pair/ / to }: accepted" || fail "upgrade ${pair/ / to }: exit $status"
+done
+# Among pre-releases of one version the suffixes decide.
+for pair in "1.1.0-rc.2 1.1.0-rc.1" "1.1.0-rc.10 1.1.0-rc.9" "1.1.0-rc.1 1.1.0-beta.2" "1.1.0-rc.1 1.1.0-rc" "1.1.0-rc.1 1.1.0-1"; do
+	sed -i.bak "s/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=${pair% *}/" "$dir/.env"
+	STUB_DB_VOLUME=1 install "$dir" --yes --version "${pair#* }"
+	[[ $status -ne 0 ]] && pass "downgrade ${pair/ / to }: refused" || fail "downgrade ${pair/ / to }: accepted"
+	expect_contains "downgrade ${pair/ / to }: names the flag" "$out" "--allow-downgrade"
+done
+
+# --- 3c. .env as compose reads it -----------------------------------------------
+
+# set_line KEY VALUE: replace (or append) a line of $dir/.env as typed.
+set_line() {
+	sed -i.bak "/^$1=/d" "$dir/.env" && rm -f "$dir/.env.bak"
+	printf '%s=%s\n' "$1" "$2" >>"$dir/.env"
+}
+
+upgrade_checkout env-comments
+STUB_DB_VOLUME=1 install "$dir" --yes # adds BACKUP_UID, so nothing is left to change
+set_line PAYVERGE_VERSION '1.0.0 # pinned'
+set_line TRUSTED_PROXY_CIDRS '10.0.0.0/24 # the lan'
+set_line PUBLIC_URL 'https://pos.example.invalid/  '
+cp "$dir/.env" "$WORK/env-comments.env"
+STUB_DB_VOLUME=1 install "$dir" --yes
+[[ $status -eq 0 ]] && pass "comments in .env: exit 0" || { fail "comments in .env: exit $status"; printf '%s\n' "$out" >&2; }
+cmp -s "$dir/.env" "$WORK/env-comments.env" && pass "comments in .env: file left as it was" || fail "comments in .env: file changed"
+expect_absent "comments in .env: same version, no backup" "$calls" "backup once"
+expect_contains "PUBLIC_URL with a slash: one slash in the summary" "$out" "Sign in      https://pos.example.invalid/dashboard"
+
+for bad in 'TLS_TERMINATION=proxy # nginx in front' 'TLS_TERMINATION="proxy" # nginx' 'TRUSTED_PROXY_CIDRS=10.0.0.0/8,172.16.0.0/12' 'DOMAIN=https://pos.example.invalid' 'DOMAIN='; do
+	upgrade_checkout "refused-$((${refused_n:-0} + 1))" && refused_n=$((${refused_n:-0} + 1))
+	set_line "${bad%%=*}" "${bad#*=}"
+	cp "$dir/.env" "$WORK/refused.env"
+	STUB_DB_VOLUME=1 install "$dir" --yes --version 1.1.0
+	[[ $status -ne 0 ]] && pass "$bad: refused" || fail "$bad: accepted"
+	expect_contains "$bad: names the key" "$out" "${bad%%=*}"
+	cmp -s "$dir/.env" "$WORK/refused.env" && pass "$bad: .env unchanged" || fail "$bad: .env changed"
+	expect_absent "$bad: refused before the backup" "$calls" "backup once"
+	expect_absent "$bad: nothing started" "$calls" "compose up"
+done
+
+upgrade_checkout https-port-only
+set_line HTTPS_PORT 8443
+STUB_DB_VOLUME=1 install "$dir" --yes
+expect_contains "HTTPS_PORT without PUBLIC_URL: warned" "$out" "set PUBLIC_URL=https://pos.example.invalid:8443"
+set_line PUBLIC_URL https://pos.example.invalid:8443
+STUB_DB_VOLUME=1 install "$dir" --yes
+expect_absent "HTTPS_PORT with PUBLIC_URL: no warning" "$out" "PUBLIC_URL is not set"
+
+# A Windows editor saved .env after a --no-start run: the generated password
+# is still shown once and taken out.
+dir=$(new_checkout crlf)
+install "$dir" "${FRESH[@]}" --no-start
+pending=$(env_value ADMIN_PASSWORD "$dir/.env")
+sed $'s/$/\r/' "$dir/.env" >"$dir/.env.crlf" && mv "$dir/.env.crlf" "$dir/.env"
+printf '%s\n' "$(log_line info 'Bootstrap admin o***@example.com created (user id 1)')" >"$WORK/crlf.log"
+STUB_BACKEND_LOG="$WORK/crlf.log" install "$dir" --yes
+expect_contains "Windows line ends: generated password shown" "$out" "  Password     $pending"
+! grep -qF -- "$pending" "$dir/.env" && pass "Windows line ends: password removed" || fail "Windows line ends: password still in .env"
+! grep -q 'was generated by install.sh' "$dir/.env" && pass "Windows line ends: mark removed" || fail "Windows line ends: mark left"
+
+# --- 3d. a symlinked .env ---------------------------------------------------------
+
+upgrade_checkout linked-env
+mkdir "$WORK/etc"
+mv "$dir/.env" "$WORK/etc/payverge.env"
+ln -s ../../etc/payverge.env "$dir/.env"
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.1.0
+[[ $status -eq 0 ]] && pass "linked .env: exit 0" || { fail "linked .env: exit $status"; printf '%s\n' "$out" >&2; }
+[[ -L $dir/.env ]] && pass "linked .env: still a link" || fail "linked .env: replaced by a file"
+[[ $(env_value PAYVERGE_VERSION "$WORK/etc/payverge.env") == 1.1.0 ]] && pass "linked .env: target has the new version" || fail "linked .env: target not updated"
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+[[ -L $dir/.env && $status -eq 0 ]] && pass "linked .env, --force: still a link" || fail "linked .env, --force: exit $status or link replaced"
+[[ -n $(find "$dir" -maxdepth 1 -name '.env.bak-*') ]] && pass "linked .env, --force: copy kept next to the link" || fail "linked .env, --force: no copy"
+
 # --- 4. TLS_TERMINATION=proxy ---------------------------------------------------
 
 dir=$(new_checkout default-edge)
@@ -498,6 +633,7 @@ expect_contains "proxy: next step names the address" "$out" "must forward https:
 expect_absent "proxy: no certificate hint" "$out" "a public certificate needs ports 80 and 443"
 expect_absent "proxy: no DNS hint" "$out" "does not resolve yet"
 expect_contains "proxy: URL stays https://DOMAIN" "$out" "URL          https://pos.example.invalid"
+expect_contains "proxy: says where to sign in" "$out" "Sign in      https://pos.example.invalid/dashboard"
 
 # A front proxy with Caddy's ports left on every interface would let clients
 # skip the proxy (and its TLS) entirely, so the installer refuses it.
@@ -599,6 +735,181 @@ expect_contains "project name: re-run uses the saved name" "$calls" "label=com.d
 dir=$(new_checkout project-name-bad)
 COMPOSE_PROJECT_NAME='Bad Name' install "$dir" "${FRESH[@]}"
 [[ $status -ne 0 ]] && pass "project name: refuses an invalid name" || fail "project name: accepted 'Bad Name'"
+
+# --- 4e. ports already in use ---------------------------------------------------------
+
+dir=$(new_checkout port-taken)
+STUB_LISTEN='0.0.0.0:80' install "$dir" "${FRESH[@]}"
+[[ $status -ne 0 ]] && pass "port taken: non-zero exit" || fail "port taken: exit 0"
+expect_contains "port taken: names the port and the flags" "$out" "port 80 is already in use on this host. .env was not written"
+[[ ! -e $dir/.env ]] && pass "port taken: no .env written" || fail "port taken: .env written"
+expect_absent "port taken: nothing started" "$calls" "compose up"
+STUB_LISTEN='0.0.0.0:80' STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --http-port 8080 --https-port 8443
+[[ $status -eq 0 && $(env_value HTTP_PORT "$dir/.env") == 8080 ]] && pass "port taken: rerun with other ports installs" || { fail "port taken: rerun exit $status"; printf '%s\n' "$out" >&2; }
+
+STUB_DB_VOLUME=1 STUB_LISTEN='*:8080' STUB_BACKEND_LOG=/dev/null install "$dir" --yes --http-port 9090
+expect_contains "port taken with .env: names the keys" "$out" "/.env (and PUBLIC_URL=https://pos.example.invalid:PORT when HTTPS is not on 443) and run install.sh again"
+expect_absent "port taken with .env: no flags advice" "$out" "pass --http-port"
+
+dir=$(new_checkout port-taken-no-start)
+STUB_LISTEN='0.0.0.0:443' install "$dir" "${FRESH[@]}" --no-start
+[[ $status -eq 0 && -f $dir/.env ]] && pass "port taken, --no-start: only a warning" || fail "port taken, --no-start: exit $status"
+expect_contains "port taken, --no-start: warned" "$out" "port 443 is already in use"
+dir=$(new_checkout port-taken-dry)
+STUB_LISTEN='0.0.0.0:443' install "$dir" "${FRESH[@]}" --dry-run
+[[ $status -eq 0 ]] && pass "port taken, dry run: exit 0" || fail "port taken, dry run: exit $status"
+expect_contains "port taken, dry run: names the flags" "$out" "pass --http-port/--https-port"
+
+# With a bind address, only that address (or a wildcard listener) is in the way.
+dir=$(new_checkout port-other-address)
+STUB_LISTEN='100.64.0.1:443 127.0.0.53%lo:443' STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --https-port 192.0.2.1:443
+[[ $status -eq 0 ]] && pass "port on another address: installs" || fail "port on another address: exit $status"
+expect_absent "port on another address: no warning" "$out" "already in use"
+for l in 192.0.2.1:443 '*:443'; do
+	dir=$(new_checkout "port-same-address-${#l}")
+	STUB_LISTEN=$l install "$dir" "${FRESH[@]}" --https-port 192.0.2.1:443
+	[[ $status -ne 0 ]] && pass "port on $l: refused" || fail "port on $l: accepted"
+done
+
+# ss prints an IPv6-only wildcard as [::]; it does not hold an IPv4 address.
+for bind in 127.0.0.1:443 0.0.0.0:443; do
+	dir=$(new_checkout "port-v6only-${#bind}")
+	STUB_LISTEN='[::]:443' STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --https-port "$bind"
+	[[ $status -eq 0 ]] && pass "IPv6-only listener, bind $bind: installs" || fail "IPv6-only listener, bind $bind: exit $status"
+done
+for bind in 443 '[::1]:443'; do
+	dir=$(new_checkout "port-v6only-taken-${#bind}")
+	STUB_LISTEN='[::]:443' install "$dir" "${FRESH[@]}" --https-port "$bind"
+	[[ $status -ne 0 ]] && pass "IPv6-only listener, bind $bind: refused" || fail "IPv6-only listener, bind $bind: accepted"
+done
+# Old ss versions print a dual-stack wildcard as :::443.
+dir=$(new_checkout port-old-ss)
+STUB_LISTEN=':::443' install "$dir" "${FRESH[@]}" --https-port 127.0.0.1:443
+[[ $status -ne 0 ]] && pass "port on :::443: refused" || fail "port on :::443: accepted"
+
+# --force with this install's Caddy running: its own ports are free to keep,
+# a port another program holds is not.
+dir=$(new_checkout port-force)
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+cp "$dir/.env" "$WORK/port-force.env"
+caddy_ports='0.0.0.0:80->80/tcp, [::]:80->80/tcp, 0.0.0.0:443->443/tcp, [::]:443->443/tcp, 0.0.0.0:443->443/udp, 2019/tcp'
+caddy_listen='0.0.0.0:80 [::]:80 0.0.0.0:443 [::]:443'
+STUB_DB_VOLUME=1 STUB_CADDY_PORTS=$caddy_ports STUB_LISTEN="$caddy_listen 0.0.0.0:8443" install "$dir" "${FRESH[@]}" --force --https-port 8443
+[[ $status -ne 0 ]] && pass "--force to a taken port: refused" || fail "--force to a taken port: exit 0"
+expect_contains "--force to a taken port: names it" "$out" "port 8443 is already in use on this host. .env was not written"
+cmp -s "$dir/.env" "$WORK/port-force.env" && pass "--force to a taken port: .env unchanged" || fail "--force to a taken port: .env rewritten"
+expect_absent "--force to a taken port: nothing started" "$calls" "compose up"
+STUB_DB_VOLUME=1 STUB_CADDY_PORTS=$caddy_ports STUB_LISTEN=$caddy_listen STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+[[ $status -eq 0 ]] && pass "--force on Caddy's own ports: installs" || { fail "--force on Caddy's own ports: exit $status"; printf '%s\n' "$out" >&2; }
+expect_absent "--force on Caddy's own ports: no warning" "$out" "already in use"
+# Caddy behind another web server, on the same port at another address.
+STUB_DB_VOLUME=1 STUB_CADDY_PORTS='127.0.0.1:80->80/tcp, 127.0.0.1:8443->443/tcp' STUB_LISTEN='127.0.0.1:80 192.0.2.1:80 127.0.0.1:8443' \
+	install "$dir" "${FRESH[@]}" --force --https-port 8443
+[[ $status -ne 0 ]] && pass "--force to every address: another program's address refused" || fail "--force to every address: accepted"
+
+# --- 4e2. other spellings of a line in .env ----------------------------------------------
+
+upgrade_checkout env-spellings
+STUB_DB_VOLUME=1 install "$dir" --yes
+grep -vE '^(PAYVERGE_VERSION|BACKUP_UID|BACKUP_GID)=' "$dir/.env" >"$WORK/env-spellings.env"
+printf '%s\n' 'export PAYVERGE_VERSION=1.0.0' 'BACKUP_UID: 4242' 'BACKUP_GID =4242' '# TLS_TERMINATION=proxy' 'exportTLS_TERMINATION=proxy' >>"$WORK/env-spellings.env"
+cp "$WORK/env-spellings.env" "$dir/.env"
+STUB_DB_VOLUME=1 install "$dir" --yes
+[[ $status -eq 0 ]] && pass "other spellings: exit 0" || { fail "other spellings: exit $status"; printf '%s\n' "$out" >&2; }
+cmp -s "$dir/.env" "$WORK/env-spellings.env" && pass "other spellings: nothing to change" || fail "other spellings: .env changed"
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.1.0
+[[ $status -eq 0 && $(grep PAYVERGE_VERSION= "$dir/.env") == PAYVERGE_VERSION=1.1.0 ]] && pass "other spellings: version replaced, not added" || fail "other spellings: $(grep PAYVERGE_VERSION= "$dir/.env")"
+for line in '  TLS_TERMINATION=proxy' 'export TLS_TERMINATION=proxy' 'TLS_TERMINATION =proxy' 'TLS_TERMINATION: proxy'; do
+	cp "$WORK/env-spellings.env" "$dir/.env"
+	printf '%s\n' "$line" >>"$dir/.env"
+	STUB_DB_VOLUME=1 install "$dir" --yes
+	[[ $status -ne 0 ]] && pass "'$line': bind address required" || fail "'$line': bind address not checked"
+	expect_contains "'$line': says why" "$out" "with a bind address"
+done
+
+# --- 4f. --force -----------------------------------------------------------------------
+
+dir=$(new_checkout force-pending)
+COMPOSE_PROJECT_NAME=resto STUB_UP_STATUS=1 install "$dir" "${FRESH[@]}"
+pending=$(env_value ADMIN_PASSWORD "$dir/.env")
+[[ $status -ne 0 && -n $pending ]] && pass "--force setup: the first run failed with a password pending" || fail "--force setup: exit $status"
+expect_absent "--force setup: the password was not shown" "$out" "$pending"
+printf '%s\n' "$(log_line info 'ADMIN_PASSWORD ignored: o***@example.com already exists and its password is never overwritten at boot.')" >"$WORK/force.log"
+cp -R "$WORK/force-pending" "$WORK/force-created"
+
+# The failed run had created the admin.
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG="$WORK/force.log" install "$dir" "${FRESH[@]}" --force --http-port 8080 --https-port 8443
+[[ $status -eq 0 ]] && pass "--force, admin exists: exit 0" || { fail "--force, admin exists: exit $status"; printf '%s\n' "$out" >&2; }
+expect_contains "--force, admin exists: pending password shown" "$out" "  Password     $pending"
+expect_contains "--force: says what is carried over" "$out" "ADMIN_PASSWORD, COMPOSE_PROJECT_NAME, DB_PASSWORD"
+! grep -rqF -- "$pending" "$dir" && pass "--force: password left in no file" || fail "--force: password still in $(grep -rlF -- "$pending" "$dir")"
+[[ $(env_value COMPOSE_PROJECT_NAME "$dir/.env") == resto ]] && pass "--force: project name kept" || fail "--force: project name lost"
+[[ $(env_value HTTPS_PORT "$dir/.env") == 8443 ]] && pass "--force: new port written" || fail "--force: port not written"
+
+# The failed run had not: the carried password creates it.
+dir=$WORK/force-created/deploy
+printf '%s\n' "$(log_line info 'Bootstrap admin o***@example.com created (user id 1)')" >"$WORK/force.log"
+COMPOSE_PROJECT_NAME=other STUB_DB_VOLUME=1 STUB_BACKEND_LOG="$WORK/force.log" install "$dir" "${FRESH[@]}" --force
+expect_contains "--force, admin created now: password shown" "$out" "  Password     $pending"
+expect_absent "--force, admin created now: no caveat" "$out" "earlier run that did not finish"
+[[ $(env_value COMPOSE_PROJECT_NAME "$dir/.env") == other ]] && pass "--force: the shell's project name wins" || fail "--force: shell project name ignored"
+
+# After a finished install there is nothing to carry over or show.
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+expect_contains "--force, finished install: password unchanged" "$out" "Password     unchanged"
+[[ -z $(env_value ADMIN_PASSWORD "$dir/.env") ]] && pass "--force, finished install: none written" || fail "--force, finished install: password written"
+
+# An operator's own password is kept as written, and never shown or removed.
+sed -i.old "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD='own pa\$\$ #word'/" "$dir/.env"
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+[[ $(env_value ADMIN_PASSWORD "$dir/.env") == "'own pa\$\$ #word'" ]] && pass "--force, own password: kept as written" || fail "--force, own password: changed"
+! grep -q '^# ADMIN_PASSWORD was generated' "$dir/.env" && pass "--force, own password: not marked as generated" || fail "--force, own password: marked"
+expect_absent "--force, own password: not shown" "$out" "#word"
+
+# Secrets the operator chose are written back as typed: without the quotes
+# compose would expand $HOME and drop everything after " #".
+dir=$(new_checkout force-quoted)
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+set_line DB_PASSWORD "'pa\$HOME #w0rd'"
+set_line JWT_SECRET_KEY "'jwt\$USER-0123 #y' # mine"
+set_line PLUGIN_SECRET_KEY '"plug$$ in"'
+set_line MINIO_ROOT_PASSWORD "'minio #1'"
+cp "$dir/.env" "$WORK/force-quoted.env"
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+for key in DB_PASSWORD JWT_SECRET_KEY PLUGIN_SECRET_KEY MINIO_ROOT_PASSWORD; do
+	[[ $(env_value $key "$dir/.env") == "$(env_value $key "$WORK/force-quoted.env")" ]] && pass "--force: $key kept as written" || fail "--force: $key rewritten"
+done
+set_line DB_PASSWORD "''"
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+[[ $(env_value DB_PASSWORD "$dir/.env") =~ ^[0-9a-f]{48}$ ]] && pass "--force: an empty secret is generated" || fail "--force: empty secret kept"
+
+# Every way to write a line that compose accepts is seen: the secrets the data
+# depends on are carried over, not generated again.
+dir=$(new_checkout force-spellings)
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+grep -vE '^(DB_PASSWORD|JWT_SECRET_KEY|PLUGIN_SECRET_KEY|MINIO_ROOT_PASSWORD|ADMIN_PASSWORD)=' "$dir/.env" >"$WORK/spellings.env"
+# (names and values apart: a secret written out here would have to be denylisted)
+printf "export %s='db #1'\n%s =jwt=1:a\n%s: plug-1\n\t %s=minio-1\n  export %s : own-1\n" \
+	DB_PASSWORD JWT_SECRET_KEY PLUGIN_SECRET_KEY MINIO_ROOT_PASSWORD ADMIN_PASSWORD >>"$WORK/spellings.env"
+cp "$WORK/spellings.env" "$dir/.env"
+STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --force
+[[ $status -eq 0 ]] && pass "--force, other spellings: exit 0" || { fail "--force, other spellings: exit $status"; printf '%s\n' "$out" >&2; }
+for pair in "DB_PASSWORD|'db #1'" 'JWT_SECRET_KEY|jwt=1:a' 'PLUGIN_SECRET_KEY|plug-1' 'MINIO_ROOT_PASSWORD|minio-1' 'ADMIN_PASSWORD|own-1'; do
+	[[ $(env_value "${pair%%|*}" "$dir/.env") == "${pair#*|}" ]] && pass "--force, other spellings: ${pair%%|*} kept" || fail "--force, other spellings: ${pair%%|*} lost"
+done
+
+# A source install keeps building from source, with the operator's own list.
+dir=$(new_checkout force-source)
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --build
+for files in docker-compose.yml:docker-compose.build.yml docker-compose.yml:docker-compose.build.yml:docker-compose.override.yml; do
+	set_line COMPOSE_FILE "$files"
+	for flag in --force --build; do
+		STUB_DB_VOLUME=1 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" "$flag"
+		[[ $status -eq 0 && $(env_value COMPOSE_FILE "$dir/.env") == "$files" ]] && pass "source install, $flag: COMPOSE_FILE kept ($files)" || fail "source install, $flag: COMPOSE_FILE=$(env_value COMPOSE_FILE "$dir/.env")"
+		expect_contains "source install, $flag: images built" "$calls" "compose up -d --build --remove-orphans"
+		expect_absent "source install, $flag: nothing pulled" "$calls" "compose pull"
+	done
+done
 
 # --- 5. ERR trap -----------------------------------------------------------------
 

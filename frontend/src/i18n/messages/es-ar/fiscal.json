@@ -1,5 +1,5 @@
 {
-  "serviceUnavailable": "La facturación electrónica está desactivada en el servidor en este momento, así que no se envió nada a ARCA. Pedile a tu contacto de Payverge que la vuelva a activar.",
+  "serviceUnavailable": "La facturación electrónica está desactivada en este servidor, así que no se guardó ni se envió nada a ARCA. El administrador del servidor puede activarla con el control \"fiscal_enabled\". Si ya está activado, el modo de mantenimiento o de solo lectura está bloqueando los cambios.",
   "summary": {
     "sandboxBanner": "Las facturas emitidas acá son simuladas — no son válidas legalmente. Cambiá a Producción desde Editar configuración después de validar las credenciales AFIP/ARCA.",
     "demoBanner": "Estas facturas son solo de práctica — no son facturas fiscales válidas. Cambiar el Entorno a Producción acá no las hace oficiales."
@@ -9,7 +9,8 @@
     "emptyDescription": "Configurálo una vez para que Payverge pueda encolar facturas oficiales por cada cuenta pagada.",
     "fields": {
       "taxConditionPlaceholder": "Seleccioná la condición fiscal"
-    }
+    },
+    "environmentDemoLocked": "Los entornos demo permanecen en Sandbox. Para salir a producción, elegí Argentina y completá las credenciales AFIP/ARCA — Producción no está disponible con el proveedor demo."
   },
   "credentials": {
     "description": "Subí el certificado digital y la clave privada emitidos por AFIP/ARCA para que Payverge pueda solicitar autorizaciones de CAE en tu nombre.",
@@ -53,6 +54,10 @@
         "succeeded": "Enviado",
         "dead": "Fallido"
       }
-    }
+    },
+    "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo."
+  },
+  "region": {
+    "demoPathToLive": "Camino a producción: cambiá el país a Argentina, subí las credenciales AFIP/ARCA, validalas y luego cambiá el Entorno a Producción. Hasta entonces, tratá cada sello DEMO como práctica."
   }
 }

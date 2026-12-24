@@ -54,7 +54,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -66,6 +66,12 @@ jobs:
           bash scripts/ci/rotate-ci-secrets.sh .env
           # Fail fast if compose cannot interpolate the env file.
           docker compose --env-file .env config >/dev/null
+          # RPC_URL in ci.env.fixture points here. The backend reads the chain
+          # id once at boot, so the stub has to answer before the stack starts.
+          node scripts/ci/stub-base-rpc.mjs >"$RUNNER_TEMP/stub-base-rpc.log" 2>&1 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused \
+            -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}' \
+            http://localhost:8545
           # `up` fails on its own when a service with a depends_on health
           # condition never turns healthy; print why before giving up.
           if ! docker compose --env-file .env up -d --build; then
@@ -103,11 +109,15 @@ jobs:
         env:
           # journeys.ts gates every journey spec on PLAYWRIGHT_RUN_JOURNEYS_E2E,
           # the delivery specs on PLAYWRIGHT_RUN_DELIVERY_E2E, and Assistant V2
-          # on its own flag. All three are set so nothing self-skips (the
-          # no-skipped-tests reporter fails the run on a skip).
+          # on its own flag. All are set so none of the specs named below
+          # self-skips (the no-skipped-tests reporter fails the run on a skip).
+          #
+          # Local only, so run it by hand when you touch that flow:
+          # auth-session-persistence (npm run test:e2e:auth-session).
           PLAYWRIGHT_RUN_JOURNEYS_E2E: "1"
           PLAYWRIGHT_RUN_DELIVERY_E2E: "1"
           PLAYWRIGHT_RUN_ASSISTANT_V2_E2E: "1"
+          PLAYWRIGHT_RUN_PRINT_E2E: "1"
           PLAYWRIGHT_BASE_URL: http://localhost:3000
           # The staff-login seed helper shells out to `docker compose exec -T
           # postgres psql` against the repository-root docker-compose.yml.
@@ -117,8 +127,23 @@ jobs:
             guest-dinein-journey delivery-operator-journey \
             reservation-public-journey staff-shift-journey \
             owner-onboarding-journey staff-roles spaces-tables \
+            delivery-guest-happy-path delivery-locale-checkout \
+            delivery-driver-performance director-console \
+            printer-flow recent-alerts-pointer \
             --project=chromium
           npx playwright test assistant-v2 --project=chromium
+
+      - name: Run release specs
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:3000
+          PLAYWRIGHT_API_ORIGIN: http://localhost:3000
+          PLAYWRIGHT_API_BASE: http://localhost:8080/api/v1
+        run: |
+          # The TLS claim needs an https edge; this stack is plain http.
+          npx playwright test tests/release \
+            --grep-invert "security-tls-in-transit" \
+            --project=chromium
 
       - name: Collect compose diagnostics
         if: always()
@@ -167,7 +192,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -180,3 +205,30 @@ jobs:
       - name: Run Jest with open-handle detection
         working-directory: frontend
         run: node scripts/check-jest-open-handles.js
+
+  scheduled-alert:
+    # Nobody watches a scheduled run, so a red one opens (or comments on) one
+    # tracking issue and the next green one closes it.
+    name: Report scheduled run
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [journeys, jest-open-handles]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          read -ra results <<<"$RESULTS"
+          bash scripts/ci/scheduled-run-alert.sh "${results[@]}"

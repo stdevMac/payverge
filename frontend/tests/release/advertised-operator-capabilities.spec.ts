@@ -18,6 +18,10 @@
  */
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { localeRegistry } from "../../src/i18n/localeRegistry";
+import {
+  openVenueAllDay,
+  registerVerifiedOwner,
+} from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
@@ -116,12 +120,11 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
     const stamp = Date.now();
     const email = `operator-${stamp}@payverge.test`;
-    const register = await api.post(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: { email, password: "E2e!Operator-42", name: "Operator Owner" },
+    token = await registerVerifiedOwner(api, {
+      email,
+      password: "E2e!Operator-42",
+      name: "Operator Owner",
     });
-    expect(register.status(), await register.text()).toBe(201);
-    token = String((await register.json()).token);
 
     customUrl = `operator-${stamp}`;
     const business = await api.post(`${API_BASE}/inside/businesses`, {
@@ -134,11 +137,13 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
         address: { country: "US" },
         custom_url: customUrl,
         business_page_enabled: true,
+        settlement_address: "0x3333333333333333333333333333333333333333",
       },
     });
     expect(business.status(), await business.text()).toBe(201);
     businessId = Number((await business.json()).id);
     expect(businessId).toBeGreaterThan(0);
+    await openVenueAllDay(api, businessId, token);
 
     // Enable kitchen/orders FIRST — guest bill creation is rejected
     // ("ordering_disabled") until this is on.
@@ -243,6 +248,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
 
     // Seed a PAID payroll run overlapping the current week so labor cost is
     // non-zero for the prime-cost claim (period=week window is [today-7, today]).
+    // Keep it below the $25 sale: labor above sales has no prime cost.
     const seedRun = await api.post(
       `${API_BASE}/inside/businesses/${businessId}/accounting/payroll-runs`,
       {
@@ -252,7 +258,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
           period_end: isoDay(3),
           notes: "labor seed",
           line_items: [
-            { payee_type: "contractor", payee_name: "Line Cook", gross_amount: 100, bonus_amount: 0, deduction_amount: 0 },
+            { payee_type: "contractor", payee_name: "Line Cook", gross_amount: 10, bonus_amount: 0, deduction_amount: 0 },
           ],
         },
       },
@@ -431,8 +437,8 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(orderId).toBeGreaterThan(0);
     expect(placed.status).toBe("pending");
     expect(placed.created_by).toBe("guest");
-    // The ordered item is carried on the ticket (items is a JSON-encoded string).
-    const placedItems = JSON.parse(String(placed.items));
+    // The ordered item is carried on the ticket.
+    const placedItems = placed.items;
     expect(placedItems[0].menu_item_name).toBe("Burger");
     expect(Number(placedItems[0].quantity)).toBe(2);
 
@@ -480,7 +486,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     );
     expect(ticket, "placed order is a ticket on the kitchen board").toBeTruthy();
     expect(ticket.status).toBe("pending");
-    const items = JSON.parse(String(ticket.items));
+    const items = ticket.items;
     expect(items[0].menu_item_name).toBe("Burger");
     expect(Number(items[0].quantity)).toBe(3);
   });
@@ -513,6 +519,20 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
   });
 
   test("[claim:usdc-stablecoin-payments] a guest bill issues a signed, FX-locked USDC quote", async () => {
+    const catalog = await api.get(`${API_BASE}/inside/plugins`, {
+      headers: authHeaders(),
+    });
+    expect(catalog.status(), await catalog.text()).toBe(200);
+    const usdc = (
+      (await catalog.json()).plugins as Array<{ id: number; name: string }>
+    ).find((p) => p.name === "usdc_payment");
+    expect(usdc, "usdc_payment is in the catalog").toBeTruthy();
+    const enable = await api.post(
+      `${API_BASE}/inside/businesses/${businessId}/plugins/${usdc!.id}/enable`,
+      { headers: authHeaders(), data: { config: { enabled: true } } },
+    );
+    expect(enable.status(), await enable.text()).toBe(200);
+
     const code = await newTableCode("USDC");
     const seat = await seatOrderedBill(code, 2); // $25 bill
     const quote = await api.post(
@@ -524,13 +544,22 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     // A locked, HMAC-signed quote (base64 claims '.' 64-hex signature) that pins
     // the USD micro-units at rate 1 — immune to FX drift between quote and pay.
     expect(String(q.quote_token)).toMatch(/^[A-Za-z0-9+/=_-]+\.[0-9a-f]{64}$/);
-    expect(Number(q.usd_microunits)).toBe(25_000_000);
+    // The exact amount carries a sub-cent offset that ties the transfer to
+    // this quote.
+    expect(Number(q.usd_microunits)).toBeGreaterThanOrEqual(25_000_000);
+    expect(Number(q.usd_microunits)).toBeLessThan(25_010_000);
     expect(Number(q.rate)).toBe(1);
-    expect(Number(q.expires_at)).toBeGreaterThan(0);
+    expect(Number(q.expires_at)).toBeGreaterThan(Date.now() / 1000);
+    // Payable to the venue's own wallet, in USDC on Base.
+    expect(q.settlement_address).toBe(
+      "0x3333333333333333333333333333333333333333",
+    );
+    expect(q.token).toBe("USDC");
+    expect(Number(q.chain_id)).toBe(8453);
     // NOTE: full on-chain settlement to the operator wallet (bill -> paid) is a
-    // beta capability: it needs a live RPC verifier + chain sandbox, and guest
-    // QR bills do not currently carry a settlement address, so settlement is not
-    // exercised here. This journey proves only the accepted, FX-locked quote.
+    // beta capability: it needs a live RPC verifier + chain sandbox, so
+    // settlement is not exercised here. This journey proves only the accepted,
+    // FX-locked quote.
   });
 
   test("[claim:menu-multilingual] the guest menu is language-aware (translation is a no-op without a provider)", async () => {
@@ -805,7 +834,15 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
       `${API_BASE}/inside/businesses/${businessId}/accounting/entries`,
       { headers: authHeaders() },
     );
-    expect(JSON.stringify(await entries.json())).toContain("Produce delivery");
+    expect(entries.status(), await entries.text()).toBe(200);
+    const produce = (
+      (await entries.json()).data.entries as Array<{
+        description: string;
+        amount: number;
+      }>
+    ).find((e) => e.description === "Produce delivery");
+    expect(produce, "ledger entry persisted and lists").toBeTruthy();
+    expect(Number(produce!.amount)).toBe(8000);
 
     // Payroll: a run is created (draft) with correct dollar-scale net math, then
     // marked paid. Historical period avoids overlapping the labor-seed run.
@@ -835,7 +872,9 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
       { headers: authHeaders() },
     );
     expect(list.status()).toBe(200);
-    const listed = (await list.json()).data.find((r: { id: number }) => r.id === runId);
+    const listed = (await list.json()).data.runs.find(
+      (r: { id: number }) => r.id === runId,
+    );
     expect(listed, "payroll run persisted and lists").toBeTruthy();
     expect(Number(listed.net_total)).toBe(1250);
 
@@ -865,7 +904,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     const cols = row!.split(",");
     // Columns: Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total
     expect(cols[1]).toBe(seededBillNumber);
-    expect(cols[4]).toBe("cash");
+    expect(cols[4]).toBe("card");
     expect(cols[5]).toBe("25.00");
     expect(cols[7]).toBe("paid");
 
@@ -975,6 +1014,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     );
     expect(res.status(), await res.text()).toBe(200);
     const data = (await res.json()).data;
+    expect(data.status).toBe("ok");
     // Real data: a paid sale (net sales) + a paid payroll run (labor) were
     // seeded, so this is NOT the 0+0 trivial identity.
     expect(data.has_data).toBe(true);
@@ -1126,12 +1166,11 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     // nothing about the publish gate.)
     const stamp = Date.now();
     const email = `setup-${stamp}@payverge.test`;
-    const reg = await api.post(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: { email, password: "E2e!Setup-42", name: "Setup Owner" },
+    const setupToken = await registerVerifiedOwner(api, {
+      email,
+      password: "E2e!Setup-42",
+      name: "Setup Owner",
     });
-    expect(reg.status(), await reg.text()).toBe(201);
-    const setupToken = String((await reg.json()).token);
     const setupHeaders = { Authorization: `Bearer ${setupToken}`, Origin: ORIGIN };
     const setupUrl = `setup-${stamp}`;
     const biz = await api.post(`${API_BASE}/inside/businesses`, {
@@ -1267,12 +1306,11 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     // no AI wizard involved.
     const stamp = Date.now();
     const email = `manual-onboard-${stamp}@payverge.test`;
-    const reg = await api.post(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: { email, password: "E2e!Manual-42", name: "Manual Owner" },
+    const manualToken = await registerVerifiedOwner(api, {
+      email,
+      password: "E2e!Manual-42",
+      name: "Manual Owner",
     });
-    expect(reg.status(), await reg.text()).toBe(201);
-    const manualToken = String((await reg.json()).token);
     const biz = await api.post(`${API_BASE}/inside/businesses`, {
       headers: { Authorization: `Bearer ${manualToken}`, Origin: ORIGIN },
       data: {
@@ -1310,15 +1348,11 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
 
     // A different owner cannot read this business's staff.
     const stamp = Date.now();
-    const otherReg = await api.post(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: {
-        email: `intruder-${stamp}@payverge.test`,
-        password: "E2e!Intruder-42",
-        name: "Intruder",
-      },
+    const otherToken = await registerVerifiedOwner(api, {
+      email: `intruder-${stamp}@payverge.test`,
+      password: "E2e!Intruder-42",
+      name: "Intruder",
     });
-    const otherToken = String((await otherReg.json()).token);
     const crossTenant = await api.get(
       `${API_BASE}/inside/businesses/${businessId}/staff`,
       { headers: { Authorization: `Bearer ${otherToken}`, Origin: ORIGIN } },
@@ -1335,9 +1369,12 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     const req = await api.post(
       `${API_BASE}/guest/bill/${seat.token}/request-alternative-payment`,
       {
-        headers: guestHeaders(),
+        headers: {
+          ...guestHeaders(),
+          "Idempotency-Key": `pci-probe-${seat.billId}`,
+        },
         data: {
-          amount: "25",
+          amount: "10",
           payment_method: "card",
           participant_name: "Probe",
           // Forged card fields — NOT in the bound request struct:
@@ -1835,7 +1872,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
       `${API_BASE}/inside/bills/${(await seatOrderedBill(await newTableCode("No-Drawer"), 1)).billId}/alternative-payment`,
       {
         headers: { ...authHeaders(), "Idempotency-Key": `no-drawer-${Date.now()}` },
-        data: { amount: "12.50", payment_method: "cash", business_confirmation: true },
+        data: { amount: "10.00", payment_method: "cash", business_confirmation: true },
       },
     );
     expect(refused.status(), await refused.text()).toBe(409);
@@ -2048,7 +2085,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(Number(breakdown.remaining)).toBeCloseTo(0, 2);
     expect(breakdown.is_complete).toBe(true);
 
-    // The guest's own bill view shows the tip recorded alongside the tender.
+    // The guest's own bill view shows the tender, without naming who paid.
     const guestView = await api.get(
       `${API_BASE}/guest/bill/${seat.token}/alternative-payments`,
       { headers: guestHeaders() },
@@ -2056,18 +2093,22 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(guestView.status(), await guestView.text()).toBe(200);
     const tenders = (await guestView.json()).alternative_payments as Array<{
       amount: number;
-      tip_amount_cents: number;
-      bill_amount_cents: number;
       payment_method: string;
       status: string;
-      participant_name: string;
     }>;
     expect(tenders.length).toBe(1);
-    const tender = tenders[0];
-    expect(tender.status).toBe("confirmed");
-    expect(tender.payment_method).toBe("card");
+    expect(tenders[0].status).toBe("confirmed");
+    expect(tenders[0].payment_method).toBe("card");
+    expect(Number(tenders[0].amount)).toBeCloseTo(billDollars, 2);
+    expect(tenders[0]).not.toHaveProperty("participant_name");
+
+    // The operator's bill records the tip apart from the bill amount.
+    const operatorView = await api.get(`${API_BASE}/inside/bills/${seat.billId}`, {
+      headers: authHeaders(),
+    });
+    expect(operatorView.status(), await operatorView.text()).toBe(200);
+    const tender = (await operatorView.json()).bill.alternative_payments[0];
     expect(tender.participant_name).toBe("Tipping Guest");
-    expect(Number(tender.amount)).toBeCloseTo(billDollars, 2);
     expect(Number(tender.bill_amount_cents)).toBe(billCents);
     expect(Number(tender.tip_amount_cents)).toBe(500);
 
@@ -2156,7 +2197,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
       headers: guestHeaders(),
     });
     expect(publicRate.status(), await publicRate.text()).toBe(200);
-    expect(Number((await publicRate.json()).points_per_dollar)).toBe(20);
+    expect(Number((await publicRate.json()).points_per_currency_unit)).toBe(20);
 
     // A real diner enrolls and signs in.
     const stamp = Date.now();
@@ -2231,7 +2272,8 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     const rateOff = await api.get(`${API_BASE}/guest/table/${code}/loyalty-rate`, {
       headers: guestHeaders(),
     });
-    expect(Number((await rateOff.json()).points_per_dollar)).toBe(0);
+    expect(rateOff.status(), await rateOff.text()).toBe(200);
+    expect((await rateOff.json()).points_per_currency_unit).toBe(0);
     // NOTE: point ACCRUAL from a settled bill runs synchronously only for
     // crypto/cross-chain/plugin-webhook settlements; cash/card tenders accrue
     // via the periodic ReconcileCRMSettlementVisits job, which this

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Spinner, Button, Image } from "@nextui-org/react";
 import toast from "react-hot-toast";
 import { useGuestTranslation } from "../../../../i18n/GuestTranslationProvider";
@@ -32,7 +32,7 @@ import {
   RateLimitCooldownError,
   parseRetryAfterSeconds,
 } from "../../../../api/bills";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import {
   classifyTableLoadFailure,
   isTransientTableMiss,
@@ -51,7 +51,16 @@ import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
 import { formatEntityName } from "@/lib/tableLabel";
-import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
+import {
+  formatGuestCurrency,
+  normalizeGuestLocale,
+} from "@/utils/guestCurrencyFormatter";
+import {
+  clearPendingProviderPayment,
+  readPendingProviderPayment,
+  resumableProviderPayment,
+  storePendingProviderPayment,
+} from "@/lib/pendingProviderPayment";
 
 // Matches the public guest table payload (buildPublicGuestTableResponse).
 interface Table {
@@ -77,6 +86,7 @@ function GuestBillPageContent() {
   const { t, setBusinessId, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
   const params = useParams();
+  const router = useRouter();
   const tableCode = getRouteParam(params, "tableCode");
 
   const [tableData, setTableData] = useState<TableData | null>(null);
@@ -86,6 +96,11 @@ function GuestBillPageContent() {
   const [currentBill, setCurrentBill] = useState<BillWithItemsResponse | null>(
     null,
   );
+  // The last bill lookup failed, so "no bill" is unknown, not a fact.
+  // Reset wherever the page learns the real bill state, not only by a reload.
+  const [billLoadFailed, setBillLoadFailed] = useState(false);
+  // Table the last successful bill lookup belongs to.
+  const billTableCodeRef = useRef<string | null>(null);
   const [liveRevision, setLiveRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showThankYou, setShowThankYou] = useState(false);
@@ -238,8 +253,13 @@ function GuestBillPageContent() {
           }
         }
       }
+      // A failed lookup must not turn a live bill into "No active bill": keep
+      // what we last loaded for this table and let the next load correct it.
+      if (billResponse.status === "rejected") {
+        setBillLoadFailed(true);
+        if (billTableCodeRef.current !== tableCode) setCurrentBill(null);
+      }
       if (rateLimited != null) {
-        setCurrentBill(null);
         beginRateLimitCooldown(rateLimited);
         return;
       }
@@ -293,8 +313,8 @@ function GuestBillPageContent() {
         // No-active-bill now resolves to { bill: null } (H3) — coerce to a
         // falsy currentBill so downstream `!currentBill` guards stay honest.
         setCurrentBill(billResponse.value.bill ? billResponse.value : null);
-      } else {
-        setCurrentBill(null);
+        setBillLoadFailed(false);
+        billTableCodeRef.current = tableCode;
       }
     } catch (error) {
       if (!isStillActive()) return;
@@ -402,6 +422,7 @@ function GuestBillPageContent() {
     setPaymentDetails(null);
     setShowThankYou(true);
     setCurrentBill(null);
+    setBillLoadFailed(false);
   }, [showPaymentStatusChecker]);
 
   const handlePaymentComplete = useCallback(
@@ -412,28 +433,42 @@ function GuestBillPageContent() {
       transactionId?: string;
       splitShareId?: number;
     }, billToken?: string) => {
-      try {
-        const resolvedBill =
-          currentBill ||
-          (billToken ? await getBillByNumber(billToken) : null);
-
-        if (resolvedBill) {
-          setPaidBill(resolvedBill);
-          setPaymentDetails(paymentDetails);
-          setShowThankYou(true);
-          setCurrentBill(null);
-        }
-      } catch (error) {
-        console.error("Error handling payment completion:", error);
-        if (currentBill) {
-          setPaidBill(currentBill);
-          setPaymentDetails(paymentDetails);
-          setShowThankYou(true);
-          setCurrentBill(null);
+      let resolvedBill = currentBill;
+      for (let attempt = 0; !resolvedBill && billToken && attempt < 2; attempt++) {
+        try {
+          resolvedBill = await getBillByNumber(billToken);
+        } catch (error) {
+          console.error("Error loading the paid bill:", error);
         }
       }
+      if (!resolvedBill?.bill) {
+        // The payment is confirmed; only its receipt could not be loaded. Never
+        // leave the guest wondering whether they paid.
+        toast.success(
+          paymentDetails.totalPaid > 0
+            ? `${t("payment.paymentSuccess")}: ${formatGuestCurrency(
+                paymentDetails.totalPaid,
+                businessCurrencies.default_currency,
+                moneyLocale,
+              )}`
+            : t("payment.paymentSuccess"),
+        );
+        void loadTableData();
+        return;
+      }
+      setPaidBill(resolvedBill);
+      setPaymentDetails(paymentDetails);
+      setShowThankYou(true);
+      setCurrentBill(null);
+      setBillLoadFailed(false);
     },
-    [currentBill],
+    [
+      businessCurrencies.default_currency,
+      currentBill,
+      loadTableData,
+      moneyLocale,
+      t,
+    ],
   );
 
   const handleActiveBillChange = useCallback((hasActiveBill: boolean) => {
@@ -449,6 +484,7 @@ function GuestBillPageContent() {
     const token = tryGuestBillRef(currentBill.bill);
     const clear = () => {
       setCurrentBill(null);
+      setBillLoadFailed(false);
       toast(t("bill.billClosedMessage"));
     };
     if (!token) {
@@ -499,6 +535,10 @@ function GuestBillPageContent() {
     };
   }, [loadTableData]);
 
+  // The status check opens at most once per page load, from the provider's
+  // return or from a reload while that payment was still pending.
+  const paymentCheckStartedRef = useRef(false);
+
   // Check for payment return parameters
   useEffect(() => {
     const {
@@ -512,48 +552,10 @@ function GuestBillPageContent() {
       const paymentMethodFromStatus = urlParams.get("method");
       const paymentId = urlParams.get("payment_id");
       const paymentMethod = urlParams.get("payment_method");
-      // Prefer bill_token (public_token capability); accept legacy bill_number
-      // for one-release resume of in-flight redirects written before this cutover.
-      const urlBillToken =
-        urlParams.get("bill_token")?.trim() ||
-        urlParams.get("bill_number")?.trim() ||
-        "";
-      const storedPaymentRaw = sessionStorage.getItem("payverge_payment");
-      // Only an opaque paymentId/method/billToken reference survives in storage
-      // — no amounts or bill details, to limit XSS exfiltration.
-      let storedPayment: {
-        paymentId?: string;
-        method?: string;
-        billToken?: string;
-        splitShareId?: number;
-      } | null = null;
-
-      if (storedPaymentRaw) {
-        try {
-          const parsed = JSON.parse(storedPaymentRaw);
-          if (parsed && typeof parsed === "object") {
-            const legacyBillNumber =
-              typeof parsed.billNumber === "string" ? parsed.billNumber : undefined;
-            const preferredToken =
-              typeof parsed.billToken === "string" ? parsed.billToken : undefined;
-            storedPayment = {
-              paymentId:
-                typeof parsed.paymentId === "string" ? parsed.paymentId : undefined,
-              method:
-                typeof parsed.method === "string" ? parsed.method : undefined,
-              billToken: preferredToken || legacyBillNumber,
-              splitShareId:
-                typeof parsed.splitShareId === "number" &&
-                Number.isFinite(parsed.splitShareId) &&
-                parsed.splitShareId > 0
-                  ? parsed.splitShareId
-                  : undefined,
-            };
-          }
-        } catch (error) {
-          console.error("Error parsing stored payment state:", error);
-        }
-      }
+      // The guest capability (public_token). A bill number is not one: no
+      // guest route accepts it.
+      const urlBillToken = urlParams.get("bill_token")?.trim() || "";
+      const storedPayment = readPendingProviderPayment();
 
       const normalizedStoredBillToken = storedPayment?.billToken?.trim() || "";
       const storedPaymentMatchesBill =
@@ -567,15 +569,48 @@ function GuestBillPageContent() {
       const safeStoredPayment =
         storedPaymentMatchesBill ? storedPayment : null;
 
-      if (paymentId && paymentMethod) {
-        // Set up payment status checking. Amount/tip will be fetched from the
-        // authoritative server response by PaymentStatusChecker.
+      // The guest's share was not paid: give it back so it can be paid another
+      // way.
+      const releaseUnpaidShare = () => {
+        if (!safeStoredPayment?.splitShareId || !resolvedBillToken) return;
+        void SplittingAPI.releaseHeldShare(
+          resolvedBillToken,
+          safeStoredPayment.splitShareId,
+        )
+          .catch((error) => {
+            // The bill closed or the share is already settled: nothing is held.
+            const code = getApiErrorCode(error);
+            if (code === "split_not_open" || code === "split_share_conflict") {
+              return;
+            }
+            console.error("Failed to release unpaid split share:", error);
+            toast.error(translate("bill.splitReleaseFailed"));
+          })
+          .then(() => reloadTableData());
+      };
+
+      // Amount/tip are fetched from the authoritative server response by
+      // PaymentStatusChecker. The reference is kept: the URL is cleaned below,
+      // and a reload before the provider confirms must not offer to pay again.
+      const checkReturnedPayment = (id: string, method: string) => {
+        paymentCheckStartedRef.current = true;
+        storePendingProviderPayment({
+          ...safeStoredPayment,
+          paymentId: id,
+          method,
+          billToken: resolvedBillToken,
+          returnedAt: Date.now(),
+        });
         setPendingPayment({
-          paymentId,
-          paymentMethod,
+          paymentId: id,
+          paymentMethod: method,
           billToken: resolvedBillToken,
         });
         setShowPaymentStatusChecker(true);
+      };
+
+      if (paymentId && paymentMethod) {
+        checkReturnedPayment(paymentId, paymentMethod);
       } else if (paymentStatus && paymentMethodFromStatus) {
         if (paymentStatus === "cancelled") {
           toast(
@@ -585,27 +620,21 @@ function GuestBillPageContent() {
               ),
             }),
           );
-          if (safeStoredPayment?.splitShareId && resolvedBillToken) {
-            void SplittingAPI.releaseHeldShare(
-              resolvedBillToken,
-              safeStoredPayment.splitShareId,
-            )
-              .then(() => {
-                void reloadTableData();
-              })
-              .catch((error) => {
-                console.error("Failed to release cancelled split share:", error);
-              });
-          }
-          sessionStorage.removeItem("payverge_payment");
+          releaseUnpaidShare();
+          clearPendingProviderPayment();
+        } else if (paymentStatus === "failed") {
+          // Nothing was charged, or it was refunded because the bill could no
+          // longer take it.
+          toast.error(translate("payment.errors.billNotPayable"));
+          releaseUnpaidShare();
+          clearPendingProviderPayment();
+          void reloadTableData();
         } else if (paymentStatus === "success") {
           if (safeStoredPayment?.paymentId && safeStoredPayment?.method) {
-            setPendingPayment({
-              paymentId: safeStoredPayment.paymentId,
-              paymentMethod: safeStoredPayment.method,
-              billToken: resolvedBillToken,
-            });
-            setShowPaymentStatusChecker(true);
+            checkReturnedPayment(
+              safeStoredPayment.paymentId,
+              safeStoredPayment.method,
+            );
           } else {
             // We returned from a successful provider redirect (?payment=success)
             // but the opaque paymentId reference didn't survive in sessionStorage
@@ -629,6 +658,21 @@ function GuestBillPageContent() {
     }
   }, []);
 
+  // Reloaded, or restored by the phone, while a returned payment was pending.
+  useEffect(() => {
+    const openBillToken = currentBill && tryGuestBillRef(currentBill.bill);
+    if (!openBillToken || paymentCheckStartedRef.current) return;
+    paymentCheckStartedRef.current = true;
+    const payment = resumableProviderPayment(openBillToken);
+    if (!payment) return;
+    setPendingPayment({
+      paymentId: payment.paymentId,
+      paymentMethod: payment.method,
+      billToken: openBillToken,
+    });
+    setShowPaymentStatusChecker(true);
+  }, [currentBill]);
+
   const paymentStatusChecker =
     showPaymentStatusChecker && pendingPayment ? (
       <PaymentStatusChecker
@@ -643,19 +687,46 @@ function GuestBillPageContent() {
         }
         paymentId={pendingPayment.paymentId}
         paymentMethod={pendingPayment.paymentMethod}
+        onNotPaid={clearPendingProviderPayment}
         onPaymentConfirmed={(paymentDetails) => {
-          sessionStorage.removeItem("payverge_payment");
+          clearPendingProviderPayment();
           if (paymentDetails.splitShareId) {
             setShowPaymentStatusChecker(false);
             setPendingPayment(null);
             setShowThankYou(false);
             setPaidBill(null);
             setPaymentDetails(null);
+            // The provider redirect dropped the split panel that would have
+            // shown the receipt, so confirm the payment here.
+            toast.success(
+              paymentDetails.totalPaid > 0
+                ? `${t("bill.splitShareSettled")} ${formatGuestCurrency(
+                    paymentDetails.totalPaid,
+                    businessCurrencies.default_currency,
+                    moneyLocale,
+                  )}`
+                : t("bill.splitShareSettled"),
+            );
+            const shareBillToken =
+              pendingPayment.billToken ||
+              (currentBill ? tryGuestBillRef(currentBill.bill) : null);
             void (async () => {
               try {
                 const refreshedBill = await getOpenBillByTableCode(tableCode);
+                if (!refreshedBill.bill && shareBillToken) {
+                  // This share closed the bill: show the paid receipt, not an
+                  // empty table.
+                  const closedBill = await getBillByNumber(shareBillToken);
+                  const status = closedBill?.bill?.status;
+                  if (status === "paid" || status === "closed") {
+                    setPaidBill(closedBill);
+                    setPaymentDetails(paymentDetails);
+                    setShowThankYou(true);
+                  }
+                }
                 // H3: no-active-bill resolves to { bill: null } — coerce.
                 setCurrentBill(refreshedBill.bill ? refreshedBill : null);
+                setBillLoadFailed(false);
               } catch {
                 void loadTableData();
               }
@@ -1176,10 +1247,7 @@ function GuestBillPageContent() {
                   strokeWidth={1.75}
                 />
               }
-              onPress={() => {
-                setShowThankYou(false);
-                setPaidBill(null);
-              }}
+              onPress={() => router.push(`/t/${tableCode}`)}
             >
               {t("bill.backToTable")}
             </Button>
@@ -1193,6 +1261,34 @@ function GuestBillPageContent() {
             </p>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // The lookup failed and nothing was loaded before: say so instead of claiming
+  // the table has no bill.
+  if (!currentBill && billLoadFailed) {
+    return (
+      <div
+        className="flex min-h-[100dvh] items-center justify-center bg-warm-50 px-6"
+        data-testid="bill-load-failed"
+      >
+        <div className="w-full max-w-md text-center">
+          <h1 className="font-title text-heading-lg text-ink-950 mb-4">
+            {t("errors.networkError")}
+          </h1>
+          <p className="text-body text-ink-600 mb-8">
+            {t("errors.networkErrorDescription")}
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadTableData()}
+            className="inline-flex items-center justify-center rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 focus-visible:ring-offset-warm-50"
+          >
+            {t("errors.tableNotFoundRetry")}
+          </button>
+        </div>
+        {paymentStatusChecker}
       </div>
     );
   }

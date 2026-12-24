@@ -17,7 +17,7 @@ import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
-import { hasPerm } from "@/constants/permissions";
+import { hasPerm, outranksRole } from "@/constants/permissions";
 import {
   DATE_SHORT,
   formatBusinessDateTime,
@@ -35,6 +35,7 @@ import InviteLinkFallbackModal from "@/components/staff/InviteLinkFallbackModal"
 import { inviteLinkToShare } from "@/components/staff/inviteLinkFallback";
 import { useInstance } from "@/hooks/useInstance";
 import StaffRoleManagement from "../staff/StaffRoleManagement";
+import StaffPinModal from "../staff/StaffPinModal";
 import PositionsManager from "@/components/staff/PositionsManager";
 import SegmentedTabs from "./shared/SegmentedTabs";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
@@ -50,7 +51,9 @@ import { TeamSkeleton } from "./TeamSkeleton";
 // on the old Schedule tab, so the move is RBAC-neutral.
 import TeamChatPanel from "./chat/TeamChatPanel";
 import AnnouncementComposer from "./chat/AnnouncementComposer";
-import EngagementPanel from "./engagement/EngagementPanel";
+import EngagementPanel, {
+  type EngagementTab,
+} from "./engagement/EngagementPanel";
 import TipsByStaffPanel from "@/components/staff/TipsByStaffPanel";
 // Who's on the floor tonight — same pulse as Schedule. Self-hides on empty/403
 // (timeclock:manage). Thin MVP: role stays in the table; no PIN/rate/payroll.
@@ -69,9 +72,6 @@ interface StaffManagementProps {
   // resolves to the right section. Defaults keep the component self-contained.
   subTab?: TeamSubTab;
   onSubTabChange?: (sub: TeamSubTab) => void;
-  // Manager/owner gate for the communication tools (chat moderation,
-  // announcement composer, engagement authoring). The backend re-checks too.
-  canManageCommunication?: boolean;
   // Wave 4: owner or staff with financial permission may see tips-by-staff.
   canViewTips?: boolean;
   // Currency for the tips rollup amounts (ISO 4217).
@@ -123,7 +123,6 @@ export default function StaffManagement({
   businessId,
   subTab = "people",
   onSubTabChange,
-  canManageCommunication = false,
   canViewTips = false,
   currency = "USD",
   onNavigate,
@@ -141,7 +140,7 @@ export default function StaffManagement({
   const emailOff = useInstance().isOff("email");
 
   // Owner == not a staff principal (mirrors payroll-management gate).
-  const { isStaffUser } = useAuth();
+  const { isStaffUser, staffData } = useAuth();
   const isOwner = !isStaffUser;
   // Custom grant/revoke is owner-or-staff:permissions. Owners have empty context
   // perms by design; managers with staff:permissions get the UI via context.
@@ -149,8 +148,35 @@ export default function StaffManagement({
     permissions: actorPermissions,
     rolePermissions: actorRolePermissions,
   } = useStaffPermissionsContext();
-  const canEditPermissions =
-    isOwner || hasPerm(actorPermissions, "staff:permissions");
+  // Each control follows the permission its route requires; the Team tab itself
+  // opens with staff:read, which every role holds.
+  const can = (permission: string) =>
+    isOwner || hasPerm(actorPermissions, permission);
+  const canInvite = can("staff:invite");
+  const canViewAudit = can("staff:audit");
+  const engagementTabs = (
+    [
+      ["checklists", "checklist:manage"],
+      ["documents", "doc:manage"],
+      ["polls", "poll:manage"],
+    ] as const
+  )
+    .filter(([, permission]) => can(permission))
+    .map(([tab]): EngagementTab => tab);
+  const canAnnounce = can("chat:announce");
+  // Staff may only change people below their own role.
+  const outranks = (member: Staff) =>
+    isOwner || outranksRole(staffData?.role, member.role);
+  const canChange = (member: Staff, permission: string) =>
+    can(permission) && outranks(member);
+  const canManageMember = (member: Staff) =>
+    canViewAudit ||
+    canChange(member, "staff:role") ||
+    canChange(member, "staff:permissions") ||
+    canChange(
+      member,
+      member.is_active === false ? "staff:reactivate" : "staff:deactivate",
+    );
   // Staff actors may only grant perms in their role defaults (BE allowlist).
   // Owners get the full catalog (undefined → unfiltered in the modal).
   const grantablePermissions = isOwner ? null : actorRolePermissions;
@@ -290,6 +316,11 @@ export default function StaffManagement({
     email: string;
     url: string;
   } | null>(null);
+  const [signInLink, setSignInLink] =
+    useState<StaffAPI.StaffSignInLinkResponse & { email: string } | null>(null);
+  const [signInLinkFor, setSignInLinkFor] = useState<Staff | null>(null);
+  const [signInLinkLoading, setSignInLinkLoading] = useState(false);
+  const [pinFor, setPinFor] = useState<Staff | null>(null);
   const [resendLoading, setResendLoading] = useState(false);
   const [invitationToRevoke, setInvitationToRevoke] = useState<{
     id: number;
@@ -395,6 +426,25 @@ export default function StaffManagement({
       toast.error(tString("error.removeStaff"));
     } finally {
       setRemoveLoading(false);
+    }
+  };
+
+  // A new link replaces the member's previous one, so ask before creating it.
+  const confirmSignInLink = async () => {
+    if (!signInLinkFor) return;
+    try {
+      setSignInLinkLoading(true);
+      const link = await StaffAPI.createStaffSignInLink(
+        businessId,
+        signInLinkFor.id,
+      );
+      setSignInLink({ ...link, email: signInLinkFor.email });
+      setSignInLinkFor(null);
+    } catch (error) {
+      console.error("Error creating staff sign-in link:", error);
+      toast.error(localizeError(error));
+    } finally {
+      setSignInLinkLoading(false);
     }
   };
 
@@ -591,16 +641,21 @@ export default function StaffManagement({
 
   const commTabs = [
     { key: "messages", label: tString("communication.messages") },
-    ...(canManageCommunication
+    ...(canAnnounce
       ? [
           {
             key: "announcements",
             label: tString("communication.announcements"),
           },
-          { key: "engagement", label: tString("communication.engagement") },
         ]
       : []),
+    ...(engagementTabs.length > 0
+      ? [{ key: "engagement", label: tString("communication.engagement") }]
+      : []),
   ];
+  const activeCommView = commTabs.some((tab) => tab.key === commView)
+    ? commView
+    : "messages";
 
   // Cold start: no teammates yet (neither active staff nor pending invites).
   // The People sub-tab swaps its overview/search/tables for the guided setup
@@ -610,8 +665,10 @@ export default function StaffManagement({
     setupT,
     { hasPositions: positionsCount > 0, hasTeam: !teamEmpty },
     {
-      addPositions: () => onSubTabChange?.("positions"),
-      invite: handleInviteModalOpen,
+      addPositions: can("schedule:write")
+        ? () => onSubTabChange?.("positions")
+        : undefined,
+      invite: canInvite ? handleInviteModalOpen : undefined,
       goToSchedule: () => onNavigate?.("schedule"),
     },
   );
@@ -669,7 +726,7 @@ export default function StaffManagement({
         /* Invite CTA stays visible even at cold start — the setup checklist
            guides, but the primary action must never be unreachable. */
         actions:
-          subTab === "people" ? (
+          subTab === "people" && canInvite ? (
             <Button
               radius="full"
               className={btnPrimaryNextUI}
@@ -748,7 +805,13 @@ export default function StaffManagement({
                   formatDate={formatDate}
                   handleUpdateRole={handleManageStaff}
                   handleRemoveStaff={handleRemoveStaff}
-                  onInviteClick={handleInviteModalOpen}
+                  canManage={canManageMember}
+                  canRemove={(member) => canChange(member, "staff:delete")}
+                  onInviteClick={canInvite ? handleInviteModalOpen : undefined}
+                  onSignInLink={canInvite ? setSignInLinkFor : undefined}
+                  canCreateSignInLink={outranks}
+                  onSetPin={canInvite ? setPinFor : undefined}
+                  canSetPin={outranks}
                   isFiltered={isStaffFiltered}
                   filterQuery={searchQuery.trim()}
                   onClearFilter={clearSearch}
@@ -765,6 +828,7 @@ export default function StaffManagement({
                   isInvitationExpired={isInvitationExpired}
                   handleResendInvitation={handleResendInvitation}
                   handleRevokeInvitation={handleRevokeInvitation}
+                  canManage={canInvite}
                 />
 
                 {canViewTips ? (
@@ -779,6 +843,7 @@ export default function StaffManagement({
           {subTab === "positions" && (
             <PositionsManager
               businessId={businessId}
+              canManage={can("schedule:write")}
               labels={{
                 title: tString("positions.title"),
                 subtitle: tString("positions.subtitle"),
@@ -818,22 +883,25 @@ export default function StaffManagement({
               </div>
               <SegmentedTabs
                 tabs={commTabs}
-                activeKey={commView}
+                activeKey={activeCommView}
                 onChange={(key) => setCommView(key as typeof commView)}
                 size="sm"
                 ariaLabel={tString("tabs.communication")}
               />
-              {commView === "messages" && (
+              {activeCommView === "messages" && (
                 <TeamChatPanel
                   businessId={businessId}
-                  canModerate={canManageCommunication}
+                  canModerate={can("chat:moderate")}
                 />
               )}
-              {commView === "announcements" && canManageCommunication && (
+              {activeCommView === "announcements" && (
                 <AnnouncementComposer businessId={businessId} />
               )}
-              {commView === "engagement" && canManageCommunication && (
-                <EngagementPanel businessId={businessId} />
+              {activeCommView === "engagement" && (
+                <EngagementPanel
+                  businessId={businessId}
+                  allowedTabs={engagementTabs}
+                />
               )}
             </PremiumPanel>
           )}
@@ -861,6 +929,40 @@ export default function StaffManagement({
         tString={tString}
       />
 
+      <InviteLinkFallbackModal
+        copyKey="signInLink"
+        isOpen={signInLink !== null}
+        email={signInLink?.email ?? ""}
+        invitationUrl={signInLink?.sign_in_url ?? ""}
+        minutes={signInLink?.expires_in_minutes}
+        onClose={() => setSignInLink(null)}
+        tString={tString}
+      />
+
+      <ConfirmationModal
+        isOpen={signInLinkFor !== null}
+        onOpenChange={() => setSignInLinkFor(null)}
+        isLoading={signInLinkLoading}
+        title={tString("signInLink.confirmTitle")}
+        description={tString("signInLink.confirmDescription").replace(
+          "{name}",
+          signInLinkFor?.name ?? "",
+        )}
+        confirmLabel={tString("signInLink.confirmButton")}
+        cancelLabel={tString("buttons.cancel")}
+        onConfirm={() => confirmSignInLink()}
+      />
+
+      {pinFor && (
+        <StaffPinModal
+          isOpen
+          onClose={() => setPinFor(null)}
+          businessId={businessId}
+          staffId={pinFor.id}
+          staffName={pinFor.name}
+        />
+      )}
+
       {/* Staff Role Management Modal */}
       {selectedStaff && (
         <StaffRoleManagement
@@ -870,7 +972,11 @@ export default function StaffManagement({
           businessId={businessId}
           onStaffUpdated={loadStaffData}
           isOwner={isOwner}
-          canEditPermissions={canEditPermissions}
+          canEditPermissions={canChange(selectedStaff, "staff:permissions")}
+          canChangeRole={canChange(selectedStaff, "staff:role")}
+          canDeactivate={canChange(selectedStaff, "staff:deactivate")}
+          canReactivate={canChange(selectedStaff, "staff:reactivate")}
+          canViewAudit={canViewAudit}
           grantablePermissions={grantablePermissions}
           teamMembers={staff.map((s) => ({
             id: s.id,

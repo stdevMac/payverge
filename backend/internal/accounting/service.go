@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -206,11 +207,11 @@ type EntriesPage struct {
 // ListPayrollRunsParams is the filter/pagination input for ListPayrollRunsPage.
 type ListPayrollRunsParams struct {
 	BusinessID uint
-	Status     string // optional; mapped to PayrollRunStatus when non-empty
-	Start      *time.Time
-	End        *time.Time
-	Page       int // 1-based
-	PageSize   int // default 20, max 100
+	Status     string     // optional; mapped to PayrollRunStatus when non-empty
+	Start      *time.Time // in the venue's timezone
+	End        *time.Time // exclusive, in the venue's timezone
+	Page       int        // 1-based
+	PageSize   int        // default 20, max 100
 }
 
 // PayrollRunRow is a payroll run list row with aggregate payee_count (no LineItems preload).
@@ -1087,7 +1088,9 @@ func (s *Service) CreatePayrollRun(input CreatePayrollRunInput) (*database.Payro
 
 // applyPayrollRunsFilters applies status + date windowing shared by legacy
 // ListPayrollRuns and ListPayrollRunsPage. Paid runs window on paid_at; draft
-// and void window on period_* so voided runs remain visible for audit.
+// and void window on period_* so voided runs remain visible for audit. Periods are
+// calendar days, compared with the days the bounds name in their own location:
+// pass the bounds in the venue's timezone.
 func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, status *database.PayrollRunStatus) *gorm.DB {
 	if status != nil {
 		query = query.Where("status = ?", *status)
@@ -1101,10 +1104,10 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 			}
 		default:
 			if startDate != nil {
-				query = query.Where("period_end >= ?", startDate.UTC())
+				query = query.Where("period_end >= ?", database.PayrollWindowStartDay(*startDate))
 			}
 			if endDate != nil {
-				query = query.Where("period_start < ?", endDate.UTC())
+				query = query.Where("period_start < ?", database.PayrollWindowEndDay(*endDate))
 			}
 		}
 		return query
@@ -1124,8 +1127,8 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 			startDate.UTC(),
 			endDate.UTC(),
 			periodStatuses,
-			startDate.UTC(),
-			endDate.UTC(),
+			database.PayrollWindowStartDay(*startDate),
+			database.PayrollWindowEndDay(*endDate),
 		)
 	case startDate != nil:
 		query = query.Where(
@@ -1133,7 +1136,7 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 			database.PayrollRunStatusPaid,
 			startDate.UTC(),
 			periodStatuses,
-			startDate.UTC(),
+			database.PayrollWindowStartDay(*startDate),
 		)
 	case endDate != nil:
 		query = query.Where(
@@ -1141,7 +1144,7 @@ func applyPayrollRunsFilters(query *gorm.DB, startDate, endDate *time.Time, stat
 			database.PayrollRunStatusPaid,
 			endDate.UTC(),
 			periodStatuses,
-			endDate.UTC(),
+			database.PayrollWindowEndDay(*endDate),
 		)
 	}
 	return query
@@ -1569,8 +1572,9 @@ func (s *Service) GetSummary(businessID uint, startDate, endDate time.Time) (*Su
 	summary.Warnings = append(summary.Warnings, payrollWarnings...)
 
 	summary.CollectedTotal = summary.AutoIncomeTotal
-	// Collection gap is leftover remaining on every non-void bill created in
-	// the window — closed/abandoned walk-outs AND live open/partial checks.
+	// Collection gap is leftover remaining on every bill created in
+	// the window — closed/abandoned walk-outs AND live open/partial checks,
+	// never what was refunded on a settled one.
 	// Counting only unpaid *closed* checks made BRECHA DE COBRO ignore the
 	// floor (billed − collected) (#651). unpaid-bills uses the same remaining
 	// predicate as-of end so the KPI always has a drill-down (#770).
@@ -2013,19 +2017,18 @@ func sqlSafeZoneName(loc *time.Location) string {
 }
 
 // enumerateBusinessDays returns every YYYY-MM-DD key from start (inclusive) to
-// end (exclusive) stepping in loc so half-open UTC windows from parseDateRange
-// produce the correct business-local day list (DST-safe via AddDate).
+// end (exclusive) in loc. A day counts when it starts before end, so a window
+// that ends now includes today. It steps through UTC dates: a local midnight
+// that a clock change skips would repeat the day before.
 func enumerateBusinessDays(start, end time.Time, loc *time.Location) []string {
 	if loc == nil {
 		loc = time.UTC
 	}
 	startLocal := start.In(loc)
-	endLocal := end.In(loc)
-	cursor := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, loc)
-	limit := time.Date(endLocal.Year(), endLocal.Month(), endLocal.Day(), 0, 0, 0, 0, loc)
+	cursor := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, time.UTC)
 
 	var days []string
-	for d := cursor; d.Before(limit); d = d.AddDate(0, 0, 1) {
+	for d := cursor; reporting.DayStart(d, loc).Before(end); d = d.AddDate(0, 0, 1) {
 		days = append(days, d.Format("2006-01-02"))
 	}
 	return days

@@ -57,6 +57,8 @@ func classifyEmailFailure(err error) string {
 		return "unauthorized_sender"
 	case strings.Contains(message, "api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "forbidden"):
 		return "authentication"
+	case errors.Is(err, errProviderRejected):
+		return "rejected"
 	case strings.Contains(message, "429"), strings.Contains(message, "rate limit"), strings.Contains(message, "too many requests"):
 		return "rate_limited"
 	case errors.Is(err, context.DeadlineExceeded), strings.Contains(message, "deadline exceeded"), strings.Contains(message, "timeout"):

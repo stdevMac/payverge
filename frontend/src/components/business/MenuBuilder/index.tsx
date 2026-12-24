@@ -33,6 +33,10 @@ import { intlLocaleFor } from "@/utils/intlLocale";
 import { useDisclosure } from "@nextui-org/react";
 import { BarChart3, Package, Tag, Utensils } from "lucide-react";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { useAuth } from "@/providers/HybridAuthProvider";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { getApiErrorStatus } from "@/utils/apiError";
 import { useSessionTabState } from "@/hooks/useSessionTabState";
 import DashboardTabShell from "../shared/DashboardTabShell";
 import { DashboardTabTransition, PremiumPanel } from "../premium";
@@ -56,6 +60,16 @@ interface MenuBuilderProps {
 }
 
 export default function MenuBuilder({ businessId }: MenuBuilderProps) {
+    // Mirrors the permission each backend route asks for. Owners always pass.
+    const { isStaffUser } = useAuth();
+    const { permissions } = useStaffPermissionsContext();
+    const can = (permission: string) =>
+        !isStaffUser || hasPerm(permissions, permission);
+    const canWriteMenu = can("menu:write");
+    const canEditCategories = can("menu:categories");
+    const canEditItems = can("menu:items");
+    const canSeeEngineering = can("financial:read");
+
     const {
         menu,
         setMenu,
@@ -113,6 +127,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isGeneratingPhoto,
         isEnhancingPhoto,
         isSavingItem,
+        isSavingCategory,
         dailyLimitReached,
         sanitizationReview,
         isConfirmingSanitization,
@@ -204,13 +219,13 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     // --- Menu engineering matrix ------------------------------------------
     // The report is fetched lazily the first time the "engineering" tab is
-    // opened (and again on period change), so non-finance roles that get a
-    // `financial:read` 403 just fall through to the matrix's empty state via
-    // the `.catch(() => null)` below.
+    // opened (and again on period change). The tab is hidden without
+    // `financial:read`; a failed load shows an error, never the empty state.
     type MePeriod = "day" | "week" | "month";
     const [mePeriod, setMePeriod] = useState<MePeriod>("week");
     const [meReport, setMeReport] = useState<MenuEngineeringReport | null>(null);
     const [meLoading, setMeLoading] = useState(false);
+    const [meError, setMeError] = useState<"forbidden" | "failed" | null>(null);
     const meLoadedRef = useRef(false);
     // Stale-response guard: rapid period toggles (day→week→month) can let an
     // earlier request resolve last and overwrite the newer report, so the
@@ -229,11 +244,16 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const loadMenuEngineering = useCallback(async (period: MePeriod) => {
         const requestId = (meRequestIdRef.current += 1);
         setMeLoading(true);
+        let failure: "forbidden" | "failed" | null = null;
         const r = await menuEngineeringApi
             .getMenuEngineering(String(businessId), period)
-            .catch(() => null);
+            .catch((err: unknown) => {
+                failure = getApiErrorStatus(err) === 403 ? "forbidden" : "failed";
+                return null;
+            });
         if (meRequestIdRef.current !== requestId || mePeriodRef.current !== period) return;
         setMeReport(r);
+        setMeError(failure);
         setMeLoading(false);
         if (!shouldProbeWiderPeriod(r, period)) {
             setMeWiderPeriod(null);
@@ -260,6 +280,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     useEffect(() => {
         meLoadedRef.current = false;
         setMeReport(null);
+        setMeError(null);
         setMeWiderPeriod(null);
     }, [businessId]);
 
@@ -402,11 +423,12 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // the dish has no inventory recipe yet (Task 35).
     const [itemCogs, setItemCogs] = useState("");
     const [itemImages, setItemImages] = useState<string[]>([]);
+    // Changes whenever the shared item form moves to another dish.
+    const itemFormSession = useRef(0);
     const [itemAvailable, setItemAvailable] = useState(true);
     const [itemOptions, setItemOptions] = useState<MenuItemOption[]>([]);
     const [itemAllergens, setItemAllergens] = useState<string[]>([]);
     const [itemDietaryTags, setItemDietaryTags] = useState<string[]>([]);
-    const [itemSortOrder, setItemSortOrder] = useState(0);
 
     // Confirmation Modal State
     const {
@@ -430,6 +452,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     };
 
     const resetItemForm = () => {
+        itemFormSession.current += 1;
         setItemName("");
         setItemDescription("");
         setItemPrice("");
@@ -439,7 +462,6 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         setItemOptions([]);
         setItemAllergens([]);
         setItemDietaryTags([]);
-        setItemSortOrder(0);
         setEditingItem(null);
         setNewAllergen("");
         setNewDietaryTag("");
@@ -448,6 +470,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     };
 
     const populateItemForm = (item: any) => {
+        itemFormSession.current += 1;
         setItemName(item.name || "");
         setItemDescription(item.description || "");
         // #184: seed with fixed 2dp ("12.00") so the edit field matches list $12.00.
@@ -479,8 +502,17 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         setItemOptions(item.options || []);
         setItemAllergens(item.allergens || []);
         setItemDietaryTags(item.dietary_tags || []);
-        setItemSortOrder(item.sort_order || 0);
     };
+
+    // An AI photo can finish after the operator has moved on to another dish;
+    // it must not be added to that one.
+    const forCurrentItem =
+        <Args extends unknown[]>(generate: (...args: Args) => Promise<string | null>) =>
+        async (...args: Args): Promise<string | null> => {
+            const session = itemFormSession.current;
+            const url = await generate(...args);
+            return session === itemFormSession.current ? url : null;
+        };
 
     const populateCategoryForm = (category: any) => {
         setCategoryName(category.name);
@@ -564,7 +596,6 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             options: itemOptions,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
-            sort_order: itemSortOrder,
             currency: defaultCurrency,
         };
         const success = await handleAddItem(newItem);
@@ -597,7 +628,6 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             options: itemOptions,
             allergens: itemAllergens,
             dietary_tags: itemDietaryTags,
-            sort_order: itemSortOrder,
             currency: defaultCurrency,
         };
         const success = await handleUpdateItem(updatedItem);
@@ -810,7 +840,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     <>
                         {/* Language chrome only applies to the editable Menu
                             catalogue — hide on Offers/Bundles/Engineering (#186). */}
-                        {selectedTab === "menu" ? (
+                        {selectedTab === "menu" && can("languages:write") ? (
                             <LanguagesPopover
                                 tString={tString}
                                 isLocked={!entitlementConfirmed}
@@ -843,6 +873,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 onAddCategory={onAddCategoryClick}
                                 onAIWizard={() => openAIFeature("wizard")}
                                 onPDFImport={() => openAIFeature("pdf")}
+                                canAddCategory={canEditCategories}
+                                canImport={canWriteMenu}
                             />
                         ) : null}
                     </>
@@ -863,7 +895,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     { key: "menu", label: tString("tabs.menu"), icon: Utensils },
                     { key: "offers", label: tString("tabs.offers"), icon: Tag },
                     { key: "bundles", label: tString("tabs.bundles"), icon: Package },
-                    { key: "engineering", label: tString("tabs.engineering"), icon: BarChart3 },
+                    ...(canSeeEngineering
+                        ? [{ key: "engineering", label: tString("tabs.engineering"), icon: BarChart3 }]
+                        : []),
                 ],
                 activeKey: selectedTab,
                 onChange: setSelectedTab,
@@ -901,6 +935,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     syncProgress={syncProgress}
                     syncError={syncError}
                     defaultLanguage={defaultLanguage}
+                    canTranslate={can("menu:translate")}
                 />
             ) : null}
 
@@ -978,6 +1013,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             loadFailed={loadFailed}
                             currentViewLanguage={currentViewLanguage}
                             canMutate={isDefaultLanguageView}
+                            canEditItems={canEditItems}
+                            canEditCategories={canEditCategories}
+                            canWriteMenu={canWriteMenu}
                             editLanguageName={defaultLanguageNativeName}
                         />
                     </PremiumPanel>
@@ -988,7 +1026,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                         withTexture={false}
                         data-testid="menu-tab-panel-offers"
                     >
-                        <OffersManager businessId={businessId} />
+                        <OffersManager businessId={businessId} canWrite={canWriteMenu} />
                     </PremiumPanel>
                 )}
                 {selectedTab === "bundles" && (
@@ -997,7 +1035,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                         withTexture={false}
                         data-testid="menu-tab-panel-bundles"
                     >
-                        <BundlesManager businessId={businessId} />
+                        <BundlesManager businessId={businessId} canWrite={canWriteMenu} />
                     </PremiumPanel>
                 )}
                 {/* Engineering is suggestion-only (#131): no one-click reprice
@@ -1012,6 +1050,17 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             onPeriodChange={handleMePeriodChange}
                             widerPeriodWithSales={meWiderPeriod}
                             formatMoney={meFormatMoney}
+                            loadError={
+                                meError === "forbidden"
+                                    ? { message: tString("menuEngineering.states.noAccess") }
+                                    : meError
+                                      ? {
+                                            message: tString("menuEngineering.states.loadFailed"),
+                                            retryLabel: tString("retryLoad"),
+                                            onRetry: () => void loadMenuEngineering(mePeriod),
+                                        }
+                                      : null
+                            }
                             labels={meLabels}
                         />
                     </div>
@@ -1071,6 +1120,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 categoryDescription={categoryDescription}
                 setCategoryDescription={setCategoryDescription}
                 onAddCategory={onAddCategorySubmit}
+                isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
                 tString={tString}
             />
@@ -1083,6 +1133,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 categoryDescription={categoryDescription}
                 setCategoryDescription={setCategoryDescription}
                 onUpdateCategory={onUpdateCategorySubmit}
+                isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
                 tString={tString}
             />
@@ -1108,8 +1159,6 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setItemImages={setItemImages}
                 itemAvailable={itemAvailable}
                 setItemAvailable={setItemAvailable}
-                itemSortOrder={itemSortOrder}
-                setItemSortOrder={setItemSortOrder}
                 itemOptions={itemOptions}
                 newOptionName={newOptionName}
                 setNewOptionName={setNewOptionName}
@@ -1130,9 +1179,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onAddItem={onAddItemSubmit}
                 onResetForm={resetItemForm}
                 tString={tString}
-                onGenerateBreakdown={handleGenerateBreakdown}
-                onGeneratePhoto={handleGeneratePhoto}
-                onEnhancePhoto={handleEnhancePhoto}
+                onGenerateBreakdown={canWriteMenu ? forCurrentItem(handleGenerateBreakdown) : undefined}
+                onGeneratePhoto={canWriteMenu ? forCurrentItem(handleGeneratePhoto) : undefined}
+                onEnhancePhoto={canWriteMenu ? forCurrentItem(handleEnhancePhoto) : undefined}
                 isGeneratingBreakdown={isGeneratingBreakdown}
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}
@@ -1159,8 +1208,6 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setItemImages={setItemImages}
                 itemAvailable={itemAvailable}
                 setItemAvailable={setItemAvailable}
-                itemSortOrder={itemSortOrder}
-                setItemSortOrder={setItemSortOrder}
                 itemOptions={itemOptions}
                 newOptionName={newOptionName}
                 setNewOptionName={setNewOptionName}
@@ -1181,9 +1228,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onUpdateItem={onUpdateItemSubmit}
                 onResetForm={resetItemForm}
                 tString={tString}
-                onGenerateBreakdown={handleGenerateBreakdown}
-                onGeneratePhoto={handleGeneratePhoto}
-                onEnhancePhoto={handleEnhancePhoto}
+                onGenerateBreakdown={canWriteMenu ? forCurrentItem(handleGenerateBreakdown) : undefined}
+                onGeneratePhoto={canWriteMenu ? forCurrentItem(handleGeneratePhoto) : undefined}
+                onEnhancePhoto={canWriteMenu ? forCurrentItem(handleEnhancePhoto) : undefined}
                 isGeneratingBreakdown={isGeneratingBreakdown}
                 isGeneratingPhoto={isGeneratingPhoto}
                 isEnhancing={isEnhancingPhoto}

@@ -4,6 +4,8 @@ import React from "react";
 import { RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import PeriodTabs from "../shared/PeriodTabs";
 import { PremiumPanel } from "../premium";
+import { resolveBusinessTimeZone } from "@/utils/businessTime";
+import { instantToWallTime } from "@/utils/zonedDateTime";
 
 export type AccountingDashboardTab =
   | "overview"
@@ -33,6 +35,15 @@ export interface AccountingDashboardProps {
    *  to managers. Mirrors the backend payroll:write permission — the backend is
    *  the real boundary; this only avoids showing controls that would 403. */
   canManagePayroll?: boolean;
+  /** Per-action grants, matching the backend routes. Each defaults to
+   *  canManagePayroll. financial:write — entries, recurring, categories. */
+  canWriteEntries?: boolean;
+  /** fiscal:issue */
+  canIssueInvoices?: boolean;
+  /** fiscal:write — re-send an authorized invoice. */
+  canResendInvoices?: boolean;
+  /** fiscal:retry — failed invoices and failed deliveries. */
+  canRetryInvoices?: boolean;
   /** Business IANA timezone; threaded into FiscalDashboard so receipt/credential
    *  dates render on the business calendar day, not the operator's device TZ. */
   businessTimezone?: string | null;
@@ -72,11 +83,16 @@ export function formatDateInput(date: Date): string {
 // verbatim. A UTC-midnight timestamp lands on the *previous* calendar day
 // for any business west of UTC (e.g. Argentina UTC-3 → 21:00 the day
 // before), so the entry falls outside the intended day's window. Noon UTC
-// resolves to the same calendar day for every real business timezone
-// (UTC-11 … UTC+14 all keep the date), so the entry is bucketed on the day
-// the operator picked regardless of their timezone. See R3-AC-1.
-export function toIsoDate(value: string): string {
-  return `${value}T12:00:00Z`;
+// resolves to the same calendar day from UTC-12 to UTC+11. Further east
+// (New Zealand in summer, Tonga, Samoa, Kiribati) it is already the next day,
+// but there UTC midnight is midday or later on the picked day. See R3-AC-1.
+export function toIsoDate(value: string, timeZone?: string | null): string {
+  const noon = `${value}T12:00:00Z`;
+  const venueDate = instantToWallTime(
+    noon,
+    resolveBusinessTimeZone(timeZone ?? null),
+  ).slice(0, 10);
+  return venueDate === value ? noon : `${value}T00:00:00Z`;
 }
 
 function titleCaseCategory(category: string): string {
@@ -151,7 +167,7 @@ export function FoodCostKpiCard({
 }: FoodCostKpiCardProps) {
   const trendColor =
     trend === "up"
-      ? "text-emerald-600"
+      ? "text-emerald-700"
       : trend === "down"
         ? "text-rose-600"
         : "text-ink-400";

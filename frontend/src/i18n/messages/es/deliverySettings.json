@@ -338,7 +338,8 @@
       "editApartment": "Departamento",
       "editInstructions": "Instrucciones de entrega",
       "saveEdit": "Guardar cambios",
-      "cancelEdit": "Cancelar"
+      "cancelEdit": "Cancelar",
+      "saveError": "No se pudieron guardar los cambios. Inténtalo de nuevo."
     },
     "claim": {
       "claim": "Reclamar",
@@ -453,7 +454,12 @@
       "iconUrlLabel": "URL de ícono personalizado",
       "uploadIcon": "Subir ícono",
       "removeProvider": "Eliminar",
-      "maxReached": "Máximo {max} proveedores"
+      "maxReached": "Máximo {max} proveedores",
+      "nameRequired": "Escribe el nombre del proveedor.",
+      "urlInvalid": "Escribe un enlace completo que empiece con https://.",
+      "urlWrongProvider": "Escribe un enlace de {provider}. Para otro sitio, elige un ícono personalizado.",
+      "iconRequired": "Elige un proveedor o agrega un ícono.",
+      "incomplete": "Completa los enlaces de socios marcados antes de guardar."
     },
     "note": {
       "cardTitle": "Nota para el cliente",
@@ -543,6 +549,8 @@
       "saved": "Configuración de entrega guardada",
       "saveError": "No se pudo guardar la configuración de entrega",
       "loadError": "No se pudo cargar la configuración de entrega"
-    }
+    },
+    "loadErrorHint": "No se cambió nada. Inténtalo de nuevo para ver la configuración actual.",
+    "readOnly": "Solo lectura. Pide al dueño o a un gerente que cambie la configuración de entregas."
   }
 }

@@ -109,7 +109,10 @@ func loadCurrentMarketingActivityStatus(businessID uint, suggestionID string) (s
 }
 
 const (
-	marketingSnapshotMaxCaptionRunes  = 280
+	// Matches the largest hardMaxChars in the frontend destination registry
+	// (Marketing/destinations/destinations.ts), which is what the editor lets an
+	// operator type. The 280 ceiling on AI-written captions is separate.
+	marketingSnapshotMaxCaptionRunes  = 2200
 	marketingSnapshotMaxHeadlineRunes = 120
 	marketingSnapshotMaxCTARunes      = 80
 	marketingSnapshotMaxFontRunes     = 32
@@ -430,11 +433,20 @@ func GetMarketingActivity(c *gin.Context) {
 		Page:       page,
 		PerPage:    perPage,
 	}
-	if from := parseActivityTime(c.Query("from")); from != nil {
-		q.From = from
+	// The Library sends plain dates. Those are whole days on the venue's
+	// calendar, so "to" covers its day: everything before the next midnight.
+	loc := database.ResolveBusinessLocation(business)
+	if from, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(c.Query("from")), loc); err == nil {
+		start := from.UTC()
+		q.From = &start
+	} else {
+		q.From = parseActivityTime(c.Query("from"))
 	}
-	if to := parseActivityTime(c.Query("to")); to != nil {
-		q.To = to
+	if to, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(c.Query("to")), loc); err == nil {
+		nextDay := time.Date(to.Year(), to.Month(), to.Day()+1, 0, 0, 0, 0, loc).UTC()
+		q.ToBefore = &nextDay
+	} else {
+		q.To = parseActivityTime(c.Query("to"))
 	}
 	if handledFrom := parseActivityTime(c.Query("handled_from")); handledFrom != nil {
 		q.HandledFrom = handledFrom

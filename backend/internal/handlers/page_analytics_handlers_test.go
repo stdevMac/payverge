@@ -21,7 +21,7 @@ import (
 
 // setupPageAnalyticsTestDB spins up an in-memory sqlite DB and creates the
 // raw analytics tables (page_views + session_summaries) the handler writes to.
-func setupPageAnalyticsTestDB(t *testing.T) *database.DB {
+func setupPageAnalyticsTestDB(t testing.TB) *database.DB {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

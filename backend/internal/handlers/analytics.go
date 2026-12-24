@@ -93,7 +93,7 @@ func parseAnalyticsRange(c *gin.Context, loc *time.Location) (*time.Time, *time.
 		return nil, nil, false
 	}
 
-	start, err := time.ParseInLocation("2006-01-02", startStr, loc)
+	start, err := reporting.ParseDay(startStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -102,7 +102,7 @@ func parseAnalyticsRange(c *gin.Context, loc *time.Location) (*time.Time, *time.
 		})
 		return nil, nil, false
 	}
-	end, err := time.ParseInLocation("2006-01-02", endStr, loc)
+	end, err := reporting.ParseDay(endStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -120,10 +120,9 @@ func parseAnalyticsRange(c *gin.Context, loc *time.Location) (*time.Time, *time.
 		return nil, nil, false
 	}
 
-	// Inclusive end day → exclusive next local midnight (AddDate keeps the
-	// right wall clock across DST).
+	// Inclusive end day → exclusive start of the next local day.
 	startUTC := start.UTC()
-	endUTC := end.AddDate(0, 0, 1).UTC()
+	endUTC := reporting.AddDays(end, 1).UTC()
 	return &startUTC, &endUTC, true
 }
 
@@ -384,7 +383,7 @@ func exportSalesDataErrorResponse(err error) (int, string) {
 
 	switch {
 	case errors.Is(err, database.ErrRecognizedPaymentEventRangeTooLarge):
-		return http.StatusRequestEntityTooLarge, "recognized payment export range is too large; choose a period of 31 days or less"
+		return http.StatusRequestEntityTooLarge, "recognized payment export range is too large; choose a period of one year or less"
 	case errors.Is(err, database.ErrRecognizedPaymentEventLimitExceeded):
 		return http.StatusRequestEntityTooLarge, "recognized payment export has too many rows; narrow the period and try again"
 	default:
@@ -441,8 +440,8 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 	// align to the operator's local days, not the server clock.
 	loc := resolveBusinessLocation(business)
 	now := time.Now().In(loc)
-	to := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	from := to.AddDate(0, 0, -29) // default: last 30 days inclusive
+	to := reporting.DayStart(now, loc)
+	from := reporting.AddDays(to, -29) // default: last 30 days inclusive
 
 	hasFrom := c.Query("from") != ""
 	hasTo := c.Query("to") != ""
@@ -456,11 +455,11 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 		// GetDailySeries treats `to` as an inclusive calendar day. ResolveWindow
 		// is half-open [start, end), so the last included instant is end-ε.
 		last := win.End.In(loc).Add(-time.Nanosecond)
-		to = time.Date(last.Year(), last.Month(), last.Day(), 0, 0, 0, 0, loc)
+		to = reporting.DayStart(last, loc)
 	}
 
 	if v := c.Query("from"); v != "" {
-		parsed, perr := time.ParseInLocation("2006-01-02", v, loc)
+		parsed, perr := reporting.ParseDay(v, loc)
 		if perr != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": server.ErrCodeInvalidDateRange, "error": "Invalid from date. Use YYYY-MM-DD"})
 			return
@@ -468,7 +467,7 @@ func (h *AnalyticsHandler) GetTimeseries(c *gin.Context) {
 		from = parsed
 	}
 	if v := c.Query("to"); v != "" {
-		parsed, perr := time.ParseInLocation("2006-01-02", v, loc)
+		parsed, perr := reporting.ParseDay(v, loc)
 		if perr != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": server.ErrCodeInvalidDateRange, "error": "Invalid to date. Use YYYY-MM-DD"})
 			return

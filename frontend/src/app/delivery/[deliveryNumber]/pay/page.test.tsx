@@ -5,12 +5,18 @@
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import DeliveryPayPage from "./page";
+import toast from "react-hot-toast";
 import { guestDeliveryApi } from "@/api/delivery";
 import type { PublicDeliveryTrackingDto } from "@/api/delivery";
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
 const mockRouterReplace = jest.fn();
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { error: jest.fn() }),
+}));
 
 // Allow individual tests to override the searchParams mock.
 let mockSearchParamsGet: (key: string) => string | null = () => null;
@@ -270,6 +276,60 @@ describe("redirect guards", () => {
     expect(
       screen.queryByTestId("payment-section-stub"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("unpaid provider return", () => {
+  const returnWith = (query: string) => {
+    window.history.replaceState({}, "", `/delivery/DEL-X/pay?${query}`);
+    mockSearchParamsGet = (key) =>
+      new URLSearchParams(window.location.search).get(key);
+    mockTrack.mockResolvedValue(buildTracking());
+  };
+  const messages = (fn: unknown) =>
+    new Set((fn as jest.Mock).mock.calls.map((call) => JSON.stringify(call)));
+
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("says a failed payment did not go through, keeps the form and strips the query", async () => {
+    returnWith("lang=es&payment=failed&method=paypal&bill_token=secret");
+    render(<DeliveryPayPage />);
+
+    expect(await screen.findByTestId("payment-section-stub")).toBeInTheDocument();
+    expect(messages(toast.error)).toEqual(
+      new Set([
+        JSON.stringify([
+          "payment.errors.billNotPayable",
+          { id: "delivery-payment-return" },
+        ]),
+      ]),
+    );
+    expect(toast).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?lang=es");
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+  });
+
+  it("says a payment was cancelled, and does not repeat it after a reload", async () => {
+    returnWith("payment=cancelled&method=mercadopago");
+    const { unmount } = render(<DeliveryPayPage />);
+
+    await screen.findByTestId("payment-section-stub");
+    expect(messages(toast)).toEqual(
+      new Set([
+        JSON.stringify([
+          "payment.paymentCancelled",
+          { id: "delivery-payment-return" },
+        ]),
+      ]),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("");
+
+    unmount();
+    jest.clearAllMocks();
+    render(<DeliveryPayPage />);
+    await screen.findByTestId("payment-section-stub");
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -66,5 +67,43 @@ func BenchmarkGuestCheckout(b *testing.B) {
 			b.Fatal(err)
 		}
 		b.StartTimer()
+	}
+}
+
+// BenchmarkGuestCheckoutOnStaffBill orders onto a ten-line bill.
+func BenchmarkGuestCheckoutOnStaffBill(b *testing.B) {
+	for _, withBundles := range []bool{false, true} {
+		b.Run(fmt.Sprintf("bundles=%t", withBundles), func(b *testing.B) {
+			service, table := setupGuestCheckoutTest(b)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				lines := make([]database.BillItem, 10)
+				for n := range lines {
+					lines[n] = database.BillItem{ID: uuid.NewString(), MenuItemID: "burger", Name: "Burger", Price: 9.99, Quantity: 1, Subtotal: 9.99, ItemType: OrderItemTypeMenuItem}
+					if withBundles && n%2 == 0 {
+						lines[n].ItemType = OrderItemTypeBundle
+						lines[n].BundleOccurrenceID = lines[n].ID
+					} else if withBundles {
+						lines[n].ItemType, lines[n].Subtotal = OrderItemTypeBundleItem, 0
+						lines[n].BundleOccurrenceID = lines[n-1].ID
+					}
+				}
+				bill := database.Bill{BusinessID: table.BusinessID, TableID: table.ID, BillNumber: fmt.Sprintf("BENCH-%d", i), Status: database.BillStatusOpen}
+				if err := database.CreateBillTx(service.db, &bill, lines); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+				if _, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, fmt.Sprintf("bench-%d", i))); err != nil {
+					b.Fatal(err)
+				}
+				b.StopTimer()
+				if err := service.db.Model(&bill).Update("status", database.BillStatusClosed).Error; err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+			}
+		})
 	}
 }

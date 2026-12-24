@@ -3,8 +3,20 @@ import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PayrollRunWithCount } from "@/api/accounting";
 import { asDollars } from "@/types/money";
-import { usePayrollRuns, usePayrollRun, useMarkPayrollRunPaid } from "@/hooks/accounting/useAccountingQueries";
+import {
+  useDeletePayrollRun,
+  useMarkPayrollRunPaid,
+  usePayrollRun,
+  usePayrollRuns,
+  useVoidPayrollRun,
+} from "@/hooks/accounting/useAccountingQueries";
+import toast from "react-hot-toast";
 import PayrollTab from "./PayrollTab";
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
 
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   usePayrollRuns: jest.fn(),
@@ -363,7 +375,48 @@ describe("PayrollTab", () => {
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(mutate).toHaveBeenCalledWith(1);
+      expect(mutate).toHaveBeenCalledWith(1, expect.any(Object));
     });
+  });
+
+  it.each([
+    ["markPaid", 1, "payrollRuns.markPaid", "payrollRuns.markPaid", useMarkPayrollRunPaid],
+    ["delete", 1, "payrollRuns.delete", "payrollRuns.confirmDelete", useDeletePayrollRun],
+    ["void", 2, "payrollRuns.voidAction", "payrollRuns.confirmVoid", useVoidPayrollRun],
+  ] as const)(
+    "reports a %s refused by a closed period",
+    async (_kind, runId, item, confirm, hook) => {
+      const mutate = jest.fn((_id: number, opts) =>
+        opts.onError({ response: { status: 409, data: { code: "period_locked" } } }),
+      );
+      (hook as jest.Mock).mockReturnValue({ mutate, isPending: false });
+      renderTab();
+      fireEvent.click(
+        screen.getByRole("button", { name: `payroll-actions-${runId}` }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
+      await waitFor(() =>
+        expect(mutate).toHaveBeenCalledWith(runId, expect.any(Object)),
+      );
+      expect(toast.error).toHaveBeenCalledWith("periodLock.lockedToast");
+    },
+  );
+
+  it("shows a failed load as an error with retry, not as an empty period", () => {
+    const refetch = jest.fn();
+    usePayrollRunsMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      refetch,
+    });
+    renderTab();
+    expect(screen.getByText("payroll.loadError.title")).toBeInTheDocument();
+    expect(screen.queryByText("payroll.empty.title")).toBeNull();
+    fireEvent.click(screen.getByTestId("payroll-retry"));
+    expect(refetch).toHaveBeenCalled();
   });
 });

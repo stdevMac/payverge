@@ -7,7 +7,7 @@
  * Setup: the local stack with demo data and owner A (admin@local.test, whose
  * password comes from the owner-session env). The spec registers a fresh
  * owner B on every run through the real path (admin invite batch -> register
- * -> email verify) with a random @example.invalid address and password, then
+ * -> email verified in the database) with a random @example.invalid address and password, then
  * creates B's business. Every probe must be denied with 401/403/404: a 2xx is
  * a leak and a 5xx proves nothing, so both fail the run.
  *
@@ -19,6 +19,7 @@ import { test, expect, request as apiRequestFactory } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { verifyOwnerEmailForJourney } from "../helpers/owner-onboarding";
 import { API_BASE, listOwnerBusinesses, OWNER_EMAIL, OWNER_PASSWORD, OWNER_PASSWORD_MISSING_REASON } from "./owner-session";
 import {
   buildCrossTenantMatrix,
@@ -60,7 +61,7 @@ async function loginEmail(
 
 /**
  * Register owner B through the real path:
- *   admin invite-batch -> auth/register (invite_code) -> auth/email/verify
+ *   admin invite-batch -> auth/register (invite_code) -> email verified
  * The email is @example.invalid so the sanitize-clone.sql PII check stays green.
  */
 async function registerOwnerB(
@@ -113,34 +114,8 @@ async function registerOwnerB(
         `register owner B failed: ${reg.status()} ${await reg.text()}`,
       );
     }
-    const regJson = (await reg.json().catch(() => ({}))) as {
-      verification_url?: string;
-    };
-    let vtoken: string | null = null;
-    if (regJson.verification_url) {
-      vtoken = new URL(regJson.verification_url).searchParams.get("token");
-    }
-    if (!vtoken) {
-      // Unverified login answers 403 with the verification URL.
-      const again = await api.post(`${API_BASE}/auth/login`, {
-        data: { email, password },
-      });
-      if (again.ok()) return;
-      const againJson = (await again.json().catch(() => ({}))) as {
-        params?: { verification_url?: string };
-      };
-      const vu = againJson.params?.verification_url;
-      if (vu) vtoken = new URL(vu).searchParams.get("token");
-    }
-    if (!vtoken) {
-      throw new Error("owner B registered but no verification token surfaced");
-    }
-    const v = await api.post(`${API_BASE}/auth/email/verify`, {
-      data: { token: vtoken },
-    });
-    if (!v.ok()) {
-      throw new Error(`email verify failed: ${v.status()} ${await v.text()}`);
-    }
+    // The link is only sent by email, so confirm the address in the database.
+    verifyOwnerEmailForJourney(email);
   } finally {
     await api.dispose();
   }

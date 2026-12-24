@@ -53,6 +53,18 @@ beforeEach(() => {
 });
 
 describe("EngagementPanel", () => {
+  it("mounts only the composers the viewer may use", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <EngagementPanel businessId="42" allowedTabs={["polls"]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    await waitFor(() => expect(mockedPolls.list).toHaveBeenCalled());
+    expect(mockedChecklists.listTemplates).not.toHaveBeenCalled();
+  });
+
   it("renders the three tabs, mounts the checklists composer first, and shows no dollars", async () => {
     renderPanel();
     expect(screen.getByRole("tab", { name: "dashboard.engagement.tabs.checklists" })).toBeInTheDocument();

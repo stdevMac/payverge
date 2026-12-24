@@ -147,3 +147,78 @@ func TestRenderReceiptPDFCreditNote(t *testing.T) {
 		t.Errorf("expected credit-note B title in PDF body")
 	}
 }
+
+// The printed number keeps the point of sale the receipt was issued on after the
+// venue moves to another one.
+func TestReceiptNumberDisplayUsesIssuingPointOfSale(t *testing.T) {
+	receipt, _, settings := authorizedFacturaCFixture()
+	receipt.ProviderReceiptID = strptr("11-3-43")
+	moved := 4
+	settings.PointOfSale = &moved
+	if got := receiptNumberDisplay(receipt, settings); got != "0003-00000043" {
+		t.Fatalf("receiptNumberDisplay = %q, want 0003-00000043", got)
+	}
+	receipt.ProviderReceiptID = nil
+	if got := receiptNumberDisplay(receipt, settings); got != "0004-00000043" {
+		t.Fatalf("receiptNumberDisplay without provider id = %q, want 0004-00000043", got)
+	}
+}
+
+// RG 5003/2021 art. 20: a class A document issued to a monotributista carries the
+// credit legend; the same document to a responsable inscripto does not.
+func TestRenderReceiptPDFMonotributoCreditLegend(t *testing.T) {
+	for _, tc := range []struct {
+		receiptType, condition string
+		want                   bool
+	}{
+		{"factura_a", "monotributo", true},
+		{"nota_de_credito_a", "monotributo", true},
+		{"factura_a", "responsable_inscripto", false},
+		{"factura_b", "monotributo", false},
+	} {
+		receipt, business, settings := authorizedFacturaCFixture()
+		receipt.ReceiptType = tc.receiptType
+		receipt.CustomerDocType = strptr("CUIT")
+		receipt.CustomerDocNumber = strptr("20111111112")
+		receipt.CustomerTaxCondition = strptr(tc.condition)
+		out, err := renderReceiptPDFWithCompression(receipt, business, settings, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(out, []byte("discriminado en el presente comprobante")); got != tc.want {
+			t.Errorf("%s to %s: legend present = %v, want %v", tc.receiptType, tc.condition, got, tc.want)
+		}
+	}
+}
+
+// The receipt must print the condition declared to ARCA: a class B customer who
+// declared monotributo or responsable inscripto without a CUIT/CUIL went out as
+// consumidor final.
+func TestRenderReceiptPDFPrintsDeclaredCustomerCondition(t *testing.T) {
+	for _, tc := range []struct {
+		receiptType, docType, docNumber, condition, want string
+	}{
+		{"factura_b", "", "", "monotributo", "Consumidor Final"},
+		{"factura_b", "DNI", "12345678", "responsable_inscripto", "Consumidor Final"},
+		{"nota_de_credito_b", "", "", "monotributo", "Consumidor Final"},
+		{"factura_b", "", "", "exento", "IVA Sujeto Exento"},
+		{"factura_b", "CUIT", "20111111112", "monotributo", "Responsable Monotributo"},
+		{"factura_a", "CUIT", "20111111112", "monotributo", "Responsable Monotributo"},
+		{"factura_c", "", "", "monotributo", "Responsable Monotributo"},
+	} {
+		receipt, business, settings := authorizedFacturaCFixture()
+		receipt.ReceiptType = tc.receiptType
+		receipt.CustomerDocType, receipt.CustomerDocNumber = nil, nil
+		if tc.docType != "" {
+			receipt.CustomerDocType, receipt.CustomerDocNumber = strptr(tc.docType), strptr(tc.docNumber)
+		}
+		receipt.CustomerTaxCondition = strptr(tc.condition)
+		out, err := renderReceiptPDFWithCompression(receipt, business, settings, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(out, []byte("Condicion frente al IVA: "+tc.want)) {
+			t.Errorf("%s doc %q to %s: PDF does not declare %q", tc.receiptType, tc.docType, tc.condition, tc.want)
+		}
+	}
+}

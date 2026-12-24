@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
@@ -47,5 +47,30 @@ describe("PayPalConfig logo fallback", () => {
       "src",
       expect.stringContaining("paypal-logo.png"),
     );
+  });
+});
+
+describe("PayPalConfig fields", () => {
+  it("saves without callback URLs, which PayPal checkout never used", () => {
+    const onSave = jest.fn();
+    render(
+      <PayPalConfig
+        plugin={basePlugin}
+        config={{
+          client_id: "client-id-12345678901234567890",
+          client_secret: "client-secret-12345678901234567890",
+          webhook_id: "WH123456789",
+          environment: "sandbox",
+        }}
+        onConfigChange={jest.fn()}
+        onSave={onSave}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/baseUrl$/)).toBeNull();
+    expect(screen.queryByText(/paymentUrls$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /\.save$/ }));
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 });

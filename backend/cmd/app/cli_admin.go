@@ -126,6 +126,48 @@ func runAdminResetPassword(ctx context.Context, env *cliEnv, args []string) erro
 	return nil
 }
 
+// runAdminRestoreAccount: `server admin restore-account --email E`.
+// Cancels a self-service deletion during its 30-day grace period.
+func runAdminRestoreAccount(ctx context.Context, env *cliEnv, args []string) error {
+	fs, dbFlags := newCLIFlagSet(env, "admin restore-account")
+	email := fs.String("email", "", "email of the deleted account")
+	address := fs.String("address", "", "wallet address of a deleted account that has no email")
+	userID := fs.Uint("user-id", 0, "pick one account when several deleted accounts match")
+	if err := parseCLIFlags(fs, args); err != nil {
+		return err
+	}
+	who := strings.TrimSpace(*email)
+	if who != "" && strings.TrimSpace(*address) != "" {
+		return fmt.Errorf("%w: give --email or --address, not both", errCLIUsage)
+	}
+	if who == "" {
+		who = strings.TrimSpace(*address)
+	}
+	if who == "" {
+		return fmt.Errorf("%w: --email or --address is required", errCLIUsage)
+	}
+	db, err := env.open(*dbFlags)
+	if err != nil {
+		return err
+	}
+	id, canSignIn, err := auth.RestoreDeletedAccount(ctx, db, strings.TrimSpace(*email), strings.TrimSpace(*address), *userID)
+	switch {
+	case errors.Is(err, auth.ErrRestoreNotFound):
+		return fmt.Errorf("no deleted account with %s can be restored. After the 30-day grace period the account data has been erased and cannot be recovered", who)
+	case errors.Is(err, auth.ErrRestoreAmbiguous):
+		return fmt.Errorf("%w; run the command again with --user-id", err)
+	case errors.Is(err, auth.ErrRestoreIdentityInUse):
+		return fmt.Errorf("an active account now uses the email or wallet of the deleted account %s; nothing was changed", who)
+	case err != nil:
+		return err
+	}
+	fmt.Fprintf(env.stdout, "Restored account %s (user id %d); its scheduled deletion is cancelled.\n", who, id)
+	if !canSignIn {
+		fmt.Fprintln(env.stdout, "It has no sign-in method left; set a password with `server admin reset-password`.")
+	}
+	return nil
+}
+
 func errCredentialHeldByOtherAccount(email string) error {
 	return fmt.Errorf("another active account holds an email/password login for %s, so this account could not sign in with it; nothing was changed. Use an email no other account signs in with", email)
 }

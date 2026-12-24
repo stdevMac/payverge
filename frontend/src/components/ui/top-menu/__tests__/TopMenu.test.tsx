@@ -164,6 +164,18 @@ describe("TopMenu right rail", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the sign-in entry for a connected wallet that has no session", () => {
+    mockIsConnected = true;
+    mockAddress = "0xabc";
+    render(<TopMenu onReady={jest.fn()} />);
+    expect(
+      screen.getByRole("button", { name: "navigation.signIn" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "navigation.profileActionsAria" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("leaves dashboard locale switching to the dashboard sidebar", () => {
     mockPathname = "/business/42/dashboard";
     render(<TopMenu onReady={jest.fn()} />);
@@ -330,6 +342,7 @@ describe("TopMenu right rail", () => {
   it("never offers installation for a connected wallet without a trusted identity", async () => {
     mockIsConnected = true;
     mockAddress = "0xabc";
+    mockAuthState = { ...signedOutAuthState, isWeb3User: true };
     mockPathname = "/business/casa/dashboard";
 
     render(<TopMenu onReady={jest.fn()} />);

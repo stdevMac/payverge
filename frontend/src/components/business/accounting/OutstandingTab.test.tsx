@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OutstandingTab from "./OutstandingTab";
 import { useUnpaidBills } from "@/hooks/accounting/useAccountingQueries";
-import { getBill } from "@/api/bills";
+import { closeBill, getBill } from "@/api/bills";
 
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useUnpaidBills: jest.fn(),
@@ -12,6 +12,7 @@ jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
 
 jest.mock("@/api/bills", () => ({
   getBill: jest.fn(),
+  closeBill: jest.fn(),
 }));
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -25,14 +26,17 @@ jest.mock("@/components/business/BillDetailsModal", () => ({
     isOpen,
     mode,
     bill,
+    onCloseBill,
   }: {
     isOpen: boolean;
     mode?: string;
     bill: { bill?: { id: number } } | null;
+    onCloseBill: (id: number) => void;
   }) =>
     isOpen ? (
       <div data-testid="bill-details-modal" data-mode={mode ?? "default"}>
         bill:{bill?.bill?.id ?? "none"}
+        <button onClick={() => onCloseBill(99)}>close bill</button>
       </div>
     ) : null,
 }));
@@ -186,4 +190,42 @@ describe("OutstandingTab L6-23 drilldown", () => {
     expect(cell!.textContent).not.toContain("$1,702.00");
     expect(cell!.textContent).toMatch(/ARS|\$\s?1\.702,00/);
   });
+});
+
+it("closes the bill after confirmation and reloads the list", async () => {
+  const query = unpaidQuery([
+    {
+      id: 99,
+      created_at: "2026-03-01T12:00:00Z",
+      table_label: "T1",
+      total: 100,
+      paid: 0,
+      outstanding: 100,
+      status: "open",
+      age_days: 70,
+    },
+  ]);
+  mockUseUnpaid.mockReturnValue(query);
+  mockGetBill.mockResolvedValue({
+    bill: {
+      id: 99,
+      bill_number: "B-99",
+      status: "open",
+      total_amount: 0,
+      paid_amount: 0,
+    },
+    items: [],
+  });
+  (closeBill as jest.Mock).mockResolvedValue({});
+  renderTab();
+  fireEvent.click(screen.getByText("#99").closest("tr")!);
+  fireEvent.click(await screen.findByText("close bill"));
+  const confirm = await screen.findByText(
+    "billManager.confirmation.closeBillConfirm",
+  );
+  expect(closeBill).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(closeBill).toHaveBeenCalledWith(99));
+  await waitFor(() => expect(query.refetch).toHaveBeenCalled());
+  expect(screen.queryByTestId("bill-details-modal")).toBeNull();
 });

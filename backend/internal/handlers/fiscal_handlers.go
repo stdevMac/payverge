@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
+	s3pkg "github.com/stdevmac/payverge/backend/internal/s3"
 	"github.com/stdevmac/payverge/backend/internal/server"
 )
 
@@ -36,6 +37,7 @@ type fiscalService interface {
 	ValidateSettings(ctx context.Context, businessID uint) (*database.BusinessFiscalSettings, error)
 	ListReceiptDeliveryTasks(ctx context.Context, businessID, receiptID uint) ([]fiscal.DeliveryTaskView, error)
 	RetryDeliveryTask(ctx context.Context, businessID, taskID uint, actor string) error
+	GetReceiptPDFSource(ctx context.Context, businessID, receiptID uint) (*database.FiscalReceipt, error)
 }
 
 // FiscalHandlers exposes fiscal compliance settings and receipt endpoints.
@@ -144,8 +146,14 @@ func (h *FiscalHandlers) ListReceipts(c *gin.Context) {
 			PageSize:    pageSize,
 		}
 
+		// Calendar days of the venue, as in the other accounting tabs.
+		loc, err := database.LoadBusinessLocation(database.GetDB(), businessID)
+		if err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not list fiscal receipts")
+			return
+		}
 		if startStr := strings.TrimSpace(c.Query("start")); startStr != "" {
-			start, err := time.Parse("2006-01-02", startStr)
+			start, err := reporting.ParseDay(startStr, loc)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid start date"})
 				return
@@ -154,13 +162,13 @@ func (h *FiscalHandlers) ListReceipts(c *gin.Context) {
 			params.Start = &start
 		}
 		if endStr := strings.TrimSpace(c.Query("end")); endStr != "" {
-			end, err := time.Parse("2006-01-02", endStr)
+			end, err := reporting.ParseDay(endStr, loc)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end date"})
 				return
 			}
-			// Half-open [start, end): treat YYYY-MM-DD end as exclusive next midnight.
-			end = end.AddDate(0, 0, 1).UTC()
+			// Half-open [start, end): treat YYYY-MM-DD end as the exclusive start of the next day.
+			end = reporting.AddDays(end, 1).UTC()
 			params.End = &end
 		}
 
@@ -335,7 +343,7 @@ func (h *FiscalHandlers) RetryReceipt(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 64)
+	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid receipt id"})
 		return
@@ -371,7 +379,7 @@ func (h *FiscalHandlers) CreditNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 64)
+	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid receipt id"})
 		return
@@ -430,7 +438,7 @@ func (h *FiscalHandlers) ListReceiptDelivery(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 64)
+	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid receipt id"})
 		return
@@ -447,6 +455,48 @@ func (h *FiscalHandlers) ListReceiptDelivery(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+// GetReceiptPDF handles GET /businesses/:id/fiscal/receipts/:receiptId/pdf.
+// Invoice PDFs live in protected storage, so they are streamed through this
+// authorized route; the storage key in pdf_path is never a usable link.
+func (h *FiscalHandlers) GetReceiptPDF(c *gin.Context) {
+	businessID, ok := businessIDFromCtx(c)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
+		return
+	}
+	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid receipt id"})
+		return
+	}
+	receipt, err := h.svc.GetReceiptPDFSource(c.Request.Context(), businessID, uint(receiptID))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "receipt not found"})
+			return
+		}
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not load fiscal receipt")
+		return
+	}
+	if receipt.PDFPath == nil || strings.TrimSpace(*receipt.PDFPath) == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "receipt PDF not available"})
+		return
+	}
+	data, err := s3pkg.DownloadFileProtected(*receipt.PDFPath)
+	if err != nil {
+		if s3pkg.IsNotFound(err) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "receipt PDF not available"})
+			return
+		}
+		log.Printf("fiscal receipt %d PDF download failed: %v", receipt.ID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not load fiscal receipt PDF")
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`inline; filename="receipt-%d.pdf"`, receipt.ID))
+	c.Header("Cache-Control", "private, no-store")
+	c.Data(http.StatusOK, "application/pdf", data)
+}
+
 // RetryDeliveryTask handles POST /businesses/:id/fiscal/delivery-tasks/:taskId/retry.
 // Owner / fiscal:retry. Requeues only dead/failed channels; double-click safe.
 func (h *FiscalHandlers) RetryDeliveryTask(c *gin.Context) {
@@ -455,7 +505,7 @@ func (h *FiscalHandlers) RetryDeliveryTask(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	taskID, err := strconv.ParseUint(c.Param("taskId"), 10, 64)
+	taskID, err := strconv.ParseUint(c.Param("taskId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid task id"})
 		return
@@ -480,7 +530,7 @@ func (h *FiscalHandlers) ResendReceipt(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 64)
+	receiptID, err := strconv.ParseUint(c.Param("receiptId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid receipt id"})
 		return

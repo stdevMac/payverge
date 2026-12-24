@@ -341,9 +341,26 @@ function renderIncomplete({
                 {t("paymentChooser.walletBody")}
               </p>
               {hasSettlementAddress ? (
-                <p className="mt-2 text-sm font-medium text-brand-dark">
-                  ✓ {t("paymentChooser.walletDone")}
-                </p>
+                // The wallet alone is not enough: crypto rails are never
+                // enabled automatically, so point at the remaining step.
+                <>
+                  <p className="mt-2 text-sm font-medium text-brand-dark">
+                    ✓ {t("paymentChooser.walletDone")}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-ink-600">
+                    {t("paymentChooser.walletEnable")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackStepClick("payment");
+                      onNavigateToTab("plugins");
+                    }}
+                    className="mt-2 text-sm font-medium text-brand hover:text-brand-dark"
+                  >
+                    {t("paymentChooser.walletEnableCta")} →
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

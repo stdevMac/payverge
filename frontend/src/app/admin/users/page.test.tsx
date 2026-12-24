@@ -2,7 +2,7 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import AdminUsersPage from "./page";
-import type { AdminUserDetail } from "@/api/admin";
+import { adminUserAPI, type AdminUserDetail } from "@/api/admin";
 
 jest.setTimeout(15000);
 
@@ -141,5 +141,111 @@ describe("AdminUsersPage — admin lifecycle", () => {
     expect(mockGetUserList).toHaveBeenCalledWith(
       expect.not.objectContaining({ plan: expect.anything() }),
     );
+  });
+});
+
+describe("AdminUsersPage — failed load", () => {
+  it("says the load failed instead of 'No users', and retries", async () => {
+    mockGetUserList.mockRejectedValueOnce(new Error("offline"));
+    render(<AdminUsersPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load/);
+    expect(screen.queryByText("No users found.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("u@x.com")).toBeInTheDocument();
+  });
+});
+
+describe("AdminUsersPage — password reset outcome", () => {
+  const resetPassword = adminUserAPI.resetPassword as jest.Mock;
+
+  async function confirmReset() {
+    mockGetDetail.mockResolvedValue(makeDetail());
+    render(<AdminUsersPage />);
+    fireEvent.click(await screen.findByText("User"));
+    await screen.findByText("User Information");
+    fireEvent.click(screen.getByText("Actions"));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm Reset" }));
+  }
+
+  it("shows a send failure inside the dialog", async () => {
+    resetPassword.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {
+        response: {
+          status: 502,
+          data: { error: "The reset email could not be sent.", code: "EMAIL_SEND_FAILED" },
+        },
+      }),
+    );
+    await confirmReset();
+    expect(await screen.findByRole("button", { name: "Confirm Reset" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "could not be sent",
+    );
+  });
+
+  it("does not claim delivery when the server only logs mail", async () => {
+    resetPassword.mockResolvedValueOnce({ success: true, email_enabled: false });
+    await confirmReset();
+    await waitFor(() => expect(mockGetDetail).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/was not delivered/)).toBeInTheDocument();
+  });
+});
+
+describe("AdminUsersPage — account actions", () => {
+  async function openActions(detail: AdminUserDetail) {
+    mockGetDetail.mockResolvedValue(detail);
+    render(<AdminUsersPage />);
+    fireEvent.click(await screen.findByText("User"));
+    await screen.findByText("User Information");
+    fireEvent.click(screen.getByText("Actions"));
+    await screen.findByText("Account Actions");
+  }
+
+  it("shows a refused closure inside the dialog", async () => {
+    (adminUserAPI.close as jest.Mock).mockRejectedValueOnce(
+      Object.assign(new Error("x"), {
+        response: { status: 409, data: { error: "Closed by another admin" } },
+      }),
+    );
+    await openActions(makeDetail());
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    fireEvent.change(await screen.findByLabelText("Reason"), {
+      target: { value: "requested" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Close" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Closed by another admin");
+    expect(alert.closest('[role="dialog"]')).toContainElement(
+      screen.getByRole("button", { name: "Confirm Close" }),
+    );
+  });
+
+  it("does not offer what the server always refuses", async () => {
+    const detail = makeDetail({
+      is_active: false,
+      closed_at: "2025-06-01T00:00:00Z",
+    });
+    detail.user.auth_method = "google";
+    await openActions(detail);
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+    expect(
+      screen.getByText("This user does not sign in with a password."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This account is already closed."),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a list refresh that fails after an action", async () => {
+    (adminUserAPI.resetPassword as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      email_enabled: true,
+    });
+    await openActions(makeDetail());
+    mockGetUserList.mockRejectedValue(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm Reset" }));
+    expect(await screen.findByText(/Could not load users/)).toBeInTheDocument();
   });
 });

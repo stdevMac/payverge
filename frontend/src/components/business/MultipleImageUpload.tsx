@@ -43,6 +43,9 @@ export default function MultipleImageUpload({
     };
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    // Images can be removed during an upload: add to the current list.
+    const latest = useRef({ images, onImagesChange });
+    latest.current = { images, onImagesChange };
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -83,8 +86,8 @@ export default function MultipleImageUpload({
             setUploadProgress(0);
             const result = await uploadFile(file, "menu-item", businessId);
             const url = result.location;
-            if (url) {
-                onImagesChange([...images, url]);
+            if (url && latest.current.images.length < maxImages) {
+                latest.current.onImagesChange([...latest.current.images, url]);
             }
             setUploadProgress(100);
         } catch (err) {

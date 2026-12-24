@@ -15,6 +15,9 @@ import {
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { prepareGuestPage } from "../helpers/guest-page";
+import { openVenueAllDay } from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
@@ -148,6 +151,7 @@ function setFixtureBusinessSuspended(id: number, suspended: boolean): void {
 }
 
 async function authenticateOwner(page: Page): Promise<void> {
+  await prepareGuestPage(page);
   // Mirror operator-accessibility: seed session_token on both the app and API
   // hostnames (cookies are host-scoped; ports share a host for localhost), and
   // set payverge_had_session so HybridAuthProvider bootstraps from the cookie
@@ -352,6 +356,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     const business = await createBusiness(stamp, "C10 Contract Bistro", email);
     businessId = business.id;
     customUrl = business.customUrl;
+    await openVenueAllDay(api, businessId, ownerToken);
 
     const enableOrdering = await api.post(
       `${API_BASE}/inside/businesses/${businessId}/toggle-kitchen-orders`,
@@ -379,6 +384,12 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       },
     );
     expect(item.status(), await item.text()).toBe(201);
+    // Cash is only taken against an open drawer.
+    const drawer = await api.post(
+      `${API_BASE}/inside/businesses/${businessId}/cash-register/sessions`,
+      { headers: ownerHeaders(), data: { opening_float: "100.00" } },
+    );
+    expect(drawer.status(), await drawer.text()).toBe(201);
   });
 
   test.beforeEach(async () => {
@@ -407,6 +418,19 @@ test.describe.serial("C10 cross-stack user contracts", () => {
           `suspension restore ${id}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+    }
+    try {
+      // A venue with open bills cannot be deleted.
+      if (createdBusinessIds.length > 0) {
+        runSQL(
+          `UPDATE bills SET status = 'voided', updated_at = NOW() ` +
+            `WHERE status IN ('open', 'partial') AND business_id IN (${createdBusinessIds.join(", ")});`,
+        );
+      }
+    } catch (error) {
+      cleanupFailures.push(
+        `open bills: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     for (const id of [...createdBusinessIds].reverse()) {
       const response = await api?.delete(
@@ -640,16 +664,25 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     const counterTrigger = page.getByRole("button", {
       name: "Choose a counter for takeaway",
     });
-    await counterTrigger.click();
-    // Prefer option click over keyboard navigation: NextUI listboxes do not
-    // always move selection on ArrowDown under headless Chromium, and an
-    // unselected trigger never shows the counter name.
-    await page.getByRole("option", { name: counter.name, exact: true }).click();
-    await expect(
-      page.locator('button[aria-haspopup="listbox"]', {
-        hasText: counter.name,
-      }),
-    ).toBeVisible();
+    const counterOption = page.getByRole("option", {
+      name: counter.name,
+      exact: true,
+    });
+    // A layout change while the dialog settles closes the listbox under the
+    // click, so open it again until the counter is chosen. Prefer the option
+    // click over the keyboard: NextUI listboxes do not always move selection
+    // on ArrowDown under headless Chromium.
+    await expect(async () => {
+      if (!(await counterOption.isVisible())) {
+        await counterTrigger.click({ timeout: 2_000 });
+      }
+      await counterOption.click({ timeout: 2_000 });
+      await expect(
+        page.locator('button[aria-haspopup="listbox"]', {
+          hasText: counter.name,
+        }),
+      ).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 45_000 });
     // NextUI menu rows are pressable cards (role=button). Click the row, not
     // the bare text node, so onPress adds the item to the draft.
     const burgerRow = page
@@ -684,10 +717,13 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     await expect(
       page.getByText("That location already has an open bill. Opening it now."),
     ).toBeVisible();
-    // Toast and bill header can both include the number; pin exact text so
-    // Playwright's strict mode does not fail on the dual match.
+    // Operators read the short id, not the generated reference. Toast and bill
+    // header can both include the number; pin exact text so Playwright's strict
+    // mode does not fail on the dual match.
     await expect(
-      page.getByText(`Bill #${existingBill.bill_number}`, { exact: true }),
+      page.getByText(`Bill #${operatorBillDisplayNumber(existingBill)}`, {
+        exact: true,
+      }),
     ).toBeVisible();
 
     const open = await api.get(
@@ -725,7 +761,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       has: page.getByText(staffEmail, { exact: true }),
     });
     await expect(staffRow.getByText("Inactive", { exact: true })).toBeVisible();
-    await staffRow.getByRole("button", { name: "Manage staff" }).click();
+    await staffRow.getByRole("button", { name: "Manage Casey C10" }).click();
     await expect(
       page.getByRole("button", { name: "Reactivate Staff" }),
     ).toBeVisible();
@@ -933,7 +969,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       }
     });
     await page.goto(`/t/${code}/bill`);
-    await page.getByRole("button", { name: /USDC/i }).click();
+    await page.getByRole("radio", { name: /USDC/i }).click();
     await page.getByRole("button", { name: /Pay Now/i }).click();
     await page.getByRole("button", { name: /Browser Wallet/i }).click();
     setFixtureBusinessSuspended(businessId, true);
@@ -1071,11 +1107,11 @@ test.describe.serial("C10 cross-stack user contracts", () => {
 
     await authenticateOwner(page);
     await page.goto(`/business/${businessId}/dashboard?tab=printers`);
-    const failedRow = page.locator("li", { hasText: `Job #${firstJobId}` });
+    const failedRow = page.locator("li", { hasText: `#${firstJobId} ·` });
     await expect(failedRow.getByText("Failed (permanent)")).toBeVisible();
     await expect(failedRow.getByText("station offline")).toBeVisible();
-    const queuedRow = page.locator("li", { hasText: `Job #${queuedId}` });
-    await expect(queuedRow.getByText("Queued")).toBeVisible();
+    const queuedRow = page.locator("li", { hasText: `#${queuedId} ·` });
+    await expect(page.getByTestId(`job-status-${queuedId}`)).toHaveText("Queued");
     await expect(
       queuedRow.getByRole("button", { name: "Reprint" }),
     ).toHaveCount(0);
@@ -1089,7 +1125,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     expect(reprinted.status()).toBe(201);
     const newJobId = Number((await reprinted.json()).id);
     await expect(
-      page.locator("li", { hasText: `Job #${newJobId}` }),
+      page.locator("li", { hasText: `#${newJobId} ·` }),
     ).toContainText("Queued");
   });
 

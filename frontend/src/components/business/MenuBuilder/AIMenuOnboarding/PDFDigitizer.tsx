@@ -12,7 +12,7 @@ import {
     ExtractedMenu
 } from "@/api/business";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
-import { errMessage } from "@/utils/apiError";
+import { errMessage, getApiErrorStatus } from "@/utils/apiError";
 import { PremiumPanel } from "../../premium";
 
 interface PDFDigitizerProps {
@@ -32,6 +32,14 @@ type ProcessingStep = "idle" | "loading-pdf" | "converting" | "uploading" | "ext
 // (operators are often on tablets/phones). The dropzone copy already advertises
 // "up to 12 pages", so 12 is the page cap; 15 MB covers a generous scanned menu.
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
+// error_message on a failed job is a stable code from the extraction worker.
+const JOB_ERROR_KEYS: Record<string, string> = {
+    load_inputs_failed: "error.loadInputsFailed",
+    provider_failed: "error.providerFailed",
+    empty_result: "error.emptyResult",
+    max_attempts_exceeded: "error.providerFailed",
+};
+
 const MAX_FILE_MB = 15;
 const MAX_PDF_PAGES = 12;
 
@@ -299,8 +307,16 @@ export default function PDFDigitizer({
             }
             if (!isRunActive(runGeneration)) return;
 
+            // 150 polls, 2 s apart: 5 minutes. The worker schedules its retries
+            // inside this window (menuExtractionRetryWindow).
             let attempts = 0;
             const maxAttempts = 150;
+            // Checks overlap when one is slow; only the first outcome counts.
+            let settled = false;
+            const settle = () => {
+                settled = true;
+                stopPolling();
+            };
 
             // F13: stored in a ref so unmount cleanup (tab switch / modal close)
             // and the Cancel button can stop the poll. Any prior poll is cleared
@@ -310,9 +326,9 @@ export default function PDFDigitizer({
                 attempts++;
                 try {
                     const job = await getMenuExtractionJob(businessId, job_id);
-                    if (!isRunActive(runGeneration)) return;
+                    if (settled || !isRunActive(runGeneration)) return;
                     if (job.status === 'completed') {
-                        stopPolling();
+                        settle();
                         setProgress(100);
                         setStep("complete");
                         if (job.extracted_menu) {
@@ -324,20 +340,30 @@ export default function PDFDigitizer({
                                 setStep("error");
                             }
                         }
-                    } else if (job.status === 'failed') {
-                        stopPolling();
+                    } else if (job.status === 'failed' && (!job.next_attempt_at || attempts >= maxAttempts)) {
+                        settle();
                         setStep("error");
-                        setError(job.error_message || (t("error.extractionFailed") as string));
+                        setError(t(JOB_ERROR_KEYS[job.error_message ?? ""] ?? "error.extractionFailed") as string);
                     } else {
                         setProgress(prev => Math.min(prev + 0.5, 98));
                     }
-                    if (attempts >= maxAttempts) {
-                        stopPolling();
+                } catch (e) {
+                    if (settled || !isRunActive(runGeneration)) return;
+                    console.error(e);
+                    // The job is gone or this user may not read it: asking
+                    // again cannot help. Anything else may be a short outage.
+                    if ([401, 403, 404].includes(getApiErrorStatus(e) ?? 0)) {
+                        settle();
+                        setStep("error");
+                        setError(t("error.extractionFailed") as string);
+                    }
+                } finally {
+                    // Failed checks count too, or the progress never ends.
+                    if (attempts >= maxAttempts && !settled && isRunActive(runGeneration)) {
+                        settle();
                         setStep("error");
                         setError(t("error.timeout") as string);
                     }
-                } catch (e) {
-                    if (isRunActive(runGeneration)) console.error(e);
                 }
             }, 2000);
 

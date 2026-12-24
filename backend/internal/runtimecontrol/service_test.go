@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 func newRuntimeControlTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared&_busy_timeout=5000"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, createTestSchema(db))
 	return db
 }

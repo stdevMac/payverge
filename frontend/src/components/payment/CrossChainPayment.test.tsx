@@ -171,7 +171,7 @@ jest.mock("@nextui-org/react", () => ({
 describe("CrossChainPayment (LI.FI cross-chain)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     // Restore the wallet's active chain (a test below mutates it to simulate a
     // mid-bridge chain hop).
     mockWalletValue.chainId = 8453;

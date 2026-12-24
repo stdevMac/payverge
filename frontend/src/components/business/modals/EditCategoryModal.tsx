@@ -12,6 +12,7 @@ interface EditCategoryModalProps {
   categoryDescription: string;
   setCategoryDescription: (description: string) => void;
   onUpdateCategory: () => void;
+  isSaving?: boolean;
   onResetForm: () => void;
   tString: (key: string) => string;
 }
@@ -24,6 +25,7 @@ export default function EditCategoryModal({
   categoryDescription,
   setCategoryDescription,
   onUpdateCategory,
+  isSaving = false,
   onResetForm,
   tString,
 }: EditCategoryModalProps) {
@@ -80,7 +82,8 @@ export default function EditCategoryModal({
               <button
                 type="button"
                 onClick={onUpdateCategory}
-                disabled={!categoryName.trim()}
+                disabled={!categoryName.trim() || isSaving}
+                aria-busy={isSaving}
                 className="bg-brand text-white px-4 py-2 text-sm font-medium hover:bg-brand-dark transition-colors rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {tString("buttons.updateCategory")}

@@ -39,6 +39,19 @@ describe("ResetPasswordClient password UX", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("says a password over 72 bytes is too long without calling the server", async () => {
+    render(<ResetPasswordClient />);
+    const password = screen.getByLabelText("request.newPasswordLabel");
+    fireEvent.change(password, { target: { value: "a".repeat(73) } });
+    fireEvent.click(screen.getByRole("button", { name: "request.submit" }));
+
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "request.passwordTooLong",
+    );
+    expect(authAPI.resetPassword).not.toHaveBeenCalled();
+  });
+
   it("submits one strong password and maps server errors consistently", async () => {
     (authAPI.resetPassword as jest.Mock).mockRejectedValueOnce({
       response: { data: { code: "AUTH_TOKEN_INVALID" } },

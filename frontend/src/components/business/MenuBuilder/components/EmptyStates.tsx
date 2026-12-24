@@ -8,24 +8,34 @@ interface EmptyMenuProps {
     tString: (key: string) => string;
     onAddCategoryOpen: () => void;
     onOpenAIFeature?: (feature: "pdf" | "wizard") => void;
+    canAddCategory?: boolean;
+    canImport?: boolean;
 }
 
 export function EmptyMenu({
     tString,
     onAddCategoryOpen,
     onOpenAIFeature,
+    canAddCategory = true,
+    canImport = true,
 }: EmptyMenuProps) {
     return (
         <EmptyState
             panel
             icon={BookOpen}
             title={tString("noCategories")}
-            subtitle={tString("categories.createFirstDescription")}
+            subtitle={
+                canAddCategory || canImport
+                    ? tString("categories.createFirstDescription")
+                    : undefined
+            }
             action={
                 <MenuFrontDoor
                     tString={tString}
                     onAddCategoryOpen={onAddCategoryOpen}
                     onOpenAIFeature={onOpenAIFeature}
+                    canAddCategory={canAddCategory}
+                    canImport={canImport}
                 />
             }
         />

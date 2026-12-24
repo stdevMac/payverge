@@ -63,6 +63,8 @@ func TestPrintLabels_BundlesComplete(t *testing.T) {
 			"ThankYou": v.ThankYou, "PreBill": v.PreBill,
 			"Kitchen": v.Kitchen, "OrderNum": v.OrderNum, "Allergens": v.Allergens,
 			"EndOfTicket": v.EndOfTicket,
+			"Void":        v.Void, "Modify": v.Modify, "Cancelled": v.Cancelled,
+			"Remaining": v.Remaining, "Reason": v.Reason,
 		}
 		for name, val := range fields {
 			if val == "" {

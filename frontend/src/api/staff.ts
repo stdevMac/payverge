@@ -219,7 +219,70 @@ export const revokeInvitation = async (
   }
 };
 
+export interface StaffSignInLinkResponse {
+  staff_id: number;
+  sign_in_url: string;
+  expires_at: string;
+  expires_in_minutes: number;
+}
+
+// staff:invite-gated: a single-use link that signs one existing member in, for
+// venues without an email provider. A new link replaces the previous one.
+export const createStaffSignInLink = async (
+  businessId: string,
+  staffId: number,
+): Promise<StaffSignInLinkResponse> => {
+  try {
+    const response = await axiosInstance.post(
+      `/inside/businesses/${businessId}/staff/${staffId}/sign-in-link`,
+    );
+    return response.data;
+  } catch (error) {
+    rethrowStaffApiError(error, "Failed to create sign-in link");
+  }
+};
+
+/** PIN length accepted in the UI; the manager step-up pad stops at 6 digits. */
+export const STAFF_PIN_MIN_DIGITS = 4;
+export const STAFF_PIN_MAX_DIGITS = 6;
+
+// Sets the PIN used at the clock-in kiosk and to confirm voids and refunds.
+// currentPin is only needed when staff change a PIN they already have.
+export const setStaffPin = async (
+  staffId: number,
+  pin: string,
+  currentPin?: string,
+): Promise<void> => {
+  try {
+    await axiosInstance.post(`/inside/staff/${staffId}/pin`, {
+      pin,
+      ...(currentPin ? { current_pin: currentPin } : {}),
+    });
+  } catch (error) {
+    rethrowStaffApiError(error, "Failed to set PIN");
+  }
+};
+
+/** Whether the signed-in staff member already has a PIN. */
+export const getOwnPinStatus = async (): Promise<boolean> => {
+  const response = await axiosInstance.get("/staff/profile");
+  return Boolean(response.data?.staff?.has_pin);
+};
+
 // Staff Authentication API (Public Functions)
+export const redeemStaffSignInLink = async (
+  token: string,
+): Promise<StaffLoginResponse> => {
+  try {
+    const response = await axiosInstance.post("/staff/redeem-sign-in-link", {
+      token,
+    });
+    return response.data;
+  } catch (error) {
+    rethrowStaffApiError(error, "Failed to sign in");
+  }
+};
+
 export const acceptInvitation = async (
   data: AcceptInvitationRequest,
 ): Promise<StaffLoginResponse> => {

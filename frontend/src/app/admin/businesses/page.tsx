@@ -6,7 +6,6 @@ import {
   CardBody,
   CardHeader,
   Input,
-  Select,
   SelectItem,
   Table,
   TableHeader,
@@ -27,11 +26,13 @@ import {
   Textarea,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   adminBusinessAPI,
   AdminBusinessListItem,
   AdminBusinessDetail,
 } from "@/api/adminBusiness";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { formatAdminActionType } from "@/utils/adminActionLabel";
 import { formatAdminCurrency } from "@/utils/adminCurrency";
 import { apiErrorDetail } from "@/utils/apiError";
@@ -192,9 +193,13 @@ function ActivityTab({ detail }: { detail: AdminBusinessDetail }) {
       <Card shadow="sm">
         <CardBody className="text-center py-6">
           <p className="text-3xl font-bold text-brand">
-            {formatAdminCurrency(activity.total_revenue)}
+            {formatAdminCurrency(activity.total_revenue, {
+              currency: activity.currency,
+            })}
           </p>
-          <p className="text-sm text-default-500 mt-1">Total Revenue</p>
+          <p className="text-sm text-default-500 mt-1">
+            Revenue, last 30 days
+          </p>
         </CardBody>
       </Card>
     </div>
@@ -220,9 +225,16 @@ function AdminActionsTab({
   const reactivateModal = useDisclosure();
 
   const [actionError, setActionError] = useState("");
+  const [actionWarning, setActionWarning] = useState("");
+
+  const openModal = (modal: { onOpen: () => void }) => {
+    setActionError("");
+    setActionWarning("");
+    modal.onOpen();
+  };
 
   // The admin lock is is_active, which suspend/reactivate toggle; closure
-  // (closed_at) is separate and permanent until the account is reopened.
+  // (closed_at) is separate and permanent.
   const isSuspended = detail.business.is_active === false;
   const isClosed = Boolean(detail.business.closed_at);
   const actions = detail.admin_actions || [];
@@ -248,7 +260,11 @@ function AdminActionsTab({
     setReactivateLoading(true);
     setActionError("");
     try {
-      await adminBusinessAPI.reactivate(businessId, reactivateReason);
+      const result = await adminBusinessAPI.reactivate(
+        businessId,
+        reactivateReason,
+      );
+      setActionWarning(result?.warning ?? "");
       reactivateModal.onClose();
       setReactivateReason("");
       onRefresh();
@@ -267,7 +283,7 @@ function AdminActionsTab({
           <h3 className="text-lg font-semibold">Business Actions</h3>
         </CardHeader>
         <CardBody className="gap-3">
-          {isSuspended ? (
+          {isSuspended && isClosed ? null : isSuspended ? (
             <div className="flex items-center justify-between">
               <div>
                 <p className="font-medium text-sm">Reactivate Business</p>
@@ -280,7 +296,7 @@ function AdminActionsTab({
                 color="success"
                 variant="flat"
                 startContent={<Check size={16} />}
-                onPress={reactivateModal.onOpen}
+                onPress={() => openModal(reactivateModal)}
               >
                 Reactivate
               </Button>
@@ -298,7 +314,7 @@ function AdminActionsTab({
                 color="danger"
                 variant="flat"
                 startContent={<Ban size={16} />}
-                onPress={suspendModal.onOpen}
+                onPress={() => openModal(suspendModal)}
               >
                 Suspend
               </Button>
@@ -306,11 +322,15 @@ function AdminActionsTab({
           )}
           {isClosed && (
             <p className="text-xs text-warning-600">
-              This account was closed. It stays locked until it is reopened;
-              reactivating only clears a suspension.
+              This account was closed. Closure is permanent, so access stays
+              locked.
             </p>
           )}
-          {actionError && <p className="text-danger text-sm">{actionError}</p>}
+          {actionWarning && (
+            <p role="status" className="text-xs text-warning-600">
+              {actionWarning}
+            </p>
+          )}
         </CardBody>
       </Card>
 
@@ -364,6 +384,11 @@ function AdminActionsTab({
               value={suspendReason}
               onValueChange={setSuspendReason}
             />
+            {actionError && (
+              <p role="alert" className="text-sm text-danger">
+                {actionError}
+              </p>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="flat" onPress={suspendModal.onClose}>
@@ -398,6 +423,11 @@ function AdminActionsTab({
               value={reactivateReason}
               onValueChange={setReactivateReason}
             />
+            {actionError && (
+              <p role="alert" className="text-sm text-danger">
+                {actionError}
+              </p>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="flat" onPress={reactivateModal.onClose}>
@@ -601,6 +631,8 @@ export default function AdminBusinessesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<AdminPageSize>(20);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [statusFilter, setStatusFilter] = useState("");
@@ -610,21 +642,10 @@ export default function AdminBusinessesPage() {
     "real",
   );
 
-  const refreshBusinessList = useCallback(() => {
-    adminBusinessAPI
-      .getList({
-        page,
-        limit: pageSize,
-        search: debouncedSearch || undefined,
-        status: statusFilter || undefined,
-        kind: kindFilter,
-      })
-      .then((data) => {
-        setBusinesses(data.businesses || []);
-        setTotal(data.total || 0);
-      })
-      .catch(() => {});
-  }, [page, pageSize, debouncedSearch, statusFilter, kindFilter]);
+  const refreshBusinessList = useCallback(
+    () => setReloadKey((key) => key + 1),
+    [],
+  );
 
   useEffect(() => {
     setPage(1);
@@ -633,6 +654,7 @@ export default function AdminBusinessesPage() {
   useEffect(() => {
     let stale = false;
     setLoading(true);
+    setLoadError(false);
     adminBusinessAPI
       .getList({
         page,
@@ -650,6 +672,7 @@ export default function AdminBusinessesPage() {
         if (stale) return;
         setBusinesses([]);
         setTotal(0);
+        setLoadError(true);
       })
       .finally(() => {
         if (!stale) setLoading(false);
@@ -657,7 +680,7 @@ export default function AdminBusinessesPage() {
     return () => {
       stale = true;
     };
-  }, [page, pageSize, debouncedSearch, statusFilter, kindFilter]);
+  }, [page, pageSize, debouncedSearch, statusFilter, kindFilter, reloadKey]);
 
   const handleStatusFilter = (value: string) => {
     // Filter options use key "all" for the empty/all sentinel (NextUI rejects "").
@@ -730,7 +753,7 @@ export default function AdminBusinessesPage() {
               isClearable
               onClear={() => setSearch("")}
             />
-            <Select
+            <LabelledSelect
               className="w-full sm:w-40"
               label="Status"
               size="sm"
@@ -742,8 +765,8 @@ export default function AdminBusinessesPage() {
                   {opt.label}
                 </SelectItem>
               ))}
-            </Select>
-            <Select
+            </LabelledSelect>
+            <LabelledSelect
               className="w-full sm:w-44"
               label="Kind"
               size="sm"
@@ -755,7 +778,7 @@ export default function AdminBusinessesPage() {
               <SelectItem key="demo">Demo</SelectItem>
               <SelectItem key="test">Test fixtures</SelectItem>
               <SelectItem key="all">All kinds</SelectItem>
-            </Select>
+            </LabelledSelect>
           </div>
         </CardBody>
       </Card>
@@ -803,7 +826,16 @@ export default function AdminBusinessesPage() {
             <TableBody
               isLoading={loading}
               loadingContent={<Spinner color="primary" />}
-              emptyContent="No businesses found."
+              emptyContent={
+                loadError ? (
+                  <AdminLoadError
+                    noun="businesses"
+                    onRetry={refreshBusinessList}
+                  />
+                ) : (
+                  "No businesses found."
+                )
+              }
               items={filteredBusinesses}
             >
               {(business) => (

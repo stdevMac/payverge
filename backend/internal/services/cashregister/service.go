@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
@@ -18,10 +19,14 @@ var (
 	ErrInvalidAmount       = errors.New("invalid cash register amount")
 	ErrInvalidMovementType = errors.New("invalid cash register movement type")
 	ErrMissingReason       = errors.New("cash register reason is required")
+	ErrReasonTooLong       = errors.New("cash register reason must be at most 80 characters")
 	ErrSessionAlreadyOpen  = errors.New("cash register session already open")
 	ErrSessionNotFound     = errors.New("cash register session not found")
 	ErrSessionClosed       = errors.New("cash register session is closed")
 )
+
+// maxMovementReasonLength is the size of cash_register_movements.reason.
+const maxMovementReasonLength = 80
 
 type Service struct {
 	db  *gorm.DB
@@ -149,6 +154,9 @@ func (s *Service) CreateManualMovement(ctx context.Context, input ManualMovement
 	reason := strings.TrimSpace(input.Reason)
 	if reason == "" {
 		return nil, nil, ErrMissingReason
+	}
+	if utf8.RuneCountInString(reason) > maxMovementReasonLength {
+		return nil, nil, ErrReasonTooLong
 	}
 
 	var movement database.CashRegisterMovement

@@ -50,11 +50,14 @@ export function countEqualSeatsTaken(
 /**
  * Floor re-split of availableCents across remainingPeople for `covered` seats.
  * Dual of BE `calculateEqualSplitCents` (returns 0 instead of error for UI).
+ * `wholeUnits` mirrors the BE floor for currencies charged without cents: the
+ * payer who covers the last seats takes what the floors left over.
  */
 export function equalPreviewCents(
   availableCents: number,
   remainingPeople: number,
   covered: number,
+  wholeUnits = false,
 ): number {
   if (
     !Number.isFinite(availableCents) ||
@@ -76,9 +79,9 @@ export function equalPreviewCents(
   let amount = Math.floor(available / people) * cover;
   if (amount <= 0) {
     // available < people: drain up to `cover` cents (BE penny-drain path).
-    return available < cover ? available : cover;
+    amount = available < cover ? available : cover;
   }
-  return amount;
+  return wholeUnits ? amount - (amount % 100) : amount;
 }
 
 /** Preview dollars for equal mode given live seats + wall clock. */
@@ -88,6 +91,7 @@ export function equalPreviewDollars(args: {
   sharesCovered: number;
   shares: EqualSplitShareLike[] | null | undefined;
   nowMs: number;
+  wholeUnits?: boolean;
 }): number {
   const seatsTaken = countEqualSeatsTaken(args.shares, args.nowMs);
   const remainingPeople = args.requestedPeople - seatsTaken;
@@ -98,5 +102,12 @@ export function equalPreviewDollars(args: {
     Math.max(1, Math.trunc(args.sharesCovered) || 1),
     remainingPeople,
   );
-  return equalPreviewCents(args.availableCents, remainingPeople, covered) / 100;
+  return (
+    equalPreviewCents(
+      args.availableCents,
+      remainingPeople,
+      covered,
+      args.wholeUnits,
+    ) / 100
+  );
 }

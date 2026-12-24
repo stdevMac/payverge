@@ -71,7 +71,9 @@
       "description": "Saca la página pública del aire. Los códigos QR de las mesas que la abren van a dejar de funcionar hasta que la publiques de nuevo."
     },
     "button": {
-      "setUrl": "Configurá la URL de tu página"
+      "setUrl": "Configurá la URL de tu página",
+      "previewDraftTooltip": "Esta página sigue en borrador. Publicala para abrir la URL pública, o abrí la pestaña de diseño para una vista previa en vivo.",
+      "previewDraftDisabled": "Publicá para abrir la página pública"
     },
     "timezonePlaceholder": "Elegí una zona horaria…",
     "toasts": {
@@ -104,7 +106,7 @@
   "notifications": {
     "emailDescription": "Controlá qué emails recibís de Payverge",
     "ordersAndPaymentsDesc": "Recibí emails cuando se realizan pedidos o se reciben pagos",
-    "telegramNotConnected": "Conectá Telegram en la pestaña de Plugins para configurar notificaciones",
+    "telegramNotConnected": "Conectá Telegram en Pagos y apps para configurar notificaciones",
     "directorDigestDesc": "Recibí un resumen diario por email con información generada por IA sobre tu negocio",
     "operationalEventsDescription": "Elegí qué flujos crean alertas y cuáles se repiten hasta que el equipo las atienda.",
     "operationalSoundEnabledDesc": "Reproduce sonidos hasta que una alerta repetitiva se reclame o resuelva. Apagado por defecto: activalo solo si querés alarmas audibles.",
@@ -125,5 +127,8 @@
     "maxRedemptionPercentage": "Porcentaje máximo de la cuenta",
     "maxRedemptionPercentageDesc": "Porcentaje máximo de una cuenta que se puede pagar con puntos"
   },
-  "reopenWizardDescription": "Revisá tu progreso de configuración y completá los pasos pendientes"
+  "reopenWizardDescription": "Revisá tu progreso de configuración y completá los pasos pendientes",
+  "operatingHoursEditor": {
+    "kitchenClosesHint": "Última reserva / último pedido de cocina. Dejalo vacío si la cocina cierra con la puerta."
+  }
 }

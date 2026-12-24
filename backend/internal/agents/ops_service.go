@@ -150,6 +150,8 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 
 	// Durable request claim: retries with the same client_request_id replay.
 	var claimID uint
+	var priorUserMsgID *uint
+	var threadID, userMsgID uint
 	if rid := strings.TrimSpace(req.ClientRequestID); rid != "" {
 		claim, replay, cerr := database.ClaimOpsAssistantRequest(req.BusinessID, rid)
 		if cerr != nil {
@@ -182,6 +184,26 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 		}
 		if claim != nil {
 			claimID = claim.ID
+			// A retry of a failed request continues in the thread it started.
+			if req.ThreadID == nil {
+				req.ThreadID = claim.ThreadID
+			}
+			priorUserMsgID = claim.UserMessageID
+			defer func() {
+				if retErr == nil {
+					return
+				}
+				// Release the claim, or every retry of this request gets a 409.
+				code := "error"
+				if errors.Is(retErr, context.DeadlineExceeded) {
+					code = "timeout"
+				} else if errors.Is(retErr, context.Canceled) {
+					code = "canceled"
+				}
+				if ferr := database.FailOpsAssistantRequest(claim, threadID, userMsgID, code); ferr != nil {
+					logger.Logger.Warnf("ops assistant: release claim %d: %v", claim.ID, ferr)
+				}
+			}()
 		}
 	}
 
@@ -213,6 +235,9 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 		// scope; if it still arrives here as off_topic, recover via catalog.
 		if verdict.Category == guardrails.CategoryOffTopic {
 			result, err := s.scopeRecoveryResult(req, locale, msg, onResponseReady)
+			if err == nil && claimID != 0 {
+				_ = database.CompleteOpsAssistantRequest(claimID, result.Thread.ID, 0, result.AssistantMessage.ID, "")
+			}
 			return result, err
 		}
 		return nil, fmt.Errorf("message blocked by guardrails")
@@ -236,17 +261,22 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	if err != nil {
 		return nil, err
 	}
+	threadID = thread.ID
 
-	userMsg := &database.OpsAssistantMessage{
-		ThreadID:   thread.ID,
-		BusinessID: req.BusinessID,
-		Role:       database.OpsAssistantRoleUser,
-		Locale:     locale,
-		Content:    pii.Redact(msg),
+	userMsg := s.retriedUserMessage(req.BusinessID, thread.ID, priorUserMsgID, pii.Redact(msg))
+	if userMsg == nil {
+		userMsg = &database.OpsAssistantMessage{
+			ThreadID:   thread.ID,
+			BusinessID: req.BusinessID,
+			Role:       database.OpsAssistantRoleUser,
+			Locale:     locale,
+			Content:    pii.Redact(msg),
+		}
+		if err := database.SaveOpsAssistantMessage(userMsg); err != nil {
+			return nil, err
+		}
 	}
-	if err := database.SaveOpsAssistantMessage(userMsg); err != nil {
-		return nil, err
-	}
+	userMsgID = userMsg.ID
 
 	system, err := ResolveOpsAssistantPrompt(locale)
 	if err != nil {
@@ -291,16 +321,32 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 			event.RepairCount = 1
 		}
 	}
-	if err != nil {
+	// Once a support request went out, a failure must not fail the request: a
+	// retry would run the whole ask again and send a second one.
+	supportSent := loopRes != nil && s.supportRequestSent(loopRes.ToolEvidence)
+	if err != nil && !supportSent {
 		return nil, err
 	}
-
-	model := NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg)
-	matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
-	v2, resp, validation, finalizeErr := finalizeOpsGuidanceWithValidation(OpsFinalizeInput{
-		ResponseID: opsResponseID(thread.ID, userMsg.ID), Locale: locale, BusinessID: req.BusinessID,
-		Model: model, Matches: matches, Evidence: loopRes.ToolEvidence, Access: req.Access,
-	})
+	finalize := func(model StructuredResponse, matches []ops_guides.GuideMatch) (assistantcontract.Response, StructuredResponse, assistantFinalizerValidation, error) {
+		return finalizeOpsGuidanceWithValidation(OpsFinalizeInput{
+			ResponseID: opsResponseID(thread.ID, userMsg.ID), Locale: locale, BusinessID: req.BusinessID,
+			Model: model, Matches: matches, Evidence: loopRes.ToolEvidence, Access: req.Access,
+		})
+	}
+	var v2 assistantcontract.Response
+	var resp StructuredResponse
+	var validation assistantFinalizerValidation
+	finalizeErr := err
+	if err == nil {
+		v2, resp, validation, finalizeErr = finalize(
+			NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg),
+			ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab),
+		)
+	}
+	if finalizeErr != nil && supportSent {
+		logger.Logger.Warnf("ops assistant: support request sent, but no answer followed (business %d): %v", req.BusinessID, finalizeErr)
+		v2, resp, validation, finalizeErr = finalize(StructuredResponse{Answer: supportRequestSentAnswer(locale)}, nil)
+	}
 	if finalizeErr != nil {
 		event.SchemaOutcome = "dropped"
 		return nil, finalizeErr
@@ -346,10 +392,56 @@ func (s *OpsAssistantService) resolveThread(req OpsAskRequest, businessName stri
 	return database.CreateOpsAssistantThread(req.BusinessID, title, req.Locale)
 }
 
+// retriedUserMessage returns the user row a failed attempt of the same request
+// already saved, so a retry does not store the question twice. nil when none.
+func (s *OpsAssistantService) retriedUserMessage(businessID, threadID uint, id *uint, content string) *database.OpsAssistantMessage {
+	if id == nil {
+		return nil
+	}
+	var msg database.OpsAssistantMessage
+	if err := s.db.GetGorm().Where(
+		"id = ? AND business_id = ? AND thread_id = ? AND role = ? AND content = ?",
+		*id, businessID, threadID, database.OpsAssistantRoleUser, content,
+	).First(&msg).Error; err != nil {
+		return nil
+	}
+	return &msg
+}
+
+// supportRequestSent reports whether a run already notified support: the tool
+// emailed the operator inbox, or the escalation service recorded the request.
+func (s *OpsAssistantService) supportRequestSent(evidence []ToolEvidence) bool {
+	for _, item := range evidence {
+		if item.Name != supportEscalationToolName {
+			continue
+		}
+		emailed, _ := item.Data["email_sent"].(bool)
+		if emailed || s.escalator != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func supportRequestSentAnswer(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Tu solicitud de soporte ya se envió, no hace falta que la mandes de nuevo. No pude completar el resto de la respuesta."
+	case "es":
+		return "Tu solicitud de soporte ya se ha enviado, no hace falta que la envíes de nuevo. No he podido completar el resto de la respuesta."
+	default:
+		return "Your support request was sent, so there is no need to send it again. I could not finish the rest of the answer."
+	}
+}
+
+const maxOpsThreadTitleRunes = 80
+
 func truncateTitle(msg, biz string) string {
 	msg = strings.TrimSpace(msg)
-	if len(msg) > 80 {
-		msg = msg[:80]
+	// Cut by rune: half a multi-byte character is invalid UTF-8, which
+	// PostgreSQL refuses to store.
+	if runes := []rune(msg); len(runes) > maxOpsThreadTitleRunes {
+		msg = string(runes[:maxOpsThreadTitleRunes])
 	}
 	if msg == "" {
 		return biz + " help"

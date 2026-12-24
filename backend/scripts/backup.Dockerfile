@@ -11,7 +11,7 @@
 # proposes digest bumps; scripts/ci/workflowcontract keeps the two equal.
 #
 #   docker build -f backend/scripts/backup.Dockerfile backend/scripts
-FROM postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+FROM postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 
 RUN apk add --no-cache \
     bash \

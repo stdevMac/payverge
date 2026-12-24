@@ -8,7 +8,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { localDateKey } from "@/lib/localDate";
-import { TrendingDown, DollarSign, Award } from "lucide-react";
+import { DollarSign, Award } from "lucide-react";
 import { analyticsApi, TipAnalytics } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
@@ -19,6 +19,7 @@ import { TrendChart } from "@/components/dashboard/charts/TrendChart";
 import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { HourOfDayChart } from "@/components/dashboard/charts/HourOfDayChart";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
+import PanelLoadError, { TrendState } from "./PanelLoadError";
 
 interface ServiceTipsPanelProps {
   businessId: string;
@@ -190,14 +191,17 @@ export default function ServiceTipsPanel({
 
   if (error) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-        <div className="flex items-center gap-3">
-          <TrendingDown className="w-5 h-5 text-red-600 flex-shrink-0" />
-          <p className="text-red-800 font-medium">
-            {tString("error")}: {error}
-          </p>
-        </div>
-      </div>
+      <PanelLoadError
+        title={tString("title")}
+        subtitle={tString("subtitle")}
+        periods={periods}
+        period={period}
+        onPeriodChange={setPeriod}
+        periodLabel={tString("period")}
+        errorTitle={tString("error")}
+        message={error}
+        onRetry={() => void fetchTipAnalytics()}
+      />
     );
   }
 
@@ -294,7 +298,12 @@ function ServiceTipsBody({
   const today = new Date();
   const from = localDateKey(new Date(today.getTime() - spanDays * 864e5));
   const to = localDateKey(new Date(today.getTime() - 864e5));
-  const { series } = useAnalyticsTimeseries(businessId, { from, to });
+  const {
+    series,
+    loading: trendLoading,
+    error: trendError,
+    refetch: refetchTrend,
+  } = useAnalyticsTimeseries(businessId, { from, to });
   const tipPoints = (series?.buckets ?? []).map((b) => ({ date: b.date, value: b.tips as number }));
 
   const distItems = tipDistributionEntries.map(([bucketKey, count]) => ({
@@ -365,13 +374,21 @@ function ServiceTipsBody({
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">
           {tString("trend.title")}
         </h3>
-        <TrendChart
-          points={tipPoints}
-          formatValue={(n) => formatCurrency(n)}
-          ariaLabel={tString("trend.title")}
-          emptyLabel={tString("noData")}
-          locale={locale}
-        />
+        <TrendState
+          loading={trendLoading}
+          error={trendError}
+          errorTitle={tString("error")}
+          message={tString("trend.loadError")}
+          onRetry={refetchTrend}
+        >
+          <TrendChart
+            points={tipPoints}
+            formatValue={(n) => formatCurrency(n)}
+            ariaLabel={tString("trend.title")}
+            emptyLabel={tString("noData")}
+            locale={locale}
+          />
+        </TrendState>
       </section>
 
       {/* Distribution + Hourly */}
@@ -418,7 +435,12 @@ function ServiceTipsBody({
               </div>
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            aria-label={tString("topTippers.title")}
+            tabIndex={0}
+            className="overflow-x-auto"
+          >
             <table className="w-full">
               <thead className="bg-warm-50">
                 <tr>

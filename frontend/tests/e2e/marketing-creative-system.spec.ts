@@ -11,18 +11,24 @@ import {
   MARKETING_MANAGER_EMAIL,
   journeysEnabled,
   marketingWriteDenyExists,
+  approveMarketingPost,
+  removeMarketingStarSale,
   resetMarketingJourneyFixture,
   resolveBusinessId,
+  seedMarketingStarSale,
   setMarketingWriteDeny,
 } from "../helpers/journeys";
 
+const STAR_DISH_ID = "ai-main-002"; // Saffron Sea Bass
+// A manager's post waits for the owner before it can be recorded as published.
+const NEEDS_APPROVAL = "This post needs the owner's approval";
 const CAPTION = "[E2E approval] Taste the moment at Demo AI Lounge.";
 
 type CreativeSnapshot = {
   caption: string;
   image_url: string;
   image_source: string;
-  template: string;
+  kit?: string;
   aspect: string;
   slots: Record<string, string>;
   crop: { x: number; y: number; zoom: number };
@@ -51,16 +57,33 @@ async function activityFor(
   return body.activity.find((row) => row.suggestion_id === suggestionId);
 }
 
+async function activityPayload(
+  page: Page,
+  businessId: number,
+): Promise<{ action: string; creative_snapshot: CreativeSnapshot }> {
+  const request = await page.waitForRequest(
+    (candidate) =>
+      candidate
+        .url()
+        .endsWith(`/inside/businesses/${businessId}/marketing/activity`) &&
+      candidate.method() === "POST",
+  );
+  return request.postDataJSON();
+}
+
 async function applyExactCreative(page: Page): Promise<void> {
   const editor = page.getByRole("dialog").filter({
     has: page.getByText("Generate a photo, edit the text, download your post."),
   });
   await expect(editor).toBeVisible();
 
-  await editor.getByRole("button", { name: "Story", exact: true }).click();
-  await expect(
-    editor.getByRole("button", { name: "Story", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  // Style controls live in craft mode; a venue's first visit opens simple mode.
+  await editor.getByTestId("editor-mode-craft").click();
+  const story = editor
+    .getByTestId("craft-format-chips")
+    .getByRole("button", { name: "Story", exact: true });
+  await story.click();
+  await expect(story).toHaveAttribute("aria-pressed", "true");
   await editor.getByRole("button", { name: "Bold", exact: true }).click();
   await expect(
     editor.getByRole("button", { name: "Bold", exact: true }),
@@ -77,7 +100,7 @@ async function applyExactCreative(page: Page): Promise<void> {
   ).toHaveAttribute("data-ready", "true");
 }
 
-async function copyCreative(page: Page): Promise<void> {
+async function copyCreative(page: Page, nextQuestion: string): Promise<void> {
   const editor = page.getByRole("dialog").filter({
     has: page.getByText("Generate a photo, edit the text, download your post."),
   });
@@ -85,7 +108,7 @@ async function copyCreative(page: Page): Promise<void> {
     .getByRole("button", { name: "Copy caption", exact: true })
     .click();
   await expect(
-    page.getByRole("dialog").filter({ hasText: "Was this post published?" }),
+    page.getByRole("dialog").filter({ hasText: nextQuestion }),
   ).toBeVisible();
 }
 
@@ -95,7 +118,7 @@ test.describe("approval-first marketing creative system", () => {
     "Set PLAYWRIGHT_RUN_JOURNEYS_E2E=1 (requires full stack + demo seed)",
   );
 
-  test("GM approves an exact creative, reuses it, pauses automation, and sees read-only controls", async ({
+  test("GM sends an exact creative for approval, publishes it, pauses automation, and sees read-only controls", async ({
     context,
     page,
     playwright,
@@ -137,6 +160,7 @@ test.describe("approval-first marketing creative system", () => {
         MARKETING_MANAGER_EMAIL,
         CAPTION,
       );
+      seedMarketingStarSale(MARKETING_BUSINESS_SLUG, STAR_DISH_ID);
       expect(
         marketingWriteDenyExists(
           MARKETING_BUSINESS_SLUG,
@@ -232,7 +256,6 @@ test.describe("approval-first marketing creative system", () => {
       await expect(
         page.getByText(/Your photo|Your offer|Your combo/).first(),
       ).toBeVisible();
-      await expect(page.getByText("Credits", { exact: true })).toBeVisible();
 
       await expect
         .poll(
@@ -270,7 +293,7 @@ test.describe("approval-first marketing creative system", () => {
               for (const candidate of suggestionCandidates) {
                 ready += await page
                   .locator("article")
-                  .filter({ hasText: candidate.why_data })
+                  .filter({ hasText: candidate.title })
                   .getByText("Ready to post", { exact: true })
                   .count();
               }
@@ -285,7 +308,7 @@ test.describe("approval-first marketing creative system", () => {
         for (const candidate of suggestionCandidates) {
           const candidateCard = page
             .locator("article")
-            .filter({ hasText: candidate.why_data });
+            .filter({ hasText: candidate.title });
           if (
             (await candidateCard
               .getByText("Ready to post", { exact: true })
@@ -303,7 +326,7 @@ test.describe("approval-first marketing creative system", () => {
               for (const candidate of suggestionCandidates) {
                 unavailable += await page
                   .locator("article")
-                  .filter({ hasText: candidate.why_data })
+                  .filter({ hasText: candidate.title })
                   .getByText("Couldn't generate a caption. Try again.")
                   .count();
               }
@@ -318,7 +341,7 @@ test.describe("approval-first marketing creative system", () => {
         for (const candidate of suggestionCandidates) {
           const candidateCard = page
             .locator("article")
-            .filter({ hasText: candidate.why_data });
+            .filter({ hasText: candidate.title });
           if (
             (await candidateCard
               .getByText("Couldn't generate a caption. Try again.")
@@ -335,7 +358,7 @@ test.describe("approval-first marketing creative system", () => {
       ).toBeTruthy();
       const card = page
         .locator("article")
-        .filter({ hasText: suggestion!.why_data });
+        .filter({ hasText: suggestion!.title });
       await expect(card).toBeVisible();
       if (captionOutcome === "success") {
         await expect(
@@ -353,18 +376,16 @@ test.describe("approval-first marketing creative system", () => {
         ).toBeVisible();
       }
       await expect(
-        card.getByText("Menu signal", { exact: true }),
+        card.getByText("Your photo", { exact: true }),
       ).toBeVisible();
       await card
         .getByRole("button", { name: "Review and export", exact: true })
         .click();
       await applyExactCreative(page);
-      await copyCreative(page);
+      await copyCreative(page, NEEDS_APPROVAL);
       await page.getByRole("button", { name: "Not yet", exact: true }).click();
       await expect(
-        page
-          .getByRole("dialog")
-          .filter({ hasText: "Was this post published?" }),
+        page.getByRole("dialog").filter({ hasText: NEEDS_APPROVAL }),
       ).toHaveCount(0);
       await expect
         .poll(() =>
@@ -376,27 +397,81 @@ test.describe("approval-first marketing creative system", () => {
         .getByRole("button", { name: "Review and export", exact: true })
         .click();
       await applyExactCreative(page);
-      await copyCreative(page);
-      const postRequestPromise = page.waitForRequest(
-        (request) =>
-          request
-            .url()
-            .endsWith(`/inside/businesses/${businessId}/marketing/activity`) &&
-          request.method() === "POST",
+      await copyCreative(page, NEEDS_APPROVAL);
+      const readyPayload = activityPayload(page, journeyBusinessId);
+      await page
+        .getByRole("button", { name: "Mark ready for owner", exact: true })
+        .click();
+      expect((await readyPayload).action).toBe("mark_ready");
+      expect((await readyPayload).creative_snapshot).toMatchObject({
+        caption: CAPTION,
+        aspect: "9:16",
+        kit: "bold",
+        crop: { x: 0.2, y: 0.8, zoom: 1.4 },
+      });
+      await expect
+        .poll(
+          async () =>
+            (
+              await activityFor(
+                journeyApi,
+                auth,
+                journeyBusinessId,
+                suggestion!.id,
+              )
+            )?.status,
+        )
+        .toBe("ready");
+
+      // The seeded venue's owner has no known password, so approve directly.
+      approveMarketingPost(MARKETING_BUSINESS_SLUG, CAPTION);
+      await page.reload();
+
+      const historyRow = page
+        .locator("li")
+        .filter({ hasText: CAPTION })
+        .first();
+      await expect(historyRow).toBeVisible({ timeout: 20_000 });
+      await expect(
+        historyRow.getByText("Captured creative", { exact: true }),
+      ).toBeVisible();
+      await historyRow
+        .getByRole("button", { name: "Reuse", exact: true })
+        .click();
+      const reusedEditor = page.getByRole("dialog").filter({
+        has: page.getByText(
+          "Generate a photo, edit the text, download your post.",
+        ),
+      });
+      await expect(
+        reusedEditor.getByLabel("Caption", { exact: true }),
+      ).toHaveValue(CAPTION);
+      await expect(
+        reusedEditor
+          .getByTestId("craft-format-chips")
+          .getByRole("button", { name: "Story", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        reusedEditor.getByRole("button", { name: "Bold", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(reusedEditor.getByLabel("Horizontal focus")).toHaveValue(
+        "0.2",
       );
+      await expect(reusedEditor.getByLabel("Vertical focus")).toHaveValue(
+        "0.8",
+      );
+      await expect(reusedEditor.getByLabel("Zoom")).toHaveValue("1.4");
+
+      await copyCreative(page, "Was this post published?");
+      const postedPayload = activityPayload(page, journeyBusinessId);
       await page
         .getByRole("button", { name: "Yes, it was published", exact: true })
         .click();
-      const postRequest = await postRequestPromise;
-      const postedPayload = postRequest.postDataJSON() as {
-        action: string;
-        creative_snapshot: CreativeSnapshot;
-      };
-      expect(postedPayload.action).toBe("post");
-      expect(postedPayload.creative_snapshot).toMatchObject({
+      expect((await postedPayload).action).toBe("post");
+      expect((await postedPayload).creative_snapshot).toMatchObject({
         caption: CAPTION,
         aspect: "9:16",
-        template: "bold",
+        kit: "bold",
         crop: { x: 0.2, y: 0.8, zoom: 1.4 },
       });
 
@@ -413,42 +488,8 @@ test.describe("approval-first marketing creative system", () => {
         })
         .toBe("posted");
       expect(posted?.creative_snapshot).toEqual(
-        postedPayload.creative_snapshot,
+        (await postedPayload).creative_snapshot,
       );
-
-      const historyRow = page
-        .locator("li")
-        .filter({ hasText: CAPTION })
-        .first();
-      await expect(historyRow).toBeVisible();
-      await expect(
-        historyRow.getByText("Captured creative", { exact: true }),
-      ).toBeVisible();
-      await historyRow
-        .getByRole("button", { name: "Reuse", exact: true })
-        .click();
-      const reusedEditor = page.getByRole("dialog").filter({
-        has: page.getByText(
-          "Generate a photo, edit the text, download your post.",
-        ),
-      });
-      await expect(
-        reusedEditor.getByLabel("Caption", { exact: true }),
-      ).toHaveValue(CAPTION);
-      await expect(
-        reusedEditor.getByRole("button", { name: "Story", exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
-      await expect(
-        reusedEditor.getByRole("button", { name: "Bold", exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
-      await expect(reusedEditor.getByLabel("Horizontal focus")).toHaveValue(
-        "0.2",
-      );
-      await expect(reusedEditor.getByLabel("Vertical focus")).toHaveValue(
-        "0.8",
-      );
-      await expect(reusedEditor.getByLabel("Zoom")).toHaveValue("1.4");
-      await reusedEditor.getByText("Close", { exact: true }).click();
 
       await page
         .getByRole("button", { name: "Creative settings", exact: true })
@@ -555,6 +596,7 @@ test.describe("approval-first marketing creative system", () => {
           MARKETING_MANAGER_EMAIL,
           CAPTION,
         );
+        removeMarketingStarSale();
       } finally {
         await api?.dispose();
       }

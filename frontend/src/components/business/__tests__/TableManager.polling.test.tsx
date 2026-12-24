@@ -3,6 +3,10 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { businessApi } from "@/api/business";
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,

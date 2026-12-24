@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
+import toast from "react-hot-toast";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { writeCryptoInflight } from "@/lib/cryptoPaymentResume";
 
 // next/dynamic wraps CrossChainPayment after P-1. Make it a synchronous
 // pass-through in tests so the mock at "@/components/payment/CrossChainPayment"
@@ -208,6 +210,57 @@ describe("PaymentSection", () => {
     expect(onPaymentComplete).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [undefined, undefined, true],
+    [42, 42, true],
+    [42, undefined, false],
+  ])(
+    "reopens a USDC transfer sent before a reload (sent for %s, section for %s)",
+    async (sentFor, sectionFor, reopened) => {
+      window.history.replaceState({}, "", "/t/T1/bill");
+      localStorage.clear();
+      writeCryptoInflight({
+        billToken: "B42-opaque",
+        txHash: "0xsent",
+        quoteToken: "tok",
+        confirmed: false,
+        splitShareId: sentFor,
+      });
+      render(
+        <PaymentSection
+          billId={1}
+          billToken="B42-opaque"
+          businessId={42}
+          amount={30}
+          splitShareId={sectionFor}
+          businessName="Cafe"
+          businessAddress="0x1111111111111111111111111111111111111111"
+          tipAddress="0x456"
+          tableCode="T1"
+          onPaymentComplete={jest.fn()}
+          onCashierPayment={jest.fn()}
+        />,
+      );
+      await waitFor(() => {
+        expect(paymentPluginAPI.getBusinessPaymentPlugins).toHaveBeenCalled();
+      });
+      if (reopened) {
+        await waitFor(() =>
+          expect(screen.getByTestId("payment-processor")).toHaveAttribute(
+            "data-open",
+            "true",
+          ),
+        );
+      } else {
+        expect(
+          screen.queryByTestId("payment-processor")?.getAttribute("data-open") ??
+            "false",
+        ).toBe("false");
+      }
+      localStorage.clear();
+    },
+  );
+
   it("auto-selects the first payment method so the pay CTA is enabled", async () => {
     (paymentPluginAPI.getBusinessPaymentPlugins as jest.Mock).mockResolvedValue({
       plugins: [
@@ -297,6 +350,52 @@ describe("PaymentSection", () => {
     });
   });
 
+  it("keeps the return query readable when the return path already has one", async () => {
+    (paymentPluginAPI.getBusinessPaymentPlugins as jest.Mock).mockResolvedValue({
+      plugins: [
+        { name: "paypal", display_name: "PayPal", is_enabled: true },
+      ],
+    });
+    (paymentPluginAPI.createPluginPayment as jest.Mock).mockResolvedValue({
+      payment_id: "pay_123",
+      status: "pending",
+    });
+
+    render(
+      <PaymentSection
+        billId={1}
+        billToken="B42-opaque"
+        businessId={42}
+        amount={30}
+        businessName="Cafe"
+        businessAddress="0x1111111111111111111111111111111111111111"
+        tipAddress="0x456"
+        tableCode="delivery"
+        returnUrlBase="/delivery/DEL-X/pay?lang=es"
+        onPaymentComplete={jest.fn()}
+        onCashierPayment={jest.fn()}
+      />,
+    );
+
+    fireEvent.click((await screen.findByText("PayPal")).closest("button")!);
+    fireEvent.click(screen.getByRole("button", { name: /bill\.payNow/i }));
+
+    await waitFor(() => {
+      expect(paymentPluginAPI.createPluginPayment).toHaveBeenCalledTimes(1);
+    });
+    const request = (paymentPluginAPI.createPluginPayment as jest.Mock).mock
+      .calls[0][1];
+    for (const [key, payment] of [
+      ["return_url", "success"],
+      ["cancel_url", "cancelled"],
+    ]) {
+      const params = new URL(request[key]).searchParams;
+      expect(params.get("lang")).toBe("es");
+      expect(params.get("payment")).toBe(payment);
+      expect(params.get("bill_token")).toBe("B42-opaque");
+    }
+  });
+
   it("stores the split share id for redirect plugin recovery", async () => {
     (paymentPluginAPI.getBusinessPaymentPlugins as jest.Mock).mockResolvedValue({
       plugins: [
@@ -348,6 +447,55 @@ describe("PaymentSection", () => {
         }),
       );
     });
+  });
+
+  it("still goes to the provider when browser storage is blocked", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("insecure", "SecurityError");
+      },
+    });
+    const toastError = jest.spyOn(toast, "error");
+    // jsdom reports the navigation it cannot make as a console error.
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    (paymentPluginAPI.getBusinessPaymentPlugins as jest.Mock).mockResolvedValue({
+      plugins: [{ name: "paypal", display_name: "PayPal", is_enabled: true }],
+    });
+    (paymentPluginAPI.createPluginPayment as jest.Mock).mockResolvedValue({
+      payment_id: "pay_1",
+      payment_url: "https://paypal.example/checkout",
+      status: "pending",
+    });
+    try {
+      render(
+        <PaymentSection
+          billId={1}
+          billToken="B42-opaque"
+          businessId={42}
+          amount={30}
+          businessName="Cafe"
+          businessAddress="0x1111111111111111111111111111111111111111"
+          tipAddress="0x456"
+          tableCode="T1"
+          onPaymentComplete={jest.fn()}
+          onCashierPayment={jest.fn()}
+        />,
+      );
+      fireEvent.click(await screen.findByText("PayPal"));
+      fireEvent.click(screen.getByRole("button", { name: /bill\.payNow/i }));
+      await waitFor(() =>
+        expect(JSON.stringify(consoleError.mock.calls.map(String))).toContain(
+          "navigation",
+        ),
+      );
+      expect(toastError).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window, "sessionStorage", original);
+      toastError.mockRestore();
+      consoleError.mockRestore();
+    }
   });
 
   it("passes the held split share to the USDC payment modal", async () => {

@@ -27,6 +27,7 @@ func setupAltRefundTestDB(t *testing.T) {
 		&BusinessRevenueAggregate{},
 		&CustomerBusiness{},
 		&Order{},
+		&DeliveryOrder{},
 		&OperationalAlert{},
 		&OperationalAlertEvent{},
 		&CashRegisterSession{},
@@ -102,4 +103,23 @@ func TestRefundBillAlternativePayment_ReversesNonSplitTip(t *testing.T) {
 	require.NoError(t, db.Where("business_id = ?", business.ID).First(&aggregate).Error)
 	assert.EqualValues(t, 0, aggregate.NetTipCents, "aggregate net tip must be reversed on refund")
 	assert.EqualValues(t, 0, aggregate.NetRevenueCents, "aggregate net revenue must be reversed on refund")
+}
+
+// A provider checkout leaves a confirmed tracker row next to its Payment.
+// Refunding the tracker would lower the bill without returning any money.
+func TestRefundBillAlternativePayment_RejectsProviderTracker(t *testing.T) {
+	setupAltRefundTestDB(t)
+	business := &Business{Name: "Tracker Co", IsActive: true}
+	require.NoError(t, db.Create(business).Error)
+	bill := &Bill{BusinessID: business.ID, BillNumber: "ALT-TRACKER", Status: BillStatusPartial, Items: "[]", TotalAmount: 5000, PaidAmount: 3000}
+	require.NoError(t, db.Create(bill).Error)
+	tracker := &AlternativePayment{BillID: bill.ID, ParticipantAddr: "pi_1", Amount: 3000, PaymentMethod: "stripe", Status: AltPaymentStatusConfirmed}
+	require.NoError(t, db.Create(tracker).Error)
+
+	_, _, err := RefundBillAlternativePayment(bill.ID, tracker.ID, "owner", "guest complaint")
+	require.ErrorIs(t, err, ErrPaymentNotRefundable)
+
+	var reloaded Bill
+	require.NoError(t, db.First(&reloaded, bill.ID).Error)
+	assert.EqualValues(t, 3000, reloaded.PaidAmount)
 }

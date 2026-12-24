@@ -199,9 +199,8 @@ curl -fsS https://pos.example.com/api/v1/instance | jq '.features'
 - `ready` answers `{"status":"ready"}` (HTTP 200) or `{"status":"not ready"}`
   (HTTP 503). The per-component breakdown is returned only with
   `Authorization: Bearer $HEALTH_DETAIL_TOKEN`, and only when that variable
-  reaches the backend container. `deploy/docker-compose.yml` forwards it;
-  the root `docker-compose.yml` does not (see "Forward a variable the
-  compose file does not name" in `.claude/skills/troubleshoot/SKILL.md`).
+  is set in `.env`. Both `deploy/docker-compose.yml` and the root
+  `docker-compose.yml` forward it to the backend container.
   Without it, read `docker compose logs backend`.
 - `features` shows what is switched on (AI, email, and so on).
 - Sign in at `https://pos.example.com/dashboard` with the admin email.

@@ -506,6 +506,44 @@ describe("shareOrDownload", () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Caption text");
   });
 
+  describe("when the download link cannot be used", () => {
+    beforeEach(() => {
+      jest
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {
+          throw new Error("blocked");
+        });
+    });
+
+    it("opens the image in a new tab and keeps the dashboard tab", async () => {
+      const opened = { opener: window } as unknown as Window;
+      const open = jest.spyOn(window, "open").mockReturnValue(opened);
+
+      await expect(
+        shareOrDownload({ blob, filename: "dish.png" }),
+      ).resolves.toBe("downloaded");
+
+      // A "noopener" feature would make the browser return null here.
+      expect(open).toHaveBeenCalledWith("blob:share", "_blank");
+      expect(opened.opener).toBeNull();
+    });
+
+    it("reports a blocked popup instead of leaving the editor", async () => {
+      jest.spyOn(window, "open").mockReturnValue(null);
+      await expect(
+        shareOrDownload({ blob, filename: "dish.png" }),
+      ).rejects.toThrow("popup_blocked");
+    });
+
+    it("does not open an empty file", async () => {
+      const open = jest.spyOn(window, "open").mockReturnValue(null);
+      await expect(
+        shareOrDownload({ blob: new Blob([]), filename: "dish.png" }),
+      ).rejects.toThrow("empty_blob");
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+
   it("falls back to download when canShare rejects files", async () => {
     Object.defineProperty(navigator, "share", {
       configurable: true,

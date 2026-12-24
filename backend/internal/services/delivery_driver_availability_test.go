@@ -60,6 +60,7 @@ func TestDriverAssignableWithoutManualOnlineStep(t *testing.T) {
 		IsActive:      true,
 		VehicleType:   database.VehicleTypeCar,
 		LicenseNumber: "LIC-AVAIL",
+		TotalEarnings: 812.5,
 	}
 	require.NoError(t, db.Create(driver).Error)
 
@@ -68,6 +69,11 @@ func TestDriverAssignableWithoutManualOnlineStep(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, available, 1, "an available+active driver with no active delivery must be assignable regardless of status column")
 	assert.Equal(t, driver.ID, available[0].ID)
+	assert.Equal(t, driver.Name, available[0].Name)
+	// Every role that can assign a driver reads this list; driver-management
+	// details must stay out of it.
+	assert.Empty(t, available[0].LicenseNumber)
+	assert.Zero(t, available[0].TotalEarnings)
 
 	// Guest checkout stamps payment_mode_stored=online (test biz has a
 	// settlement addr). Online pending cannot be assigned until Accept+pay;

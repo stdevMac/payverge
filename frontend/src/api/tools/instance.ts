@@ -7,7 +7,7 @@ import { sanitizeError } from "@/utils/errorMessages";
 import { isNonSessionAuthFailure } from "@/utils/apiError";
 import { apiCache } from "@/utils/cache";
 import { isGuestRoute } from "@/utils/guestRoute";
-import { enqueue, getActiveUserId } from "@/lib/mutationQueue";
+import { offlineCopy } from "@/i18n/offlineCopy";
 import type { ErrorEnvelope } from "@/api/auth";
 import { refreshAuthSession as sharedRefreshAuthSession } from "@/utils/refreshAuth";
 import {
@@ -33,6 +33,9 @@ declare module "axios" {
     // the 5-min apiCache. Realtime, polling, and per-session reads must never
     // opt in — React Query owns request caching for RQ-backed reads.
     _useCache?: boolean;
+    // Opt-in retries of a GET after a lost connection or a server error, for
+    // reads outside React Query. The default is 0.
+    _maxRetries?: number;
   }
 }
 
@@ -40,6 +43,10 @@ declare module "axios" {
 // not ten. Keyed by a canonical message per error class.
 const TOAST_COOLDOWN_MS = 3000;
 const lastToastAt: Record<string, number> = {};
+
+// One fixed id, so repeated taps refresh the message, and OfflineToastGuard can
+// drop the caller's own "could not save" toast for the same failure.
+export const OFFLINE_TOAST_ID = "offline-not-saved";
 
 function emitErrorToast(key: string, message: string) {
   if (typeof window === 'undefined') return;
@@ -227,42 +234,15 @@ interface RetryConfig extends InternalAxiosRequestConfig {
     _skipAuthRefresh?: boolean;
     _surfaceError?: boolean;
     _skipErrorToast?: boolean;
+    // The device was already offline when this request was started.
+    _startedOffline?: boolean;
 }
 
-// Rejection raised when a mutation is enqueued for offline replay. Callers that
-// await axiosInstance(...) receive THIS instead of a fabricated 202 response, so
-// typed consumers (which read `res.data.success`/`res.data.bill`) no longer fall
-// into a failure branch on an undefined body while the interceptor toasts
-// "saved". Recognise it via `err instanceof OfflineQueuedError` or the stable
-// `name === "OfflineQueuedError"` discriminant, and treat it as a pending state,
-// not a hard failure.
-export class OfflineQueuedError extends Error {
-    // Discriminant kept for consumers that receive a structurally-cloned or
-    // cross-realm error where `instanceof` may not hold.
-    readonly _offlineQueued = true as const;
+const isMutationMethod = (method: string | undefined): boolean =>
+    ["post", "put", "patch", "delete"].includes(method?.toLowerCase() ?? "");
 
-    constructor(
-        public readonly method: string,
-        public readonly url: string,
-    ) {
-        super("Action saved — will sync when you reconnect");
-        // Assign `name` in the constructor (not a class field) so it does not
-        // shadow the base Error's `name` under useDefineForClassFields.
-        this.name = "OfflineQueuedError";
-        // Preserve prototype chain across transpilation targets so
-        // `instanceof OfflineQueuedError` holds.
-        Object.setPrototypeOf(this, OfflineQueuedError.prototype);
-    }
-}
-
-export function isOfflineQueuedError(error: unknown): error is OfflineQueuedError {
-    return (
-        error instanceof OfflineQueuedError ||
-        (typeof error === "object" &&
-            error !== null &&
-            (error as { name?: unknown }).name === "OfflineQueuedError")
-    );
-}
+const isDeviceOffline = (): boolean =>
+    typeof navigator !== "undefined" && navigator.onLine === false;
 
 const shouldRetry = (error: AxiosError): boolean => {
     const method = error.config?.method?.toLowerCase();
@@ -359,6 +339,8 @@ axiosInstance.interceptors.request.use(
         if (!config.baseURL) {
             config.baseURL = getPublicConfig().apiUrl;
         }
+
+        config._startedOffline = isDeviceOffline();
 
         // Set default retry configuration.
         //
@@ -530,39 +512,29 @@ axiosInstance.interceptors.response.use(
             }
         }
 
-        // Queue mutations for offline replay when the device is offline and
-        // the endpoint is safe to retry later (not auth or payments).
+        // A change made while offline is refused at once and never sent later.
+        // Only a request that started offline is known not to have reached the
+        // server; one cut off midway gets the ordinary connection error.
         if (
-            config &&
+            config?._startedOffline &&
             !axiosErr.response &&
-            typeof navigator !== "undefined" &&
-            !navigator.onLine
+            axiosErr.code === AxiosError.ERR_NETWORK &&
+            isMutationMethod(config.method)
         ) {
-            const method = (config.method || "").toUpperCase();
-            const url = config.url || "";
-            const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
-            const NEVER_QUEUE = ["/auth/", "/payments/", "/push-subscriptions"];
-            const isSafe = !NEVER_QUEUE.some((p) => url.includes(p));
-            const userId = getActiveUserId();
-
-            if (isMutation && isSafe && userId) {
-                const queued = enqueue(userId, {
-                    method,
-                    url,
-                    body: config.data,
-                });
-                if (queued) {
-                    emitErrorToast("offline-queued", "Action saved — will sync when you reconnect");
-                    // M2 — reject with a typed OfflineQueuedError instead of
-                    // resolving a fabricated 202. Typed callers used to read
-                    // `res.data.success`/`res.data.bill` off the fake body, find
-                    // them undefined, and drop into a failure branch while the
-                    // interceptor toasted "saved". A rejection lets callers
-                    // recognise the queued-pending state explicitly (via
-                    // isOfflineQueuedError) and skip their hard-error handling.
-                    return Promise.reject(new OfflineQueuedError(method, url));
-                }
+            const message = offlineCopy();
+            if (
+                typeof window !== "undefined" &&
+                !config._skipErrorToast &&
+                !shouldSkipUnpromptedPublicToast(axiosErr)
+            ) {
+                toast.error(message, { id: OFFLINE_TOAST_ID });
             }
+            return Promise.reject(
+                Object.assign(toSanitizedError(axiosErr), {
+                    message,
+                    offline: true,
+                }),
+            );
         }
 
         // Don't retry if no config or if we shouldn't retry this error

@@ -6,7 +6,6 @@ import {
   ModalBody,
   ModalFooter,
   Button,
-  Select,
   SelectItem,
   Card,
   CardBody,
@@ -18,6 +17,7 @@ import {
   Spinner,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   Plus,
   Minus,
@@ -63,6 +63,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { formatEntityName } from "@/lib/tableLabel";
 import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode } from "@/utils/apiError";
 import PageHeader from "./shared/PageHeader";
 
 interface BillCreatorProps {
@@ -92,6 +93,17 @@ interface SelectedItem extends BillItem {
   parent_bundle_id?: number;
   source_offer_id?: number;
 }
+
+/** `price` is the dish alone, as on the backend; add-ons come on top of it. */
+const lineSubtotal = (
+  price: number,
+  options: MenuItemOption[],
+  quantity: number,
+) =>
+  asDollars(
+    options.reduce((sum, option) => sum + (option.price_change || 0), price) *
+      quantity,
+  );
 
 export const BillCreator: React.FC<BillCreatorProps> = ({
   isOpen,
@@ -127,6 +139,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   const [createdBill, setCreatedBill] = useState<{
     id: number;
     label: string;
+  } | null>(null);
+  // The bill is saved but its kitchen order did not go through. The dialog
+  // stays on a resend step with this exact order until it is sent or left.
+  const [unsentOrder, setUnsentOrder] = useState<{
+    label: string;
+    data: CreateOrderRequest;
   } | null>(null);
   // Occupancy is derived from the status board (which nests active bills per
   // table) rather than hydrating every active bill in the business just to know
@@ -327,28 +345,21 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     selectedOptions?: MenuItemOption[],
     specialRequests?: string,
   ) => {
-    // Calculate price including add-ons
-    const addOnPrice = selectedOptions
-      ? selectedOptions.reduce(
-          (sum, option) => sum + (option.price_change || 0),
-          0,
-        )
-      : 0;
-    const totalPrice = menuItem.price + addOnPrice;
+    const options = (selectedOptions || []).map((option) => ({
+      ...option,
+      id:
+        option.id || `option-${option.name.toLowerCase().replace(/\s+/g, "-")}`,
+      is_required: option.is_required || false,
+    }));
 
     const newItem: SelectedItem = {
       id: `${Date.now()}-${Math.random()}`,
       menu_item_id: menuItem.id || menuItem.name,
       name: menuItem.name,
-      price: asDollars(totalPrice),
+      price: asDollars(menuItem.price),
       quantity: quantity,
-      options: selectedOptions
-        ? selectedOptions.map((option) => ({
-            name: option.name,
-            price: asDollars(option.price_change || 0),
-          }))
-        : [],
-      subtotal: asDollars(totalPrice * quantity),
+      options,
+      subtotal: lineSubtotal(menuItem.price, options, quantity),
       menuItem,
       selectedOptions,
       specialRequests,
@@ -394,7 +405,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     setItems((items: SelectedItem[]) =>
       items.map((item: SelectedItem) =>
         item.id === itemId
-          ? { ...item, quantity: next, subtotal: asDollars(item.price * next) }
+          ? {
+              ...item,
+              quantity: next,
+              subtotal: lineSubtotal(item.price, item.options, next),
+            }
           : item,
       ),
     );
@@ -446,7 +461,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         bundle_id: item.bundle_id,
         parent_bundle_id: item.parent_bundle_id,
         source_offer_id: item.source_offer_id,
-        options: item.selectedOptions,
+        options: item.options,
         special_requests: item.specialRequests,
       })),
     }),
@@ -489,6 +504,42 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     [neutralCartSubtotal, serverQuote],
   );
 
+  // Sends the kitchen order of a saved bill. The same request id is kept until
+  // it succeeds, so a retry after a lost response returns the first order.
+  const sendKitchenOrder = async (label: string, data: CreateOrderRequest) => {
+    if (!orderRequestIdRef.current) {
+      orderRequestIdRef.current = randomUUID();
+    }
+    try {
+      await createOrder(businessId, data, {
+        idempotencyKey: orderRequestIdRef.current,
+      });
+      toast.success(tString("messages.billCreated"));
+    } catch (error) {
+      if (getApiErrorCode(error) !== "order_items_not_on_bill") {
+        console.error("Error creating kitchen order:", error);
+        toast.error(tString("messages.orderCreateFailed"));
+        setUnsentOrder({ label, data });
+        return;
+      }
+      // Someone already sent these items, or changed the bill since.
+      toast.error(tString("messages.orderAlreadyHandled"));
+    }
+    clearFormFields();
+    setCreatedBill({ id: data.bill_id, label });
+  };
+
+  const handleResendOrder = async () => {
+    if (!unsentOrder || isCreating) return;
+    setIsCreating(true);
+    try {
+      await sendKitchenOrder(unsentOrder.label, unsentOrder.data);
+      onBillCreated();
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   const handleCreateBill = async () => {
     if (
       (!selectedTable && !selectedCounter) ||
@@ -501,7 +552,6 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       return;
 
     setIsCreating(true);
-    let billCreated = false;
     try {
       // First, create the bill
       const billData: CreateBillRequest = {
@@ -524,11 +574,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       };
 
       const created = await createBill(businessId, billData);
-      // Past this point the bill row exists. If the kitchen order fails we must
-      // NOT report a generic "bill create failed" (which makes staff retry and
-      // create a duplicate bill) — instead refresh the list and tell them the
-      // bill saved but the kitchen order didn't.
-      billCreated = true;
+      // Past this point the bill row exists, so a failure of the kitchen order
+      // is handled by sendKitchenOrder and never reported as a failed bill.
 
       // Then, create the kitchen order
       // Table/counter names already embed the type word ("Table 1", "Counter
@@ -544,6 +591,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         : orderForLocation;
       const orderData: CreateOrderRequest = {
         bill_id: created.bill.id,
+        items_on_bill: true,
         notes: orderNotes,
         items: items.map((item: SelectedItem) => ({
           menu_item_name: item.name,
@@ -554,49 +602,23 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
           bundle_id: item.bundle_id,
           parent_bundle_id: item.parent_bundle_id,
           source_offer_id: item.source_offer_id,
-          options: (item.selectedOptions || []).map((option) => ({
-            ...option,
-            id:
-              option.id ||
-              `option-${option.name.toLowerCase().replace(/\s+/g, "-")}`,
-            is_required: option.is_required || false,
-          })), // Include selected add-ons/options with proper IDs
+          options: item.options,
           special_requests: item.specialRequests || "",
         })),
       };
 
-      if (!orderRequestIdRef.current) {
-        orderRequestIdRef.current = randomUUID();
-      }
-      await createOrder(businessId, orderData, {
-        idempotencyKey: orderRequestIdRef.current,
-      });
-      orderRequestIdRef.current = null;
-
-      toast.success(tString("messages.billCreated"));
+      await sendKitchenOrder(selectedLocationLabel, orderData);
       onBillCreated();
-      const label = selectedLocationLabel;
-      clearFormFields();
-      setCreatedBill({ id: created.bill.id, label });
     } catch (error) {
-      if (billCreated) {
-        console.error("Error creating bill and order:", error);
-        // The bill persisted but the kitchen order didn't. Refresh the list so
-        // the operator sees the new (orphan) bill, keep the modal open, and
-        // surface a targeted message rather than the misleading create-failed.
-        toast.error(tString("messages.orderCreateFailed"));
+      const activeBillID = getActiveBillConflictID(error);
+      if (activeBillID !== null) {
+        toast.error(tString("messages.locationOccupied"));
         onBillCreated();
+        resetForm();
+        onViewBill?.(activeBillID);
       } else {
-        const activeBillID = getActiveBillConflictID(error);
-        if (activeBillID !== null) {
-          toast.error(tString("messages.locationOccupied"));
-          onBillCreated();
-          resetForm();
-          onViewBill?.(activeBillID);
-        } else {
-          console.error("Error creating bill and order:", error);
-          toast.error(tString("messages.billCreateFailed"));
-        }
+        console.error("Error creating bill:", error);
+        toast.error(tString("messages.billCreateFailed"));
       }
     } finally {
       setIsCreating(false);
@@ -605,6 +627,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
 
   const clearFormFields = () => {
     orderRequestIdRef.current = null;
+    setUnsentOrder(null);
     setSelectedTable(null);
     setSelectedCounter(null);
     setItems([]);
@@ -809,7 +832,35 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
           </div>
         </ModalHeader>
         <ModalBody>
-          {createdBill ? (
+          {unsentOrder ? (
+            <div className="p-6" data-testid="bill-creator-unsent-order">
+              <div className="flex flex-col items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
+                <AlertCircle
+                  className="h-10 w-10 text-amber-700"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-lg font-semibold text-ink-950">
+                    {tString("unsentOrder.title").replace(
+                      "{location}",
+                      unsentOrder.label,
+                    )}
+                  </p>
+                  <p className="mt-1 text-sm text-ink-600">
+                    {tString("unsentOrder.subtitle")}
+                  </p>
+                </div>
+                <Button
+                  color="primary"
+                  isLoading={isCreating}
+                  isDisabled={isCreating}
+                  onPress={handleResendOrder}
+                >
+                  {tString("unsentOrder.resend")}
+                </Button>
+              </div>
+            </div>
+          ) : createdBill ? (
             <div className="p-6" data-testid="bill-creator-success">
               <div className="flex flex-col items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-8 text-center">
                 <CheckCircle2
@@ -1045,10 +1096,10 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                         : "border border-brand/20 bg-white/80 shadow-sm transition hover:bg-brand/5"
                                     }
                                   >
-                                    <CardBody className="p-3">
+                                    <CardBody className="overflow-visible p-3">
                                       <div className="flex justify-between items-start">
-                                        <div className="flex-1">
-                                          <div className="flex items-center gap-2">
+                                        <div className="min-w-0 flex-1 break-words">
+                                          <div className="flex flex-wrap items-center gap-2">
                                             <p className="font-semibold text-ink-950">
                                               {bundle.name}
                                             </p>
@@ -1210,10 +1261,10 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                         : "border border-warm-200/90 bg-white opacity-75 shadow-none"
                                     }
                                   >
-                                    <CardBody className="p-3">
+                                    <CardBody className="overflow-visible p-3">
                                       <div className="flex justify-between items-center">
-                                        <div className="flex-1">
-                                          <div className="flex items-center gap-2">
+                                        <div className="min-w-0 flex-1 break-words">
+                                          <div className="flex flex-wrap items-center gap-2">
                                             <p className="font-semibold text-ink-950">
                                               {item.name}
                                             </p>
@@ -1395,7 +1446,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                     <div className="mb-4 space-y-4">
                       {/* Table Selection */}
                       <div>
-                        <Select
+                        <LabelledSelect
                           label={tString("form.selectTable")}
                           classNames={{
                             base: "!opacity-100",
@@ -1434,7 +1485,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                               {table.name}
                             </SelectItem>
                           ))}
-                        </Select>
+                        </LabelledSelect>
                         {availableTables.length === 0 &&
                           counters.length === 0 && (
                             <p className="mt-2 text-small font-medium text-amber-800">
@@ -1462,7 +1513,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
 
                         {counters.length > 0 ? (
                           <div>
-                            <Select
+                            <LabelledSelect
                               label={tString("form.selectCounter")}
                               placeholder={tString("form.chooseCounter")}
                               classNames={{
@@ -1495,7 +1546,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   {counter.name}
                                 </SelectItem>
                               ))}
-                            </Select>
+                            </LabelledSelect>
                             <p className="mt-1 text-small text-ink-700">
                               {tString("form.perfectForTakeaway")}
                             </p>
@@ -1574,7 +1625,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                     )}
                                   </div>
                                   <p className="text-xs text-ink-600">
-                                    {formatCurrency(item.price || 0)}{" "}
+                                    {formatCurrency(item.subtotal / item.quantity)}{" "}
                                     {tString("billSummary.each")}
                                   </p>
                                   {item.selectedOptions &&
@@ -1674,7 +1725,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                               <div className="flex justify-between items-center mt-1">
                                 <span className="text-xs text-ink-600">
                                   {item.quantity} ×{" "}
-                                  {formatCurrency(item.price || 0)}
+                                  {formatCurrency(item.subtotal / item.quantity)}
                                 </span>
                                 <span className="font-medium text-sm">
                                   {formatCurrency(item.subtotal || 0)}
@@ -1762,7 +1813,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
           )}
         </ModalBody>
         <ModalFooter>
-          {createdBill ? null : (
+          {createdBill || unsentOrder ? null : (
             <>
               <Button variant="light" onPress={handleAttemptClose}>
                 {tString("buttons.cancel")}
@@ -1814,10 +1865,14 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     <ConfirmationModal
       isOpen={isDiscardOpen}
       onOpenChange={onDiscardOpenChange}
-      title={tString("discardOrderTitle")}
-      description={tString("discardOrderDescription")}
-      cancelLabel={tString("keepEditing")}
-      confirmLabel={tString("discard")}
+      title={tString(
+        unsentOrder ? "unsentOrder.leaveTitle" : "discardOrderTitle",
+      )}
+      description={tString(
+        unsentOrder ? "unsentOrder.leaveDescription" : "discardOrderDescription",
+      )}
+      cancelLabel={tString(unsentOrder ? "unsentOrder.stay" : "keepEditing")}
+      confirmLabel={tString(unsentOrder ? "unsentOrder.leave" : "discard")}
       isDanger
       onConfirm={resetForm}
     />

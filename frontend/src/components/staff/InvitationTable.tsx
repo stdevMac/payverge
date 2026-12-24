@@ -29,6 +29,8 @@ interface InvitationTableProps {
   isInvitationExpired: (expiresAt: string) => boolean;
   handleResendInvitation: (invitationId: number, staffName: string) => void;
   handleRevokeInvitation?: (invitationId: number, staffName: string) => void;
+  /** Copying, resending and revoking all need staff:invite. */
+  canManage?: boolean;
 }
 
 const statusTones: Record<string, StatusTone> = {
@@ -59,6 +61,7 @@ export default function InvitationTable({
   isInvitationExpired,
   handleResendInvitation,
   handleRevokeInvitation,
+  canManage = true,
 }: InvitationTableProps) {
   // Copy-link fallback for lost/spam-filtered emails. Tokens are never listed
   // on GET staff (staff:read); authorized inviters fetch the URL via
@@ -180,7 +183,7 @@ export default function InvitationTable({
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-2">
-                      {(status === "pending" || status === "expired") && (
+                      {canManage && (status === "pending" || status === "expired") && (
                         <Button
                           isIconOnly
                           size="sm"
@@ -201,7 +204,7 @@ export default function InvitationTable({
                           )}
                         </Button>
                       )}
-                      {status === "pending" && (
+                      {canManage && status === "pending" && (
                         <Button
                           isIconOnly
                           size="sm"
@@ -218,7 +221,7 @@ export default function InvitationTable({
                           <RefreshCw className="w-4 h-4" />
                         </Button>
                       )}
-                      {status === "expired" && (
+                      {canManage && status === "expired" && (
                         <Button
                           size="sm"
                           variant="flat"
@@ -236,7 +239,8 @@ export default function InvitationTable({
                       )}
                       {/* Revoke: kill the live link for a pending invite, or
                           dismiss an expired one. Confirmed in the parent. */}
-                      {(status === "pending" || status === "expired") &&
+                      {canManage &&
+                      (status === "pending" || status === "expired") &&
                       handleRevokeInvitation ? (
                         <Button
                           isIconOnly

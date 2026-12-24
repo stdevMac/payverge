@@ -372,7 +372,7 @@ type BusinessOperatingException struct {
 	OpenTime         *string   `json:"open_time,omitempty"`
 	CloseTime        *string   `json:"close_time,omitempty"`
 	KitchenCloseTime *string   `json:"kitchen_close_time,omitempty"`
-	IsClosed         bool      `gorm:"not null;default:true" json:"is_closed"`
+	IsClosed         bool      `gorm:"not null" json:"is_closed"`
 	Label            string    `gorm:"not null;default:''" json:"label"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -683,7 +683,7 @@ type BillItem struct {
 	SourceOfferID      *uint  `json:"source_offer_id,omitempty"`
 	// OrderID links a bill item back to the approved order that added it, so that
 	// cancelling that order can remove exactly its items and recompute the bill.
-	// NULL for items added directly (not via an order). See removeCancelledOrderBillItemsTx.
+	// NULL for items added directly (not via an order). See settleBillTx.
 	OrderID   *uint     `gorm:"index" json:"order_id,omitempty"`
 	Subtotal  float64   `gorm:"not null" json:"subtotal"`
 	CreatedAt time.Time `json:"created_at"`
@@ -1575,6 +1575,9 @@ type OrderItem struct {
 	// CreatedAt is optional on the wire. Leftover Date Night snapshots stored
 	// year-1 / omitted it; read hydration stamps order.CreatedAt when needed.
 	CreatedAt time.Time `json:"created_at,omitempty"`
+	// NotOnBill is set when the caller said these items come on top of the
+	// bill (items_on_bill: false). Approval then always charges them.
+	NotOnBill bool `json:"not_on_bill,omitempty"`
 }
 
 // OrderStatus represents the status of an order
@@ -1688,6 +1691,16 @@ const (
 	// RBACActionClaimForceReleased records a manager/owner force-release of
 	// another actor's live claim (L4-8). Self-release is not audited.
 	RBACActionClaimForceReleased RBACAction = "claim_force_released"
+	// RBACActionSignInLinkIssued records who issued a one-time sign-in link
+	// for a staff member.
+	RBACActionSignInLinkIssued RBACAction = "sign_in_link_issued"
+	// RBACActionPinSet records staff setting or changing their own PIN;
+	// RBACActionPinReset an owner or manager setting it for them.
+	RBACActionPinSet   RBACAction = "pin_set"
+	RBACActionPinReset RBACAction = "pin_reset"
+	// RBACActionLoyaltyPointsAdjusted records a staff member changing a
+	// customer's point balance, with the old and new balance in the reason.
+	RBACActionLoyaltyPointsAdjusted RBACAction = "loyalty_points_adjusted"
 )
 
 // RBACAuditLog represents audit trail for all RBAC changes
@@ -2427,20 +2440,20 @@ func (s PrintJobStatus) IsValid() bool {
 	return false
 }
 
-// PrintJobKind names what is being printed.
+// PrintJobKind names what is being printed. Void and modify correct a kitchen
+// ticket already sent: the whole order, or one line of it, was cancelled.
 type PrintJobKind string
 
 const (
 	PrintJobKindBill    PrintJobKind = "bill"
 	PrintJobKindReceipt PrintJobKind = "receipt"
-	PrintJobKindKitchen PrintJobKind = "kitchen" // Sprint 2
-	PrintJobKindBar     PrintJobKind = "bar"     // Sprint 2
-	PrintJobKindVoid    PrintJobKind = "void"    // Sprint 2
-	PrintJobKindModify  PrintJobKind = "modify"  // Sprint 2
+	PrintJobKindKitchen PrintJobKind = "kitchen"
+	PrintJobKindBar     PrintJobKind = "bar"
+	PrintJobKindVoid    PrintJobKind = "void"
+	PrintJobKindModify  PrintJobKind = "modify"
 )
 
-// IsValid returns true for any defined kind. Kitchen/bar/void/modify exist
-// for forward-compat with Sprint 2; the queue rejects them in Sprint 1.
+// IsValid returns true for any defined kind.
 func (k PrintJobKind) IsValid() bool {
 	switch k {
 	case PrintJobKindBill, PrintJobKindReceipt,

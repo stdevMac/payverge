@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/s3"
 )
 
@@ -582,7 +583,9 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		return nil, fmt.Errorf("%w: %s", ErrDeliveryValidation, quote.Message)
 	}
 
-	taxAmount, serviceFeeAmount, totalAmount := ComputeBillTotals(subtotal, business.TaxRate, business.ServiceFeeRate)
+	// The driver tip is part of the bill total, so it has to be chargeable too.
+	request.DriverTip = minorToMajor(money.RoundToChargeableCents(majorToMinor(request.DriverTip), business.DefaultCurrency))
+	taxAmount, serviceFeeAmount, totalAmount := ComputeBillTotals(subtotal, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency)
 	totalAmount += quote.DeliveryFee + request.DriverTip
 
 	// DEL-OP-2 follow-up: snapshot the EFFECTIVE payment mode in force at
@@ -1398,7 +1401,9 @@ func (s *DeliveryService) activeDeliveryCount(db *gorm.DB, businessID uint) (int
 		database.DeliveryStatusReady,
 	}
 	cutoff := time.Now().Add(-3 * time.Hour)
-	etaGraceCutoff := time.Now().Add(-45 * time.Minute)
+	// Checkout writes estimated_delivery_time in UTC. SQLite compares times as text,
+	// so its cutoff must be UTC too; PostgreSQL compares instants either way.
+	etaGraceCutoff := time.Now().UTC().Add(-45 * time.Minute)
 	err := db.Model(&database.DeliveryOrder{}).
 		Where("business_id = ?", businessID).
 		Where(
@@ -1429,74 +1434,18 @@ func (s *DeliveryService) validateDeliveryWindowAt(business *database.Business, 
 	}
 	now = now.In(loc)
 	if settings.DeliveryHoursSameAsBusiness {
-		// The after-midnight tail belongs to yesterday's overnight row. Reading
-		// it off today's row accepts Friday 00:30 against a Friday 22:00–02:00
-		// window, and rejects Sunday 01:30 when Saturday ran 22:00–02:00 and
-		// Sunday is closed. A missing or unreadable yesterday is simply no tail.
-		// Malformed yesterday rows are skipped; they must not fail the quote closed.
-		yesterday := now.AddDate(0, 0, -1)
-		if yesterdayPeriods, yErr := database.GetBusinessOperatingHoursByDay(business.ID, int(yesterday.Weekday())); yErr == nil {
-			midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-			for _, hours := range yesterdayPeriods {
-				if hours.IsClosed {
-					continue
-				}
-				openTime, err := parseSimpleClock(yesterday, hours.OpenTime, loc)
-				if err != nil {
-					continue
-				}
-				closeTime, err := parseSimpleClock(yesterday, hours.CloseTime, loc)
-				if err != nil {
-					continue
-				}
-				if closeTime.After(openTime) {
-					continue
-				}
-				// Tail ends at today's date on the close clock (close + 24h).
-				// now is already on today's date, so it is not before midnight.
-				tailEnd := closeTime.Add(24 * time.Hour)
-				if !now.Before(midnight) && !now.After(tailEnd) {
-					end := tailEnd
-					quote.CutoffAt = &end
-					return nil
-				}
-			}
-		}
-
-		periods, err := database.GetBusinessOperatingHoursByDay(business.ID, int(now.Weekday()))
-		if err != nil {
-			// Missing weekday row (partial seed, accidental delete) fails CLOSED.
-			// Matches FE useBusinessOpenStatus (missing day → closed) and the
-			// is_closed / after-hours honesty path (LOG-015 / FIND-012).
+		state, err := openingStateAt(database.GetDB(), business.ID, now, loc)
+		if err != nil || !state.opensToday && !state.open {
+			// Closed today, or no row for today (partial seed, accidental
+			// delete): fails CLOSED, unlike ordering at the table. Matches FE
+			// useBusinessOpenStatus (missing day → closed).
 			return fmt.Errorf("delivery is currently unavailable")
 		}
-		// Split shifts: open if now falls inside ANY period. A closed row fails closed.
-		// An overnight row covers [open, close+24h] only — the after-midnight
-		// tail is yesterday's row, checked above.
-		for _, hours := range periods {
-			if hours.IsClosed {
-				return fmt.Errorf("delivery is currently unavailable")
-			}
-			// DEL-SM-4: a malformed configured time fails CLOSED. Treating a parse
-			// failure as "no window configured" silently accepted 3 a.m. orders for
-			// a business whose operator believes delivery closes at 22:00.
-			openTime, err := parseSimpleClock(now, hours.OpenTime, loc)
-			if err != nil {
-				return fmt.Errorf("delivery is currently unavailable")
-			}
-			closeTime, err := parseSimpleClock(now, hours.CloseTime, loc)
-			if err != nil {
-				return fmt.Errorf("delivery is currently unavailable")
-			}
-			if !closeTime.After(openTime) {
-				closeTime = closeTime.Add(24 * time.Hour)
-			}
-			if !now.Before(openTime) && !now.After(closeTime) {
-				quote.CutoffAt = &closeTime
-				return nil
-			}
+		if !state.open {
+			return fmt.Errorf("delivery is outside active hours")
 		}
-		return fmt.Errorf("delivery is outside active hours")
+		quote.CutoffAt = &state.closesAt
+		return nil
 	}
 	// Empty custom window fails CLOSED. Operators who uncheck "use business
 	// hours" without setting start/end used to get unrestricted 24/7 delivery

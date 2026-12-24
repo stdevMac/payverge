@@ -49,6 +49,8 @@ export interface AdminBusinessDetail {
   recent_activity: {
     recent_orders: number;
     recent_payments: number;
+    /** Currency the venue prices in; the amounts below are in it. */
+    currency: string;
     /** Revenue in dollars (see @/types/money wire contract). */
     total_revenue: Dollars;
     /** Tips in dollars (see @/types/money wire contract). */
@@ -83,12 +85,14 @@ interface AdminBusinessDetailResponse {
   activity?: {
     recent_order_count?: number;
     recent_payment_count?: number;
+    currency?: string;
     total_revenue?: number;
     total_tips?: number;
   } | null;
   recent_activity?: {
     recent_orders?: number;
     recent_payments?: number;
+    currency?: string;
     total_revenue?: number;
     total_tips?: number;
   } | null;
@@ -100,6 +104,7 @@ interface RawAdminBusinessActivity {
   recent_payment_count?: number;
   recent_orders?: number;
   recent_payments?: number;
+  currency?: string;
   total_revenue?: number;
   total_tips?: number;
 }
@@ -169,6 +174,7 @@ function normalizeAdminBusinessDetail(
         activity.recent_orders ?? activity.recent_order_count ?? 0,
       recent_payments:
         activity.recent_payments ?? activity.recent_payment_count ?? 0,
+      currency: activity.currency || "USD",
       total_revenue: asDollars(activity.total_revenue ?? 0),
       total_tips: asDollars(activity.total_tips ?? 0),
     },
@@ -208,7 +214,11 @@ export const adminBusinessAPI = {
     );
     return response.data;
   },
-  reactivate: async (id: number, reason: string) => {
+  /** `warning` is set when the account is closed, so it stays locked. */
+  reactivate: async (
+    id: number,
+    reason: string,
+  ): Promise<{ success: boolean; warning?: string }> => {
     const response = await axiosInstance.post(
       `/admin/businesses/${id}/reactivate`,
       { reason }

@@ -1356,6 +1356,8 @@ describe("GuestBillSplitPanel", () => {
 
     expect(await screen.findByText("bill.pleasePayAtCashier")).toBeInTheDocument();
     expect(screen.getByText("bill.cashierRequestSentNote")).toBeInTheDocument();
+    // 12.50 share plus the 1.25 tip the guest chose.
+    expect(screen.getByText(/13\.75/)).toBeInTheDocument();
   });
 
   it("loads the share receipt when a live update settles the held cashier share", async () => {
@@ -1565,6 +1567,53 @@ describe("GuestBillSplitPanel", () => {
     });
     expect(await screen.findByText("Your share is ready")).toBeInTheDocument();
     expect(screen.getByTestId("share-payment")).toHaveTextContent("9.00");
+  });
+
+  it("does not report an inactive split before the recovery lookup settles", async () => {
+    let settleLookup: (shares: unknown[]) => void = () => {};
+    (SplittingAPI.getMySplitShares as jest.Mock).mockReturnValue(
+      new Promise((resolve) => {
+        settleLookup = resolve;
+      }),
+    );
+    const onActiveChange = jest.fn();
+    render(
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B42"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(50)}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={jest.fn()}
+        onActiveChange={onActiveChange}
+      />,
+    );
+    await waitFor(() =>
+      expect(SplittingAPI.getMySplitShares).toHaveBeenCalled(),
+    );
+    expect(onActiveChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settleLookup([
+        {
+          id: 33,
+          display_name: "Sara",
+          mode: "custom",
+          amount: asDollars(9),
+          amount_cents: 900,
+          status: "held",
+        },
+      ]);
+    });
+    await waitFor(() => expect(onActiveChange).toHaveBeenCalledWith(true));
+    expect(onActiveChange).not.toHaveBeenCalledWith(false);
   });
 
   it("releases the held split share from the payment sheet", async () => {
@@ -2286,7 +2335,7 @@ describe("PG-26 claimed item line total vs your share labels", () => {
   });
 
   it("labels the item row as line total and the allocated amount as share with tax when they differ", async () => {
-    // Item line price $68.00; remaining balance $67.27 (net after discounts).
+    // Item line price $68.00; $0.73 was paid earlier, so $67.27 is left.
     // Claiming the full item must show both figures with distinct labels so
     // guests can reconcile them — without changing allocation math.
     const user = userEvent.setup();
@@ -2301,6 +2350,7 @@ describe("PG-26 claimed item line total vs your share labels", () => {
         tableCode="T1"
         remainingAmount={asDollars(67.27)}
         billSubtotal={asDollars(68)}
+        billPaidAmount={asDollars(0.73)}
         defaultCurrency="USD"
         displayCurrency="USD"
         items={[
@@ -2350,5 +2400,55 @@ describe("PG-26 claimed item line total vs your share labels", () => {
       "$68.00",
     );
   });
+
+  it.each([
+    ["an unpaid bill", 98, 0, "Your share (with tax)", null],
+    ["a partly paid bill", 68, 30, "Your share of the remaining balance", "Previous payments of 30.00"],
+  ])(
+    "does not count a loyalty discount as an earlier payment on %s",
+    async (_name, remaining, paid, label, note) => {
+      // 100.00 + 8.00 tax + 10.00 service - 20.00 loyalty discount = 98.00.
+      const user = userEvent.setup();
+      render(
+        <GuestBillSplitPanel
+          billId={1}
+          billToken="B42"
+          businessId={2}
+          businessName="Test Resto"
+          businessAddress="0xsettlement"
+          tipAddress="0xtip"
+          tableCode="T1"
+          remainingAmount={asDollars(remaining)}
+          billSubtotal={asDollars(100)}
+          billTaxAmount={asDollars(8)}
+          billServiceFeeAmount={asDollars(10)}
+          billPaidAmount={asDollars(paid)}
+          defaultCurrency="USD"
+          displayCurrency="USD"
+          items={[
+            {
+              id: "steak",
+              name: "Steak frites",
+              price: asDollars(100),
+              quantity: 1,
+              subtotal: asDollars(100),
+              item_type: "menu_item",
+            },
+          ]}
+          onPaymentComplete={jest.fn()}
+          onBillRefresh={jest.fn()}
+          defaultExpanded
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Pay for my items" }));
+      await user.click(screen.getByRole("button", { name: /Steak frites/i }));
+
+      expect(screen.getByTestId("split-your-share-label")).toHaveTextContent(label);
+      const priorPayment = screen.queryByTestId("split-prior-payment-note");
+      if (note) expect(priorPayment).toHaveTextContent(note);
+      else expect(priorPayment).not.toBeInTheDocument();
+    },
+  );
 });
 

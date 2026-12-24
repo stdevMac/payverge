@@ -342,7 +342,11 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         requestWakeLock();
 
         const handleVisibilityChange = () => {
-            if (document.visibilityState === "visible" && !wakeLockRef.current) {
+            // The browser releases the lock itself whenever the page is hidden.
+            if (
+                document.visibilityState === "visible" &&
+                (!wakeLockRef.current || wakeLockRef.current.released)
+            ) {
                 requestWakeLock();
             }
         };

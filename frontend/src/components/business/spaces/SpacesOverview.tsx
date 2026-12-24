@@ -45,6 +45,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { getBusinessTables } from "@/api/business";
 import {
@@ -82,6 +83,10 @@ export interface SpacesOverviewProps {
    * entity as GET .../tables — used when spaces/summary omits unassigned.
    */
   existingTables?: ExistingTableLike[];
+  /** tables:create — create/duplicate spaces and add tables in the editor. */
+  canCreate?: boolean;
+  /** tables:delete — delete spaces. */
+  canDelete?: boolean;
 }
 
 function formatRelativeTime(
@@ -124,6 +129,8 @@ export default function SpacesOverview({
   initialSpaceId = null,
   onOpenSpace,
   existingTables: existingTablesProp,
+  canCreate = true,
+  canDelete = true,
 }: SpacesOverviewProps) {
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -174,6 +181,7 @@ export default function SpacesOverview({
     onOpenChange: onRenameOpenChange,
     onClose: onRenameClose,
   } = useDisclosure();
+  const renameDialogRef = useDialogInitialFocus(isRenameOpen);
 
   const [confirmAction, setConfirmAction] = useState<{
     kind: "delete" | "archive";
@@ -525,6 +533,7 @@ export default function SpacesOverview({
             spaceId={editorSpaceId}
             onClose={closeEditor}
             initialPath={editorPath}
+            canCreateTables={canCreate}
           />
         </Suspense>
         {scanSessionModal}
@@ -646,16 +655,18 @@ export default function SpacesOverview({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          className="bg-brand text-white font-medium hover:bg-brand-dark"
-          radius="full"
-          size="sm"
-          onPress={() => openCreate(null)}
-          startContent={<Plus className="h-4 w-4" />}
-          data-testid="spaces-create-button"
-        >
-          {t("overview.createSpace")}
-        </Button>
+        {canCreate && (
+          <Button
+            className="bg-brand text-white font-medium hover:bg-brand-dark"
+            radius="full"
+            size="sm"
+            onPress={() => openCreate(null)}
+            startContent={<Plus className="h-4 w-4" />}
+            data-testid="spaces-create-button"
+          >
+            {t("overview.createSpace")}
+          </Button>
+        )}
         <button
           type="button"
           onClick={() => void load()}
@@ -700,41 +711,43 @@ export default function SpacesOverview({
           className="[&_p]:max-w-xl"
           data-testid="spaces-empty"
           action={
-            <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-              {waitingTables.length > 0 ? (
+            canCreate ? (
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
+                {waitingTables.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void placeExistingTables()}
+                    disabled={placingExisting}
+                    className={btnPrimary}
+                    data-testid="spaces-empty-place-existing"
+                  >
+                    {placingExisting
+                      ? t("empty.placeExistingWorking")
+                      : t("empty.placeExistingCta", {
+                          count: waitingTables.length,
+                        })}
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => void placeExistingTables()}
-                  disabled={placingExisting}
-                  className={btnPrimary}
-                  data-testid="spaces-empty-place-existing"
+                  onClick={() => openCreate("scan")}
+                  className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
+                  data-testid="spaces-empty-scan"
                 >
-                  {placingExisting
-                    ? t("empty.placeExistingWorking")
-                    : t("empty.placeExistingCta", {
-                        count: waitingTables.length,
-                      })}
+                  <Smartphone className="h-4 w-4" />
+                  {t("empty.scanCta")}
                 </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => openCreate("scan")}
-                className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-                data-testid="spaces-empty-scan"
-              >
-                <Smartphone className="h-4 w-4" />
-                {t("empty.scanCta")}
-              </button>
-              <button
-                type="button"
-                onClick={() => openCreate("draw")}
-                className={btnSecondary}
-                data-testid="spaces-empty-draw"
-              >
-                <Pencil className="h-4 w-4" />
-                {t("empty.drawCta")}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => openCreate("draw")}
+                  className={btnSecondary}
+                  data-testid="spaces-empty-draw"
+                >
+                  <Pencil className="h-4 w-4" />
+                  {t("empty.drawCta")}
+                </button>
+              </div>
+            ) : null
           }
           hint={
             waitingTables.length > 0
@@ -762,6 +775,7 @@ export default function SpacesOverview({
                 data-testid={`space-card-${space.id}`}
               >
                 <div
+                  role="img"
                   className="relative h-28 border-b border-warm-100 bg-warm-50"
                   aria-label={t("card.previewAria", { name: space.name })}
                 >
@@ -875,13 +889,15 @@ export default function SpacesOverview({
                         >
                           {t("card.rename")}
                         </DropdownItem>
-                        <DropdownItem
-                          key="duplicate"
-                          startContent={<Copy className="h-4 w-4" />}
-                          onPress={() => void handleDuplicate(space)}
-                        >
-                          {t("card.duplicate")}
-                        </DropdownItem>
+                        {canCreate ? (
+                          <DropdownItem
+                            key="duplicate"
+                            startContent={<Copy className="h-4 w-4" />}
+                            onPress={() => void handleDuplicate(space)}
+                          >
+                            {t("card.duplicate")}
+                          </DropdownItem>
+                        ) : null}
                         <DropdownItem
                           key="up"
                           startContent={<ArrowUp className="h-4 w-4" />}
@@ -908,18 +924,20 @@ export default function SpacesOverview({
                         >
                           {t("card.archive")}
                         </DropdownItem>
-                        <DropdownItem
-                          key="delete"
-                          className="text-danger"
-                          color="danger"
-                          startContent={<Trash2 className="h-4 w-4" />}
-                          onPress={() => {
-                            setConfirmAction({ kind: "delete", space });
-                            onConfirmOpen();
-                          }}
-                        >
-                          {t("card.delete")}
-                        </DropdownItem>
+                        {canDelete ? (
+                          <DropdownItem
+                            key="delete"
+                            className="text-danger"
+                            color="danger"
+                            startContent={<Trash2 className="h-4 w-4" />}
+                            onPress={() => {
+                              setConfirmAction({ kind: "delete", space });
+                              onConfirmOpen();
+                            }}
+                          >
+                            {t("card.delete")}
+                          </DropdownItem>
+                        ) : null}
                       </DropdownMenu>
                     </Dropdown>
                   </div>
@@ -940,7 +958,12 @@ export default function SpacesOverview({
 
       {scanSessionModal}
 
-      <Modal isOpen={isRenameOpen} onOpenChange={onRenameOpenChange} size="md">
+      <Modal
+        ref={renameDialogRef}
+        isOpen={isRenameOpen}
+        onOpenChange={onRenameOpenChange}
+        size="md"
+      >
         <ModalContent>
           {(onClose) => (
             <>

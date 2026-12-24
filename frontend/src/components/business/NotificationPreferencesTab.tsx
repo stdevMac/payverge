@@ -12,11 +12,13 @@ import {
   type OperationalAlertSettings,
 } from "@/api/operationalAlerts";
 import { pluginAPI } from "@/api/plugins";
+import { PLUGIN } from "@/constants/plugins";
 import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useToast } from "@/contexts/ToastContext";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { createOperationalAlertSoundEngine } from "@/utils/operationalAlertSound";
 import {
   getChatSoundPrefs,
@@ -46,7 +48,8 @@ interface EmailNotificationPreferences {
 
 interface NotificationPreferencesTabProps {
   businessId: number;
-  telegramConnected?: boolean;
+  /** Staff sessions have no user account, so no account email preferences. */
+  isStaffUser?: boolean;
 }
 
 const OPERATIONAL_ALERT_TYPES: OperationalAlertPreferenceType[] = [
@@ -133,17 +136,40 @@ const DEFAULT_EMAIL_PREFS: EmailNotificationPreferences = {
   security_enabled: true,
 };
 
+// The keys and defaults the backend gate uses (telegramEventPreferenceKeys).
 const DEFAULT_TELEGRAM_TOGGLES = {
   order_created: true,
   payment_received: true,
   reservation_created: true,
-  reservation_status_changed: false,
-  inventory_low_stock: false,
+  reservation_status_changed: true,
+  low_inventory: false,
 };
+
+type TelegramToggles = typeof DEFAULT_TELEGRAM_TOGGLES;
+
+// Older configs kept these events under `notification_settings`; the backend
+// still falls back to them.
+const LEGACY_TELEGRAM_KEYS: Partial<Record<keyof TelegramToggles, string>> = {
+  order_created: "order_notifications",
+  payment_received: "payment_notifications",
+  low_inventory: "low_stock_alerts",
+};
+
+function readTelegramToggles(config: Record<string, any>): TelegramToggles {
+  const toggles = { ...DEFAULT_TELEGRAM_TOGGLES };
+  for (const key of Object.keys(toggles) as (keyof TelegramToggles)[]) {
+    const legacyKey = LEGACY_TELEGRAM_KEYS[key];
+    toggles[key] =
+      config.notifications?.[key] ??
+      (legacyKey ? config.notification_settings?.[legacyKey] : undefined) ??
+      toggles[key];
+  }
+  return toggles;
+}
 
 export default function NotificationPreferencesTab({
   businessId,
-  telegramConnected = false,
+  isStaffUser = false,
 }: NotificationPreferencesTabProps) {
   const { locale } = useSimpleLocale();
   const { showSuccess, showError } = useToast();
@@ -170,9 +196,15 @@ export default function NotificationPreferencesTab({
     useRef<EmailNotificationPreferences>(DEFAULT_EMAIL_PREFS);
   const [emailLoading, setEmailLoading] = useState(true);
   const [emailSaving, setEmailSaving] = useState(false);
+  // Until the saved preferences load, the switches would show and save defaults.
+  const [emailFailed, setEmailFailed] = useState(false);
+  const [emailAttempt, setEmailAttempt] = useState(0);
 
   useEffect(() => {
+    if (isStaffUser) return;
     let cancelled = false;
+    setEmailLoading(true);
+    setEmailFailed(false);
     (async () => {
       try {
         const res = await axiosInstance.get<{
@@ -184,7 +216,7 @@ export default function NotificationPreferencesTab({
           setEmailPrefs(res.data.preferences);
         }
       } catch {
-        // Non-fatal — keep defaults
+        if (!cancelled) setEmailFailed(true);
       } finally {
         if (!cancelled) setEmailLoading(false);
       }
@@ -192,7 +224,7 @@ export default function NotificationPreferencesTab({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [emailAttempt, isStaffUser]);
 
   const handleEmailToggle = async (
     field: keyof EmailNotificationPreferences,
@@ -237,6 +269,7 @@ export default function NotificationPreferencesTab({
   const operationalSavedRef = useRef<OperationalAlertSettings | null>(null);
   const [operationalLoading, setOperationalLoading] = useState(true);
   const [operationalSaving, setOperationalSaving] = useState(false);
+  const [operationalAttempt, setOperationalAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,11 +284,8 @@ export default function NotificationPreferencesTab({
         setOperationalSettings(settings);
       } catch {
         if (!cancelled) {
-          showError(
-            tString("messages.updateFailedTitle"),
-            tString("messages.updateFailed"),
-            4000,
-          );
+          operationalSavedRef.current = null;
+          setOperationalSettings(null);
         }
       } finally {
         if (!cancelled) setOperationalLoading(false);
@@ -264,7 +294,7 @@ export default function NotificationPreferencesTab({
     return () => {
       cancelled = true;
     };
-  }, [businessId, showError, tString]);
+  }, [businessId, operationalAttempt]);
 
   const persistOperationalSettings = async (
     next: OperationalAlertSettings,
@@ -386,102 +416,97 @@ export default function NotificationPreferencesTab({
   // Section 3 — Telegram Notifications (persisted to plugin config blob)
   // -------------------------------------------------------------------------
 
-  const [telegramPluginId, setTelegramPluginId] = useState<number | null>(null);
+  const [telegramStatus, setTelegramStatus] = useState<
+    "loading" | "failed" | "disconnected" | "connected"
+  >("loading");
+  const [telegramAttempt, setTelegramAttempt] = useState(0);
   const [telegramToggles, setTelegramToggles] = useState(
     DEFAULT_TELEGRAM_TOGGLES,
   );
-  // Authoritative latest-intended toggles, mirrored synchronously so concurrent
-  // flips build their payload from current state, not a stale closure (F9).
-  const telegramTogglesRef = useRef<typeof DEFAULT_TELEGRAM_TOGGLES>(
-    DEFAULT_TELEGRAM_TOGGLES,
-  );
-  const [telegramConfig, setTelegramConfig] = useState<Record<
-    string,
-    any
-  > | null>(null);
-  const telegramConfigRef = useRef<Record<string, any> | null>(null);
+  // Authoritative latest plugin config and toggles, mirrored synchronously so
+  // each save builds its payload from current state, not a stale closure (F9).
+  const telegramRef = useRef<{
+    pluginId: number;
+    config: Record<string, any>;
+    toggles: TelegramToggles;
+  } | null>(null);
   const [telegramSaving, setTelegramSaving] = useState(false);
 
   useEffect(() => {
-    if (!telegramConnected) return;
     let cancelled = false;
+    setTelegramStatus("loading");
+    telegramRef.current = null;
     (async () => {
       try {
-        const bpRes = await pluginAPI.business.getBusinessPlugins(
+        const { plugins } = await pluginAPI.business.getBusinessPlugins(
           String(businessId),
         );
-        const bp = (bpRes.plugins || []).find(
-          (p) => p.plugin?.name?.toLowerCase() === "telegram" && p.is_enabled,
-        );
-        if (!bp || cancelled) return;
-        setTelegramPluginId(bp.plugin_id);
-        const configRes = await pluginAPI.business.getPluginConfig(
-          String(businessId),
-          bp.plugin_id,
+        const telegram = (plugins || []).find(
+          (p) =>
+            p.plugin?.name?.toLowerCase() === PLUGIN.telegram && p.is_enabled,
         );
         if (cancelled) return;
-        const cfg = configRes.config || {};
-        telegramConfigRef.current = cfg;
-        setTelegramConfig(cfg);
-        const notifs = (cfg.notifications || {}) as Record<string, boolean>;
-        const loaded = {
-          order_created:
-            notifs.order_created ?? DEFAULT_TELEGRAM_TOGGLES.order_created,
-          payment_received:
-            notifs.payment_received ??
-            DEFAULT_TELEGRAM_TOGGLES.payment_received,
-          reservation_created:
-            notifs.reservation_created ??
-            DEFAULT_TELEGRAM_TOGGLES.reservation_created,
-          reservation_status_changed:
-            notifs.reservation_status_changed ??
-            DEFAULT_TELEGRAM_TOGGLES.reservation_status_changed,
-          inventory_low_stock:
-            notifs.inventory_low_stock ??
-            DEFAULT_TELEGRAM_TOGGLES.inventory_low_stock,
+        if (!telegram) {
+          setTelegramStatus("disconnected");
+          return;
+        }
+        const res = await pluginAPI.business.getPluginConfig(
+          String(businessId),
+          telegram.plugin_id,
+        );
+        if (cancelled) return;
+        const config = res.config || {};
+        if (config.is_connected !== true || !config.chat_id) {
+          setTelegramStatus("disconnected");
+          return;
+        }
+        const toggles = readTelegramToggles(config);
+        telegramRef.current = {
+          pluginId: telegram.plugin_id,
+          config,
+          toggles,
         };
-        telegramTogglesRef.current = loaded;
-        setTelegramToggles(loaded);
+        setTelegramToggles(toggles);
+        setTelegramStatus("connected");
       } catch {
-        // Non-fatal — keep defaults
+        if (!cancelled) setTelegramStatus("failed");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [telegramConnected, businessId]);
+  }, [businessId, telegramAttempt]);
 
   const handleTelegramToggle = async (
-    field: keyof typeof telegramToggles,
+    field: keyof TelegramToggles,
     value: boolean,
   ) => {
-    // Flip only `field`, derived from the authoritative ref (always current),
-    // and persist that object. A captured snapshot would clobber a concurrent
-    // toggle on another field when reverting on error (F9).
-    const updated = { ...telegramTogglesRef.current, [field]: value };
-    telegramTogglesRef.current = updated;
-    setTelegramToggles(updated);
-    if (telegramPluginId === null || telegramConfigRef.current === null) return;
+    const current = telegramRef.current;
+    if (!current) return;
+    current.toggles = { ...current.toggles, [field]: value };
+    setTelegramToggles(current.toggles);
     setTelegramSaving(true);
     try {
-      const newConfig = {
-        ...telegramConfigRef.current,
-        notifications: updated,
+      // Other screens keep their own keys in `notifications`; leave them as is.
+      const config = {
+        ...current.config,
+        notifications: { ...current.config.notifications, ...current.toggles },
       };
       await pluginAPI.business.updatePluginConfig(
         String(businessId),
-        telegramPluginId,
-        { config: newConfig },
+        current.pluginId,
+        { config },
       );
-      telegramConfigRef.current = newConfig;
-      setTelegramConfig(newConfig);
+      current.config = config;
+      showSuccess(
+        tString("messages.updateSuccess"),
+        tString("messages.updateSuccessDescription"),
+        2000,
+      );
     } catch {
       // Revert only the field that failed; leave any concurrent toggles intact.
-      telegramTogglesRef.current = {
-        ...telegramTogglesRef.current,
-        [field]: !value,
-      };
-      setTelegramToggles(telegramTogglesRef.current);
+      current.toggles = { ...current.toggles, [field]: !value };
+      setTelegramToggles(current.toggles);
       showError(
         tString("messages.updateFailedTitle"),
         tString("messages.updateFailed"),
@@ -524,6 +549,15 @@ export default function NotificationPreferencesTab({
     </div>
   );
 
+  const loadFailure = (section: string, onRetry: () => void) => (
+    <PanelFailure
+      title={section}
+      message={tString("notifications.loadFailed")}
+      retryLabel={tString("businessPage.retryLoad")}
+      onRetry={onRetry}
+    />
+  );
+
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
@@ -552,71 +586,79 @@ export default function NotificationPreferencesTab({
       {/* ================================================================== */}
       {/* Section 1 — Email Notifications (account scope)                     */}
       {/* ================================================================== */}
-      <section
-        className="rounded-3xl border border-warm-200/80 bg-gradient-to-br from-white via-warm-50/75 to-brand/5 p-5 shadow-sm shadow-warm-900/5"
-        data-storage-scope="account"
-      >
-        <div className="flex items-center gap-3 mb-4">
-          <div className={sectionIconClass}>
-            <Mail className="w-5 h-5 text-brand" />
-          </div>
-          <div>
-            <h3 className={sectionTitleClass}>
-              {tString("notifications.emailSection")}
-            </h3>
-            <p className={sectionDescriptionClass}>
-              {tString("notifications.emailDescription")}
-            </p>
-            <ScopeCaption scope="account" />
-          </div>
-        </div>
-
-        {emailLoading ? (
-          <div className="space-y-4 animate-pulse">
-            {[...Array(2)].map((_, i) => (
-              <div key={i} className="h-12 rounded-2xl bg-warm-100/80" />
-            ))}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {/* news/updates/security/statistics are stored but never read by the backend, so they are not offered. */}
-            {(
-              [
-                {
-                  field: "transactional_enabled" as const,
-                  label: tString("notifications.ordersAndPayments"),
-                  desc: tString("notifications.ordersAndPaymentsDesc"),
-                },
-                {
-                  field: "reports_enabled" as const,
-                  label: tString("notifications.reportsAndAnalytics"),
-                  desc: tString("notifications.reportsAndAnalyticsDesc"),
-                },
-              ] as {
-                field: keyof EmailNotificationPreferences;
-                label: string;
-                desc: string;
-              }[]
-            ).map(({ field, label, desc }) => (
-              <div key={field} className={rowClass}>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink-950">{label}</p>
-                  <p className="text-xs text-warm-600">{desc}</p>
-                </div>
-                <Switch
-                  isSelected={Boolean(emailPrefs[field])}
-                  isDisabled={emailSaving}
-                  onValueChange={(val) => handleEmailToggle(field, val)}
-                  size="sm"
-                  aria-label={label}
-                />
+      {!isStaffUser && (
+        <>
+          <section
+            className="rounded-3xl border border-warm-200/80 bg-gradient-to-br from-white via-warm-50/75 to-brand/5 p-5 shadow-sm shadow-warm-900/5"
+            data-storage-scope="account"
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className={sectionIconClass}>
+                <Mail className="w-5 h-5 text-brand" />
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+              <div>
+                <h3 className={sectionTitleClass}>
+                  {tString("notifications.emailSection")}
+                </h3>
+                <p className={sectionDescriptionClass}>
+                  {tString("notifications.emailDescription")}
+                </p>
+                <ScopeCaption scope="account" />
+              </div>
+            </div>
 
-      <Divider className="bg-warm-200/70" />
+            {emailLoading ? (
+              <div className="space-y-4 animate-pulse">
+                {[...Array(2)].map((_, i) => (
+                  <div key={i} className="h-12 rounded-2xl bg-warm-100/80" />
+                ))}
+              </div>
+            ) : emailFailed ? (
+              loadFailure(tString("notifications.emailSection"), () =>
+                setEmailAttempt((n) => n + 1),
+              )
+            ) : (
+              <div className="space-y-4">
+                {/* news/updates/security/statistics are stored but never read by the backend, so they are not offered. */}
+                {(
+                  [
+                    {
+                      field: "transactional_enabled" as const,
+                      label: tString("notifications.ordersAndPayments"),
+                      desc: tString("notifications.ordersAndPaymentsDesc"),
+                    },
+                    {
+                      field: "reports_enabled" as const,
+                      label: tString("notifications.reportsAndAnalytics"),
+                      desc: tString("notifications.reportsAndAnalyticsDesc"),
+                    },
+                  ] as {
+                    field: keyof EmailNotificationPreferences;
+                    label: string;
+                    desc: string;
+                  }[]
+                ).map(({ field, label, desc }) => (
+                  <div key={field} className={rowClass}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink-950">{label}</p>
+                      <p className="text-xs text-warm-600">{desc}</p>
+                    </div>
+                    <Switch
+                      isSelected={Boolean(emailPrefs[field])}
+                      isDisabled={emailSaving}
+                      onValueChange={(val) => handleEmailToggle(field, val)}
+                      size="sm"
+                      aria-label={label}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <Divider className="bg-warm-200/70" />
+        </>
+      )}
 
       {/* ================================================================== */}
       {/* Section 2 — Operational Alerts (business scope)                     */}
@@ -903,7 +945,11 @@ export default function NotificationPreferencesTab({
             </div>
 
           </div>
-        ) : null}
+        ) : (
+          loadFailure(tString("notifications.operationalSection"), () =>
+            setOperationalAttempt((n) => n + 1),
+          )
+        )}
       </section>
 
       <Divider className="bg-warm-200/70" />
@@ -988,7 +1034,17 @@ export default function NotificationPreferencesTab({
           </div>
         </div>
 
-        {!telegramConnected ? (
+        {telegramStatus === "loading" ? (
+          <div className="space-y-4 animate-pulse">
+            {[...Array(2)].map((_, i) => (
+              <div key={i} className="h-12 rounded-2xl bg-warm-100/80" />
+            ))}
+          </div>
+        ) : telegramStatus === "failed" ? (
+          loadFailure(tString("notifications.telegramSection"), () =>
+            setTelegramAttempt((n) => n + 1),
+          )
+        ) : telegramStatus === "disconnected" ? (
           <p className="rounded-2xl border border-dashed border-warm-300 bg-warm-50/70 p-4 text-sm text-warm-600 italic">
             {tString("notifications.telegramNotConnected")}
           </p>
@@ -1013,7 +1069,7 @@ export default function NotificationPreferencesTab({
                   label: tString("notifications.reservationStatusChanged"),
                 },
                 {
-                  field: "inventory_low_stock" as const,
+                  field: "low_inventory" as const,
                   label: tString("notifications.inventoryLowStock"),
                 },
               ] as {
@@ -1025,10 +1081,7 @@ export default function NotificationPreferencesTab({
                 <p className="text-sm font-medium text-ink-800">{label}</p>
                 <Switch
                   isSelected={telegramToggles[field]}
-                  // Until the plugin config loads a flip has nowhere to be
-                  // saved, so keep the switches inert instead of letting them
-                  // change state that is silently never persisted.
-                  isDisabled={telegramSaving || telegramConfig === null}
+                  isDisabled={telegramSaving}
                   onValueChange={(val) => handleTelegramToggle(field, val)}
                   size="sm"
                   aria-label={label}

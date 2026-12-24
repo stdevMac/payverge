@@ -699,6 +699,7 @@ func TestTrackDelivery_ExposesPublicTokenOnlyWhileAwaitingPayment(t *testing.T) 
 		Update("settlement_addr", "0x1111111111111111111111111111111111111111").Error)
 	bill := createTestBill(t, business.ID)
 	require.NotEmpty(t, bill.PublicToken)
+	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 1700 WHERE id = ?", bill.ID).Error)
 
 	insert := func(number string, status database.DeliveryStatus) {
 		require.NoError(t, db.Exec(`
@@ -733,6 +734,10 @@ func TestTrackDelivery_ExposesPublicTokenOnlyWhileAwaitingPayment(t *testing.T) 
 	awaitingBill, ok := awaiting["bill"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, bill.PublicToken, awaitingBill["public_token"])
+
+	// A free order has nothing to pay, so the guest gets no pay button.
+	require.NoError(t, db.Exec("UPDATE bills SET total_amount = 0 WHERE id = ?", bill.ID).Error)
+	assert.Equal(t, false, track("DEL-AWAIT-PAY")["awaiting_payment"])
 
 	onRoute := track("DEL-ON-ROUTE")
 	assert.Equal(t, false, onRoute["awaiting_payment"])
@@ -1471,4 +1476,49 @@ func TestNotifyGuestDeliveryOrderCreated_DoesNotEnqueueTelegram(t *testing.T) {
 		Count(&count).Error)
 	assert.EqualValues(t, 0, count,
 		"handler must not enqueue Telegram order.created — the service-layer checkout transaction owns the outbox write")
+}
+
+func TestGetBusinessDeliveries_RejectsMalformedUntil(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/?until=2026-07-02", nil)
+
+	NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).GetBusinessDeliveries(c)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "Invalid until")
+}
+
+// The notification must open a page that exists: the dispatch board.
+func TestClaimDeliveryOrder_StealNotificationOpensDispatch(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(
+		&database.Staff{}, &database.StaffNotification{}, &database.RBACAuditLog{},
+	))
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	order := createTestDeliveryOrder(t, business.ID, bill.ID)
+	holder := &database.Staff{BusinessID: business.ID, Name: "Ana", Email: "ana@example.com", Role: database.StaffRoleServer, IsActive: true}
+	require.NoError(t, database.GetDB().Create(holder).Error)
+	claimTestDelivery(t, business.ID, order.ID, holder.ID)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+		{Key: "delivery_id", Value: fmt.Sprintf("%d", order.ID)},
+	}
+	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"steal":true}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).ClaimDeliveryOrder(c)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var note database.StaffNotification
+	require.NoError(t, database.GetDB().Where("staff_id = ? AND kind = ?", holder.ID, "claim.stolen").First(&note).Error)
+	assert.Equal(t, fmt.Sprintf("/business/%d/dashboard?tab=delivery&sub=dispatch", business.ID), note.URL)
 }

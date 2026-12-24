@@ -124,7 +124,7 @@ func TestMarketingActivity_HandledFromCountsLifecycleTransitions(t *testing.T) {
 		{BusinessID: biz.ID, SuggestionID: "recent-dismiss", Status: "dismissed", CreatedAt: createdOld, UpdatedAt: recent, DismissedAt: &recent},
 		{BusinessID: biz.ID, SuggestionID: "effective-transition", Status: "posted", CreatedAt: createdOld, UpdatedAt: recent, PostedAt: &old},
 		{BusinessID: biz.ID, SuggestionID: "old-post", Status: "posted", CreatedAt: now, UpdatedAt: old, PostedAt: &old},
-		{BusinessID: biz.ID, SuggestionID: "pending", Status: "pending", CreatedAt: now, UpdatedAt: recent},
+		{BusinessID: biz.ID, SuggestionID: "in-review", Status: "ready", CreatedAt: now, UpdatedAt: recent},
 	}
 	require.NoError(t, database.GetDB().Create(&rows).Error)
 
@@ -332,7 +332,7 @@ func TestCreativeSnapshotValidation_InvalidSnapshotIsAtomic(t *testing.T) {
 		"crop y above":     validSnapshot(`,"crop":{"x":0.5,"y":1.01,"zoom":1}`),
 		"crop zoom below":  validSnapshot(`,"crop":{"x":0.5,"y":0.5,"zoom":0.99}`),
 		"crop zoom above":  validSnapshot(`,"crop":{"x":0.5,"y":0.5,"zoom":3.01}`),
-		"caption runes":    validSnapshot(`,"caption":"` + strings.Repeat("é", 281) + `"`),
+		"caption runes":    validSnapshot(`,"caption":"` + strings.Repeat("é", 2201) + `"`),
 		"headline runes":   validSnapshot(`,"slots":{"headline":"` + strings.Repeat("ñ", 121) + `","cta":"Order"}`),
 		"cta runes":        validSnapshot(`,"slots":{"headline":"Fresh","cta":"` + strings.Repeat("ç", 81) + `"}`),
 		"font family":      validSnapshot(`,"font_family":"Papyrus"`),
@@ -1430,4 +1430,60 @@ func TestMarketingActivity_IllegalApproveFromDraft(t *testing.T) {
 	RecordMarketingActivityHandler(c)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "invalid_handoff_transition")
+}
+
+// The editor accepts up to 2200 characters for some destinations; everything it
+// accepts must be recordable.
+func TestCreativeSnapshotCaptionLimitMatchesLongestDestination(t *testing.T) {
+	snapshot := func(runes int) *marketingCreativeSnapshotRequest {
+		var in marketingCreativeSnapshotRequest
+		require.NoError(t, json.Unmarshal([]byte(validCreativeSnapshotJSON()), &in))
+		in.Caption = strings.Repeat("ñ", runes)
+		return &in
+	}
+	for _, runes := range []int{281, 2200} {
+		got, err := normalizeAndValidateMarketingCreativeSnapshot(snapshot(runes))
+		require.NoError(t, err, "%d characters", runes)
+		require.Len(t, []rune(got.Caption), runes)
+	}
+	_, err := normalizeAndValidateMarketingCreativeSnapshot(snapshot(2201))
+	require.ErrorContains(t, err, "caption must be at most 2200 characters")
+}
+
+// A plain date filters whole days on the venue's calendar, both ends included.
+func TestGetMarketingActivity_DateFiltersCoverWholeBusinessDays(t *testing.T) {
+	biz := setupMarketingActivityTestDB(t)
+	require.NoError(t, database.GetDB().Model(biz).Update("timezone", "America/Argentina/Buenos_Aires").Error)
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	for id, at := range map[string]time.Time{
+		"day-before": time.Date(2026, 3, 9, 23, 59, 0, 0, loc),
+		"early":      time.Date(2026, 3, 10, 0, 5, 0, 0, loc),
+		"late":       time.Date(2026, 3, 10, 23, 30, 0, 0, loc),
+		"next-day":   time.Date(2026, 3, 11, 0, 0, 0, 0, loc),
+	} {
+		require.NoError(t, database.GetDB().Create(&database.MarketingActivity{
+			BusinessID: biz.ID, SuggestionID: id, Play: "offer", Title: id, Status: "posted", CreatedAt: at.UTC(), UpdatedAt: at.UTC(),
+		}).Error)
+	}
+	list := func(query string) []string {
+		w := httptest.NewRecorder()
+		c := marketingActivityCtx(w, http.MethodGet, "", biz.BusinessId)
+		c.Request.URL.RawQuery = query
+		GetMarketingActivity(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Activity []database.MarketingActivity `json:"activity"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		ids := []string{}
+		for _, row := range resp.Activity {
+			ids = append(ids, row.SuggestionID)
+		}
+		return ids
+	}
+	require.Equal(t, []string{"late", "early"}, list("from=2026-03-10&to=2026-03-10"))
+	require.Equal(t, []string{"late", "early", "day-before"}, list("to=2026-03-10"))
+	// Instants keep their exact, inclusive meaning.
+	require.Equal(t, []string{"early", "day-before"}, list("to=2026-03-10T03:05:00Z"))
 }

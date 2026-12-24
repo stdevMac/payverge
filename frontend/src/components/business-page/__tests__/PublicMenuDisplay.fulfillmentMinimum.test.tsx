@@ -149,4 +149,28 @@ describe("PublicMenuDisplay sticky delivery minimum (issue 406)", () => {
     fireEvent.click(screen.getByTestId("open-cart-btn"));
     expect(screen.queryByText(/\$5\.99/)).not.toBeInTheDocument();
   });
+
+  it("counts a cart that meets the minimum to the cent despite float residue", async () => {
+    expect(4.1 * 3).toBeLessThan(12.3);
+    const cheapTea = { ...icedTea, price: asDollars(4.1) };
+    render(
+      <PublicMenuDisplay
+        {...(baseProps as any)}
+        categories={[{ name: "Drinks", description: "", items: [cheapTea] }]}
+        fulfillmentContext={{
+          ...fulfillmentContext,
+          quote: {
+            ...fulfillmentContext.quote,
+            minimum_order_amount: asDollars(12.3),
+          },
+        }}
+      />,
+    );
+    for (let i = 0; i < 3; i++) addNamedItem("Iced Tea");
+    await waitFor(() => {
+      expect(screen.getByTestId("fulfillment-minimum-progress")).toHaveTextContent(
+        "Minimum met",
+      );
+    });
+  });
 });

@@ -220,3 +220,26 @@ func pollRouterAs(staffID uint, role database.StaffRole) func(method, url string
 		return w
 	}
 }
+
+// An owner has no staff row but manages polls: they list all of them, including
+// ones aimed at a single role, without a vote of their own.
+func TestPollListAsOwner(t *testing.T) {
+	do, d, cleanup := newPollTestServer(t, 0, "")
+	defer cleanup()
+	require.NoError(t, d.GetGorm().Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, d.GetGorm().Create(&database.Business{ID: 2, BusinessId: "biz-2"}).Error)
+	pollID, _ := seedHandlerPoll(t, d, 1, false)
+	require.NoError(t, d.GetGorm().Model(&database.Poll{}).Where("id = ?", pollID).Update("audience_filter", "role:kitchen").Error)
+	seedHandlerPoll(t, d, 2, false)
+
+	w := do(http.MethodGet, "/b/1/polls", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Data []pollWithOptionsDTO `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Len(t, resp.Data, 1)
+	require.Equal(t, pollID, resp.Data[0].ID)
+	require.Len(t, resp.Data[0].Options, 2)
+	require.Nil(t, resp.Data[0].MyVote)
+}

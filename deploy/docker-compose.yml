@@ -42,7 +42,7 @@ x-public-url: &public-url ${PUBLIC_URL:-https://${DOMAIN:?DOMAIN must be set in 
 
 services:
   postgres:
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-payverge}
@@ -261,7 +261,6 @@ services:
       - STRIPE_PLUGIN_WEBHOOK_SECRET=${STRIPE_PLUGIN_WEBHOOK_SECRET:-}
       - STRIPE_CONNECT_CLIENT_ID=${STRIPE_CONNECT_CLIENT_ID:-}
       - STRIPE_CONNECT_WEBHOOK_SECRET=${STRIPE_CONNECT_WEBHOOK_SECRET:-}
-      - PAYPAL_WEBHOOK_SECRET=${PAYPAL_WEBHOOK_SECRET:-}
       - MERCADOPAGO_CLIENT_ID=${MERCADOPAGO_CLIENT_ID:-}
       - MERCADOPAGO_CLIENT_SECRET=${MERCADOPAGO_CLIENT_SECRET:-}
       - MERCADOPAGO_WEBHOOK_SECRET=${MERCADOPAGO_WEBHOOK_SECRET:-}
@@ -317,6 +316,10 @@ services:
       - PAYVERGE_ADMIN_MCP_TOKEN_SHA256=${PAYVERGE_ADMIN_MCP_TOKEN_SHA256:-}
       - PAYVERGE_ADMIN_MCP_ALLOWED_IPS=${PAYVERGE_ADMIN_MCP_ALLOWED_IPS:-}
 
+      # true logs how the client IP of each sign-up attempt was resolved, to
+      # check a proxy setup (docs/self-hosting/reverse-proxies.md).
+      - CLIENT_IP_DEBUG=${CLIENT_IP_DEBUG:-}
+
       # --- Rate limits (empty = built-in defaults) ---------------------------
       - GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE=${GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
       - AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE=${AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
@@ -326,9 +329,10 @@ services:
       - MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE=${MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
       - MEDIA_RATE_LIMIT_BURST=${MEDIA_RATE_LIMIT_BURST:-}
 
-      # --- AI retention (empty = built-in defaults; 0 keeps forever) ---------
+      # --- Retention (empty = built-in defaults; 0 keeps forever) ------------
       - AI_TRANSCRIPT_RETENTION_DAYS=${AI_TRANSCRIPT_RETENTION_DAYS:-}
       - OPS_ASSISTANT_RETENTION_DAYS=${OPS_ASSISTANT_RETENTION_DAYS:-}
+      - ANALYTICS_RETENTION_DAYS=${ANALYTICS_RETENTION_DAYS:-}
     volumes:
       - storage:/data/storage
       - backend_data:/app/data
@@ -357,7 +361,9 @@ services:
     cap_drop:
       - ALL
     mem_limit: 1500m
-    stop_grace_period: 30s
+    # Longer than the backend's own budget: 30s for open requests, 10s for
+    # background workers, 2s for error reports, plus scheduler stops.
+    stop_grace_period: 60s
     logging: *default-logging
 
   frontend:
@@ -579,7 +585,7 @@ services:
   # Runs backup/backup.sh daily at BACKUP_TIME (container time zone, UTC by
   # default). One-off backup: docker compose run --rm backup once
   backup:
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     profiles: ["backup"]
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/scripts/backup.sh"]
@@ -670,7 +676,7 @@ services:
   # docker compose --profile restore run --rm restore latest --yes
   # docker compose up -d
   restore:
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     profiles: ["restore"]
     restart: "no"
     entrypoint: ["/bin/sh", "/scripts/restore.sh"]

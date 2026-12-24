@@ -324,6 +324,9 @@ func (s *BillLifecycleSweeper) abandonBill(bill database.Bill, now time.Time) er
 			}).Error; err != nil {
 			return err
 		}
+		if err := database.ReturnUnusedPointsTx(tx, &locked); err != nil {
+			return err
+		}
 
 		event := database.BillHistoryEvent{
 			BillID:     locked.ID,

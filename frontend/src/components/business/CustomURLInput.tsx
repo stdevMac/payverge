@@ -358,7 +358,7 @@ const CustomURLInput = React.memo(function CustomURLInput({
   // Get helper text color
   const getHelperColor = () => {
     if (isCurrentUrl) {
-      return "text-emerald-600";
+      return "text-emerald-700";
     }
 
     if (isChecking) {
@@ -366,7 +366,7 @@ const CustomURLInput = React.memo(function CustomURLInput({
     }
 
     if (value && value.length < 2) {
-      return "text-amber-600";
+      return "text-amber-700";
     }
 
     if (error || (hasChecked && !isAvailable)) {
@@ -374,7 +374,7 @@ const CustomURLInput = React.memo(function CustomURLInput({
     }
 
     if (hasChecked && isAvailable) {
-      return "text-emerald-600";
+      return "text-emerald-700";
     }
 
     return "text-ink-500";
@@ -422,6 +422,8 @@ const CustomURLInput = React.memo(function CustomURLInput({
         classNames={{
           input: "text-sm",
           inputWrapper: "h-12",
+          // The success colour itself is 2.2:1 as text on white.
+          label: getColor() === "success" ? "text-success-700" : undefined,
         }}
       />
 

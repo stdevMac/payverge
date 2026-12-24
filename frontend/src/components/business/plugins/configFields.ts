@@ -4,7 +4,7 @@
  * config-schema contract test (configFields.contract.test.ts) reads them back to
  * assert — against the backend's own GetConfigSchema fixtures — that:
  *   1. every REQUIRED schema field has a form input (so a plugin can't 400 on
- *      save forever, e.g. MercadoPago/PayPal `base_url`), and
+ *      save forever, e.g. MercadoPago `base_url`), and
  *   2. every submitted field is a real schema property or an explicitly declared
  *      UI-only field (so dead fields the backend never reads, e.g. the old
  *      Stripe `webhook_endpoint` / MercadoPago `webhook_url`, can't creep back).
@@ -108,10 +108,7 @@ export function buildPayPalInitialConfig(config: Record<string, any>) {
     client_secret: config.client_secret || "",
     environment: config.environment || "sandbox",
     webhook_id: config.webhook_id || "",
-    base_url: config.base_url || "",
     brand_name: config.brand_name || "",
-    return_url: config.return_url || "",
-    cancel_url: config.cancel_url || "",
   };
 }
 

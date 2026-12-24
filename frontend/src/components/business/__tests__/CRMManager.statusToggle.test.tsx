@@ -19,6 +19,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => I18N_STUB[key] ?? key,
 }));
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({}),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     access: null,
@@ -115,6 +119,28 @@ describe("CRMManager status toggle (shared state, no reload)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText("businessDashboard.crm.shell.activeMode"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a retry when the status cannot be read, not the activation card", async () => {
+    getCRMStatus.mockImplementationOnce(() =>
+      Promise.reject(new Error("offline")),
+    );
+    render(<CRMManager businessId={1} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "businessDashboard.crm.statusLoadError",
+    );
+    expect(screen.queryByText("crmToggle.activationCard.title")).toBeNull();
+    expect(
+      screen.queryByText("businessDashboard.crm.shell.pausedMode"),
+    ).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "businessDashboard.crm.retry" }),
+    );
+    expect(
+      await screen.findByText("businessDashboard.crm.shell.activeMode"),
     ).toBeInTheDocument();
   });
 });

@@ -256,10 +256,6 @@ func billListItemsSnapshot(items string) string {
 }
 
 func newBillListResponseBill(row database.BillListRow, currency string) billListResponseBill {
-	remainingCents := row.TotalAmount - row.PaidAmount
-	if remainingCents < 0 {
-		remainingCents = 0
-	}
 	return billListResponseBill{
 		ID:                   row.ID,
 		BusinessID:           row.BusinessID,
@@ -276,7 +272,7 @@ func newBillListResponseBill(row database.BillListRow, currency string) billList
 		ServiceFeeAmount:     float64(row.ServiceFeeAmount) / 100.0,
 		TotalAmount:          float64(row.TotalAmount) / 100.0,
 		PaidAmount:           float64(row.PaidAmount) / 100.0,
-		Remaining:            float64(remainingCents) / 100.0,
+		Remaining:            float64(database.BillRemainingCents(row.Status, row.SettledAt, row.TotalAmount, row.PaidAmount)) / 100.0,
 		TipAmount:            float64(row.TipAmount) / 100.0,
 		Currency:             currency,
 		Status:               row.Status,
@@ -405,15 +401,23 @@ var sendAdminNewSignupEmailHook = services.SendAdminNewSignupEmailForBusiness
 
 // Business update request
 type UpdateBusinessRequest struct {
-	Name             string                    `json:"name"`
-	Logo             string                    `json:"logo"`
+	Name string `json:"name"`
+	// A blank logo or wallet leaves the stored value; the Clear flags empty it.
+	Logo             *string                   `json:"logo"`
 	Address          *database.BusinessAddress `json:"address"`
-	SettlementAddr   string                    `json:"settlement_address"`
-	TippingAddr      string                    `json:"tipping_address"`
+	SettlementAddr   *string                   `json:"settlement_address"`
+	TippingAddr      *string                   `json:"tipping_address"`
 	TaxRate          *float64                  `json:"tax_rate"`
 	ServiceFeeRate   *float64                  `json:"service_fee_rate"`
 	TaxInclusive     *bool                     `json:"tax_inclusive"`
 	ServiceInclusive *bool                     `json:"service_inclusive"`
+
+	// Clearing needs its own flag: dashboards up to 1.0.3 re-send the values
+	// they loaded, so a stale tab sends "" for a wallet or logo set since then.
+	ClearLogo              bool `json:"clear_logo"`
+	ClearSettlementAddress bool `json:"clear_settlement_address"`
+	ClearTippingAddress    bool `json:"clear_tipping_address"`
+
 	// New fields for enhanced business features
 	Description          *string `json:"description"`
 	CustomURL            *string `json:"custom_url"`
@@ -878,14 +882,14 @@ func stripOwnerOnlyFieldsForStaff(req *UpdateBusinessRequest, c *gin.Context) []
 		return nil
 	}
 	var skipped []string
-	if strings.TrimSpace(req.SettlementAddr) != "" {
+	if req.SettlementAddr != nil {
 		skipped = append(skipped, "settlement_address")
 	}
-	req.SettlementAddr = ""
-	if strings.TrimSpace(req.TippingAddr) != "" {
+	req.SettlementAddr = nil
+	if req.TippingAddr != nil {
 		skipped = append(skipped, "tipping_address")
 	}
-	req.TippingAddr = ""
+	req.TippingAddr = nil
 	// AI configuration is owner-only. Managers can handle live conversations
 	// (see ai_waiter:reply) but must not change the AI's identity/behavior.
 	if req.AiEnabled != nil {
@@ -911,6 +915,33 @@ func stripOwnerOnlyFieldsForStaff(req *UpdateBusinessRequest, c *gin.Context) []
 	return skipped
 }
 
+// foldClearFlags turns the clear flags into an explicit "" on their field and
+// drops a blank value sent without its flag. It reports false when a request
+// both sets and clears a field. Past this point "" means "clear".
+func (req *UpdateBusinessRequest) foldClearFlags() bool {
+	for _, f := range []struct {
+		value **string
+		clear *bool
+	}{
+		{&req.Logo, &req.ClearLogo},
+		{&req.SettlementAddr, &req.ClearSettlementAddress},
+		{&req.TippingAddr, &req.ClearTippingAddress},
+	} {
+		blank := *f.value == nil || strings.TrimSpace(**f.value) == ""
+		switch {
+		case *f.clear && !blank:
+			return false
+		case *f.clear:
+			empty := ""
+			*f.value = &empty
+			*f.clear = false
+		case blank:
+			*f.value = nil
+		}
+	}
+	return true
+}
+
 // UpdateBusiness updates an existing business
 func UpdateBusiness(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -921,6 +952,11 @@ func UpdateBusiness(c *gin.Context) {
 	var req UpdateBusinessRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		RespondBindError(c, err)
+		return
+	}
+
+	if !req.foldClearFlags() {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "A field cannot be set and cleared in the same request")
 		return
 	}
 
@@ -937,8 +973,8 @@ func UpdateBusiness(c *gin.Context) {
 		}
 	}
 
-	if req.Logo != "" {
-		if err := validateStorefrontImageURL(req.Logo); err != nil {
+	if req.Logo != nil && *req.Logo != "" {
+		if err := validateStorefrontImageURL(*req.Logo); err != nil {
 			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Logo must be an uploaded image")
 			return
 		}
@@ -954,8 +990,8 @@ func UpdateBusiness(c *gin.Context) {
 	if req.Name != "" {
 		business.Name = req.Name
 	}
-	if req.Logo != "" {
-		business.Logo = req.Logo
+	if req.Logo != nil {
+		business.Logo = *req.Logo
 	}
 	if req.Address != nil {
 		business.Address = *req.Address
@@ -968,27 +1004,31 @@ func UpdateBusiness(c *gin.Context) {
 	settlementChanged := false
 	tippingChanged := false
 
-	if req.SettlementAddr != "" {
-		if business.SettlementAddr != req.SettlementAddr {
-			if !isValidEthereumAddress(req.SettlementAddr) {
+	// "" clears a wallet (see foldClearFlags). Open and partial bills follow, so guests are
+	// refused crypto on them instead of paying a wallet the owner removed.
+	if req.SettlementAddr != nil {
+		settlement := strings.TrimSpace(*req.SettlementAddr)
+		if business.SettlementAddr != settlement {
+			if settlement != "" && !isValidEthereumAddress(settlement) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid settlement address"})
 				return
 			}
 			walletChanged = true
 			settlementChanged = true
 		}
-		business.SettlementAddr = req.SettlementAddr
+		business.SettlementAddr = settlement
 	}
-	if req.TippingAddr != "" {
-		if business.TippingAddr != req.TippingAddr {
-			if !isValidEthereumAddress(req.TippingAddr) {
+	if req.TippingAddr != nil {
+		tipping := strings.TrimSpace(*req.TippingAddr)
+		if business.TippingAddr != tipping {
+			if tipping != "" && !isValidEthereumAddress(tipping) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tipping address"})
 				return
 			}
 			walletChanged = true
 			tippingChanged = true
 		}
-		business.TippingAddr = req.TippingAddr
+		business.TippingAddr = tipping
 	}
 	// Only enforce tip≠settlement when this request mutates a wallet. Legacy
 	// rows may already share one USDC address; profile-only saves must not
@@ -1224,6 +1264,17 @@ func DeleteBusiness(c *gin.Context) {
 		return
 	}
 
+	// Guests lose their bill with the venue, so open checks are settled first.
+	openBills, err := database.GetDBWrapper().GetActiveBillCountByBusinessID(business.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete business"})
+		return
+	}
+	if openBills > 0 {
+		c.JSON(http.StatusConflict, gin.H{"error": "Settle or void the open bills before deleting this business", "code": "business_has_open_bills"})
+		return
+	}
+
 	if err := database.DeleteBusiness(business.ID); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete business"})
 		return
@@ -1370,7 +1421,7 @@ func CreateBill(c *gin.Context) {
 		})
 	}
 
-	promotionResult, err := services.ApplyPromotionsToOrder(categories, bundles, offers, promotionInput)
+	promotionResult, err := services.ApplyPromotionsToOrderInCurrency(categories, bundles, offers, promotionInput, business.DefaultCurrency)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -1385,7 +1436,7 @@ func CreateBill(c *gin.Context) {
 		subtotal = 0
 	}
 	subtotalCents := money.CentsFromMajor(subtotal)
-	taxCents, serviceFeeCents, totalCents := services.BillTotalsCents(subtotalCents, business.TaxRate, business.ServiceFeeRate)
+	taxCents, serviceFeeCents, totalCents := services.BillTotalsCents(subtotalCents, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency)
 
 	// Create bill (BillNumber left unset — createBillTx generates
 	// B{businessID}-{uuid[:12]} when empty; public_token is the guest capability).
@@ -1914,7 +1965,7 @@ func AdjustBillItem(c *gin.Context) {
 		return
 	}
 
-	updatedBill, updatedItems, err := database.AdjustBillItem(
+	updatedBill, updatedItems, orderChange, err := database.AdjustBillItemWithOrderChange(
 		uint(billID),
 		itemID,
 		getBusinessActionActor(c),
@@ -1940,6 +1991,9 @@ func AdjustBillItem(c *gin.Context) {
 	}
 
 	publishBillUpdatedEvent(updatedBill)
+	if orderChange != nil && orderChange.OrderCancelled {
+		publishOrderCancelledEvent(updatedBill.BusinessID, orderChange.OrderID, updatedBill.ID, req.Reason, orderChange.Actor)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":  updatedBill,

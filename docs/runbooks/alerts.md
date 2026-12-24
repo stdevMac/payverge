@@ -35,7 +35,8 @@ sum by (plugin, reason) (
 ```
 
 `reason="capture_pending"` is excluded on purpose: it is a refund or dispute
-that arrived before its payment and is being retried (see
+that arrived before its payment, or while staff were refunding the same payment,
+and is being retried (see
 [payments.md](../self-hosting/payments.md#refunds-and-disputes-that-arrive-before-the-payment)).
 When such an event is still unmatched after 48 hours it is acknowledged, a
 payment-review alert appears in the dashboard (on the bill, or on the

@@ -1,5 +1,5 @@
 {
-  "serviceUnavailable": "Electronic invoicing is switched off on the server right now, so nothing was sent to the tax authority. Ask your Payverge contact to turn it back on.",
+  "serviceUnavailable": "Electronic invoicing is switched off on this server, so nothing was saved or sent to the tax authority. The server administrator can turn it on with the \"fiscal_enabled\" runtime control. If it is already on, maintenance or read-only mode is blocking changes.",
   "dashboard": {
     "title": "Invoices",
     "description": "Official invoices and tax documents for paid bills.",
@@ -217,7 +217,8 @@
       "status": "Status",
       "error": "Error",
       "actions": "Actions"
-    }
+    },
+    "pdfFailed": "Could not download the invoice PDF. Try again."
   },
   "common": {
     "notSet": "Not set",

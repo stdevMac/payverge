@@ -3,6 +3,7 @@ import { Chip, Button } from "@nextui-org/react";
 import { AlertTriangle, Clock } from "lucide-react";
 import type { DeliveryOrder, DeliveryDriver, DeliveryStatus } from "@/api/delivery";
 import { DriverAssignment } from "./DriverAssignment";
+import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 import { formatCurrency } from "@/api/currency";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
@@ -97,6 +98,18 @@ interface OrderRowProps {
   onCancel: (order: DeliveryOrder) => void;
   /** Open the order detail drawer (click on identity block). */
   onOpenDetail?: (order: DeliveryOrder) => void;
+  /** Claim / release / steal handlers for the multi-operator lock. */
+  onClaim?: (
+    order: ClaimableOrder,
+    opts?: { steal?: boolean },
+  ) => void | Promise<void>;
+  onRelease?: (order: ClaimableOrder) => void | Promise<void>;
+  /** Current operator staff id (null for owner principal). */
+  myStaffId?: number | null;
+  /** When true, show take-over for claims held by someone else. */
+  canSteal?: boolean;
+  /** False for read-only staff: hides every control that changes the order. */
+  canEdit?: boolean;
   tString: (key: string, vars?: Record<string, string>) => string;
   /** Business default currency (ISO 4217); falls back to USD. */
   currency?: string;
@@ -113,6 +126,11 @@ export function OrderRow({
   onAssignDriver,
   onCancel,
   onOpenDetail,
+  onClaim,
+  onRelease,
+  myStaffId = null,
+  canSteal = false,
+  canEdit = true,
   tString,
   currency = "USD",
   locale,
@@ -158,7 +176,9 @@ export function OrderRow({
     order.status === "delivered" ||
     order.status === "cancelled" ||
     order.status === "failed";
+  const canChange = canEdit && !isTerminal;
   const showAssign =
+    canEdit &&
     ["ready", "assigned", "picked_up", "in_transit", "nearby"].includes(
       order.status
     ) && !order.driver_id;
@@ -171,6 +191,7 @@ export function OrderRow({
 
   return (
     <div
+      role="listitem"
       className={`rounded-xl border bg-white p-4 flex flex-col sm:flex-row gap-3 sm:items-start ${
         cutoff === "past"
           ? "border-red-300 bg-red-50"
@@ -247,7 +268,7 @@ export function OrderRow({
               cutoff === "past"
                 ? "text-red-600 font-semibold"
                 : cutoff === "near"
-                ? "text-amber-600 font-medium"
+                ? "text-amber-700 font-medium"
                 : ""
             }`}
           >
@@ -262,7 +283,17 @@ export function OrderRow({
 
       {/* Right: actions */}
       <div className="flex flex-col gap-2 items-end min-w-[180px]">
-        {nextStatus && !isTerminal && (
+        {canChange && (onClaim || onRelease) && (
+          <ClaimControls
+            order={order}
+            onClaim={onClaim ? (opts) => onClaim(order, opts) : undefined}
+            onRelease={onRelease ? () => onRelease(order) : undefined}
+            myStaffId={myStaffId}
+            canSteal={canSteal}
+            t={(key) => tString(`dispatch.${key}`)}
+          />
+        )}
+        {nextStatus && canChange && (
           <Button
             size="sm"
             radius="full"
@@ -282,7 +313,7 @@ export function OrderRow({
             tString={tString}
           />
         )}
-        {!isTerminal && (
+        {canChange && (
           <Button
             size="sm"
             color="danger"

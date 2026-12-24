@@ -153,7 +153,7 @@ test.describe("Delivery journey with operator acceptance", () => {
     const itemHeading = page
       .getByRole("heading", {
         level: 3,
-        name: new RegExp(`^${targetItemName}$`, "i"),
+        name: new RegExp(`^Open ${targetItemName}$`, "i"),
       })
       .first();
     await expect(itemHeading).toBeVisible({ timeout: 10_000 });

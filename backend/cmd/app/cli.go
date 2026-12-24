@@ -85,6 +85,7 @@ func cliCommands() []cliCommand {
 	return []cliCommand{
 		{group: "admin", name: "create", usage: "admin create --email EMAIL --password-stdin", summary: "Create a platform admin; an existing admin is left alone, an existing non-admin account is taken over (password replaced, other logins unlinked, sessions signed out)", run: runAdminCreate},
 		{group: "admin", name: "reset-password", usage: "admin reset-password --email EMAIL --password-stdin", summary: "Set a user's email/password login, verify it, sign out every session and clear the login lockout", run: runAdminResetPassword},
+		{group: "admin", name: "restore-account", usage: "admin restore-account (--email EMAIL | --address WALLET) [--user-id ID]", summary: "Cancel an account deletion during its 30-day grace period", run: runAdminRestoreAccount},
 		{group: "invite", name: "create", usage: "invite create [--uses N] [--days D] [--name TEXT]", summary: "Mint a signup invite code for REGISTRATION_MODE=invite (printed once; only its hash is stored)", run: runInviteCreate},
 		{group: "settings", name: "image-limits", usage: "settings image-limits [--daily N] [--monthly-alert N]", summary: "Show or set the AI image fair-use limits (per-business daily cap and monthly alert threshold)", run: runSettingsImageLimits},
 		{group: "demo", name: "seed", usage: "demo seed [--owner-email EMAIL]", summary: "Seed the demo restaurants for a platform admin (idempotent; defaults to ADMIN_EMAIL)", run: runDemoSeed},

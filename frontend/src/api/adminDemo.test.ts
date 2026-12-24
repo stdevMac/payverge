@@ -64,6 +64,7 @@ describe("adminDemo api", () => {
 
     expect(axiosInstance.get).toHaveBeenCalledWith("/admin/demo", {
       _useCache: false,
+      timeout: 300_000,
     });
   });
 
@@ -74,11 +75,14 @@ describe("adminDemo api", () => {
     await resetAdminDemo();
     await appendAdminDemoDay();
 
-    expect(axiosInstance.post).toHaveBeenNthCalledWith(1, "/admin/demo/ensure");
-    expect(axiosInstance.post).toHaveBeenNthCalledWith(2, "/admin/demo/reset");
-    expect(axiosInstance.post).toHaveBeenNthCalledWith(
-      3,
-      "/admin/demo/append-day",
+    // Longer than the shared 30s client timeout, which creation can exceed.
+    ["ensure", "reset", "append-day"].forEach((action, index) =>
+      expect(axiosInstance.post).toHaveBeenNthCalledWith(
+        index + 1,
+        `/admin/demo/${action}`,
+        undefined,
+        { timeout: 300_000 },
+      ),
     );
   });
 

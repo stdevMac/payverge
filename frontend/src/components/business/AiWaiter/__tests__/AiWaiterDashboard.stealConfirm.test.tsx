@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { goToMonitorTab } from "./_goToMonitorTab";
 
 jest.mock("react-hot-toast", () => {
@@ -185,5 +185,116 @@ describe("AiWaiterDashboard steal confirmation", () => {
         { steal: true },
       );
     });
+  });
+
+  it("lets the owner reply from the open transcript after taking over from staff", async () => {
+    const held = {
+      ...SAMPLE_CONV,
+      is_paused: true,
+      claimed_by_staff_id: 5,
+      claimed_by_name: "Ana",
+      claimed_by_role: "server",
+      claimed_at: new Date().toISOString(),
+    };
+    const baseGet = mockedAxios.get.getMockImplementation()!;
+    mockedAxios.get.mockImplementation((url: string) =>
+      url.includes("/ai/conversations?")
+        ? Promise.resolve({ data: { conversations: [held], total_pages: 1 } })
+        : baseGet(url),
+    );
+    mockedAxios.post.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { code: "claim_steal_required", claimed_by_name: "Ana" },
+      },
+    });
+    mockedAxios.post.mockResolvedValueOnce({
+      data: {
+        claimed_by_staff_id: null,
+        claimed_by_name: "Owner",
+        claimed_by_role: "owner",
+      },
+    });
+
+    render(
+      <AiWaiterDashboard
+        business={
+          {
+            id: 42,
+            name: "Test Bistro",
+            ai_settings: { ai_enabled: true, ai_name: "Sage" },
+          } as never
+        }
+        onUpdateBusiness={jest.fn()}
+      />,
+    );
+    await goToMonitorTab();
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /monitor\.viewChat/i }),
+      );
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /monitor\.pickUp/i }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(
+        // The transcript dialog hides the rest of the page from the a11y tree.
+        await screen.findByRole("button", { name: /stealConfirm/, hidden: true }),
+      );
+    });
+
+    expect(
+      await screen.findByPlaceholderText(/transcript\.staffReplyPlaceholder/),
+    ).toBeInTheDocument();
+    // The owner's claim lapses like a staff claim, so it shows the countdown.
+    expect(screen.getByText(/transcript\.claimExpiresIn/)).toBeInTheDocument();
+  });
+
+  it("offers Hand back, not Pick up, for a chat the owner holds", async () => {
+    const mine = {
+      ...SAMPLE_CONV,
+      is_paused: true,
+      claimed_by_staff_id: null,
+      claimed_by_name: "Owner",
+      claimed_by_role: "owner",
+      claimed_at: new Date().toISOString(),
+    };
+    const baseGet = mockedAxios.get.getMockImplementation()!;
+    mockedAxios.get.mockImplementation((url: string) =>
+      url.includes("/ai/conversations?")
+        ? Promise.resolve({ data: { conversations: [mine], total_pages: 1 } })
+        : baseGet(url),
+    );
+    mockedAxios.post.mockResolvedValueOnce({ data: {} });
+    render(
+      <AiWaiterDashboard
+        business={
+          {
+            id: 42,
+            name: "Test Bistro",
+            ai_settings: { ai_enabled: true, ai_name: "Sage" },
+          } as never
+        }
+        onUpdateBusiness={jest.fn()}
+      />,
+    );
+    await goToMonitorTab();
+
+    const handBack = await screen.findByRole("button", {
+      name: /monitor\.handBack/i,
+    });
+    expect(
+      screen.queryByRole("button", { name: /monitor\.pickUp/i }),
+    ).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(handBack);
+    });
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      "/inside/businesses/42/ai/conversations/7/release",
+    );
   });
 });

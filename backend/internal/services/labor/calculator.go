@@ -106,20 +106,27 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 	if err != nil {
 		return Report{}, fmt.Errorf("labor: window: %w", err)
 	}
-	return c.AnalyzeWindow(businessID, start, end, period)
+	return c.AnalyzeWindow(businessID, start, end, period, loc)
 }
 
 // AnalyzeWindow computes the payroll-basis labor report for an explicit
 // half-open [start, end) window (accounting Overview date range). periodLabel
-// is echoed in Report.Period (use "custom" when none).
-func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, periodLabel string) (Report, error) {
+// is echoed in Report.Period (use "custom" when none). Payroll periods are
+// inclusive calendar days in loc, the venue's timezone (nil means UTC): a run for
+// the 1st to the 15th covers 15 local days, and a one-day run covers one.
+func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, periodLabel string, loc *time.Location) (Report, error) {
 	if !end.After(start) {
 		return Report{}, fmt.Errorf("%w: end must be after start", ErrUnsupportedPeriod)
 	}
 	if periodLabel == "" {
 		periodLabel = "custom"
 	}
-	runs, err := c.payroll.GetPaidPayrollRunsOverlapping(businessID, start, end)
+	// The payroll reader compares calendar days in the bounds' own location.
+	localStart, localEnd := start, end
+	if loc != nil {
+		localStart, localEnd = start.In(loc), end.In(loc)
+	}
+	runs, err := c.payroll.GetPaidPayrollRunsOverlapping(businessID, localStart, localEnd)
 	if err != nil {
 		return Report{}, fmt.Errorf("labor: payroll runs: %w", err)
 	}
@@ -131,17 +138,19 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 	report := Report{Period: periodLabel, WindowStart: start, WindowEnd: end}
 	report.Contributions = []RunContribution{}
 	for _, r := range runs {
-		dur := r.PeriodEnd.Sub(r.PeriodStart)
+		runStart := calendarDayStart(r.PeriodStart, 0, localStart.Location())
+		runEnd := calendarDayStart(r.PeriodEnd, 1, localStart.Location())
+		dur := runEnd.Sub(runStart)
 		if dur <= 0 {
 			continue // defensive: malformed run period
 		}
-		ov := minTime(end, r.PeriodEnd).Sub(maxTime(start, r.PeriodStart))
+		ov := minTime(end, runEnd).Sub(maxTime(start, runStart))
 		if ov <= 0 {
 			continue
 		}
 		frac := float64(ov) / float64(dur)
 		if frac > 1 {
-			// defensive: ov is a subinterval of [PeriodStart,PeriodEnd] so frac<=1
+			// defensive: ov is a subinterval of [runStart,runEnd] so frac<=1
 			// in exact arithmetic; this guards only against float rounding.
 			frac = 1
 		}
@@ -169,6 +178,13 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 		return a.PeriodStart.After(b.PeriodStart)
 	})
 	return report, nil
+}
+
+// calendarDayStart returns local midnight of the calendar date stored in day
+// (UTC midnight), moved by addDays.
+func calendarDayStart(day time.Time, addDays int, loc *time.Location) time.Time {
+	y, m, d := day.UTC().Date()
+	return time.Date(y, m, d+addDays, 0, 0, 0, 0, loc)
 }
 
 // AnalyzeActual computes the labor-cost ACTUALS basis: laborCost = Σ over staff

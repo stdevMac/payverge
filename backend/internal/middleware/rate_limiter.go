@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -198,19 +199,63 @@ func writeAuthRateLimitExceeded(c *gin.Context, limitHeader string, retryAfterSe
 	c.Abort()
 }
 
-// PaymentRateLimit applies stricter rate limiting for payment endpoints.
-// The rate-limit bucket is scoped per (business_id, bill_id) when both route
-// params are present, so guests at a NATed venue (shared public IP) are not
-// mutually throttled across different bills. When either param is absent (e.g.
-// PayPal/Tron return routes), the key falls back to the client IP to preserve
-// the original single-IP throttle.
+// Guest payment budgets. A venue's guests share one public IP, so the tight
+// budget belongs to the bill or payment and the per-IP budget is only a ceiling
+// against callers that rotate bill tokens or payment ids. The ceilings must fit
+// a full dining room paying at once.
+const (
+	// Every guest on a split bill draws on this one bucket, whatever network
+	// they are on, so it must fit a whole party tapping Pay at once, plus a
+	// guest who backs out of the provider page and retries.
+	paymentPerBillBurst   = 10
+	paymentPerIPPerMinute = 30
+	paymentPerIPBurst     = 15
+
+	// The guest checker polls every 3 seconds (20 per minute).
+	paymentStatusPerPaymentPerMinute = 40
+	paymentStatusPerPaymentBurst     = 10
+	paymentStatusPerIPPerMinute      = 240
+	paymentStatusPerIPBurst          = 60
+
+	paymentReturnPerPaymentPerMinute = 12
+	paymentReturnPerPaymentBurst     = 5
+	paymentReturnPerIPPerMinute      = 60
+	paymentReturnPerIPBurst          = 20
+
+	// Caller-supplied ids are cut to this length inside limiter keys so a
+	// flood of oversized values cannot grow the limiter map without bound.
+	maxLimiterKeyPart = 128
+)
+
+func perMinute(requests int) rate.Limit {
+	return rate.Every(time.Minute / time.Duration(requests))
+}
+
+func limiterKeyPart(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > maxLimiterKeyPart {
+		return value[:maxLimiterKeyPart]
+	}
+	return value
+}
+
+func abortPaymentRateLimited(c *gin.Context, message string) {
+	c.JSON(http.StatusTooManyRequests, gin.H{"error": message})
+	c.Abort()
+}
+
+// PaymentRateLimit applies stricter rate limiting for payment endpoints: one
+// attempt per bill every 10 seconds, after a burst that fits a party splitting
+// the bill. The bucket is keyed by the bill route param (plus the business when the route has one), so guests at a NATed venue
+// do not throttle each other across bills; a wider per-IP ceiling still stops a
+// caller that rotates bill tokens. Routes without a bill param (OAuth
+// callbacks) keep the original one-per-10-seconds budget per client IP.
 func PaymentRateLimit() gin.HandlerFunc {
-	limiter := NewRateLimiter(rate.Every(10*time.Second), 1) // 1 payment per 10 seconds
+	perBill := NewRateLimiter(rate.Every(10*time.Second), paymentPerBillBurst)
+	perClient := NewRateLimiter(rate.Every(10*time.Second), 1)
+	ceiling := NewRateLimiter(perMinute(paymentPerIPPerMinute), paymentPerIPBurst)
 
 	return func(c *gin.Context) {
-		// Scope the bucket per (business, bill) so one guest's payment does
-		// not throttle another at the same NATed venue. Fall back to IP-only
-		// when route params are absent (non-guest payment routes).
 		bizID := c.Param("business_id")
 		if bizID == "" {
 			bizID = c.Param("id")
@@ -222,17 +267,68 @@ func PaymentRateLimit() gin.HandlerFunc {
 		if billID == "" {
 			billID = c.Param("bill_number")
 		}
-		key := "payment:ip:" + ClientRateLimitKey(c)
-		if bizID != "" && billID != "" {
-			key = "payment:biz:" + bizID + ":bill:" + billID
+		clientKey := ClientRateLimitKey(c)
+		var allowed bool
+		if billID == "" {
+			allowed = perClient.GetLimiter(clientKey).Allow()
+		} else {
+			key := limiterKeyPart(bizID) + ":" + limiterKeyPart(billID)
+			allowed = ceiling.GetLimiter(clientKey).Allow() && perBill.GetLimiter(key).Allow()
 		}
-		clientLimiter := limiter.GetLimiter(key)
 
-		if !clientLimiter.Allow() {
-			c.JSON(http.StatusTooManyRequests, gin.H{
-				"error": "Payment rate limit exceeded. Please wait before making another payment.",
-			})
-			c.Abort()
+		if !allowed {
+			abortPaymentRateLimited(c, "Payment rate limit exceeded. Please wait before making another payment.")
+			return
+		}
+
+		c.Next()
+	}
+}
+
+// PaymentStatusRateLimit throttles the guest payment-status poll. Each payment
+// gets a budget sized for the checker's 3-second cadence, and a per-IP ceiling
+// stops a caller that rotates payment ids. It must not share PaymentRateLimit:
+// one attempt per 10 seconds rejects the poll that confirms a real payment.
+func PaymentStatusRateLimit() gin.HandlerFunc {
+	limiter := NewRateLimiter(perMinute(paymentStatusPerPaymentPerMinute), paymentStatusPerPaymentBurst)
+	ceiling := NewRateLimiter(perMinute(paymentStatusPerIPPerMinute), paymentStatusPerIPBurst)
+
+	return func(c *gin.Context) {
+		key := limiterKeyPart(c.Param("bill_token")) + ":" + limiterKeyPart(c.Param("payment_id"))
+		if !ceiling.GetLimiter(ClientRateLimitKey(c)).Allow() || !limiter.GetLimiter(key).Allow() {
+			abortPaymentRateLimited(c, "Too many payment status checks. Please try again shortly.")
+			return
+		}
+
+		c.Next()
+	}
+}
+
+// PaymentReturnRateLimit throttles the browser redirects back from a payment
+// provider. A guest rejected here has already paid and would see raw JSON
+// instead of the bill, so the budget is per bill and provider payment, with a
+// per-IP ceiling for everything else.
+func PaymentReturnRateLimit() gin.HandlerFunc {
+	limiter := NewRateLimiter(perMinute(paymentReturnPerPaymentPerMinute), paymentReturnPerPaymentBurst)
+	ceiling := NewRateLimiter(perMinute(paymentReturnPerIPPerMinute), paymentReturnPerIPBurst)
+	idParams := []string{"bill_id", "bill_token", "external_reference", "token", "paymentId", "payment_id", "collection_id"}
+
+	return func(c *gin.Context) {
+		clientKey := ClientRateLimitKey(c)
+		allowed := ceiling.GetLimiter(clientKey).Allow()
+		if allowed {
+			var key strings.Builder
+			for _, param := range idParams {
+				if value := limiterKeyPart(c.Query(param)); value != "" {
+					key.WriteString(param + "=" + value + "&")
+				}
+			}
+			// The client is part of the key: bill ids are sequential, so a
+			// stranger must not be able to spend another guest's budget.
+			allowed = limiter.GetLimiter(clientKey + "|" + key.String()).Allow()
+		}
+		if !allowed {
+			abortPaymentRateLimited(c, "Too many payment redirects. Please try again shortly.")
 			return
 		}
 

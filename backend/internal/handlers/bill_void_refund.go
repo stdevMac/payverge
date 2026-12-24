@@ -3,9 +3,9 @@ package handlers
 // IMP-15 — bill void + refund HTTP handlers.
 //
 // These thin handlers sit alongside PaymentHandler and reuse its
-// authorizeBillManagement helper, which restricts void/refund to the business
-// owner or a platform admin — no staff role passes, and the route is gated
-// on the owner-only bills:refund permission to match. The
+// authorizeBillRefund helper, which accepts the business owner, a platform
+// admin, or a staff member to whom the owner granted bills:refund — the
+// permission the routes are gated on, which no staff role holds. The
 // RequireManagerPIN middleware (IMP-14) writes the comp_void_audit row before
 // the handler runs; we patch in the amount/reason/target via
 // UpdateCompVoidAudit so the audit log captures the dollar value the action
@@ -48,6 +48,9 @@ const minReversalReasonLength = 3
 var (
 	errPluginRefundUnavailable = errors.New("plugin refund unavailable")
 	errPluginRefundFailed      = errors.New("plugin refund failed")
+	// errPluginRefundStateUnknown: an interrupted refund cannot be finished
+	// because the provider did not say whether the money went back.
+	errPluginRefundStateUnknown = errors.New("plugin refund state unknown")
 )
 
 // VoidBill handles POST /inside/bills/:bill_id/void. The route already passed
@@ -78,7 +81,7 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 		return
 	}
 
-	actor, authorized := h.authorizeBillManagement(c, bill)
+	actor, authorized := h.authorizeBillRefund(c, bill)
 	if !authorized {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Not authorized to modify this bill")
 		return
@@ -109,6 +112,8 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 	// MarshalJSON converts to dollars only at the API boundary.
 	server.UpdateCompVoidAudit(c, func(entry *database.CompVoidAudit) {
 		amount := updated.TotalAmount
+		// The routes carry no business ID, so the middleware left it empty.
+		entry.BusinessID = bill.BusinessID
 		entry.AmountCents = &amount
 		entry.Reason = reason
 	})
@@ -160,7 +165,7 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 		return
 	}
 
-	actor, authorized := h.authorizeBillManagement(c, bill)
+	actor, authorized := h.authorizeBillRefund(c, bill)
 	if !authorized {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Not authorized to modify this bill")
 		return
@@ -186,6 +191,8 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 
 		server.UpdateCompVoidAudit(c, func(entry *database.CompVoidAudit) {
 			amount := refundedPayment.Amount
+			// The routes carry no business ID, so the middleware left it empty.
+			entry.BusinessID = bill.BusinessID
 			entry.AmountCents = &amount
 			entry.Reason = reason
 			entry.TargetID = strconv.FormatUint(uint64(refundedPayment.ID), 10)
@@ -218,6 +225,10 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeInvalidInput, "Payment provider refund is unavailable; local ledger was not changed")
 		case errors.Is(err, errPluginRefundFailed):
 			server.RespondWithError(c, http.StatusBadGateway, "", "Payment provider refund failed; local ledger was not changed")
+		case errors.Is(err, errPluginRefundStateUnknown):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeRefundStateUnknown, "An earlier refund was interrupted and the payment provider did not confirm its state; nothing was refunded now")
+		case errors.Is(err, database.ErrPaymentRefundInProgress):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeRefundInProgress, "A refund of this payment is already in progress; try again in a few minutes")
 		case errors.Is(err, database.ErrPaymentNotRefundable):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeInvalidInput, "Payment cannot be refunded")
 		case strings.Contains(err.Error(), "not found"):
@@ -238,6 +249,8 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 	// divides AmountCents by 100 for display.
 	server.UpdateCompVoidAudit(c, func(entry *database.CompVoidAudit) {
 		amount := refundedPayment.Amount + refundedPayment.TipAmount
+		// The routes carry no business ID, so the middleware left it empty.
+		entry.BusinessID = bill.BusinessID
 		entry.AmountCents = &amount
 		entry.Reason = reason
 		entry.TargetID = strconv.FormatUint(uint64(refundedPayment.ID), 10)
@@ -272,9 +285,9 @@ func EnqueueFiscalCreditNoteForRefund(bill *database.Bill, amountCents int64, di
 // issue receipt (newest) and, if one exists, enqueues an idempotent credit_note
 // job via the fiscal service. It mirrors enqueueFiscalJobForPaidBill's posture:
 // construct the service, log on error, and NEVER fail the caller — a refund must
-// never be rejected because the credit-note enqueue failed. If no authorized
-// issue receipt exists (fiscal off, never issued, or not yet authorized), it
-// silently does nothing.
+// never be rejected because the credit-note enqueue failed. Without an
+// authorized issue receipt the credit note waits for one, unless the invoice is
+// already credited in full: then only an audit event is written.
 //
 // amountCents is the FISCAL amount refunded (net of tip — tips never entered the
 // factura), in int64 cents. discriminator scopes the idempotency key to the
@@ -298,13 +311,31 @@ func enqueueFiscalCreditNoteForRefund(bill *database.Bill, amountCents int64, di
 
 	var receipt database.FiscalReceipt
 	err := db.
-		Select("id").
-		Where("bill_id = ? AND business_id = ? AND action = ? AND status = ?",
-			bill.ID, bill.BusinessID, fiscal.ActionIssueReceipt, database.FiscalStatusAuthorized).
-		Order("created_at DESC, id DESC").
+		Select("id", "business_id", "bill_id", "status", "total_amount_cents").
+		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
+			bill.ID, bill.BusinessID, fiscal.ActionIssueReceipt, fiscal.InvoiceStatuses).
+		Order(fiscal.NewestInvoiceOrder).
 		First(&receipt).Error
-	if err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
+	svc := fiscal.NewService(db, fiscal.NewProviderRegistry())
+	credited := err == nil && receipt.Status == database.FiscalStatusCredited
+	if credited {
+		done, doneErr := svc.NothingLeftToCredit(context.Background(), bill.BusinessID, bill.ID)
+		if doneErr != nil {
+			// The credit note queued below decides again when it runs.
+			log.Printf("fiscal credit note for refunded bill %d: could not tell whether another invoice is coming: %v", bill.ID, doneErr)
+		}
+		if done {
+			if auditErr := fiscal.RecordRefundFiscalSkip(db, &receipt, actor, map[string]interface{}{
+				"bill_id": bill.ID,
+				"refund":  discriminator,
+			}); auditErr != nil {
+				log.Printf("audit skipped fiscal credit note for refunded bill %d (receipt %d) failed: %v", bill.ID, receipt.ID, auditErr)
+			}
+			return
+		}
+	}
+	if err != nil || credited {
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			log.Printf("enqueue fiscal credit note for refunded bill %d failed to load issue receipt: %v", bill.ID, err)
 			return
 		}
@@ -314,14 +345,20 @@ func enqueueFiscalCreditNoteForRefund(bill *database.Bill, amountCents int64, di
 		// worker completes once the issue receipt authorizes. Skip only when
 		// fiscal was never enabled — IssueCreditNoteDeferred no-ops on nil
 		// active settings.
-		svc := fiscal.NewService(db, fiscal.NewProviderRegistry())
 		if deferErr := svc.IssueCreditNoteDeferred(context.Background(), bill.BusinessID, bill.ID, amountCents, discriminator, actor); deferErr != nil {
 			log.Printf("enqueue DEFERRED fiscal credit note for refunded bill %d failed: %v", bill.ID, deferErr)
 		}
 		return
 	}
 
-	svc := fiscal.NewService(db, fiscal.NewProviderRegistry())
+	amountCents, err = svc.RefundCreditCents(context.Background(), receipt, amountCents)
+	if err != nil {
+		log.Printf("enqueue fiscal credit note for refunded bill %d (receipt %d) failed to read the bill: %v", bill.ID, receipt.ID, err)
+		return
+	}
+	if amountCents == 0 {
+		return // the invoice never charged what was refunded
+	}
 	if err := svc.IssueCreditNote(context.Background(), bill.BusinessID, receipt.ID, amountCents, discriminator, "refund", actor); err != nil {
 		if errors.Is(err, fiscal.ErrCreditNoteExceedsReceipt) {
 			log.Printf("fiscal credit note for refunded bill %d (receipt %d) REJECTED: would over-credit the original receipt total — needs manual reconciliation", bill.ID, receipt.ID)
@@ -354,20 +391,34 @@ func (h *PaymentHandler) refundBillPaymentWithExternalTender(bill *database.Bill
 		return nil, nil, errPluginRefundUnavailable
 	}
 
+	if payment.Status == database.PaymentStatusRefundPending {
+		return finishInterruptedPluginRefund(bill, payment.ID, actor, reason)
+	}
+
 	if strings.HasPrefix(strings.TrimSpace(payment.TxHash), "plugin_") {
 		pendingPayment, err := database.MarkPaymentRefundPending(bill.ID, payment.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := refundPluginTenderIfNeeded(bill.BusinessID, pendingPayment); err != nil {
-			if restoreErr := database.RestorePaymentRefundPending(payment.ID); restoreErr != nil {
-				return nil, nil, fmt.Errorf("%w: %v; additionally failed to restore payment refund state: %v", errPluginRefundFailed, err, restoreErr)
-			}
+		if err := refundClaimedPluginPayment(bill.BusinessID, pendingPayment); err != nil {
 			return nil, nil, err
 		}
 	}
 
 	return database.RefundBillPayment(bill.ID, payment.ID, actor, reason)
+}
+
+// refundClaimedPluginPayment asks the provider to refund a payment this request
+// holds in refund_pending, and gives the claim up when the provider refuses.
+func refundClaimedPluginPayment(businessID uint, payment *database.Payment) error {
+	err := refundPluginTenderIfNeeded(businessID, payment)
+	if err == nil {
+		return nil
+	}
+	if restoreErr := database.RestorePaymentRefundPending(payment.ID); restoreErr != nil {
+		return fmt.Errorf("%w: %v; additionally failed to restore payment refund state: %v", errPluginRefundFailed, err, restoreErr)
+	}
+	return err
 }
 
 func paymentRequiresOriginalTenderRefund(payment database.Payment) bool {
@@ -384,36 +435,9 @@ func refundPluginTenderIfNeeded(businessID uint, payment *database.Payment) erro
 		return nil
 	}
 
-	providerPaymentID, found := strings.CutPrefix(strings.TrimSpace(payment.TxHash), "plugin_")
-	if !found || strings.TrimSpace(providerPaymentID) == "" {
-		return nil
-	}
-	providerPaymentID = strings.TrimSpace(providerPaymentID)
-
-	var tracker database.AlternativePayment
-	if err := database.GetDB().
-		Select("payment_method").
-		Where("bill_id = ? AND participant_addr = ?", payment.BillID, providerPaymentID).
-		First(&tracker).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("%w: missing provider tracker for payment %d", errPluginRefundUnavailable, payment.ID)
-		}
-		return fmt.Errorf("failed to load provider tracker for refund: %w", err)
-	}
-
-	pluginName := strings.TrimSpace(string(tracker.PaymentMethod))
-	if pluginName == "" {
-		return fmt.Errorf("%w: missing provider name for payment %d", errPluginRefundUnavailable, payment.ID)
-	}
-
-	plugin, exists := plugins.GetPluginByName(pluginName)
-	if !exists {
-		return fmt.Errorf("%w: provider %s is not registered", errPluginRefundUnavailable, pluginName)
-	}
-
-	paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
-	if !ok {
-		return fmt.Errorf("%w: provider %s is not a payment plugin", errPluginRefundUnavailable, pluginName)
+	paymentPlugin, providerPaymentID, err := refundPluginForPayment(payment)
+	if err != nil || paymentPlugin == nil {
+		return err
 	}
 
 	refundAmount := payment.Amount + payment.TipAmount
@@ -428,8 +452,46 @@ func refundPluginTenderIfNeeded(businessID uint, payment *database.Payment) erro
 	return nil
 }
 
+// refundPluginForPayment returns the plugin that captured payment and the
+// provider's id for it. The plugin is nil when no provider is involved.
+func refundPluginForPayment(payment *database.Payment) (plugins.PaymentPlugin, string, error) {
+	providerPaymentID, found := strings.CutPrefix(strings.TrimSpace(payment.TxHash), "plugin_")
+	if !found || strings.TrimSpace(providerPaymentID) == "" {
+		return nil, "", nil
+	}
+	providerPaymentID = strings.TrimSpace(providerPaymentID)
+
+	var tracker database.AlternativePayment
+	if err := database.GetDB().
+		Select("payment_method").
+		Where("bill_id = ? AND participant_addr = ?", payment.BillID, providerPaymentID).
+		First(&tracker).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", fmt.Errorf("%w: missing provider tracker for payment %d", errPluginRefundUnavailable, payment.ID)
+		}
+		return nil, "", fmt.Errorf("failed to load provider tracker for refund: %w", err)
+	}
+
+	pluginName := strings.TrimSpace(string(tracker.PaymentMethod))
+	if pluginName == "" {
+		return nil, "", fmt.Errorf("%w: missing provider name for payment %d", errPluginRefundUnavailable, payment.ID)
+	}
+
+	plugin, exists := plugins.GetPluginByName(pluginName)
+	if !exists {
+		return nil, "", fmt.Errorf("%w: provider %s is not registered", errPluginRefundUnavailable, pluginName)
+	}
+
+	paymentPlugin, ok := plugin.(plugins.PaymentPlugin)
+	if !ok {
+		return nil, "", fmt.Errorf("%w: provider %s is not a payment plugin", errPluginRefundUnavailable, pluginName)
+	}
+
+	return paymentPlugin, providerPaymentID, nil
+}
+
 // GetBillAuditLog handles GET /inside/bills/:bill_id/audit. Returns recent
-// comp_void_audit rows that target the bill, its items, or its payments —
+// comp_void_audit rows that target the bill or its payments —
 // powering the "Voids & refunds" section of the bill-details modal.
 func (h *PaymentHandler) GetBillAuditLog(c *gin.Context) {
 	billID, err := strconv.ParseUint(strings.TrimSpace(c.Param("bill_id")), 10, 32)
@@ -444,7 +506,7 @@ func (h *PaymentHandler) GetBillAuditLog(c *gin.Context) {
 		return
 	}
 
-	if _, authorized := h.authorizeBillManagement(c, bill); !authorized {
+	if !h.authorizeBillRead(c, bill) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Not authorized to view this bill")
 		return
 	}
@@ -453,6 +515,13 @@ func (h *PaymentHandler) GetBillAuditLog(c *gin.Context) {
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to load audit log")
 		return
+	}
+	if c.GetString("token_type") == "staff" {
+		// Staff see what was voided or refunded, not which device a colleague used.
+		for i := range rows {
+			rows[i].IPAddress = ""
+			rows[i].UserAgent = ""
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{

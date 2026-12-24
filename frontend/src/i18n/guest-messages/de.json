@@ -12,7 +12,6 @@
     "openItem": "{name} öffnen",
     "previousImage": "Vorheriges Bild",
     "removeItem": "Artikel aus dem Warenkorb entfernen",
-    "addItemToCart": "{name} in den Warenkorb",
     "addItemToOrder": "{name} zur Bestellung hinzufügen",
     "addNamedBundle": "Paket {name} hinzufügen",
     "decreaseItemQuantity": "Menge von {name} verringern",
@@ -723,7 +722,10 @@
         "viewReservation": "Reservierung anzeigen",
         "invalidEmail": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
         "invalidPhone": "Bitte geben Sie eine gültige Telefonnummer ein.",
-        "fillAllFields": "Bitte füllen Sie alle Pflichtfelder aus, bevor Sie fortfahren."
+        "fillAllFields": "Bitte füllen Sie alle Pflichtfelder aus, bevor Sie fortfahren.",
+        "availabilityErrorTitle": "Verfügbare Zeiten konnten nicht geladen werden",
+        "availabilityErrorDesc": "Es kann noch freie Tische geben. Bitte versuche es erneut.",
+        "availabilityRetry": "Erneut versuchen"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "E-Mail ist erforderlich.",
       "emailInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",
-      "passwordRequired": "Passwort ist erforderlich."
+      "passwordRequired": "Passwort ist erforderlich.",
+      "passwordTooLong": "Dieses Passwort ist zu lang. Verwenden Sie ein kürzeres."
     },
     "login": {
       "title": "Willkommen zurück",
@@ -912,7 +915,8 @@
       "register": "Konto erstellen",
       "cancel": "Abbrechen",
       "errorOccurred": "Ein Fehler ist aufgetreten",
-      "joinRewards": "Treten Sie dem Treueprogramm bei von"
+      "joinRewards": "Treten Sie dem Treueprogramm bei von",
+      "forgotPassword": "Passwort vergessen?"
     },
     "register": {
       "title": "Konto erstellen",
@@ -933,6 +937,28 @@
       "cancel": "Abbrechen",
       "errorOccurred": "Ein Fehler ist aufgetreten",
       "joinRewards": "Treten Sie dem Treueprogramm bei von"
+    },
+    "forgot": {
+      "title": "Passwort zurücksetzen",
+      "subtitle": "Geben Sie Ihre E-Mail-Adresse ein. Wir senden Ihnen einen Link, mit dem Sie ein neues Passwort festlegen.",
+      "button": "Link senden",
+      "backToLogin": "Zurück zur Anmeldung",
+      "sent": "Wenn es ein Konto mit dieser E-Mail-Adresse gibt, ist ein Link unterwegs. Er funktioniert einmal und läuft nach einer Stunde ab.",
+      "emailOff": "Dieser Server kann keine E-Mails senden, daher erhalten Sie keinen Link. Sie können ihn trotzdem anfordern, aber höchstens die Person, die den Server betreibt, kann ihn weitergeben: Fragen Sie im Restaurant nach.",
+      "sentEmailOff": "Dieser Server kann keine E-Mails senden, daher wurde kein Link verschickt. Fragen Sie im Restaurant, ob die Person, die den Server betreibt, Ihnen einen Link geben kann.",
+      "registerHint": "Haben Sie hier schon ein Konto oder hat das Restaurant Sie hinzugefügt? Legen Sie per E-Mail ein Passwort fest."
+    },
+    "reset": {
+      "title": "Neues Passwort festlegen",
+      "subtitle": "Wählen Sie ein neues Passwort für Ihr Gästekonto.",
+      "newPassword": "Neues Passwort",
+      "button": "Neues Passwort speichern",
+      "invalidTitle": "Dieser Link funktioniert nicht mehr",
+      "invalidBody": "Links funktionieren nur einmal und laufen nach einer Stunde ab. Öffnen Sie die Anmeldung auf der Seite des Restaurants und fordern Sie einen neuen Link an.",
+      "doneTitle": "Passwort gespeichert",
+      "doneBody": "Sie wurden auf allen Geräten abgemeldet. Kehren Sie zur Seite des Restaurants zurück und melden Sie sich mit Ihrem neuen Passwort an.",
+      "home": "Zur Startseite",
+      "signOutPartial": "Ihr neues Passwort wurde gespeichert, aber einige Geräte sind möglicherweise noch angemeldet. Melden Sie sich erneut an und wenden Sie sich an das Restaurant, wenn Ihnen unbekannte Aktivitäten auffallen."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Änderungen konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.",
     "updateSuccess": "Profil aktualisiert",
     "visits": "Besuche",
-    "wallet": "Wallet"
+    "wallet": "Wallet",
+    "signOut": "Abmelden"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Automatisch aktualisieren…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "{quantity} zum Warenkorb hinzufügen - {price}",
     "addToCartWithQuantity": "{quantity} zum Warenkorb hinzufügen",
     "added": "Hinzugefügt",
-    "additionalApprovalWarning": "Artikel zur Rechnung hinzugefügt, aber das Senden zur Genehmigung ist fehlgeschlagen. Bitte informieren Sie das Personal.",
+    "additionalApprovalWarning": "Wir konnten nicht bestätigen, dass die zusätzlichen Artikel angekommen sind. Bitte fragen Sie das Personal, bevor Sie erneut bestellen.",
     "additionalItemsSubmitted": "Zusätzliche Artikel zur Genehmigung an die Küche gesendet. Überprüfen Sie Ihre Rechnung für Updates.",
     "allItems": "Alle Artikel",
     "allergenInformation": "Allergeninformationen",
@@ -1212,7 +1239,7 @@
       "badge": "Angebot"
     },
     "optionsAndAddons": "Optionen & Add-ons",
-    "orderApprovalWarning": "Bestellung aufgegeben, aber das Senden zur Genehmigung ist fehlgeschlagen. Bitte informieren Sie das Personal.",
+    "orderApprovalWarning": "Wir konnten nicht bestätigen, dass Ihre Bestellung angekommen ist. Bitte fragen Sie das Personal, bevor Sie erneut bestellen.",
     "orderInstructions": "Fügen Sie Artikel zu Ihrem Warenkorb hinzu und klicken Sie dann auf das Warenkorbsymbol, um Ihre Bestellung aufzugeben. Ihre Bestellung wird zur Genehmigung an das Personal gesendet.",
     "orderPlaced": "Bestellung aufgegeben!",
     "orderPlacedDescription": "Ihre Bestellung wurde an die Küche gesendet",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Ihre Bestellung",
     "orderErrorBillClosed": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung ist nicht mehr offen. Bitte wenden Sie sich an das Personal.",
+    "orderErrorPaymentInProgress": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung wird gerade bezahlt. Versuchen Sie es in ein paar Minuten erneut oder wenden Sie sich an das Personal.",
     "orderErrorItemUnavailable": "{name} ist nicht mehr verfügbar. Entfernen Sie es aus Ihrem Warenkorb und versuchen Sie es erneut.",
     "orderErrorItemUnavailableGeneric": "Ein Artikel in Ihrem Warenkorb ist nicht mehr verfügbar. Bitte überprüfen Sie Ihren Warenkorb und versuchen Sie es erneut.",
     "orderErrorOptionNotFound": "Eine der ausgewählten Optionen ist nicht mehr verfügbar. Bitte entfernen Sie sie und versuchen Sie es erneut.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Einstellungen",
     "table": "Tisch",
-    "viewDetails": "Details ansehen",
-    "billWithSummary": "Rechnung, {count} Artikel, {amount} offen",
-    "billWithSummaryOne": "Rechnung, 1 Artikel, {amount} offen"
+    "viewDetails": "Details ansehen"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "An der Kasse zahlen"
     },
     "errors": {
+      "amountNotRepresentable": "Dieser Betrag kann nicht online bezahlt werden, da diese Währung keine Nachkommastellen hat. Wählen Sie ein Trinkgeld ohne Nachkommastellen oder zahlen Sie beim Personal.",
+      "rateLimited": "Im Moment gibt es zu viele Zahlungsversuche. Bitte warten Sie etwa 10 Sekunden und versuchen Sie es erneut.",
+      "onlineCheckoutInProgress": "Jemand an Ihrem Tisch bezahlt gerade online. Versuchen Sie es in etwa 5 Minuten erneut oder fragen Sie das Personal.",
       "generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
       "awaitingConfirmations": "Ihre Zahlung wird im Netzwerk bestätigt. Bitte warten Sie einen Moment.",
       "paymentFailed": "Die Zahlung konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Verbundene Wallet",
     "network": "Netzwerk",
     "exactUsdcAmount": "Genauer USDC-Betrag",
-    "exactUsdcHint": "Die letzten Stellen dieses Betrags ordnen Ihre Überweisung dieser Rechnung zu."
+    "exactUsdcHint": "Die letzten Stellen dieses Betrags ordnen Ihre Überweisung dieser Rechnung zu.",
+    "transferUnconfirmedTitle": "Überweisung noch nicht bestätigt",
+    "transferUnconfirmedBody": "Sie haben diese Überweisung gesendet, aber wir konnten sie im Netzwerk noch nicht bestätigen. Bezahlen Sie nicht noch einmal. Prüfen Sie es gleich erneut oder zeigen Sie dem Personal den Transaktions-Hash.",
+    "checkAgain": "Erneut prüfen",
+    "checkingTransfer": "Ihre Überweisung wird im Netzwerk geprüft. Das kann einige Minuten dauern. Bezahlen Sie nicht noch einmal.",
+    "transferNeedsStaffTitle": "Zeigen Sie dies dem Personal",
+    "transferNeedsStaffBody": "Wir konnten diese Überweisung nicht automatisch der Rechnung zuordnen. Zeigen Sie dem Personal den Transaktions-Hash unten. Bezahlen Sie nicht noch einmal.",
+    "noBrowserWallet": "In diesem Browser wurde keine Wallet gefunden. Öffnen Sie diese Seite im Browser Ihrer Wallet-App oder wählen Sie eine andere Zahlungsmethode.",
+    "walletConnectRejected": "Die Verbindung zur Wallet wurde abgelehnt. Versuchen Sie es erneut, wenn Sie bereit sind.",
+    "walletConnectFailed": "Verbindung zu Ihrer Wallet nicht möglich. Bitte versuchen Sie es erneut."
   },
   "paymentStatus": {
     "cancelledBody": "Ihre Zahlung per {method} wurde storniert.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Diese Quittung per E-Mail senden",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Quittung gesendet. Prüfen Sie Ihren Posteingang.",
+    "emailNotOnBill": "Diese E-Mail-Adresse gehört nicht zu dieser Rechnung. Lade den Beleg herunter oder frag das Personal.",
+    "emailLimit": "Das Limit für Beleg-E-Mails ist erreicht. Lade den Beleg herunter oder versuche es später erneut.",
     "emailFailed": "Quittung konnte nicht gesendet werden. Bitte erneut versuchen.",
     "emailInvalid": "Geben Sie eine gültige E-Mail-Adresse ein."
   },

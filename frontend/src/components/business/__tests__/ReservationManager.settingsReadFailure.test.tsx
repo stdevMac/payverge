@@ -18,7 +18,7 @@
  * Both vectors are asserted here against the real component tree.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "es", setLocale: jest.fn() }),
@@ -147,13 +147,19 @@ jest.mock("@/hooks/useSSEEvents", () => ({
   useSSEEvents: () => ({ retriesExhausted: false, reconnect: jest.fn() }),
 }));
 
+let mockAuth: { staffData: unknown; isStaffUser: boolean } = {
+  staffData: null,
+  isStaffUser: false,
+};
+let mockPermissions: string[] = [];
+
 jest.mock("@/providers/HybridAuthProvider", () => ({
-  useAuth: () => ({ staffData: null, isStaffUser: false }),
+  useAuth: () => mockAuth,
 }));
 
 jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => ({
-    permissions: [],
+    permissions: mockPermissions,
     rolePermissions: [],
     customGrants: [],
     isLoading: false,
@@ -171,6 +177,8 @@ describe("ReservationManager settings-read failure (#681)", () => {
     mockSettingsEnabled = true;
     mockAccessState.loading = false;
     mockAccessState.hasAccess = true;
+    mockAuth = { staffData: null, isStaffUser: false };
+    mockPermissions = [];
   });
 
   it("recovers from a transient cold-load read instead of latching Reservas pausadas", async () => {
@@ -188,21 +196,41 @@ describe("ReservationManager settings-read failure (#681)", () => {
     expect(screen.getByTestId("reservation-create-button")).toBeInTheDocument();
   });
 
-  it("never paints a paused header over an empty body when reads keep failing", async () => {
-    // Every read the hook makes fails; the card's own read then succeeds with
-    // enabled=true. The card must not silently render nothing.
-    mockSettingsFailuresLeft = 3;
+  it.each([
+    ["owner", null, []],
+    [
+      "host",
+      { role: "host" },
+      ["reservations:read", "reservations:write", "reservations:create"],
+    ],
+  ])(
+    "shows %s a load error with a retry, never a paused header, when reads keep failing",
+    async (_role, staffData, permissions) => {
+      mockAuth = { staffData, isStaffUser: staffData !== null };
+      mockPermissions = permissions as string[];
+      mockSettingsFailuresLeft = 3;
 
-    render(<ReservationManager businessId={85} />);
+      render(<ReservationManager businessId={85} />);
 
-    await waitFor(
-      () => {
-        expect(screen.getByText("Reservas activas")).toBeInTheDocument();
-      },
-      { timeout: 4000 },
-    );
-    expect(screen.getByTestId("reservation-create-button")).toBeInTheDocument();
-  });
+      expect(
+        await screen.findByTestId("reservations-status-error", undefined, {
+          timeout: 4000,
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Reservas pausadas")).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId("reservations-disabled-placeholder"),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByText("businessDashboard.reservations.loadError.retry"),
+      );
+      expect(await screen.findByText("Reservas activas")).toBeInTheDocument();
+      expect(
+        screen.getByTestId("reservation-create-button"),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("keeps the activation card on screen while the access gate is still resolving", async () => {
     // Genuinely paused venue, cold access-gate query: `hasAccess` is still false

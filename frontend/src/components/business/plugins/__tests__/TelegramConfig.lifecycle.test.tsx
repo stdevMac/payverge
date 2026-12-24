@@ -282,6 +282,96 @@ describe("TelegramConfig lifecycle", () => {
     });
   });
 
+  it("shows and saves the preferences the backend reads", async () => {
+    const user = userEvent.setup();
+    const onConfigChange = jest.fn();
+    mockAxios.get.mockResolvedValue({
+      data: { connected: true, plugin_enabled: true, health: "connected" },
+    });
+
+    renderTelegramConfig({
+      onConfigChange,
+      config: {
+        business_name: "Payverge Test",
+        // `notifications` wins over the older map; older keys fill the gaps.
+        notifications: { order_created: false, reservation_created: false },
+        notification_settings: {
+          order_notifications: true,
+          low_stock_alerts: true,
+        },
+      },
+    });
+
+    const switchIn = (label: string) =>
+      screen
+        .getByText(label)
+        .closest("div")!
+        .parentElement!.querySelector('[role="switch"]') as HTMLInputElement;
+    await screen.findByText("orderNotifications");
+    expect(switchIn("orderNotifications").checked).toBe(false);
+    expect(switchIn("paymentNotifications").checked).toBe(true);
+    expect(switchIn("lowStockAlerts").checked).toBe(true);
+    expect(switchIn("dailySummary").checked).toBe(false);
+    // Nothing sends these, so they are not offered.
+    for (const gone of ["highValueOrders", "weeklySummary", "monthlySummary"]) {
+      expect(screen.queryByText(gone)).not.toBeInTheDocument();
+    }
+
+    await user.click(switchIn("paymentNotifications"));
+    const saved = onConfigChange.mock.calls.at(-1)?.[0];
+    expect(saved.notifications).toMatchObject({
+      order_created: false,
+      payment_received: false,
+      low_inventory: true,
+      reservation_created: false,
+    });
+    expect(saved).not.toHaveProperty("chat_id");
+    expect(saved).not.toHaveProperty("is_connected");
+  });
+
+  it("shows an error with retry when the status fails to load, and creates no link", async () => {
+    const user = userEvent.setup();
+    mockAxios.get.mockRejectedValueOnce(new Error("down")).mockResolvedValue({
+      data: {
+        connected: true,
+        plugin_enabled: true,
+        health: "connected",
+        chat_id: "123456789",
+      },
+    });
+    mockGenerateToken();
+
+    renderTelegramConfig();
+
+    expect(await screen.findByText("loadStatusError")).toBeInTheDocument();
+    expect(screen.queryByText("notConnected")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "refreshStatus" }));
+    expect(await screen.findByText("123456789")).toBeInTheDocument();
+    expect(mockAxios.post).not.toHaveBeenCalled();
+  });
+
+  it("keeps a link that is still waiting until the operator asks for a new one", async () => {
+    const user = userEvent.setup();
+    mockAxios.get.mockResolvedValue({
+      data: {
+        connected: false,
+        plugin_enabled: true,
+        health: "pending",
+        pending_token_expires_at: new Date(Date.now() + 600_000).toISOString(),
+      },
+    });
+    mockGenerateToken();
+
+    renderTelegramConfig();
+
+    const regenerate = await screen.findByRole("button", {
+      name: "regenerateLink",
+    });
+    expect(mockAxios.post).not.toHaveBeenCalled();
+    await user.click(regenerate);
+    expect(await screen.findByText("connectToTelegramBot")).toBeInTheDocument();
+  });
+
   it("disconnect action calls the backend and refreshes status", async () => {
     const user = userEvent.setup();
     mockAxios.get

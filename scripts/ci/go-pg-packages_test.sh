@@ -23,6 +23,7 @@ mk internal/envurl/a_test.go 'package envurl // os.Getenv("TEST_DATABASE_URL")'
 mk internal/perfurl/a_test.go 'package perfurl // TESTPERF_DATABASE_URL'
 mk internal/testperf/a_test.go 'package x // testperf.StartPostgres(t)'
 mk internal/isolated/a_test.go 'package x // testperf.StartIsolatedPostgres(t)'
+mk internal/genesis/a_test.go 'package x // genesisdb.Start(ctx)'
 mk internal/tc/a_test.go 'package x // tcpostgres.Run(ctx)'
 mk internal/tagged/a_test.go $'//go:build integration_postgres\n\npackage tagged'
 mk internal/tagged2/a_test.go $'//go:build linux && integration_postgres\n\npackage tagged2'
@@ -35,6 +36,7 @@ mk internal/commented/a_test.go $'package commented\n\n// see //go:build integra
 
 want=".
 ./internal/envurl
+./internal/genesis
 ./internal/isolated
 ./internal/perfurl
 ./internal/tagged
@@ -60,7 +62,7 @@ else
 fi
 
 real="$(bash "$SCRIPT")"
-for pkg in ./internal/database ./internal/server ./internal/llm ./internal/testperf; do
+for pkg in ./internal/database ./internal/handlers ./internal/server ./internal/llm ./internal/testperf; do
   if grep -qx "$pkg" <<<"$real"; then
     pass "real tree lists ${pkg}"
   else

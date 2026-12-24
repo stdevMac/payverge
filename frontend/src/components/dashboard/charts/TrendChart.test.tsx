@@ -29,6 +29,8 @@ describe("TrendChart", () => {
     expect(props.data.labels).toEqual(["May 1", "May 2"]);
     expect(props.options.elements.line.tension).toBe(0);
     expect(props.options.scales.y.beginAtZero).toBe(true);
+    // The wrapper carries the name; the canvas must not be a second image.
+    expect(props.role).toBe("presentation");
   });
 
   it("formats x-axis labels with the operator locale (L4-10 — no silent English default)", () => {

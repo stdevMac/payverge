@@ -160,7 +160,7 @@ func (h *MercadoPagoOAuthHandlers) HandleOAuthCallback(c *gin.Context) {
 
 	code := strings.TrimSpace(c.Query("code"))
 	state := strings.TrimSpace(c.Query("state"))
-	if code == "" || state == "" {
+	if state == "" {
 		redirect("error", "missing")
 		return
 	}
@@ -169,7 +169,13 @@ func (h *MercadoPagoOAuthHandlers) HandleOAuthCallback(c *gin.Context) {
 		redirect("error", "state")
 		return
 	}
+	// The state names the venue, so a refusal (no code) also returns to its
+	// dashboard.
 	redirectBusinessID = entry.businessID
+	if code == "" {
+		redirect("error", "missing")
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()

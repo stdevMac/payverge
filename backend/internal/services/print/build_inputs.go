@@ -122,7 +122,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID uint) *formatters.FiscalTicketInfo {
 	var receipt database.FiscalReceipt
 	if err := db.WithContext(ctx).
-		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents").
+		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
 		Order("id DESC").
 		First(&receipt).Error; err != nil {
@@ -138,7 +138,10 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 	}
 
 	number := strings.TrimSpace(strDeref(receipt.ReceiptNumber))
-	if settings.PointOfSale != nil && number != "" {
+	// The point of sale is the one that issued the receipt, not the current setting.
+	if pos, ok := display.IssuedPointOfSale(strDeref(receipt.ProviderReceiptID), number); ok {
+		number = fmt.Sprintf("%04d-%s", pos, number)
+	} else if settings.PointOfSale != nil && number != "" {
 		number = fmt.Sprintf("%04d-%s", *settings.PointOfSale, number)
 	}
 	info := &formatters.FiscalTicketInfo{
@@ -155,6 +158,9 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 		_, vat := display.SplitInclusiveVAT(receipt.TotalAmountCents, display.DefaultArgentinaVATRate)
 		info.IVAContained = display.FormatARS(vat)
 		info.OtherTaxes = display.FormatARS(0)
+	}
+	if display.RequiresMonotributoCreditLegend(receipt.ReceiptType, strDeref(receipt.CustomerTaxCondition)) {
+		info.MonotributoLegend = display.MonotributoCreditLegend
 	}
 	if payload := strings.TrimSpace(strDeref(receipt.QRPayload)); payload != "" {
 		if png, err := qrcode.Encode(payload, qrcode.Medium, 256); err == nil {
@@ -219,6 +225,36 @@ func latestTenderDetails(payments []database.Payment, alts []database.Alternativ
 	return best.method, best.txID
 }
 
+// kitchenLineItems maps order lines to what a line cook reads: modifiers from
+// Options, notes from SpecialRequests, allergens joined by MenuItemID. Discounts
+// and bundle headers are left out; a bundle's dishes are lines of their own.
+func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[string][]string) []formatters.KitchenLineItem {
+	lines := make([]formatters.KitchenLineItem, 0, len(orderItems))
+	for _, oi := range orderItems {
+		if !database.IsKitchenOrderItem(oi) {
+			continue
+		}
+		mods := make([]string, 0, len(oi.Options))
+		for _, opt := range oi.Options {
+			if opt.Name != "" {
+				mods = append(mods, opt.Name)
+			}
+		}
+		var allergens []string
+		if oi.MenuItemID != "" {
+			allergens = allergensByItemID[oi.MenuItemID]
+		}
+		lines = append(lines, formatters.KitchenLineItem{
+			Name:      oi.MenuItemName,
+			Quantity:  oi.Quantity,
+			Modifiers: mods,
+			Notes:     oi.SpecialRequests,
+			Allergens: allergens,
+		})
+	}
+	return lines
+}
+
 // buildKitchenTicketInputFromOrder loads an Order (with Bill+Business+Table
 // preloaded) and maps each OrderItem to a KitchenLineItem. Modifiers come
 // from OrderItem.Options (flat label list), Notes from OrderItem.SpecialRequests,
@@ -244,27 +280,6 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 	// rather than block the kitchen on a menu lookup).
 	allergensByItemID := loadAllergenIndex(ctx, db, order.BusinessID)
 
-	lines := make([]formatters.KitchenLineItem, 0, len(orderItems))
-	for _, oi := range orderItems {
-		mods := make([]string, 0, len(oi.Options))
-		for _, opt := range oi.Options {
-			if opt.Name != "" {
-				mods = append(mods, opt.Name)
-			}
-		}
-		var allergens []string
-		if oi.MenuItemID != "" {
-			allergens = allergensByItemID[oi.MenuItemID]
-		}
-		lines = append(lines, formatters.KitchenLineItem{
-			Name:      oi.MenuItemName,
-			Quantity:  oi.Quantity,
-			Modifiers: mods,
-			Notes:     oi.SpecialRequests,
-			Allergens: allergens,
-		})
-	}
-
 	tableName := ""
 	if order.Bill.Table.ID != 0 {
 		tableName = order.Bill.Table.Name
@@ -277,7 +292,7 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 		OrderNumber:  order.OrderNumber,
 		CreatedAt:    formatters.FormatTicketTime(lang, order.CreatedAt),
 		OrderNotes:   order.Notes,
-		Items:        lines,
+		Items:        kitchenLineItems(orderItems, allergensByItemID),
 		Language:     lang,
 	}, nil
 }

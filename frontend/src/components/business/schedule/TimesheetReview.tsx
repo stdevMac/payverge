@@ -11,10 +11,10 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   AlertTriangle,
   CalendarClock,
@@ -365,7 +365,17 @@ export default function TimesheetReview({
   const entries: TimeEntry[] = query.data?.data ?? [];
   const total = query.data?.total ?? entries.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const staffOptions = staffQuery.data?.staff ?? [];
+  // The backend refuses manual entries for deactivated staff.
+  const staffOptions = (staffQuery.data?.staff ?? []).filter(
+    (s) => s.is_active !== false,
+  );
+
+  // Clearing the last page leaves it past the end; step back to the last one that
+  // has entries. Wait for data: total reads 0 while a page is loading.
+  const hasData = query.data !== undefined;
+  useEffect(() => {
+    if (hasData && page > totalPages - 1) setPage(totalPages - 1);
+  }, [hasData, page, totalPages]);
 
   // Surface the TRUE total (not the page length) to the inbox badge.
   useEffect(() => {
@@ -383,7 +393,7 @@ export default function TimesheetReview({
   const manualFields = (
     <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2">
-        <Select
+        <LabelledSelect
           label={t("manualStaff")}
           placeholder={t("manualStaffPlaceholder")}
           selectedKeys={form.staffId ? [form.staffId] : []}
@@ -398,7 +408,7 @@ export default function TimesheetReview({
               {s.name}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
       </div>
 
       <Input

@@ -23,7 +23,9 @@ import { usePolling } from "../../hooks/usePolling";
 import { useInstance } from "@/hooks/useInstance";
 import PaymentSection from "./PaymentSection";
 import { guestBillPollInterval } from "./guestBillPollInterval";
+import { guestBillAmountDue } from "./guestLandingBill";
 import GuestBillSplitPanel from "../splitting/GuestBillSplitPanel";
+import { SplittingAPI } from "@/api/splitting";
 import { requestAlternativePayment } from "@/api/alternativePayments";
 import { PaymentMethod, asMoneyString } from "@/types/alternativePayments";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
@@ -34,6 +36,7 @@ import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
 import { crmAPI, CustomerBusiness } from "../../api/crm";
 import { redeemPoints, undoRedemption, getLoyaltyRate } from "../../api/loyalty";
 import {
+  chargesWholeUnits,
   formatGuestRate,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
@@ -145,6 +148,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
   useSuppressCookieBanner(isCashierModalOpen);
   const [cashierRequestSent, setCashierRequestSent] = useState(false);
   const [cashierRequestLoading, setCashierRequestLoading] = useState(false);
+  // What staff were asked to collect, tip included. Null when an earlier
+  // request is still open: its amount is not known here.
+  const [cashierRequestTotal, setCashierRequestTotal] = useState<number | null>(
+    null,
+  );
   // True while the guest holds/settles a split share; hides the full-bill
   // "Pay Now" section so they can't also pay the whole bill at an amount that
   // ignores held shares.
@@ -154,6 +162,30 @@ const GuestBill: React.FC<GuestBillProps> = ({
   const [splitExpanded, setSplitExpanded] = useState(false);
   const [kitchenExpanded, setKitchenExpanded] = useState(true);
   const [paymentBusy, setPaymentBusy] = useState(false);
+
+  // A guest who reloads while holding (or after paying) a split share must land
+  // back on that share, not on a "Pay now" for the whole bill. The split panel
+  // restores it, but it only mounts once its disclosure is open.
+  const canPayBill = isActiveBillStatus(bill.bill.status);
+  useEffect(() => {
+    if (!billRef || !canPayBill) return;
+    let cancelled = false;
+    SplittingAPI.getMySplitShares(billRef)
+      .then((shares) => {
+        const engaged = shares?.some(
+          (share) => share.status === "held" || share.status === "settled",
+        );
+        if (cancelled || !engaged) return;
+        setSplitShareActive(true);
+        setSplitExpanded(true);
+      })
+      .catch(() => {
+        // Best-effort: the panel looks again when the guest opens it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [billRef, canPayBill]);
 
   const handleCashierPayment = useCallback(
     async (details?: {
@@ -171,6 +203,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
       }
       setCashierRequestLoading(true);
       setCashierRequestSent(false);
+      setCashierRequestTotal(null);
       try {
         const result = await requestAlternativePayment(
           billRef,
@@ -179,6 +212,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
           t("bill.cashierGuestLabel"),
         );
         if (result.success) {
+          setCashierRequestTotal(details.totalPaid);
           setCashierRequestSent(true);
           onCashierModalOpen();
         } else {
@@ -742,8 +776,8 @@ const GuestBill: React.FC<GuestBillProps> = ({
   // so an overpaid/edge partial bill (paid_amount > total_amount) must not show
   // a negative "Pay Now"/tip or forward a negative amount downstream.
   const remainingAmount = useMemo(
-    () => Math.max(bill.bill.total_amount - bill.bill.paid_amount, 0),
-    [bill.bill.total_amount, bill.bill.paid_amount],
+    () => guestBillAmountDue(bill.bill),
+    [bill.bill],
   );
   // Subtotal-proportioned tip base for the full-bill path, so tip presets are
   // computed pre-tax/pre-fee — matching heldShareTipBaseAmount in
@@ -1072,9 +1106,16 @@ const GuestBill: React.FC<GuestBillProps> = ({
         // are spent. Cap the displayed discount at the remaining amount and the
         // points at what that discount is worth.
         const pointsNeeded = Math.ceil(remainingAmount * loyaltyRate);
-        const pointsToRedeem =
+        let pointsToRedeem =
           pointsNeeded > 0 ? Math.min(loyaltyPoints, pointsNeeded) : loyaltyPoints;
-        const estimatedDiscount = (pointsToRedeem / loyaltyRate).toFixed(2);
+        let estimatedDiscount = (pointsToRedeem / loyaltyRate).toFixed(2);
+        if (chargesWholeUnits(defaultCurrency)) {
+          // The backend grants whole units only and spends just their points.
+          const wholeDiscount = Math.floor(Number(estimatedDiscount));
+          if (wholeDiscount <= 0) return null;
+          pointsToRedeem = Math.min(pointsToRedeem, Math.ceil(wholeDiscount * loyaltyRate));
+          estimatedDiscount = String(wholeDiscount);
+        }
         return (
           <div className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60">
             <div className="flex items-center gap-3 px-5 py-4">
@@ -1369,6 +1410,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 billSubtotal={bill.bill.subtotal}
                 billTaxAmount={bill.bill.tax_amount}
                 billServiceFeeAmount={bill.bill.service_fee_amount}
+                billPaidAmount={bill.bill.paid_amount}
                 defaultCurrency={defaultCurrency}
                 displayCurrency={displayCurrency}
                 defaultExpanded
@@ -1518,7 +1560,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                   </span>
                   <span className="text-xl font-bold text-ink-900">
                     <CurrencyPrice
-                      amount={remainingAmount}
+                      amount={cashierRequestTotal ?? remainingAmount}
                       fromCurrency={defaultCurrency}
                       displayCurrency={displayCurrency}
                     locale={moneyLocale}

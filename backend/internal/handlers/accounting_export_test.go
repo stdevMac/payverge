@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -186,4 +188,72 @@ func TestExportPayrollRunsCSV_IncludesPayeeCount(t *testing.T) {
 	assert.Contains(t, lines[1], "50.00")
 	assert.Contains(t, lines[1], "1550.00")
 	assert.Contains(t, lines[1], "USD")
+}
+
+// Draft and void payroll periods are inclusive venue calendar days stored at UTC
+// midnight, so west of UTC the list and the CSV must window them by day: a run
+// for December only belongs to December, whichever filters are used.
+func TestPayrollListAndExport_WindowDraftRunsByVenueDay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingExportDB(t)
+	business := createAccountingHandlerBusiness(t, "0xPayrollDays")
+	require.NoError(t, database.GetDB().Model(business).Update("timezone", "America/Argentina/Buenos_Aires").Error)
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	for _, period := range [][2]time.Time{
+		{day(time.November, 30), day(time.November, 30)},
+		{day(time.December, 1), day(time.December, 1)},
+		{day(time.December, 2), day(time.December, 15)},
+	} {
+		require.NoError(t, database.GetDB().Create(&database.PayrollRun{
+			BusinessID: business.ID, PeriodStart: period[0], PeriodEnd: period[1],
+			Status: database.PayrollRunStatusDraft, Currency: "USD", GrossTotal: 100, NetTotal: 100,
+		}).Error)
+	}
+	router := exportPagingRouter(business)
+	router.GET("/inside/businesses/:id/payroll", NewAccountingHandler(database.GetDBWrapper()).ListPayrollRuns)
+
+	november, december := []string{"2026-11-30"}, []string{"2026-12-02", "2026-12-01"}
+	for _, tc := range []struct {
+		query    string
+		want     []string
+		listOnly bool // the export requires both bounds
+	}{
+		{"start=2026-11-01&end=2026-11-30", november, false},
+		{"start=2026-12-01&end=2026-12-31", december, false},
+		{"end=2026-11-30", november, true},
+		{"start=2026-12-01", december, true},
+	} {
+		for _, status := range []string{"", "&status=draft"} {
+			path := fmt.Sprintf("/inside/businesses/%d/payroll?%s%s", business.ID, tc.query, status)
+			w := performAccountingRequest(t, router, http.MethodGet, path, nil)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var page struct {
+				Data struct {
+					Runs []struct {
+						PeriodStart time.Time `json:"period_start"`
+					} `json:"runs"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			got := []string{}
+			for _, run := range page.Data.Runs {
+				got = append(got, run.PeriodStart.UTC().Format("2006-01-02"))
+			}
+			assert.Equal(t, tc.want, got, "list %s%s", tc.query, status)
+			if tc.listOnly {
+				continue
+			}
+
+			path = fmt.Sprintf("/inside/businesses/%d/payroll.csv?%s%s", business.ID, tc.query, status)
+			w = performAccountingRequest(t, router, http.MethodGet, path, nil)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			rows, err := csv.NewReader(strings.NewReader(w.Body.String())).ReadAll()
+			require.NoError(t, err)
+			got = []string{}
+			for _, row := range rows[1:] {
+				got = append(got, row[0])
+			}
+			assert.Equal(t, tc.want, got, "export %s%s", tc.query, status)
+		}
+	}
 }

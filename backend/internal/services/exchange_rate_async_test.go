@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 // TestGetExchangeRateAsync asserts that GetExchangeRate returns the stale
@@ -20,12 +20,9 @@ import (
 func TestGetExchangeRateAsync(t *testing.T) {
 	// Build an in-memory SQLite DB with the exchange_rates table so
 	// CurrencyService.GetExchangeRate works without a real Postgres connection.
-	gormDB, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{
+	gormDB := testdb.OpenSQLite(t, &gorm.Config{
 		Logger: logger.Discard,
 	})
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
 	if err := gormDB.AutoMigrate(&database.ExchangeRate{}); err != nil {
 		t.Fatalf("migrate exchange_rates: %v", err)
 	}

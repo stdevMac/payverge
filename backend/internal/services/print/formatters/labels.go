@@ -96,6 +96,13 @@ type printLabels struct {
 	OrderNum    string // "Order #" — glued immediately before the order number, so the label must carry its own trailing separator ("#" for en, a trailing space for es/es-AR's "Pedido N.º ")
 	Allergens   string // "! ALLERGENS:" — safety banner; MUST localize
 	EndOfTicket string // "-- end of ticket --"
+
+	// Order change tickets.
+	Void      string // "VOID"
+	Modify    string // "ORDER CHANGE"
+	Cancelled string // "CANCELLED: DO NOT PREPARE"
+	Remaining string // "STILL ON THE ORDER"
+	Reason    string // "Reason"
 }
 
 // printLabelBundles holds one fully-populated label set per shipped locale.
@@ -122,6 +129,11 @@ var printLabelBundles = map[printLang]printLabels{
 		OrderNum:    "Order #",
 		Allergens:   "! ALLERGENS:",
 		EndOfTicket: "-- end of ticket --",
+		Void:        "VOID",
+		Modify:      "ORDER CHANGE",
+		Cancelled:   "CANCELLED: DO NOT PREPARE",
+		Remaining:   "STILL ON THE ORDER",
+		Reason:      "Reason",
 	},
 	printLangES: {
 		Bill:        "Cuenta",
@@ -143,6 +155,11 @@ var printLabelBundles = map[printLang]printLabels{
 		OrderNum:    "Pedido N.º ",
 		Allergens:   "! ALÉRGENOS:",
 		EndOfTicket: "-- fin del ticket --",
+		Void:        "ANULACIÓN",
+		Modify:      "MODIFICACIÓN",
+		Cancelled:   "CANCELADO: NO PREPARAR",
+		Remaining:   "SIGUE EN EL PEDIDO",
+		Reason:      "Motivo",
 	},
 	printLangESAR: {
 		Bill:        "Cuenta",
@@ -164,6 +181,11 @@ var printLabelBundles = map[printLang]printLabels{
 		OrderNum:    "Pedido N.º ",
 		Allergens:   "! ALÉRGENOS:",
 		EndOfTicket: "-- fin del ticket --",
+		Void:        "ANULACIÓN",
+		Modify:      "MODIFICACIÓN",
+		Cancelled:   "CANCELADO: NO PREPARAR",
+		Remaining:   "SIGUE EN EL PEDIDO",
+		Reason:      "Motivo",
 	},
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
 )
@@ -70,7 +71,7 @@ func (e *EmailServer) SendStaffInvitationEmail(to []string, businessName, staffN
 		"invitation_url": invitationURL,
 		"expires_days":   expiresDays,
 	}
-	return e.SendTransactionalEmail(to, "staff_invitation", templateBody, language)
+	return e.withValidity(time.Duration(expiresDays)*24*time.Hour).SendTransactionalEmail(to, "staff_invitation", templateBody, language)
 }
 
 // SendStaffLoginCodeEmail sends a login code to a staff member
@@ -81,7 +82,7 @@ func (e *EmailServer) SendStaffLoginCodeEmail(to []string, businessName, staffNa
 		"login_code":      loginCode,
 		"expires_minutes": expiresMinutes,
 	}
-	return e.SendTransactionalEmail(to, "staff_login_code", templateBody, language)
+	return e.withValidity(time.Duration(expiresMinutes)*time.Minute).SendTransactionalEmail(to, "staff_login_code", templateBody, language)
 }
 
 // SendStaffAddedEmail sends an email to the owner when staff is added
@@ -155,7 +156,7 @@ func (e *EmailServer) SendSetupNudgeEmail(to []string, ownerName, missingStep, d
 
 // SendPasswordResetEmail sends the localized password-reset email.
 func (e *EmailServer) SendPasswordResetEmail(to []string, resetLink, language string) error {
-	return e.SendTransactionalEmail(to, "password_reset", map[string]interface{}{
+	return e.withValidity(time.Hour).SendTransactionalEmail(to, "password_reset", map[string]interface{}{
 		"reset_link":    resetLink,
 		"expires_hours": "1",
 	}, language)
@@ -163,7 +164,7 @@ func (e *EmailServer) SendPasswordResetEmail(to []string, resetLink, language st
 
 // SendEmailVerificationEmail sends the localized email-verification email.
 func (e *EmailServer) SendEmailVerificationEmail(to []string, displayName, verifyLink, language string) error {
-	return e.SendTransactionalEmail(to, "email_verification", map[string]interface{}{
+	return e.withValidity(24*time.Hour).SendTransactionalEmail(to, "email_verification", map[string]interface{}{
 		"display_name":  displayName,
 		"verify_link":   verifyLink,
 		"expires_hours": "24",
@@ -430,7 +431,7 @@ func (e *EmailServer) SendReservationPendingEmail(
 // SendReservationApprovalReminderEmail nudges the OPERATOR (business contact
 // email) that a manual-approval reservation request is still unactioned and
 // will auto-decline at respondBy. Sent once per request, at the halfway point
-// of its approval window.
+// of its approval window, and not sent any more once respondUntil has passed.
 func (e *EmailServer) SendReservationApprovalReminderEmail(
 	to []string,
 	ownerName string,
@@ -443,6 +444,7 @@ func (e *EmailServer) SendReservationApprovalReminderEmail(
 	specialRequests string,
 	dashboardURL string,
 	language string,
+	respondUntil time.Time,
 ) error {
 	if ownerName == "" {
 		ownerName = businessName
@@ -460,11 +462,12 @@ func (e *EmailServer) SendReservationApprovalReminderEmail(
 	if specialRequests != "" {
 		templateBody["special_requests"] = specialRequests
 	}
-	return e.SendTransactionalEmail(to, "reservation_approval_reminder", templateBody, language)
+	return e.withExpiry(respondUntil).SendTransactionalEmail(to, "reservation_approval_reminder", templateBody, language)
 }
 
 // SendReservationReminderEmail sends a reminder email 24 hours before the reservation.
-// customerName and specialRequests are not rendered; phoneNumber is the venue's.
+// It is not sent any more once reservationAt has passed. customerName and
+// specialRequests are not rendered; phoneNumber is the venue's.
 func (e *EmailServer) SendReservationReminderEmail(
 	to []string,
 	customerName string,
@@ -479,6 +482,7 @@ func (e *EmailServer) SendReservationReminderEmail(
 	cancellationURL string,
 	phoneNumber string,
 	language string,
+	reservationAt time.Time,
 ) error {
 	templateBody := guestReservationTemplateBody(businessName, businessAddress, reservationDate, reservationTime, partySize, tableName)
 	if confirmationURL != "" {
@@ -491,7 +495,7 @@ func (e *EmailServer) SendReservationReminderEmail(
 		templateBody["phone_number"] = phoneNumber
 	}
 
-	return e.SendTransactionalEmail(to, "reservation_reminder", templateBody, language)
+	return e.withExpiry(reservationAt).SendTransactionalEmail(to, "reservation_reminder", templateBody, language)
 }
 
 // SendReservationCancelledEmail sends an email when a reservation is cancelled.

@@ -7,6 +7,7 @@
  */
 import { test, expect, request as apiRequestFactory } from "@playwright/test";
 import path from "node:path";
+import { ensureBusinessOpenForJourney } from "../helpers/delivery-test-setup";
 import {
   buildReport,
   type Finding,
@@ -50,6 +51,8 @@ test.describe("QA pipeline — guest order journey", () => {
     await session.api.dispose();
     expect(tables.length, "business must have tables").toBeGreaterThan(0);
     const tableCode = tables[0].table_code;
+    // Orders are refused outside the seeded opening hours.
+    ensureBusinessOpenForJourney(core.id);
 
     const guestApi = await apiRequestFactory.newContext({
       baseURL: new URL(API_BASE).origin,
@@ -131,7 +134,7 @@ test.describe("QA pipeline — guest order journey", () => {
       // Visible add affordance or menu item name from live catalog.
       const menuOk =
         (await page
-          .getByRole("button", { name: /add(\s|$)|add to (cart|order)/i })
+          .getByRole("button", { name: /^add(,|\s|$)/i })
           .first()
           .isVisible()
           .catch(() => false)) ||

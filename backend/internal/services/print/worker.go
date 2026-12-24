@@ -3,6 +3,7 @@ package print
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	operationalalerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
 // Backoff schedule per IMP-02 acceptance criteria. Indexes correspond to
@@ -31,6 +33,15 @@ var defaultBackoff = []time.Duration{
 	30 * time.Minute,
 }
 
+const (
+	// routeGiveUpAfter bounds how old a job without a printer may get before
+	// the worker stops routing it on its own: a kitchen must not get tickets of
+	// an earlier service, for example after an upgrade or a night offline.
+	routeGiveUpAfter = 30 * time.Minute
+	// routeRetryInterval is the wait after a failed try to route a job.
+	routeRetryInterval = 30 * time.Second
+)
+
 // SendFunc is the transport-level send hook the worker calls when it claims
 // a retryable job. Implementations should return nil on success and an error
 // on failure; the worker will record the error and schedule the next attempt.
@@ -42,9 +53,13 @@ type SendFunc func(ctx context.Context, job database.PrintJob) error
 // RetryWorker drains stale and retryable print_jobs rows on a fixed interval.
 // One goroutine per process; safe across replicas thanks to the FOR UPDATE
 // SKIP LOCKED claim in queue.ClaimRetryable.
+//
+// It also routes jobs that never got a printer, because the process stopped or
+// the database failed between storing and routing them.
 type RetryWorker struct {
 	db           *gorm.DB
 	queue        *Queue
+	service      *Service
 	send         SendFunc
 	interval     time.Duration
 	batch        int
@@ -93,6 +108,7 @@ func NewRetryWorker(db *gorm.DB, send SendFunc, cfg RetryWorkerConfig) *RetryWor
 	return &RetryWorker{
 		db:           db,
 		queue:        NewQueue(db),
+		service:      NewService(db),
 		send:         send,
 		interval:     cfg.Interval,
 		batch:        cfg.Batch,
@@ -158,9 +174,18 @@ func (w *RetryWorker) RunOnce(ctx context.Context) (processed int, err error) {
 		}
 	}
 
+	waiting, wErr := w.queue.WaitingForPrinter(ctx, time.Now(), w.batch)
+	if wErr != nil {
+		log.Printf("[print-retry] list jobs without a printer error: %v", wErr)
+	}
+	for _, job := range waiting {
+		w.routeWaiting(ctx, job)
+		processed++
+	}
+
 	jobs, err := w.queue.ClaimRetryable(ctx, time.Now(), w.batch)
 	if err != nil {
-		return 0, err
+		return processed, err
 	}
 	for _, job := range jobs {
 		w.processJob(ctx, job)
@@ -204,6 +229,108 @@ func (w *RetryWorker) run(ctx context.Context, stopCh, done chan struct{}) {
 	}
 }
 
+// routeWaiting gives a job without a printer another chance, or gives up on it
+// for good once it is too old. attempt_count stays untouched: it says whether a
+// printer may have started on the job (see database.KitchenMayHaveTicket).
+func (w *RetryWorker) routeWaiting(ctx context.Context, job database.PrintJob) {
+	now := time.Now()
+	giveUpAt := job.CreatedAt.Add(routeGiveUpAfter)
+	if !now.Before(giveUpAt) {
+		w.giveUpWaiting(ctx, job)
+		return
+	}
+
+	_, err := w.service.route(ctx, &job, waitingForPrinter, "")
+	var updates map[string]interface{}
+	switch {
+	case err == nil:
+		log.Printf("[print-retry] routed waiting job_id=%d", job.ID)
+		return
+	case errors.Is(err, ErrJobNotReroutable):
+		return
+	case errors.Is(err, ErrOrderCancelled):
+		updates = map[string]interface{}{"status": database.PrintJobStatusCancelled}
+	default:
+		next := now.Add(routeRetryInterval)
+		// Without a bill printer every paid bill leaves a receipt here. Adding
+		// one must not print them all, so those wait for staff.
+		if next.After(giveUpAt) || (errors.Is(err, ErrNoPrinterForRole) && !isKitchenSideKind(job.Kind)) {
+			next = giveUpAt
+		}
+		updates = map[string]interface{}{"next_attempt_at": next, "last_error": err.Error()}
+	}
+	if _, uErr := w.queue.UpdateWaiting(ctx, job.ID, updates); uErr != nil {
+		log.Printf("[print-retry] update waiting job_id=%d failed: %v", job.ID, uErr)
+	}
+}
+
+// giveUpWaiting raises the alert before it closes the job, so that a database
+// error in between repeats the alert on the next sweep and never skips it.
+func (w *RetryWorker) giveUpWaiting(ctx context.Context, job database.PrintJob) {
+	reason := "the ticket never reached a printer"
+	if job.LastError != nil && *job.LastError != "" {
+		reason = *job.LastError
+	}
+	// A venue without a bill printer is no news on every receipt.
+	_, routeErr := w.service.router.routeForKind(job.BusinessID, job.LocationID, job.Kind)
+	noPrinter := errors.Is(routeErr, ErrNoPrinterForRole) || reason == ErrNoPrinterForRole.Error()
+	if isKitchenSideKind(job.Kind) || !noPrinter {
+		if err := w.alertNotPrinted(ctx, job, reason); err != nil {
+			log.Printf("[print-retry] raise alert for job_id=%d failed: %v", job.ID, err)
+			return
+		}
+	}
+	if _, err := w.queue.UpdateWaiting(ctx, job.ID, map[string]interface{}{
+		"status":     database.PrintJobStatusFailedPermanent,
+		"last_error": reason,
+	}); err != nil {
+		log.Printf("[print-retry] give up waiting job_id=%d failed: %v", job.ID, err)
+		return
+	}
+	log.Printf("[print-retry] job_id=%d never got a printer: %s", job.ID, reason)
+}
+
+// alertNotPrinted tells staff about a ticket that will not come out by itself.
+func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob, reason string) error {
+	db := w.db.WithContext(ctx)
+	title, body := "Kitchen ticket was not printed", ""
+	if job.OrderID != nil {
+		var order database.Order
+		if err := db.Select("id", "order_number", "status").Limit(1).Find(&order, *job.OrderID).Error; err != nil {
+			return err
+		}
+		if order.Status == database.OrderStatusOrderCancelled && isKitchenTicketKind(job.Kind) {
+			return nil // nothing to prepare
+		}
+		ticket := map[database.PrintJobKind]string{
+			database.PrintJobKindVoid:   "cancellation ticket",
+			database.PrintJobKindModify: "change ticket",
+		}[job.Kind]
+		if ticket == "" {
+			ticket = "kitchen ticket"
+		}
+		body = fmt.Sprintf("The %s for order %s did not print. Tell the kitchen what is on it.", ticket, order.OrderNumber)
+	} else {
+		var bill database.Bill
+		if err := db.Select("id", "bill_number").Limit(1).Find(&bill, job.SourceID).Error; err != nil {
+			return err
+		}
+		title = "Bill or receipt was not printed"
+		body = fmt.Sprintf("The %s for bill %s did not print. Print it again from the bill.", job.Kind, bill.BillNumber)
+	}
+	_, err := operationalalerts.NewService(w.db).UpsertAlert(ctx, operationalalerts.UpsertAlertInput{
+		BusinessID:   job.BusinessID,
+		AlertType:    database.OperationalAlertTypePrintQueueStale,
+		ResourceType: database.OperationalAlertResourceTypePrintJob,
+		ResourceID:   job.ID,
+		Priority:     database.OperationalAlertPriorityHigh,
+		Title:        title,
+		Body:         body,
+		Metadata:     map[string]any{"kind": job.Kind, "error": reason},
+	})
+	return err
+}
+
 // processJob attempts a single send and records the outcome.
 func (w *RetryWorker) processJob(ctx context.Context, job database.PrintJob) {
 	if w.send == nil {
@@ -238,6 +365,11 @@ func (w *RetryWorker) recordFailure(ctx context.Context, job database.PrintJob, 
 			log.Printf("[print-retry] mark permanent failure failed job_id=%d: %v", job.ID, err)
 		}
 		log.Printf("[print-retry] job_id=%d permanently failed after %d attempts: %v", job.ID, attempt, sendErr)
+		if isKitchenSideKind(job.Kind) {
+			if err := w.alertNotPrinted(ctx, job, sendErr.Error()); err != nil {
+				log.Printf("[print-retry] raise alert for job_id=%d failed: %v", job.ID, err)
+			}
+		}
 		return
 	}
 

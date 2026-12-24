@@ -218,7 +218,7 @@ func TestPrinterHandlers_RejectsInvalidTransport(t *testing.T) {
 	require.Equalf(t, http.StatusBadRequest, rr.Code, "body: %s", rr.Body.String())
 }
 
-func TestPrinterHandlers_RejectsCloudPRNTUntilSprint2(t *testing.T) {
+func TestPrinterHandlers_RejectsCloudPRNT(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, business := setupPrinterHandlerTestDB(t)
 	h := NewPrinterHandlers(db)

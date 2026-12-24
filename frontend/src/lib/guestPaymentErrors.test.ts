@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import {
+  guestPaymentErrorInfo,
   presentGuestPaymentError,
   presentSplitHoldError,
 } from "./guestPaymentErrors";
@@ -24,6 +25,21 @@ function guestMessage(locale: string, key: string): unknown {
 }
 
 describe("presentGuestPaymentError", () => {
+  it("sends a transfer under review to staff, in every guest language", () => {
+    const { messageKey } = presentGuestPaymentError({
+      code: "crypto_transfer_review",
+      isNetwork: false,
+    });
+    expect(messageKey).toBe("paymentProcessor.transferNeedsStaffBody");
+    const locales = fs
+      .readdirSync(guestMessagesDir)
+      .filter((file) => /^[^.]+\.json$/.test(file))
+      .map((file) => file.replace(".json", ""));
+    expect(
+      locales.filter((l) => typeof guestMessage(l, messageKey) !== "string"),
+    ).toEqual([]);
+  });
+
   it("maps awaiting_confirmations to guest key", () => {
     const p = presentGuestPaymentError({
       code: "awaiting_confirmations",
@@ -201,5 +217,41 @@ describe("presentSplitHoldError", () => {
     expect(
       presentSplitHoldError({ code: "weird", isNetwork: false }).messageKey,
     ).toBe("bill.splitHoldFailed");
+  });
+});
+
+describe("rate limited payment", () => {
+  it("is recognised by its status, unless the backend sent a code", () => {
+    const status429 = (data: unknown) =>
+      guestPaymentErrorInfo({ response: { status: 429, data } }).code;
+    expect(status429({ error: "Payment rate limit exceeded." })).toBe(
+      "rate_limited",
+    );
+    expect(status429(undefined)).toBe("rate_limited");
+    expect(status429({ code: "crypto_quote_limit" })).toBe("crypto_quote_limit");
+    expect(
+      guestPaymentErrorInfo({ response: { status: 500, data: {} } }).code,
+    ).toBeUndefined();
+  });
+});
+
+describe("errors that say what to do before retrying", () => {
+  it.each([
+    ["amount_not_representable", "payment.errors.amountNotRepresentable"],
+    ["rate_limited", "payment.errors.rateLimited"],
+    ["online_checkout_in_progress", "payment.errors.onlineCheckoutInProgress"],
+  ])("explains %s in every guest language", (code, key) => {
+    const { messageKey } = presentGuestPaymentError({ code, isNetwork: false });
+    expect(messageKey).toBe(key);
+
+    const locales = fs
+      .readdirSync(guestMessagesDir)
+      .filter((file) => file.endsWith(".json") && !file.startsWith("."))
+      .map((file) => file.replace(".json", ""));
+    expect(locales.length).toBeGreaterThanOrEqual(21);
+    const missing = locales.filter(
+      (locale) => typeof guestMessage(locale, messageKey) !== "string",
+    );
+    expect(missing).toEqual([]);
   });
 });

@@ -36,7 +36,7 @@ const AdminPasswordMinLength = 12
 
 // bcrypt silently truncates (or, in newer x/crypto, rejects) input past 72
 // bytes; refuse it up front so the operator learns before the hash step.
-const adminPasswordMaxBytes = 72
+const adminPasswordMaxBytes = PasswordMaxBytes
 
 // bootstrapAdminAdvisoryLockKey serializes concurrent admin provisioning
 // (several replicas booting with the same ADMIN_EMAIL, or a CLI call racing a

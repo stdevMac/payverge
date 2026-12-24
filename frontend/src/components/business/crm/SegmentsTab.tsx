@@ -114,7 +114,6 @@ export default function SegmentsTab({
             type="button"
             disabled={!clickable}
             onClick={() => onJumpToCustomers(SEGMENT_PARAM[key])}
-            aria-label={`${t(`${key}.title`)} — ${count}`}
             className={`text-left border rounded-2xl p-4 bg-white transition-colors ${
               clickable
                 ? "hover:border-brand/40 hover:bg-brand/[0.03] cursor-pointer"

@@ -7,15 +7,14 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{})
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
@@ -854,9 +853,7 @@ func TestRecentlyRotated(t *testing.T) {
 // being discarded, and a brand-new Store over the same database validates and
 // rotates it (deployment-restart semantics).
 func TestStorePersistenceAcrossRecreation(t *testing.T) {
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{})
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)

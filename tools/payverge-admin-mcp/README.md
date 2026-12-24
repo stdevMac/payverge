@@ -207,7 +207,10 @@ sees to `PAYVERGE_ADMIN_MCP_ALLOWED_IPS`.
   both import modes) fails with `sanitization_review_required`; `error.details` holds the backend's
   report. Fix the input, or pass `confirm_sanitization: true` to save without the dropped fields.
 - **Optimistic locking.** Menu writes carry the menu `version`. On `MENU_VERSION_CONFLICT` the tool
-  re-reads the menu and retries once; a second conflict returns `conflict`.
+  re-reads the menu, applies only your changes to what is stored now, and retries once. It returns
+  `conflict` without saving when the other save changed the same field, or on a second conflict.
+  `payverge_import_menu` with `mode: "replace"` never retries: a conflict saves and deletes nothing, and
+  needs a new preview and `confirm`.
 - **Units.** Prices are major units of the business currency (`12.5` is 12.50). Tax and service rates
   are percents (`21` is 21%). Weekdays are names (`monday` .. `sunday`); times are `HH:MM`, 24-hour.
 - **Partial progress.** Bulk tools (`payverge_import_menu`, `payverge_bulk_create_tables`) report what

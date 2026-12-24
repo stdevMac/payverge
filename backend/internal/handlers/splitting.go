@@ -714,8 +714,11 @@ func (h *SplittingHandler) StreamSplitEvents(c *gin.Context) {
 	defer ticker.Stop()
 
 	ctx := c.Request.Context()
+	closing := events.StreamsClosing()
 	for {
 		select {
+		case <-closing:
+			return
 		case <-ctx.Done():
 			return
 		case event := <-ch:
@@ -1029,10 +1032,7 @@ func (h *SplittingHandler) ExecuteSplitPayment(c *gin.Context) {
 			splitHandlerError(c, err)
 			return
 		}
-		remaining := bill.TotalAmount - bill.PaidAmount
-		if remaining < 0 {
-			remaining = 0
-		}
+		remaining := bill.RemainingCents()
 		c.JSON(http.StatusOK, gin.H{
 			"success":          true,
 			"applied":          existingShare.Status != database.BillSplitShareStatusSettled,
@@ -1068,10 +1068,7 @@ func (h *SplittingHandler) ExecuteSplitPayment(c *gin.Context) {
 	remaining := int64(0)
 	billStatus := ""
 	if bill != nil {
-		remaining = bill.TotalAmount - bill.PaidAmount
-		if remaining < 0 {
-			remaining = 0
-		}
+		remaining = bill.RemainingCents()
 		billStatus = string(bill.Status)
 	}
 

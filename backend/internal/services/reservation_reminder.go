@@ -108,7 +108,7 @@ func (s *ReservationReminderService) processBusinessReservations(business *datab
 			// Another pass already owns this reminder.
 			continue
 		}
-		if err := s.sendReminderEmail(business, &reservation, settings); err != nil {
+		if err := s.sendReminderEmailRecovered(business, &reservation, settings); err != nil {
 			log.Printf("Failed to send reminder for reservation %d: %v", reservation.ID, err)
 			errors++
 			// Release the claim so the next pass retries; if the release
@@ -192,6 +192,21 @@ func (s *ReservationReminderService) getReservationsNeedingReminders(
 	return reservations, nil
 }
 
+// sendReminderEmailRecovered turns a panic in one send into an error, so the
+// caller releases that claim and the remaining reservations are still processed.
+func (s *ReservationReminderService) sendReminderEmailRecovered(
+	business *database.Business,
+	reservation *database.TableReservation,
+	settings *database.ReservationSettings,
+) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic while sending reminder: %v", r)
+		}
+	}()
+	return s.sendReminderEmail(business, reservation, settings)
+}
+
 // sendReminderEmail sends a reminder email for a reservation
 func (s *ReservationReminderService) sendReminderEmail(
 	business *database.Business,
@@ -218,7 +233,7 @@ func (s *ReservationReminderService) sendReminderEmail(
 
 	// Get table name
 	tableName := "Table"
-	if reservation.Table.ID != 0 {
+	if reservation.Table != nil && reservation.Table.ID != 0 {
 		tableName = reservation.Table.Name
 	}
 
@@ -240,6 +255,7 @@ func (s *ReservationReminderService) sendReminderEmail(
 		cancellationURL,
 		business.Phone,
 		language,
+		reservation.ReservationTime,
 	)
 }
 

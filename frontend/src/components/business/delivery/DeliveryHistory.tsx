@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Chip, Input, Skeleton } from "@nextui-org/react";
-import { CalendarRange } from "lucide-react";
+import { AlertCircle, CalendarRange } from "lucide-react";
 import {
   deliveryApi,
   type DeliveryOrder,
@@ -14,17 +14,19 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
-import { formatBusinessTime } from "@/utils/businessTime";
+import { businessDateKey, formatBusinessTime } from "@/utils/businessTime";
 import OrderDetailDrawer from "./dispatch/OrderDetailDrawer";
 import {
   DISPATCH_TERMINAL_STATUSES,
   DISPATCH_PAGE_SIZE,
+  businessDayStartISO,
 } from "./dispatchBoardLoad";
-import { localDateKey } from "@/lib/localDate";
 
 interface DeliveryHistoryProps {
   businessId: number;
 }
+
+const DEFAULT_RANGE_DAYS = 7;
 
 const HISTORY_STATUSES: Array<DeliveryStatus | "all"> = [
   "all",
@@ -32,26 +34,6 @@ const HISTORY_STATUSES: Array<DeliveryStatus | "all"> = [
   "cancelled",
   "failed",
 ];
-
-function toISODateStart(dateStr: string): string {
-  // dateStr is YYYY-MM-DD from a text field; treat as local midnight. The wire
-  // value MUST be RFC3339 (with offset) — the backend's
-  // time.Parse(time.RFC3339, since) 400s on a bare local timestamp.
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) {
-    // Fall back to the start of today for malformed input mid-typing.
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return today.toISOString();
-  }
-  return d.toISOString();
-}
-
-function daysAgoISODate(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return localDateKey(d);
-}
 
 /**
  * History board segment: terminal deliveries with date-range + status filters
@@ -76,58 +58,62 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
     [locale],
   );
 
-  const [fromDate, setFromDate] = useState(() => daysAgoISODate(7));
-  const [toDate, setToDate] = useState(() => localDateKey());
+  // Shared React Query business read — same key as the other Delivery sub-tabs.
+  const { data: business, isLoading: businessLoading } =
+    useDeliveryBusiness(businessId);
+  const currency = business?.default_currency || "USD";
+  const timezone = business?.timezone || null;
+
+  // Days are the restaurant's, not the device's. Null means "not edited yet",
+  // so the defaults follow the business timezone once it is known.
+  const [fromEdit, setFromDate] = useState<string | null>(null);
+  const [toEdit, setToDate] = useState<string | null>(null);
+  const fromDate =
+    fromEdit ??
+    businessDateKey(Date.now() - DEFAULT_RANGE_DAYS * 86_400_000, timezone);
+  const toDate = toEdit ?? businessDateKey(Date.now(), timezone);
   const [status, setStatus] = useState<DeliveryStatus | "all">("all");
   const [offset, setOffset] = useState(0);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const requestIdRef = useRef(0);
   const [detailId, setDetailId] = useState<number | null>(null);
-  const [drivers, setDrivers] = useState<
-    Awaited<ReturnType<typeof deliveryApi.getAvailableDrivers>>
-  >([]);
-
-  // Shared React Query business read — same key as the other Delivery sub-tabs.
-  const { data: business } = useDeliveryBusiness(businessId);
-  const currency = business?.default_currency || "USD";
-  const timezone = business?.timezone || undefined;
 
   const load = useCallback(async () => {
+    const since = businessDayStartISO(fromDate, timezone);
+    // Exclusive end: the start of the business day after `toDate`.
+    const until = businessDayStartISO(toDate, timezone, 1);
+    // Wait for the timezone, and for a date that is still being typed.
+    if (businessLoading || !since || !until) return;
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     try {
-      const since = toISODateStart(fromDate);
-      // End-of-range is client-side: server only has `since`, so we fetch a
-      // window starting at fromDate and filter toDate on the client after.
-      // Offset pagination still applies against the server window.
-      const statusFilter =
-        status === "all" ? DISPATCH_TERMINAL_STATUSES : [status];
-      const [result, availableDrivers] = await Promise.all([
-        deliveryApi.getBusinessDeliveries(businessId, {
-          status: statusFilter,
-          since,
-          limit: DISPATCH_PAGE_SIZE,
-          offset,
-        }),
-        deliveryApi.getAvailableDrivers(businessId),
-      ]);
-      const endMs = new Date(`${toDate}T23:59:59.999Z`).getTime();
-      const filtered = (result.deliveries ?? []).filter((o) => {
-        const ts = new Date(o.updated_at ?? o.created_at).getTime();
-        return !Number.isNaN(ts) && ts <= endMs;
+      const result = await deliveryApi.getBusinessDeliveries(businessId, {
+        status: status === "all" ? DISPATCH_TERMINAL_STATUSES : [status],
+        since,
+        until,
+        limit: DISPATCH_PAGE_SIZE,
+        offset,
       });
-      setOrders(filtered);
-      setTotal(result.total ?? filtered.length);
+      if (requestId !== requestIdRef.current) return;
+      const deliveries = result.deliveries ?? [];
+      setOrders(deliveries);
+      setTotal(result.total ?? deliveries.length);
       setHasMore(Boolean(result.has_more));
-      setDrivers(availableDrivers ?? []);
+      setLoadError(false);
     } catch {
-      showError(tString("dispatch.toasts.statusError"));
+      if (requestId !== requestIdRef.current) return;
       setOrders([]);
+      setTotal(0);
+      setHasMore(false);
+      setLoadError(true);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [businessId, fromDate, toDate, status, offset, showError, tString]);
+  }, [businessId, businessLoading, timezone, fromDate, toDate, status, offset]);
 
   useEffect(() => {
     void load();
@@ -213,6 +199,23 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
             <Skeleton key={i} className="h-16 w-full rounded-xl" />
           ))}
         </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          data-testid="history-load-error"
+          className="flex flex-col items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-6 text-center"
+        >
+          <AlertCircle className="h-6 w-6 text-red-400" aria-hidden="true" />
+          <p className="text-sm text-red-700">{tString("dispatch.loadError")}</p>
+          <Button
+            size="sm"
+            color="danger"
+            variant="flat"
+            onPress={() => void load()}
+          >
+            {tString("dispatch.retry")}
+          </Button>
+        </div>
       ) : orders.length === 0 ? (
         <p
           className="rounded-xl border border-warm-200 bg-warm-50 p-6 text-center text-sm text-ink-600"
@@ -238,7 +241,7 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
                     {formatBusinessTime(
                       order.updated_at ?? order.created_at,
                       locale,
-                      timezone ?? null,
+                      timezone,
                       {
                         month: "short",
                         day: "numeric",
@@ -293,7 +296,8 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
         orderId={detailId}
         isOpen={detailId != null}
         onClose={() => setDetailId(null)}
-        drivers={drivers}
+        // History rows are finished deliveries: there is no driver to assign.
+        drivers={[]}
         onAdvance={async (id, next) => {
           await deliveryApi.updateDeliveryOrderStatus(businessId, id, next);
           showSuccess(tString("dispatch.toasts.statusUpdated"));
@@ -321,7 +325,7 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
         tString={tString}
         currency={currency}
         locale={locale}
-        businessTimezone={timezone ?? null}
+        businessTimezone={timezone}
       />
     </section>
   );

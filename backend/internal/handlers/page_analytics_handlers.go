@@ -25,25 +25,26 @@ func NewPageAnalyticsHandler(service *analytics.PageAnalyticsService) *PageAnaly
 // field-length limits the sibling public ingests (error logs, missing
 // translations) already enforce. `truncate` is rune-safe, so multibyte values
 // (page URLs, referrers, city names, user-agents) are never corrupted. Numeric
-// fields are bounded by their type.
+// fields are bounded by their type. A limit must not exceed its page_views column:
+// Postgres rejects a longer value and the whole row is lost.
 func clampPageViewStrings(pv *models.PageView) {
 	pv.SessionID = truncate(pv.SessionID, 100)
-	pv.Page = truncate(pv.Page, 1024)
-	pv.Referrer = truncate(pv.Referrer, 1024)
+	pv.Page = truncate(pv.Page, 500)
+	pv.Referrer = truncate(pv.Referrer, 500)
 	pv.UserAgent = truncate(pv.UserAgent, 512)
 	pv.Country = truncate(pv.Country, 100)
-	pv.City = truncate(pv.City, 200)
+	pv.City = truncate(pv.City, 100)
 	pv.DeviceType = truncate(pv.DeviceType, 50)
-	pv.Browser = truncate(pv.Browser, 100)
-	pv.OS = truncate(pv.OS, 100)
-	pv.Locale = truncate(pv.Locale, 32)
+	pv.Browser = truncate(pv.Browser, 50)
+	pv.OS = truncate(pv.OS, 50)
+	pv.Locale = truncate(pv.Locale, 10)
 }
 
 // clampInteractionStrings bounds caller-supplied string fields on the public
 // interaction ingest (see clampPageViewStrings).
 func clampInteractionStrings(in *models.UserInteraction) {
 	in.SessionID = truncate(in.SessionID, 100)
-	in.Page = truncate(in.Page, 1024)
+	in.Page = truncate(in.Page, 500)
 	in.EventType = truncate(in.EventType, 100)
 	in.EventCategory = truncate(in.EventCategory, 100)
 	in.EventLabel = truncate(in.EventLabel, 255)
@@ -72,6 +73,16 @@ func countryFromCDNHeader(raw string) string {
 	return code
 }
 
+// eventTimestamp returns the client's time, or now when it sent none, in UTC.
+// The analytics columns are `timestamp without time zone`, so Postgres drops the
+// offset and any other zone would be stored shifted.
+func eventTimestamp(sent time.Time) time.Time {
+	if sent.IsZero() {
+		return time.Now().UTC()
+	}
+	return sent.UTC()
+}
+
 // TrackPageView handles page view tracking
 func (h *PageAnalyticsHandler) TrackPageView(c *gin.Context) {
 	var pv models.PageView
@@ -84,10 +95,7 @@ func (h *PageAnalyticsHandler) TrackPageView(c *gin.Context) {
 	// unauthenticated endpoint — see clampPageViewStrings).
 	clampPageViewStrings(&pv)
 
-	// Set timestamp if not provided
-	if pv.Timestamp.IsZero() {
-		pv.Timestamp = time.Now()
-	}
+	pv.Timestamp = eventTimestamp(pv.Timestamp)
 
 	// Always derive IP address from the request — never trust a
 	// body-supplied value. A malicious client could otherwise spoof
@@ -119,10 +127,7 @@ func (h *PageAnalyticsHandler) TrackInteraction(c *gin.Context) {
 
 	clampInteractionStrings(&interaction)
 
-	// Set timestamp if not provided
-	if interaction.Timestamp.IsZero() {
-		interaction.Timestamp = time.Now()
-	}
+	interaction.Timestamp = eventTimestamp(interaction.Timestamp)
 
 	if err := h.service.TrackInteraction(&interaction); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to track interaction")
@@ -142,10 +147,7 @@ func (h *PageAnalyticsHandler) TrackConversion(c *gin.Context) {
 
 	clampConversionStrings(&conversion)
 
-	// Set timestamp if not provided
-	if conversion.Timestamp.IsZero() {
-		conversion.Timestamp = time.Now()
-	}
+	conversion.Timestamp = eventTimestamp(conversion.Timestamp)
 
 	if err := h.service.TrackConversion(&conversion); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to track conversion")
@@ -155,13 +157,20 @@ func (h *PageAnalyticsHandler) TrackConversion(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"status": "success"})
 }
 
+// defaultAnalyticsRange is the last 30 days, in the zone events are stored in.
+func defaultAnalyticsRange() (start, end time.Time) {
+	end = time.Now().UTC()
+	return end.AddDate(0, 0, -30), end
+}
+
 // GetAnalyticsSummary returns aggregated analytics data
 func (h *PageAnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 	// Parse date range from query parameters
 	startDateStr := c.Query("start_date")
 	endDateStr := c.Query("end_date")
 
-	var startDate, endDate time.Time
+	// Default to the last 30 days.
+	startDate, endDate := defaultAnalyticsRange()
 	var err error
 
 	if startDateStr != "" {
@@ -170,9 +179,6 @@ func (h *PageAnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid start_date format")
 			return
 		}
-	} else {
-		// Default to last 30 days
-		startDate = time.Now().AddDate(0, 0, -30)
 	}
 
 	if endDateStr != "" {
@@ -181,8 +187,6 @@ func (h *PageAnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid end_date format")
 			return
 		}
-	} else {
-		endDate = time.Now()
 	}
 
 	summary, err := h.service.GetAnalyticsSummary(startDate, endDate)

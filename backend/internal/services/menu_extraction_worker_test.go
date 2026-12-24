@@ -34,7 +34,7 @@ func setupExtractionWorkerDB(t *testing.T) {
 func seedWorkerJob(t *testing.T, status database.MenuExtractionStatus) *database.MenuExtractionJob {
 	t.Helper()
 	biz := &database.Business{
-		BusinessId:     "w-" + t.Name(),
+		BusinessId:     fmt.Sprintf("w-%s-%d", t.Name(), time.Now().UnixNano()),
 		Name:           "W",
 		OwnerAddress:   "0xw",
 		SettlementAddr: "0x1111111111111111111111111111111111111111",
@@ -182,4 +182,138 @@ func TestMenuExtractionWorker_ShutdownReleasesInFlightJob(t *testing.T) {
 	ids, err := database.ListMenuExtractionJobsNeedingWork(time.Now().UTC(), database.DefaultMenuExtractionClaimLease, 10)
 	require.NoError(t, err)
 	assert.Contains(t, ids, job.ID, "restart recovery must pick the job up immediately")
+}
+
+// failOnceExtractionProvider fails the first call and then succeeds.
+type failOnceExtractionProvider struct{ calls atomic.Int64 }
+
+func (f *failOnceExtractionProvider) Generate(context.Context, llm.GenerateRequest) (*llm.Response, error) {
+	if f.calls.Add(1) == 1 {
+		return nil, &llm.APIError{Class: llm.ErrRateLimited, Status: 429}
+	}
+	return &llm.Response{Text: `{"restaurantName":"R","currency":"$","categories":[]}`}, nil
+}
+
+// A failed job must run again when its scheduled retry is due, without waiting
+// for the backend to restart, and not before.
+func TestMenuExtractionWorker_RunsScheduledRetryWithoutRestart(t *testing.T) {
+	setupExtractionWorkerDB(t)
+	job := seedWorkerJob(t, database.ExtractionStatusUploading)
+
+	provider := &failOnceExtractionProvider{}
+	w := NewMenuExtractionWorker(NewMenuAIService(provider, llm.ModelConfig{Menu: "m", Image: "i"}),
+		func([]database.MenuExtractionImage) ([]MenuExtractionInput, error) {
+			return []MenuExtractionInput{{Name: "p", MIMEType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}}, nil
+		},
+		func([]database.MenuExtractionImage) {},
+	)
+	w.ProcessOne(context.Background(), job.ID)
+	reloaded, err := database.GetExtractionJobByID(job.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.ExtractionStatusFailed, reloaded.Status)
+	require.NotNil(t, reloaded.NextAttemptAt)
+
+	// Too early: the claim honors the backoff.
+	w.ProcessOne(context.Background(), job.ID)
+	require.Equal(t, int64(1), provider.calls.Load())
+
+	w.now = func() time.Time { return time.Now().UTC().Add(time.Minute) }
+	w.retryEvery = 10 * time.Millisecond
+	w.Start(context.Background())
+	defer w.Stop()
+	require.Eventually(t, func() bool {
+		current, err := database.GetExtractionJobByID(job.ID)
+		return err == nil && current.Status == database.ExtractionStatusCompleted
+	}, 10*time.Second, 20*time.Millisecond)
+	require.Equal(t, int64(2), provider.calls.Load())
+}
+
+type erroringExtractionProvider struct{ err error }
+
+func (e erroringExtractionProvider) Generate(context.Context, llm.GenerateRequest) (*llm.Response, error) {
+	return nil, e.err
+}
+
+// The wizard shows an error as soon as next_attempt_at is empty and stops
+// waiting after 5 minutes, so only an error that can recover in that time may
+// schedule a retry.
+func TestMenuExtractionWorker_RetriesOnlyWhatCanRecoverInTime(t *testing.T) {
+	api := func(class error, status int) error { return &llm.APIError{Class: class, Status: status} }
+	for name, tc := range map[string]struct {
+		provider error
+		load     error
+		age      time.Duration
+		attempts int64 // spent before this run
+		wantCode string
+		wantWait time.Duration // 0: no retry
+	}{
+		"rate limited":          {provider: api(llm.ErrRateLimited, 429), wantCode: MenuExtractionErrProvider, wantWait: 15 * time.Second},
+		"provider outage":       {provider: api(llm.ErrUpstream, 503), attempts: 1, wantCode: MenuExtractionErrProvider, wantWait: 30 * time.Second},
+		"unreachable provider":  {provider: fmt.Errorf("%w: dial tcp", llm.ErrUpstream), wantCode: MenuExtractionErrProvider, wantWait: 15 * time.Second},
+		"last attempt":          {provider: api(llm.ErrUpstream, 503), attempts: 2, wantCode: MenuExtractionErrProvider},
+		"owner stopped waiting": {provider: api(llm.ErrUpstream, 503), age: menuExtractionRetryWindow, wantCode: MenuExtractionErrProvider},
+		"invalid key":           {provider: api(llm.ErrAuth, 401), wantCode: MenuExtractionErrProvider},
+		"forbidden":             {provider: api(llm.ErrAuth, 403), wantCode: MenuExtractionErrProvider},
+		"no credit":             {provider: api(llm.ErrUpstream, 402), wantCode: MenuExtractionErrProvider},
+		"invalid request":       {provider: api(llm.ErrUpstream, 400), wantCode: MenuExtractionErrProvider},
+		"daily budget spent":    {provider: llm.ErrBudgetExceeded, wantCode: MenuExtractionErrProvider},
+		"unreadable pages":      {load: fmt.Errorf("no such object"), wantCode: MenuExtractionErrLoadInputs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupExtractionWorkerDB(t)
+			job := seedWorkerJob(t, database.ExtractionStatusUploading)
+			now := time.Now().UTC().Truncate(time.Second)
+			require.NoError(t, database.GetDB().Model(job).Updates(map[string]interface{}{
+				"created_at": now.Add(-tc.age), "attempt_count": tc.attempts,
+			}).Error)
+			w := NewMenuExtractionWorker(NewMenuAIService(erroringExtractionProvider{tc.provider}, llm.ModelConfig{Menu: "m", Image: "i"}),
+				func([]database.MenuExtractionImage) ([]MenuExtractionInput, error) {
+					return []MenuExtractionInput{{Name: "p", MIMEType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}}, tc.load
+				},
+				func([]database.MenuExtractionImage) {},
+			)
+			w.now = func() time.Time { return now }
+			w.ProcessOne(context.Background(), job.ID)
+
+			reloaded, err := database.GetExtractionJobByID(job.ID)
+			require.NoError(t, err)
+			require.Equal(t, database.ExtractionStatusFailed, reloaded.Status)
+			require.Equal(t, tc.wantCode, reloaded.ErrorMessage)
+			if tc.wantWait == 0 {
+				require.Nil(t, reloaded.NextAttemptAt)
+				return
+			}
+			require.NotNil(t, reloaded.NextAttemptAt)
+			require.WithinDuration(t, now.Add(tc.wantWait), *reloaded.NextAttemptAt, 0)
+		})
+	}
+}
+
+func TestListMenuExtractionJobs_SkipsExhaustedAndAbandoned(t *testing.T) {
+	setupExtractionWorkerDB(t)
+	now := time.Now().UTC()
+	due, later, old := now.Add(-time.Second), now.Add(time.Hour), now.Add(-25*time.Hour)
+	seed := func(status database.MenuExtractionStatus, updates map[string]interface{}) uint {
+		job := seedWorkerJob(t, status)
+		if updates != nil {
+			require.NoError(t, database.GetDB().Model(job).Updates(updates).Error)
+		}
+		return job.ID
+	}
+	pending := seed(database.ExtractionStatusPending, nil)
+	uploading := seed(database.ExtractionStatusUploading, nil)
+	retry := seed(database.ExtractionStatusFailed, map[string]interface{}{"next_attempt_at": due})
+	stale := seed(database.ExtractionStatusProcessing, map[string]interface{}{"claimed_at": old})
+	seed(database.ExtractionStatusFailed, nil) // attempts exhausted
+	seed(database.ExtractionStatusFailed, map[string]interface{}{"next_attempt_at": later})
+	seed(database.ExtractionStatusFailed, map[string]interface{}{"next_attempt_at": due, "created_at": old})
+	seed(database.ExtractionStatusUploading, map[string]interface{}{"created_at": old})
+
+	ids, err := database.ListMenuExtractionJobsNeedingWork(now, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []uint{stale, retry, pending, uploading}, ids)
+
+	ids, err = database.ListMenuExtractionRetriesDue(now, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []uint{stale, retry}, ids)
 }

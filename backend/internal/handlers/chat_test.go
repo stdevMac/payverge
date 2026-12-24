@@ -620,3 +620,38 @@ func TestChatOperatorChannelsAndPosting(t *testing.T) {
 	w = asManager("POST", fmt.Sprintf("/b/1/chat/channels/%d/messages", roleChID), map[string]string{"content": "noted"})
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
+
+// TestChatOwnerReadMarkerClearsUnread: an owner's unread badge counts staff
+// messages and clears once they open the channel, without touching staff markers.
+func TestChatOwnerReadMarkerClearsUnread(t *testing.T) {
+	do, g, cleanup := newChatTestServer(t, 0, "") // owner caller
+	defer cleanup()
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1", Name: "Cafe Uno"}).Error)
+	require.NoError(t, g.Create(&database.Staff{ID: 9, BusinessID: 1, Email: "a@x.com", Name: "A", Role: "server", InvitedBy: "w"}).Error)
+	require.NoError(t, g.Create(&database.ChatChannel{ID: 70, BusinessID: 1, Type: database.ChatChannelTypeRole, RefKey: "role:server"}).Error)
+	require.NoError(t, g.Create(&database.ChatMessage{ID: 100, BusinessID: 1, ChannelID: 70, SenderStaffID: 9, Content: "hi"}).Error)
+
+	unread := func() map[string]int64 {
+		t.Helper()
+		w := do(http.MethodGet, "/b/1/chat/channels", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Unread map[string]int64 `json:"unread"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		return resp.Unread
+	}
+	require.Equal(t, int64(1), unread()["70"])
+
+	w := do(http.MethodPost, "/b/1/chat/channels/70/read", map[string]interface{}{})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Zero(t, unread()["70"])
+
+	require.NoError(t, g.Create(&database.ChatMessage{ID: 101, BusinessID: 1, ChannelID: 70, SenderStaffID: 9, Content: "again"}).Error)
+	require.Equal(t, int64(1), unread()["70"], "a newer message counts again")
+
+	// Staff DMs stay closed to the owner.
+	require.NoError(t, g.Create(&database.ChatChannel{ID: 71, BusinessID: 1, Type: database.ChatChannelTypeDirect, RefKey: "dm:5:6"}).Error)
+	w = do(http.MethodPost, "/b/1/chat/channels/71/read", map[string]interface{}{})
+	require.Equal(t, http.StatusForbidden, w.Code)
+}

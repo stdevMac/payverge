@@ -128,8 +128,9 @@ func offerScopeIsCheckWide(applicableTo string) bool {
 // qualifyingQty is the sum of Quantity on matching billable lines; percentage
 // offers ignore it because eligibleCents already scales with quantity, and
 // check-wide fixed offers ignore it because "$X off the check" is one discount
-// per check no matter how many plates qualify.
-func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int) int64 {
+// per check no matter how many plates qualify. Percentages round for the
+// billing currency.
+func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int, currency string) int64 {
 	switch offer.DiscountType {
 	case "percentage":
 		basisPoints := int64(math.Round(offer.DiscountValue * 100))
@@ -139,7 +140,7 @@ func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int)
 		if basisPoints > 10000 {
 			basisPoints = 10000
 		}
-		return (eligibleCents*basisPoints + 5000) / 10000
+		return money.BasisPointsCents(eligibleCents, basisPoints, currency)
 	case "fixed":
 		if qualifyingQty <= 0 {
 			return 0
@@ -165,7 +166,7 @@ func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int)
 // what the cohort can still absorb, and a line whose discount falls to zero is
 // dropped. Discount lines with no resolvable offer (legacy or manual) are left
 // exactly as they are.
-func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, items []BillItem) ([]BillItem, error) {
+func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string, items []BillItem) ([]BillItem, error) {
 	offerIDSet := map[uint]struct{}{}
 	for i := range items {
 		if id, ok := billItemOfferID(&items[i]); ok {
@@ -266,7 +267,7 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, items []BillIte
 			}
 		}
 
-		discountCents := offerRawDiscountCents(offer, eligibleCents, eligibleQty)
+		discountCents := offerRawDiscountCents(offer, eligibleCents, eligibleQty, currency)
 		if discountCents > eligibleCents {
 			discountCents = eligibleCents
 		}

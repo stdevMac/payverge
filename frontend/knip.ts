@@ -15,8 +15,6 @@ const entry = [
   "ds/build.mjs",
   "ds/tailwind.config.ts",
   "ds/*.css",
-  // webpack alias target in next.config.mjs.
-  "src/empty-polyfill.js!",
   // Type-level tests: checked by `npm run typecheck`, never imported.
   "src/**/*.typecheck.ts",
   // Run by CI (.github/workflows/ci.yml), the pre-commit hook or by hand.
@@ -29,11 +27,12 @@ const entry = [
 
 // knip treats next.config.mjs and tailwind.config.ts as plugin config and
 // package.json predev/prebuild as dev scripts; `knip --production` follows
-// none of them. Without these, it reports the alias redirects that
-// next.config.mjs spreads into redirects(), the PDF-worker build hook and the
-// tailwind plugins as unused, and deleting them breaks the app.
+// none of them. Without these, it reports the alias redirects and policy
+// headers that next.config.mjs spreads into its config, the PDF-worker build
+// hook and the tailwind plugins as unused, and deleting them breaks the app.
 const productionEntry = [
   "src/config/routeAliasRedirects.cjs!",
+  "src/config/permissionsPolicyHeaders.cjs!",
   "scripts/copy-pdf-worker.mjs!",
 ];
 

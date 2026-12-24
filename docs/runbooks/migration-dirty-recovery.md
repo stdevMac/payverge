@@ -121,6 +121,9 @@ DELETE FROM schema_migrations;
 INSERT INTO schema_migrations (version, dirty) VALUES (89, false);
 ```
 
+For migration `000001` there is no earlier version: under Option B run only the
+`DELETE` and leave the table empty (do not `force 0`).
+
 > **Warning:** `UPDATE schema_migrations SET dirty = false` without fixing the
 > underlying schema inconsistency will allow the server to start against a
 > partially-migrated database, which may cause data corruption or runtime errors.

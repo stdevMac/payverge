@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Button,
   Chip,
@@ -30,6 +30,7 @@ import {
 import { parseMenuCategories } from "../../utils/businessDataParsers";
 import { addBillItem, adjustBillItem, BillItem } from "../../api/bills";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ItemCustomizer } from "./ItemCustomizer";
 import { asDollars } from "../../types/money";
 // IMP-14: voids on bill items go through the manager-PIN prompt when the
@@ -49,12 +50,24 @@ interface BillItemEditorProps {
   // Operator UI locale so money grouping follows it (Audit A-04). Defaults to
   // en-US grouping when omitted.
   locale?: string;
+  // Orders of this bill that still wait for approval. Their quantities can be
+  // raised: the order changes with the bill until it is approved.
+  waitingOrderIds?: number[];
 }
 
 type MenuEntry = MenuItem & { categoryName: string };
 
 const getLookupKey = (menuItemId?: string, name?: string) =>
   (menuItemId || name || "").trim().toLowerCase();
+
+// Once an order is approved, raising the quantity here changes only the bill,
+// so the kitchen would never make the extra units.
+const isOnKitchenOrder = (item: BillItem, waitingOrderIds: number[]) => {
+  const orderId = item.order_id ?? item.orderId;
+  return Boolean(orderId) && !waitingOrderIds.includes(Number(orderId));
+};
+
+const NO_ORDERS: number[] = [];
 
 export const BillItemEditor = React.memo(function BillItemEditor({
   billId,
@@ -64,9 +77,11 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   tString,
   currency = "USD",
   locale = "en-US",
+  waitingOrderIds = NO_ORDERS,
 }: BillItemEditorProps) {
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
   const [menuLoading, setMenuLoading] = useState(true);
+  const [menuLoadFailed, setMenuLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -75,21 +90,23 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   const [itemToCustomize, setItemToCustomize] = useState<MenuItem | null>(null);
   const { withManagerPin } = useWithManagerPin();
 
-  useEffect(() => {
-    const loadMenu = async () => {
-      setMenuLoading(true);
-      try {
-        const menu = await getMenu(businessId);
-        setMenuCategories(parseMenuCategories(menu));
-      } catch (error) {
-        console.error("Error loading menu:", error);
-      } finally {
-        setMenuLoading(false);
-      }
-    };
-
-    loadMenu().catch((error) => console.error("loadMenu failed:", error));
+  const loadMenu = useCallback(async () => {
+    setMenuLoading(true);
+    setMenuLoadFailed(false);
+    try {
+      const menu = await getMenu(businessId);
+      setMenuCategories(parseMenuCategories(menu));
+    } catch (error) {
+      console.error("Error loading menu:", error);
+      setMenuLoadFailed(true);
+    } finally {
+      setMenuLoading(false);
+    }
   }, [businessId]);
+
+  useEffect(() => {
+    void loadMenu();
+  }, [loadMenu]);
 
   const formatCurrency = (amount: number) =>
     formatCurrencyIntl(amount, currency, undefined, locale);
@@ -175,23 +192,15 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     selectedOptions: MenuItemOption[] = [],
   ) => {
     const itemKey = item.id || item.name;
-    const addOnPrice = selectedOptions.reduce(
-      (sum, option) => sum + (option.price_change || 0),
-      0,
-    );
-    const unitPrice = item.price + addOnPrice;
-
     setActionLoading(`add-${itemKey}`);
     try {
       await addBillItem(billId, {
         menu_item_id: item.id || item.name,
         name: item.name,
-        price: asDollars(unitPrice),
+        // The dish alone: the backend adds each option's price_change.
+        price: asDollars(item.price),
         quantity,
-        options: selectedOptions.map((option) => ({
-          name: option.name,
-          price: asDollars(option.price_change || 0),
-        })),
+        options: selectedOptions,
       });
 
       toast.success(
@@ -214,7 +223,17 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   const handleQuantityChange = async (item: BillItem, nextQuantity: number) => {
     setActionLoading(`qty-${item.id}`);
     try {
-      await adjustBillItem(billId, item.id, { quantity: nextQuantity });
+      // The backend asks for the same manager PIN here as for a void.
+      await withManagerPin(
+        (pin) =>
+          adjustBillItem(billId, item.id, { quantity: nextQuantity }, { pin }),
+        {
+          title: tString("editItems.quantityPinTitle"),
+          description: tString("editItems.quantityPinDescription")
+            .replace("{name}", item.name)
+            .replace("{quantity}", String(nextQuantity)),
+        },
+      );
       toast.success(
         tString("editItems.quantityUpdated")
           .replace("{item}", item.name)
@@ -223,6 +242,9 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       );
       onItemsChanged();
     } catch (error) {
+      if (error instanceof Error && error.message === "PIN entry cancelled") {
+        return;
+      }
       console.error("Error adjusting item quantity:", error);
       toast.error(tString("editItems.quantityUpdateFailed"));
     } finally {
@@ -407,8 +429,8 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                                 className="bg-white"
                               >
                                 {option.name}
-                                {option.price
-                                  ? ` (${formatCurrency(option.price)})`
+                                {option.price_change
+                                  ? ` (${formatCurrency(option.price_change)})`
                                   : ""}
                               </Chip>
                             ))}
@@ -444,7 +466,12 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                               isIconOnly
                               size="sm"
                               variant="flat"
-                              aria-label={tString("editItems.increaseQuantityAria")}
+                              aria-label={tString(
+                                isOnKitchenOrder(item, waitingOrderIds)
+                                  ? "editItems.increaseQuantityOrderedAria"
+                                  : "editItems.increaseQuantityAria",
+                              )}
+                              isDisabled={isOnKitchenOrder(item, waitingOrderIds)}
                               isLoading={isActionLoading(`qty-${item.id}`)}
                               onPress={() =>
                                 void handleQuantityChange(item, item.quantity + 1)
@@ -630,6 +657,15 @@ export const BillItemEditor = React.memo(function BillItemEditor({
               <div className="flex justify-center py-10">
                 <Spinner size="sm" />
               </div>
+            ) : menuLoadFailed ? (
+              <EmptyState
+                data-testid="bill-item-editor-menu-error"
+                icon={AlertCircle}
+                title={tString("editItems.menuLoadFailed")}
+                subtitle={tString("editItems.menuLoadFailedHint")}
+                actionLabel={tString("emptyState.listLoadRetry")}
+                onAction={() => void loadMenu()}
+              />
             ) : filteredMenuItems.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <ChefHat className="mx-auto mb-3 h-8 w-8 text-ink-500" />

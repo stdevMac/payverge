@@ -275,3 +275,25 @@ func TestGetBusinessCustomers_HandlerSummaryHonorsTierQuery(t *testing.T) {
 	assert.Equal(t, 3, response.Summary.TotalCustomers, "handler summary must apply tier=Gold")
 	assert.Equal(t, 3, response.Summary.TopTierCount)
 }
+
+// The top-tier card counts the venue's own highest tier, whatever it is called.
+func TestGetBusinessCustomerSummary_CountsHighestConfiguredTier(t *testing.T) {
+	db := setupCRMHandlerTestDB(t)
+	service := NewService(db)
+	business := createCRMTestBusiness(t, db, "biz-own-tiers", "0xOwnTiers", "Own Tiers Biz")
+	other := createCRMTestBusiness(t, db, "biz-other-tiers", "0xOtherTiers", "Other Tiers Biz")
+	for id, tiers := range map[uint][]database.LoyaltyTier{
+		business.ID: {{Name: "Regular", SortOrder: 0}, {Name: "Legend", MinLifetimeSpentCents: 90000, SortOrder: 2}, {Name: "Friend", MinLifetimeSpentCents: 10000, SortOrder: 1}},
+		other.ID:    {{Name: "Friend", MinLifetimeSpentCents: 999999}},
+	} {
+		require.NoError(t, db.Create(&database.LoyaltyProgram{BusinessID: id, Enabled: true, PointsPerDollar: 1, RedemptionPointsPerDollar: 100, Tiers: tiers}).Error)
+	}
+	now := time.Now()
+	connectCustomerNamed(t, db, business.ID, "A", "a@example.com", "Legend", 1000, 3, &now)
+	connectCustomerNamed(t, db, business.ID, "B", "b@example.com", "Friend", 200, 3, &now)
+	connectCustomerNamed(t, db, business.ID, "C", "c@example.com", "Friend", 200, 3, &now)
+
+	summary, err := service.GetBusinessCustomerSummary(business.ID, "", "", "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, summary.TopTierCount)
+}

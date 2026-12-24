@@ -168,6 +168,7 @@ func SaveDirectorConsoleMessage(message *DirectorConsoleMessage) error {
 	if message.Locale == "" {
 		message.Locale = "en"
 	}
+	message.ModelName = clampStaffNotificationText(message.ModelName, aiModelNameMaxRunes)
 
 	now := time.Now()
 	if message.CreatedAt.IsZero() {
@@ -217,6 +218,7 @@ func ReplaceDirectorConsoleTrailingAssistant(supersededIDs []uint, message *Dire
 	if message.Locale == "" {
 		message.Locale = "en"
 	}
+	message.ModelName = clampStaffNotificationText(message.ModelName, aiModelNameMaxRunes)
 
 	now := time.Now()
 	if message.CreatedAt.IsZero() {

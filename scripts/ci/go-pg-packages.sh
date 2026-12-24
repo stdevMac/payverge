@@ -6,8 +6,8 @@
 #
 # A package qualifies when one of its _test.go files
 #   - reads TEST_DATABASE_URL or TESTPERF_DATABASE_URL,
-#   - starts a database through internal/testperf or testcontainers' postgres
-#     module, or
+#   - starts a database through internal/testperf, internal/testperf/genesisdb
+#     or testcontainers' postgres module, or
 #   - carries an `integration_postgres` build constraint.
 #
 # The plain `integration` tag is not enough on its own: it is not specific to
@@ -29,7 +29,7 @@ set -euo pipefail
 root="${GO_PG_PACKAGES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/backend}"
 cd "$root"
 
-pattern='TEST_DATABASE_URL|TESTPERF_DATABASE_URL|testperf\.Start(Isolated)?Postgres|tcpostgres\.|^//go:build.*integration_postgres'
+pattern='TEST_DATABASE_URL|TESTPERF_DATABASE_URL|testperf\.Start(Isolated)?Postgres|genesisdb\.Start\(|tcpostgres\.|^//go:build.*integration_postgres'
 
 # grep exits 1 when nothing matches; an empty list is a valid answer.
 # "./a/b/x_test.go" -> "./a/b"; a test file at the module root -> ".".

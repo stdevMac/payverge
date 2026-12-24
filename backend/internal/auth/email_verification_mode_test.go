@@ -359,13 +359,10 @@ func TestGoogleLinkFromTheSameAccountKeepsItsPassword(t *testing.T) {
 	assert.Equal(t, int64(2), rows, "email credential kept, Google identity linked")
 }
 
-func TestUnprovenEmailAccountMessageFollowsTheVerificationMode(t *testing.T) {
+func TestUnprovenEmailAccountCodeFollowsTheVerificationMode(t *testing.T) {
 	setEmailMode(t, "smtp", "required")
-	required := unprovenEmailAccountMessage()
-	assert.Contains(t, required, "verification link")
-	assert.NotContains(t, required, "Sign in with its password and link Google")
+	assert.Equal(t, "email_unproven_verify", unprovenEmailAccountCode())
 
 	t.Setenv(config.EmailVerificationEnv, "off")
-	off := unprovenEmailAccountMessage()
-	assert.Contains(t, off, "Sign in with its password and link Google")
+	assert.Equal(t, "email_unproven", unprovenEmailAccountCode())
 }

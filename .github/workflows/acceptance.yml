@@ -36,3 +36,30 @@ jobs:
           # First boot includes building both images from source.
           ACCEPTANCE_READY_TIMEOUT: "2400"
         run: scripts/acceptance/zero-accounts.sh
+
+  scheduled-alert:
+    # Nobody watches a scheduled run, so a red one opens (or comments on) one
+    # tracking issue and the next green one closes it.
+    name: Report scheduled run
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [zero-accounts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          read -ra results <<<"$RESULTS"
+          bash scripts/ci/scheduled-run-alert.sh "${results[@]}"

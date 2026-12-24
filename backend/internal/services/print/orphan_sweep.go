@@ -124,6 +124,7 @@ func (w *OrphanSweepWorker) RunOnce(ctx context.Context) (int, error) {
 			SourceType: "order",
 			SourceID:   order.ID,
 			OrderID:    &order.ID,
+			Language:   BusinessPrintLanguage(w.db, order.BusinessID),
 			CreatedBy:  "orphan_sweep",
 		}
 		if _, err := w.service.Enqueue(ctx, params); err != nil {

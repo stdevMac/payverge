@@ -12,7 +12,6 @@
     "openItem": "Mở {name}",
     "previousImage": "Ảnh trước",
     "removeItem": "Xóa món khỏi giỏ",
-    "addItemToCart": "Thêm {name} vào giỏ",
     "addItemToOrder": "Thêm {name} vào đơn",
     "addNamedBundle": "Thêm combo {name}",
     "decreaseItemQuantity": "Giảm số lượng {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Xem đặt chỗ",
         "invalidEmail": "Vui lòng nhập địa chỉ email hợp lệ.",
         "invalidPhone": "Vui lòng nhập số điện thoại hợp lệ.",
-        "fillAllFields": "Vui lòng điền đầy đủ các trường bắt buộc trước khi tiếp tục."
+        "fillAllFields": "Vui lòng điền đầy đủ các trường bắt buộc trước khi tiếp tục.",
+        "availabilityErrorTitle": "Không thể tải các giờ còn trống",
+        "availabilityErrorDesc": "Có thể vẫn còn bàn. Vui lòng thử lại.",
+        "availabilityRetry": "Thử lại"
       }
     },
     "infoTab": "Thông tin",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "Email là bắt buộc.",
       "emailInvalid": "Nhập một địa chỉ email hợp lệ.",
-      "passwordRequired": "Mật khẩu là bắt buộc."
+      "passwordRequired": "Mật khẩu là bắt buộc.",
+      "passwordTooLong": "Mật khẩu này quá dài. Hãy dùng mật khẩu ngắn hơn."
     },
     "login": {
       "title": "Chào mừng trở lại",
@@ -912,7 +915,8 @@
       "register": "Tạo tài khoản",
       "cancel": "Hủy",
       "errorOccurred": "Đã xảy ra lỗi",
-      "joinRewards": "Tham gia chương trình thưởng tại"
+      "joinRewards": "Tham gia chương trình thưởng tại",
+      "forgotPassword": "Quên mật khẩu?"
     },
     "register": {
       "title": "Tạo tài khoản",
@@ -933,6 +937,28 @@
       "cancel": "Hủy",
       "errorOccurred": "Đã xảy ra lỗi",
       "joinRewards": "Tham gia chương trình thưởng tại"
+    },
+    "forgot": {
+      "title": "Đặt lại mật khẩu",
+      "subtitle": "Nhập email của bạn, chúng tôi sẽ gửi liên kết để tạo mật khẩu mới.",
+      "button": "Gửi liên kết",
+      "backToLogin": "Quay lại đăng nhập",
+      "sent": "Nếu có tài khoản dùng email này, liên kết đang được gửi đến bạn. Liên kết chỉ dùng được một lần và hết hạn sau một giờ.",
+      "emailOff": "Máy chủ này không thể gửi email nên bạn sẽ không nhận được liên kết. Bạn vẫn có thể yêu cầu, nhưng chỉ người quản lý máy chủ mới có thể chuyển liên kết cho bạn: hãy hỏi nhà hàng.",
+      "sentEmailOff": "Máy chủ này không thể gửi email nên không có liên kết nào được gửi. Hãy hỏi nhà hàng xem người quản lý máy chủ có thể cung cấp liên kết cho bạn không.",
+      "registerHint": "Bạn đã có tài khoản ở đây hoặc được nhà hàng thêm vào? Hãy đặt mật khẩu qua email."
+    },
+    "reset": {
+      "title": "Tạo mật khẩu mới",
+      "subtitle": "Chọn mật khẩu mới cho tài khoản khách của bạn.",
+      "newPassword": "Mật khẩu mới",
+      "button": "Lưu mật khẩu mới",
+      "invalidTitle": "Liên kết này không còn dùng được",
+      "invalidBody": "Liên kết chỉ dùng được một lần và hết hạn sau một giờ. Hãy mở phần đăng nhập trên trang của nhà hàng và yêu cầu liên kết mới.",
+      "doneTitle": "Đã lưu mật khẩu",
+      "doneBody": "Bạn đã được đăng xuất trên mọi thiết bị. Hãy quay lại trang của nhà hàng và đăng nhập bằng mật khẩu mới.",
+      "home": "Đến trang chủ",
+      "signOutPartial": "Mật khẩu mới đã được lưu, nhưng một số thiết bị có thể vẫn đang đăng nhập. Hãy đăng nhập lại và liên hệ nhà hàng nếu bạn thấy hoạt động lạ."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Không thể lưu thay đổi. Vui lòng thử lại.",
     "updateSuccess": "Đã cập nhật hồ sơ",
     "visits": "Lượt ghé",
-    "wallet": "Ví"
+    "wallet": "Ví",
+    "signOut": "Đăng xuất"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Đang tự động làm mới…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Thêm {quantity} vào giỏ - {price}",
     "addToCartWithQuantity": "Thêm {quantity} vào giỏ",
     "added": "Đã thêm",
-    "additionalApprovalWarning": "Đã thêm món vào hóa đơn, nhưng không gửi được để phê duyệt. Vui lòng báo nhân viên.",
+    "additionalApprovalWarning": "Chúng tôi không thể xác nhận các món gọi thêm đã được nhận. Vui lòng hỏi nhân viên trước khi gọi lại.",
     "additionalItemsSubmitted": "Đã gửi các món bổ sung đến bếp để phê duyệt. Kiểm tra hóa đơn để cập nhật.",
     "allItems": "Tất cả món",
     "allergenInformation": "Thông tin chất gây dị ứng",
@@ -1212,7 +1239,7 @@
       "badge": "Ưu đãi"
     },
     "optionsAndAddons": "Tùy chọn & món thêm",
-    "orderApprovalWarning": "Đơn đã được đặt, nhưng không gửi được để phê duyệt. Vui lòng báo nhân viên.",
+    "orderApprovalWarning": "Chúng tôi không thể xác nhận đơn của bạn đã được nhận. Vui lòng hỏi nhân viên trước khi gọi lại.",
     "orderInstructions": "Thêm món vào giỏ, sau đó nhấn vào biểu tượng giỏ để đặt món. Đơn hàng sẽ được gửi đến nhân viên để phê duyệt.",
     "orderPlaced": "Đã đặt món!",
     "orderPlacedDescription": "Đơn hàng đã được gửi đến bếp",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Đơn của bạn",
     "orderErrorBillClosed": "Đơn hàng của bạn chưa được gửi — hóa đơn này không còn mở. Vui lòng nhờ nhân viên hỗ trợ.",
+    "orderErrorPaymentInProgress": "Đơn hàng của bạn chưa được gửi — hóa đơn này đang được thanh toán. Vui lòng thử lại sau vài phút hoặc hỏi nhân viên.",
     "orderErrorItemUnavailable": "{name} không còn khả dụng. Xóa món này khỏi giỏ hàng và thử lại.",
     "orderErrorItemUnavailableGeneric": "Một món trong giỏ hàng của bạn không còn khả dụng. Vui lòng kiểm tra giỏ hàng và thử lại.",
     "orderErrorOptionNotFound": "Một trong những tùy chọn đã chọn không còn khả dụng. Vui lòng xóa và thử lại.",
@@ -1346,9 +1374,7 @@
     "profile": "Hồ sơ",
     "settings": "Cài đặt",
     "table": "Bàn",
-    "viewDetails": "Xem chi tiết",
-    "billWithSummary": "Hóa đơn, {count} món, còn {amount}",
-    "billWithSummaryOne": "Hóa đơn, 1 món, còn {amount}"
+    "viewDetails": "Xem chi tiết"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Thanh toán tại quầy"
     },
     "errors": {
+      "amountNotRepresentable": "Không thể thanh toán trực tuyến số tiền này vì loại tiền này không có phần lẻ. Hãy nhập tiền tip là số nguyên hoặc thanh toán với nhân viên.",
+      "rateLimited": "Hiện có quá nhiều lượt thanh toán. Vui lòng chờ khoảng 10 giây rồi thử lại.",
+      "onlineCheckoutInProgress": "Có người ở bàn của bạn đang thanh toán trực tuyến. Vui lòng thử lại sau khoảng 5 phút hoặc hỏi nhân viên.",
       "generic": "Đã xảy ra lỗi. Vui lòng thử lại.",
       "awaitingConfirmations": "Thanh toán của bạn đang được xác nhận trên mạng. Vui lòng chờ một chút.",
       "paymentFailed": "Không thể hoàn tất thanh toán. Vui lòng thử lại.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Ví đã kết nối",
     "network": "Mạng",
     "exactUsdcAmount": "Số tiền USDC chính xác",
-    "exactUsdcHint": "Các chữ số cuối của số tiền này liên kết giao dịch chuyển của bạn với hóa đơn này."
+    "exactUsdcHint": "Các chữ số cuối của số tiền này liên kết giao dịch chuyển của bạn với hóa đơn này.",
+    "transferUnconfirmedTitle": "Giao dịch chuyển tiền chưa được xác nhận",
+    "transferUnconfirmedBody": "Bạn đã gửi khoản chuyển này nhưng chúng tôi chưa thể xác nhận trên mạng. Đừng thanh toán lại. Hãy kiểm tra lại sau giây lát hoặc cho nhân viên xem mã băm giao dịch.",
+    "checkAgain": "Kiểm tra lại",
+    "checkingTransfer": "Đang kiểm tra khoản chuyển của bạn trên mạng. Việc này có thể mất vài phút. Đừng thanh toán lại.",
+    "transferNeedsStaffTitle": "Cho nhân viên xem màn hình này",
+    "transferNeedsStaffBody": "Chúng tôi không thể tự động thêm khoản chuyển này vào hóa đơn. Hãy cho nhân viên xem mã băm giao dịch bên dưới. Đừng thanh toán lại.",
+    "noBrowserWallet": "Không tìm thấy ví trong trình duyệt này. Hãy mở trang này bằng trình duyệt trong ứng dụng ví của bạn hoặc chọn phương thức thanh toán khác.",
+    "walletConnectRejected": "Kết nối ví đã bị từ chối. Hãy thử lại khi bạn sẵn sàng.",
+    "walletConnectFailed": "Không thể kết nối với ví của bạn. Vui lòng thử lại."
   },
   "paymentStatus": {
     "cancelledBody": "Thanh toán {method} của bạn đã bị hủy.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Gửi biên lai này cho tôi qua email",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Đã gửi biên lai. Kiểm tra hộp thư đến của bạn.",
+    "emailNotOnBill": "Email này không gắn với hóa đơn này. Hãy tải biên lai hoặc hỏi nhân viên.",
+    "emailLimit": "Đã đạt giới hạn gửi biên lai qua email. Hãy tải biên lai hoặc thử lại sau.",
     "emailFailed": "Không gửi được biên lai. Vui lòng thử lại.",
     "emailInvalid": "Nhập địa chỉ email hợp lệ."
   },

@@ -220,9 +220,14 @@ func (h *ScheduleHandler) CreateShift(c *gin.Context) {
 		events.GetHub().PublishJSON(businessID, "shift.assigned", gin.H{
 			"shift_id": sh.ID, "staff_id": *sh.StaffID, "starts_at": sh.StartsAt,
 		})
+		loc, err := database.LoadBusinessLocation(h.db.GetGorm(), businessID)
+		if err != nil {
+			log.Printf("[schedule] venue timezone for business %d: %v", businessID, err)
+			loc = time.UTC
+		}
 		notifyStaff(h.db, businessID, []uint{*sh.StaffID}, "shift.assigned",
 			services.PushKeyShiftAssigned,
-			services.PushArgs{ShiftDate: sh.StartsAt.Format("2006-01-02")},
+			services.PushArgs{ShiftDate: sh.StartsAt.In(loc).Format("2006-01-02")},
 			"/staff/home?tab=schedule")
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": sh})

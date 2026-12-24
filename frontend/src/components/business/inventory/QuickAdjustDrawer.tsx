@@ -7,7 +7,10 @@ import { Button, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHe
 import { ArrowDownCircle, ClipboardCheck, PackagePlus } from "lucide-react";
 
 import { InventoryItem, InventoryMovement, inventoryApi } from "@/api/inventory";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  INVENTORY_FRACTION_DIGITS,
+  parseInventoryDecimal,
+} from "./inventoryDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 
 export type AdjustVerb = "receive" | "waste" | "count";
@@ -57,7 +60,10 @@ export default function QuickAdjustDrawer({
     if (isOpen) {
       setVerb("receive");
       setQuantity("");
-      setCounted(item ? String(item.current_quantity) : "");
+      // A count is never negative, so an oversold item starts blank.
+      setCounted(
+        item && item.current_quantity >= 0 ? String(item.current_quantity) : "",
+      );
       setNote("");
       setReason("spoilage");
       setSaving(false);
@@ -69,10 +75,10 @@ export default function QuickAdjustDrawer({
 
   // The signed delta POSTed for the relative verbs (receive/waste). Count uses
   // an absolute target instead — see `target` below.
-  // L5-39: tryParseLocaleDecimal so "2,5" is 2.5 (not NaN via bare Number).
+  // L5-39: parseInventoryDecimal so "2,5" is 2.5 (not NaN via bare Number).
   const delta = useMemo(() => {
     if (verb === "count") return 0;
-    const q = tryParseLocaleDecimal(quantity);
+    const q = parseInventoryDecimal(quantity);
     if (q === null || q <= 0) return 0;
     return verb === "waste" ? -q : q;
   }, [verb, quantity]);
@@ -86,7 +92,7 @@ export default function QuickAdjustDrawer({
   const target = useMemo(() => {
     if (verb !== "count") return undefined;
     if (!counted.trim()) return undefined;
-    const c = tryParseLocaleDecimal(counted);
+    const c = parseInventoryDecimal(counted);
     if (c === null || c < 0) return undefined;
     return c;
   }, [verb, counted]);
@@ -95,14 +101,16 @@ export default function QuickAdjustDrawer({
     !saving &&
     (verb === "count"
       ? target !== undefined
-      : delta !== 0 && current + delta >= 0);
+      : // Receiving is always possible: a delivery may only partly cover
+        // what was oversold. Waste cannot exceed what is on hand.
+        delta !== 0 && (verb !== "waste" || current + delta >= 0));
 
   // L5-39: error slot must never be empty while save is disabled for qty.
   // "2,5" used to hit Number → NaN → silent dead-end (no message, save off).
   const parsedQty =
     verb === "count"
-      ? tryParseLocaleDecimal(counted)
-      : tryParseLocaleDecimal(quantity);
+      ? parseInventoryDecimal(counted)
+      : parseInventoryDecimal(quantity);
   const quantityEmpty =
     verb !== "count" &&
     (!quantity.trim() || parsedQty === null || parsedQty <= 0);
@@ -236,6 +244,7 @@ export default function QuickAdjustDrawer({
                     value={counted}
                     onValueChange={setCounted}
                     min={0}
+                    maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                     data-testid="quick-adjust-counted"
                     isInvalid={countedUnparseable}
                     errorMessage={
@@ -259,6 +268,7 @@ export default function QuickAdjustDrawer({
                   value={quantity}
                   onValueChange={setQuantity}
                   min={0}
+                  maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                   data-testid="quick-adjust-quantity"
                   isInvalid={!!quantityError}
                   errorMessage={quantityError}

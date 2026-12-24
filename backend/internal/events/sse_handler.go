@@ -208,10 +208,14 @@ func SSEHandler(c *gin.Context) {
 	defer ticker.Stop()
 
 	ctx := c.Request.Context()
+	closing := StreamsClosing()
 	staffAuthzFailures := 0
 
 	for {
 		select {
+		case <-closing:
+			return
+
 		case <-ctx.Done():
 			log.Printf("SSE client disconnected for business %d", businessID)
 			return

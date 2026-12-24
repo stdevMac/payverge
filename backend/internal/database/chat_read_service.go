@@ -10,10 +10,12 @@ import (
 // PK (channel_id, staff_id), advancing LastReadMessageID + LastReadAt. The marker
 // is "last write wins"; the handler resolves an empty body to the channel's
 // newest message id, so in practice it only moves forward. LastReadAt is stamped
-// UTC so it is comparable across business timezones. Authorization (CanReadChannel)
+// UTC so it is comparable across business timezones. staffID 0 is the owner's
+// marker (owners have no staff row, and their messages carry sender_staff_id 0).
+// Authorization (CanReadChannel)
 // is the caller's responsibility — this method does none.
 func (d *DB) MarkChannelRead(businessID, channelID, staffID, lastReadMessageID uint) (*ChatRead, error) {
-	if businessID == 0 || channelID == 0 || staffID == 0 {
+	if businessID == 0 || channelID == 0 {
 		return nil, ErrChatChannelNotFound
 	}
 	row := ChatRead{

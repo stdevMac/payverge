@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import React, { useState } from "react";
-import {
+import { cleanup,
   act,
   fireEvent,
   render,
@@ -16,6 +16,7 @@ import {
   type AssistantResponse,
 } from "@/types/assistant";
 import ChatShell from "../ChatShell";
+import { AssistantRichText } from "@/components/assistant/AssistantRichText";
 
 jest.mock("framer-motion", () => {
   const React = require("react");
@@ -245,6 +246,13 @@ afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
   jest.restoreAllMocks();
+});
+
+// The markdown code is a lazy chunk; load it so the first render has it.
+beforeAll(async () => {
+  render(<AssistantRichText content="**ready**" />);
+  await screen.findByText("ready", { selector: "strong" });
+  cleanup();
 });
 
 describe("ChatShell shared conversation primitives", () => {

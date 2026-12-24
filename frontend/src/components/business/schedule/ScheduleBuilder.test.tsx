@@ -205,6 +205,39 @@ describe("ScheduleBuilder", () => {
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 
+  it("keeps deactivated staff out of the grid unless they still have shifts", async () => {
+    const person = (id: number, name: string, is_active: boolean) => ({
+      id, name, is_active, email: `${name}@example.com`, role: "server", business_id: 42, created_at: "", updated_at: "",
+    });
+    mockedStaff.mockResolvedValue({
+      staff: [
+        person(7, "Dana", true),
+        person(8, "Gone", false),
+        person(9, "Leaving", false),
+      ],
+      pending_invitations: [],
+    });
+    const weekKey = weekStartKey(new Date(), 1, "UTC");
+    mockedSchedule.get.mockResolvedValue({
+      schedule: { id: 5, business_id: 42, week_start: weekKey, status: "draft", published_at: null, published_by_staff_id: null, notes: "", created_at: "", updated_at: "" },
+      shifts: [
+        { id: 1, schedule_id: 5, business_id: 42, staff_id: 9, position_id: 3, starts_at: `${weekKey}T10:00:00Z`, ends_at: `${weekKey}T14:00:00Z`, break_minutes: 0, notes: "", status: "scheduled", created_at: "", updated_at: "" },
+      ],
+    });
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText("Dana")).toBeInTheDocument());
+    expect(screen.queryByText("Gone")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Leaving").length).toBeGreaterThan(0);
+
+    // A new shift started from their row is unassigned and does not offer them.
+    await userEvent.click(
+      screen.getAllByLabelText(/addShiftFor.*Leaving|Leaving.*addShiftFor/)[0],
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).not.toHaveTextContent("Leaving");
+    expect(dialog).not.toHaveTextContent("Gone");
+  });
+
   it("opens the shift editor when an add cell is clicked", async () => {
     renderBuilder();
     await waitFor(() => expect(screen.getByText("Dana")).toBeInTheDocument());
@@ -394,6 +427,37 @@ describe("ScheduleBuilder", () => {
     // One UUID minted for the whole fan-out, not one per day.
     expect(uuidSpy).toHaveBeenCalledTimes(1);
     uuidSpy.mockRestore();
+  });
+
+  it("saves a shift on a plain-http install, where crypto.randomUUID is missing", async () => {
+    const native = globalThis.crypto.randomUUID;
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      mockedSchedule.createShift.mockResolvedValue({});
+      renderBuilder();
+      await waitFor(() => expect(screen.getByText("Dana")).toBeInTheDocument());
+      await userEvent.click(
+        screen.getAllByRole("button", { name: /dashboardSchedule.addShiftFor/ })[0],
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "dashboardSchedule.editor.save" }),
+      );
+      await waitFor(() =>
+        expect(mockedSchedule.createShift).toHaveBeenCalledTimes(1),
+      );
+      expect(
+        mockedSchedule.createShift.mock.calls[0][2]?.idempotencyKey,
+      ).toMatch(/^[0-9a-f-]{36}:\d{4}-\d{2}-\d{2}$/);
+    } finally {
+      Object.defineProperty(globalThis.crypto, "randomUUID", {
+        configurable: true,
+        writable: true,
+        value: native,
+      });
+    }
   });
 
   it("reuses the same per-day Idempotency-Key after a partial create failure", async () => {

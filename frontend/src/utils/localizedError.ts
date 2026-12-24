@@ -87,3 +87,23 @@ export function surfaceBackendError(
 export function localizedErrorMessage(error: unknown, locale: Locale): string {
   return surfaceBackendError(error, locale);
 }
+
+/**
+ * Like {@link surfaceBackendError}, but never returns untranslated backend
+ * text: catalog code, then status generic, then the caller's translated
+ * fallback. For toasts where an English string would be out of place.
+ */
+export function translatedErrorOr(
+  error: unknown,
+  locale: Locale,
+  fallback: string,
+): string {
+  const code = getApiErrorCode(error);
+  if (code && code in catalogCodes) {
+    return getLocalizedApiError(error, locale);
+  }
+  const { key } = sanitizeErrorKey(error);
+  return key === "default"
+    ? fallback
+    : translationString(`common.errors.${key}`, locale);
+}

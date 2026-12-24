@@ -1044,12 +1044,11 @@ h3 { font-size: 1rem; line-height: 1.35; font-weight: 700; letter-spacing: -0.00
         </div>
         <div class="deploy-card" id="try">
           <h3>Try it locally in 5 minutes</h3>
-          <p>On any machine with Docker and Git, the demo flag loads two fictional restaurants with menus, tables, bookings and orders. Sign in with the admin email you pass and the password the script prints.</p>
+          <p>On any machine with Docker, the demo flag loads two fictional restaurants with menus, tables, bookings and orders. Sign in with the admin email you pass and the password the script prints.</p>
           <div class="terminal" data-gate="install">
             <div class="terminal-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i><span>bash</span></span></div>
-            <pre class="cmds"><code><span class="p" aria-hidden="true">$ </span>git clone https://github.com/stdevMac/payverge.git
-<span class="p" aria-hidden="true">$ </span>cd payverge
-<span class="p" aria-hidden="true">$ </span>./deploy/install.sh --domain localhost --admin-email you@example.com --demo</code></pre>
+            <pre class="cmds"><code><span class="p" aria-hidden="true">$ </span>curl -fsSLO https://github.com/stdevMac/payverge/releases/latest/download/install.sh
+<span class="p" aria-hidden="true">$ </span>bash install.sh --domain localhost --admin-email you@example.com --demo</code></pre>
             <div class="terminal-foot">Then open <code>https://localhost</code>. Your browser will ask you to trust the local certificate; the <a href="https://github.com/stdevMac/payverge/blob/main/deploy/README.md#local-trial">local trial guide</a> explains how.</div>
           </div>
           <ul class="deploy-links" role="list">

@@ -1,7 +1,7 @@
 package print
 
-// FormatterOutput is what every formatter returns. Sprint 1 only fills HTML.
+// FormatterOutput is what every formatter returns. Only HTML is filled today.
 type FormatterOutput struct {
 	HTML   string
-	ESCPOS []byte // populated in Sprint 2 by the escpos builder
+	ESCPOS []byte // reserved for an ESC/POS transport; always empty
 }

@@ -8,8 +8,14 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { accountingApi, type ManualLedgerEntry } from "@/api/accounting";
-import { useEntries } from "@/hooks/accounting/useAccountingQueries";
+import { useEntries, useVoidEntry } from "@/hooks/accounting/useAccountingQueries";
+import toast from "react-hot-toast";
 import EntriesTab from "./EntriesTab";
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
 
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useEntries: jest.fn(),
@@ -254,5 +260,51 @@ describe("EntriesTab", () => {
       "42",
       expect.objectContaining({ lang: "es-AR" }),
     );
+  });
+
+  it("shows a failed load as an error with retry, not as an empty period", () => {
+    const refetch = jest.fn();
+    useEntriesMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      refetch,
+    });
+    renderTab();
+    expect(screen.getByText("entries.loadError.title")).toBeInTheDocument();
+    expect(screen.queryByText("entries.empty.title")).toBeNull();
+    fireEvent.click(screen.getByTestId("entries-retry"));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("explains a void refused by a closed period", () => {
+    const mutate = jest.fn((_id: number, opts) =>
+      opts.onError({ response: { status: 409, data: { code: "period_locked" } } }),
+    );
+    (useVoidEntry as jest.Mock).mockReturnValue({ mutate, isPending: false });
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "entry-actions-1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "entries.menu.void" }));
+    fireEvent.click(screen.getByRole("button", { name: "entries.void" }));
+    expect(mutate).toHaveBeenCalledWith(1, expect.any(Object));
+    expect(toast.error).toHaveBeenCalledWith("periodLock.lockedToast");
+  });
+
+  it("offers no write action without financial:write", () => {
+    renderTab({ canWrite: false });
+    fireEvent.click(screen.getByRole("button", { name: "entry-actions-1" }));
+    expect(
+      screen.getByRole("menuitem", { name: "entries.menu.view" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "entries.menu.duplicate" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "entries.menu.void" }),
+    ).toBeNull();
+    expect(screen.queryByTestId("manage-categories")).toBeNull();
+    fireEvent.click(screen.getByText("recurring.manage"));
+    expect(screen.queryByTestId("recurring-create-toggle")).toBeNull();
   });
 });

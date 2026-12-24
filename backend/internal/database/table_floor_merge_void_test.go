@@ -85,3 +85,48 @@ func TestMergeTableChecks_VoidMovedLineTrimsItsKitchenTicket(t *testing.T) {
 	assert.Equal(t, mergedTarget.ID, reloaded.BillID)
 	assert.Equal(t, OrderStatusInKitchen, reloaded.Status)
 }
+
+// Only bills.items knows which components belong to which bundle. A merge that
+// drops the link leaves the components behind when the bundle is voided later.
+func TestMergeTableChecks_VoidBundleAfterMergeRemovesItsComponents(t *testing.T) {
+	for _, bundleOn := range []string{"source", "target"} {
+		t.Run(bundleOn, func(t *testing.T) {
+			gdb := setupTableFloorTestDB(t)
+			require.NoError(t, gdb.AutoMigrate(&InventorySettings{}, &InventoryItem{}, &InventoryRecipe{}, &InventoryMovement{}, &Menu{}))
+			biz, source, target := seedFloorBizAndTables(t)
+			srcBill, err := SeatWalkIn(SeatWalkInInput{BusinessID: biz.ID, TableID: source.ID, Actor: "host"})
+			require.NoError(t, err)
+			tgtBill, err := SeatWalkIn(SeatWalkInInput{BusinessID: biz.ID, TableID: target.ID, Actor: "host"})
+			require.NoError(t, err)
+
+			const parentID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+			const childID = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb"
+			const wineID = "cccccccc-1111-4111-8111-cccccccccccc"
+			bundleID := uint(9)
+			combo := []BillItem{
+				{ID: parentID, Name: "Combo", Price: 15, Quantity: 1, Subtotal: 15, ItemType: billItemTypeBundle, BundleID: &bundleID, BundleOccurrenceID: parentID, CreatedAt: time.Now()},
+				{ID: childID, Name: "Burger", Price: 8, Quantity: 1, ItemType: billItemTypeBundleItem, ParentBundleID: &bundleID, BundleOccurrenceID: parentID, CreatedAt: time.Now()},
+			}
+			wine := []BillItem{{ID: wineID, Name: "Wine", Price: 12, Quantity: 1, Subtotal: 12, ItemType: "menu_item", CreatedAt: time.Now()}}
+			srcLines, tgtLines := combo, wine
+			srcBill.Subtotal, tgtBill.Subtotal = 1500, 1200
+			if bundleOn == "target" {
+				srcLines, tgtLines = wine, combo
+				srcBill.Subtotal, tgtBill.Subtotal = 1200, 1500
+			}
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				if err := updateBillTx(tx, srcBill, srcLines); err != nil {
+					return err
+				}
+				return updateBillTx(tx, tgtBill, tgtLines)
+			}))
+
+			merged, _, err := MergeTableChecks(MergeTablesInput{BusinessID: biz.ID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "host"})
+			require.NoError(t, err)
+			_, left, err := AdjustBillItem(merged.ID, parentID, "staff@example.com", nil, true, "guest changed mind")
+			require.NoError(t, err)
+			require.Len(t, left, 1, "the bundle leaves with its components")
+			assert.Equal(t, wineID, left[0].ID)
+		})
+	}
+}

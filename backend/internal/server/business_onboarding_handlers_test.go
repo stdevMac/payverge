@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -174,6 +175,55 @@ func TestComputeSetupStatusPaymentRequiresPayoutRoute(t *testing.T) {
 			require.Equal(t, tt.hasSettlementAddress, result.Steps.Payment.HasSettlementAddress)
 		})
 	}
+}
+
+// Only payment-category plugins count toward the payment step.
+func TestGetSetupStatusCountsOnlyPaymentPlugins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupOnboardingHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(
+		&database.Table{}, &database.Menu{}, &database.Plugin{},
+		&database.BusinessPlugin{}, &database.Bill{}, &database.RestaurantSpace{},
+	))
+	business := &database.Business{
+		BusinessId:   "setup-status-payment-plugins",
+		Name:         "Report Cafe",
+		OwnerAddress: "0xowner",
+		IsActive:     true,
+	}
+	require.NoError(t, db.Create(business).Error)
+
+	enable := func(name, category string) {
+		plugin := &database.Plugin{Name: name, DisplayName: name, Category: category, IsActive: true}
+		require.NoError(t, db.Create(plugin).Error)
+		require.NoError(t, db.Create(&database.BusinessPlugin{
+			BusinessID: business.ID, PluginID: plugin.ID, IsEnabled: true,
+		}).Error)
+	}
+	paymentStepNow := func() paymentStep {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: business.BusinessId}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set("address", "0xowner")
+		GetSetupStatus(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got setupStatusResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		return got.Steps.Payment
+	}
+
+	enable("daily_email_report", database.PluginCategoryAnalytics)
+	enable("telegram", database.PluginCategoryIntegration)
+	got := paymentStepNow()
+	assert.False(t, got.Done)
+	assert.Zero(t, got.Count)
+
+	enable("stripe", database.PluginCategoryPayment)
+	got = paymentStepNow()
+	assert.True(t, got.Done)
+	assert.EqualValues(t, 1, got.Count)
 }
 
 // P3: the Tables-tab "no orders yet" banner needs a cheap activation signal on

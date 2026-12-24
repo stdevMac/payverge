@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -54,4 +55,19 @@ func TestCreateBillPaymentBrandNameFollowsProductName(t *testing.T) {
 			require.Equal(t, tc.want, appContext["brand_name"])
 		})
 	}
+}
+
+func TestPayPalBrandNamePrefersTheVenue(t *testing.T) {
+	t.Setenv("PRODUCT_NAME", "Acme POS")
+	base := map[string]interface{}{"client_id": "id", "client_secret": "secret", "environment": "sandbox"}
+	brandFor := func(name interface{}) string {
+		base["brand_name"] = name
+		config, err := payPalConfigFromMap(base)
+		require.NoError(t, err)
+		return paypalBrandName(config)
+	}
+
+	require.Equal(t, "Trattoria Uno", brandFor("  Trattoria Uno "))
+	require.Equal(t, "Acme POS", brandFor("  "))
+	require.Equal(t, strings.Repeat("é", 127), brandFor(strings.Repeat("é", 200)))
 }

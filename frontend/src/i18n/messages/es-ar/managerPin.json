@@ -1,0 +1,16 @@
+{
+  "set": {
+    "title": "Creá tu PIN",
+    "titleChange": "Cambiá tu PIN",
+    "description": "Usalo para fichar en la terminal de fichaje y para confirmar cambios de cantidad en cuentas, anulaciones y reembolsos. Elegí de {min} a {max} dígitos.",
+    "descriptionReset": "Reemplaza el PIN que ya tenga y quita un bloqueo. Lo usa para fichar en la terminal de fichaje y para confirmar cambios de cantidad en cuentas, anulaciones y reembolsos. Elegí de {min} a {max} dígitos.",
+    "confirm": "Repetí el PIN nuevo",
+    "errors": {
+      "currentRequired": "Escribí tu PIN actual para cambiarlo.",
+      "currentInvalid": "Tu PIN actual es incorrecto. Si lo olvidaste, pedile a un gerente que lo restablezca.",
+      "locked": "Demasiados intentos incorrectos. Probá de nuevo en unos minutos.",
+      "inactive": "Esta persona está desactivada. Reactivala primero.",
+      "generic": "No pudimos guardar el PIN. Intentá de nuevo."
+    }
+  }
+}

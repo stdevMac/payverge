@@ -135,11 +135,7 @@ func publicGuestBillRemainingDollars(bill *database.Bill) float64 {
 	if bill == nil {
 		return 0
 	}
-	remainingCents := bill.TotalAmount - bill.PaidAmount
-	if remainingCents < 0 {
-		remainingCents = 0
-	}
-	return float64(remainingCents) / 100.0
+	return float64(bill.RemainingCents()) / 100.0
 }
 
 func buildPublicGuestBillResponse(bill *database.Bill) gin.H {
@@ -217,7 +213,7 @@ func buildPublicGuestBusinessResponse(business *database.Business) gin.H {
 	// Additive weekly hours so guest OpenClosedPill can render without a
 	// second fetch. Fail open (omit key) when none are configured or load fails.
 	if business != nil && business.ID != 0 {
-		if hours, err := database.GetBusinessOperatingHours(business.ID); err == nil && len(hours) > 0 {
+		if hours, err := database.GetPublicBusinessOperatingHours(business.ID); err == nil && len(hours) > 0 {
 			publicHours := make([]gin.H, 0, len(hours))
 			for _, h := range hours {
 				publicHours = append(publicHours, gin.H{
@@ -228,6 +224,23 @@ func buildPublicGuestBusinessResponse(business *database.Business) gin.H {
 				})
 			}
 			resp["hours"] = publicHours
+		}
+		// Special dates replace the weekly hours of their date. From yesterday,
+		// because last night's service can still be running; three rows cover
+		// yesterday, today and tomorrow for a page left open past midnight.
+		yesterday := time.Now().In(database.ResolveBusinessLocation(business)).AddDate(0, 0, -1)
+		from := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.UTC)
+		if dates, err := database.GetBusinessOperatingExceptionsFrom(business.ID, from, 3); err == nil && len(dates) > 0 {
+			publicDates := make([]gin.H, 0, len(dates))
+			for _, d := range dates {
+				publicDates = append(publicDates, gin.H{
+					"exception_date": d.ExceptionDate.UTC().Format("2006-01-02"),
+					"open_time":      d.OpenTime,
+					"close_time":     d.CloseTime,
+					"is_closed":      d.IsClosed,
+				})
+			}
+			resp["operating_exceptions"] = publicDates
 		}
 	}
 	return resp

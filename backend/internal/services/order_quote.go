@@ -43,11 +43,7 @@ type Quote struct {
 	Lines            []QuotedLine `json:"lines"`
 }
 
-func percentageDiscount(cents, basisPoints int64) int64 {
-	return (cents*basisPoints + 5000) / 10000
-}
-
-func applySettlementRates(quote *Quote, taxRate, serviceFeeRate float64, tipCents int64) {
+func applySettlementRates(quote *Quote, taxRate, serviceFeeRate float64, tipCents int64, currency string) {
 	if quote == nil {
 		return
 	}
@@ -55,8 +51,8 @@ func applySettlementRates(quote *Quote, taxRate, serviceFeeRate float64, tipCent
 		tipCents = 0
 	}
 	quote.NetSubtotalCents = quote.TotalCents
-	quote.TaxCents = money.PercentageCents(quote.NetSubtotalCents, taxRate)
-	quote.ServiceFeeCents = money.PercentageCents(quote.NetSubtotalCents, serviceFeeRate)
+	quote.TaxCents = money.PercentageCents(quote.NetSubtotalCents, taxRate, currency)
+	quote.ServiceFeeCents = money.PercentageCents(quote.NetSubtotalCents, serviceFeeRate, currency)
 	quote.TipCents = tipCents
 	quote.FinalTotalCents = quote.NetSubtotalCents + quote.TaxCents + quote.ServiceFeeCents + quote.TipCents
 }

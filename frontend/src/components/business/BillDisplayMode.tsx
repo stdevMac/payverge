@@ -32,6 +32,7 @@ import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { BillItemEditor } from "./BillItemEditor";
+import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { BillRecordPayment } from "./BillRecordPayment";
 import {
   DATE_TIME_SHORT,
@@ -39,9 +40,11 @@ import {
   formatBusinessTime,
 } from "@/utils/businessTime";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { StatusChip } from "../ui/StatusChip";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { OperatorBillNumber } from "./OperatorBillNumber";
+import { isBillClosable } from "@/lib/billClosable";
 import { shouldAutoSelectBillDetail } from "@/lib/billDisplayAutoSelect";
 import {
   isDiscountBillLine,
@@ -82,8 +85,6 @@ interface BillDisplayModeProps {
   // Business default currency for every amount shown in the live
   // KDS-style bills view. Was hardcoded "$" prior to this prop.
   currency?: string;
-  /** When false, payment section is read-only (host/kitchen). */
-  canRecordPayment?: boolean;
   businessTimezone?: string | null;
   /** Business address / fiscal country — hides US-only tenders (#649). */
   country?: string | null;
@@ -110,7 +111,8 @@ interface DisplayBillCardProps {
   tString: (key: string) => string;
   formatCurrency: (value: number) => string;
   onView: (billId: number) => void;
-  onClose: (billId: number) => void;
+  /** Absent when the operator may not close bills. */
+  onClose?: (billId: number) => void;
 }
 
 // Module-scope memoized card. The comparator repaints only when a card-relevant
@@ -248,7 +250,7 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
           >
             {tString("display.inspectBill")}
           </Button>
-          {entry.bill.status === "open" ? (
+          {onClose && isBillClosable(entry.bill) ? (
             <Button
               size="sm"
               variant="light"
@@ -268,6 +270,7 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
     prev.entry.bill.status === next.entry.bill.status &&
     prev.entry.bill.bill_number === next.entry.bill.bill_number &&
     prev.entry.bill.total_amount === next.entry.bill.total_amount &&
+    prev.entry.bill.paid_amount === next.entry.bill.paid_amount &&
     prev.entry.label === next.entry.label &&
     prev.entry.itemCount === next.entry.itemCount &&
     prev.entry.orderCount === next.entry.orderCount &&
@@ -294,10 +297,11 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   businessId,
   tString,
   currency = "USD",
-  canRecordPayment = true,
   businessTimezone = null,
   country = null,
 }) => {
+  const { canRecordPayment, canCreateBill, canEditItems, canCloseBill } =
+    useBillCapabilities();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [searchQuery, setSearchQuery] = useState("");
@@ -309,7 +313,6 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   // effect dependency, so flipping it re-ran the effect whose cleanup aborted
   // the fetch it had just started (auto-select never loaded).
   const hasAutoSelectedRef = useRef(false);
-  const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -325,12 +328,14 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      if (document.fullscreenElement) void document.exitFullscreen();
     };
   }, []);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen().catch((error) => {
+      // The whole page, so dialogs (rendered in <body>) stay visible.
+      document.documentElement.requestFullscreen().catch((error) => {
         console.error(`Error enabling fullscreen: ${error.message}`);
       });
       return;
@@ -520,9 +525,8 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     ? getUniqueOrdersForBill(selectedBillLive.id)
     : [];
 
-  const selectedPendingTickets = selectedBillOrders.filter(
-    (order) => order.status === "pending",
-  ).length;
+  const selectedWaitingOrderIds = waitingOrderIdsOf(selectedBillOrders);
+  const selectedPendingTickets = selectedWaitingOrderIds.length;
   const selectedActiveTickets = selectedBillOrders.filter((order) =>
     ["approved", "in_kitchen", "ready", "delivered"].includes(order.status),
   ).length;
@@ -777,6 +781,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       return (
         tagName === "input" ||
         tagName === "textarea" ||
+        tagName === "select" ||
         target.isContentEditable
       );
     };
@@ -802,6 +807,20 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // Browser shortcuts (Ctrl+C, Cmd+F…) are not ours, and an open dialog
+      // owns the keyboard. The cookie banner is a dialog too, but it only
+      // covers the bottom edge and can stay up all day on a wall display; it
+      // marks the keys it uses itself (Escape) as handled.
+      if (event.defaultPrevented) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (
+        document.querySelector(
+          '[role="dialog"]:not([aria-modal="false"]):not([data-cookie-consent])',
+        )
+      ) {
+        return;
+      }
+
       const targetIsTyping = isTypingTarget(event.target);
 
       if (event.key === "Escape") {
@@ -847,7 +866,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
         return;
       }
 
-      if (event.key.toLowerCase() === "n") {
+      if (event.key.toLowerCase() === "n" && canCreateBill) {
         event.preventDefault();
         onCreateBill();
         return;
@@ -855,6 +874,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
       if (
         event.key.toLowerCase() === "e" &&
+        canEditItems &&
         selectedBillLive?.status === "open"
       ) {
         event.preventDefault();
@@ -864,7 +884,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
       if (
         event.key.toLowerCase() === "c" &&
-        selectedBillLive?.status === "open" &&
+        canCloseBill &&
+        selectedBillLive &&
+        isBillClosable(selectedBillLive) &&
         !isEditing
       ) {
         event.preventDefault();
@@ -878,6 +900,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     };
     // handleViewBill is stable (useCallback([])).
   }, [
+    canCloseBill,
+    canCreateBill,
+    canEditItems,
     isEditing,
     navigableEntries,
     onCloseBill,
@@ -899,7 +924,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       tString={tString}
       formatCurrency={formatCurrency}
       onView={handleViewBill}
-      onClose={onCloseBill}
+      onClose={canCloseBill ? onCloseBill : undefined}
     />
   );
 
@@ -960,7 +985,6 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
   return (
     <div
-      ref={containerRef}
       className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[radial-gradient(circle_at_top_left,_rgba(225,239,228,0.95),_transparent_30%),radial-gradient(circle_at_top_right,_rgba(255,235,214,0.9),_transparent_26%),linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)]"
     >
       <div className="border-b border-warm-200/80 bg-white/80 px-4 py-4 backdrop-blur md:px-6">
@@ -1051,14 +1075,16 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
               />
 
               <div className="flex gap-2">
-                <Button
-                  variant="flat"
-                  className="bg-ink-900 px-5 text-white"
-                  startContent={<Plus className="h-4 w-4" />}
-                  onPress={onCreateBill}
-                >
-                  {tString("buttons.createBill")}
-                </Button>
+                {canCreateBill ? (
+                  <Button
+                    variant="flat"
+                    className="bg-ink-900 px-5 text-white"
+                    startContent={<Plus className="h-4 w-4" />}
+                    onPress={onCreateBill}
+                  >
+                    {tString("buttons.createBill")}
+                  </Button>
+                ) : null}
                 <Button
                   isIconOnly
                   variant="flat"
@@ -1085,18 +1111,26 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
               <Chip size="sm" variant="flat">
                 ↑↓ {tString("display.shortcuts.navigate")}
               </Chip>
-              <Chip size="sm" variant="flat">
-                E {tString("display.shortcuts.edit")}
-              </Chip>
-              <Chip size="sm" variant="flat">
-                C {tString("display.shortcuts.closeBill")}
-              </Chip>
+              {canEditItems ? (
+                <Chip size="sm" variant="flat">
+                  E {tString("display.shortcuts.edit")}
+                </Chip>
+              ) : null}
+              {canCloseBill &&
+              selectedBillLive &&
+              isBillClosable(selectedBillLive) ? (
+                <Chip size="sm" variant="flat">
+                  C {tString("display.shortcuts.closeBill")}
+                </Chip>
+              ) : null}
               <Chip size="sm" variant="flat">
                 F {tString("display.shortcuts.fullscreen")}
               </Chip>
-              <Chip size="sm" variant="flat">
-                N {tString("display.shortcuts.newBill")}
-              </Chip>
+              {canCreateBill ? (
+                <Chip size="sm" variant="flat">
+                  N {tString("display.shortcuts.newBill")}
+                </Chip>
+              ) : null}
               <Chip size="sm" variant="flat">
                 Esc {tString("display.shortcuts.back")}
               </Chip>
@@ -1329,13 +1363,14 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       ) : null}
                     </div>
 
-                    {isEditing && selectedBillLive.status === "open" ? (
+                    {isEditing && canEditItems && selectedBillLive.status === "open" ? (
                       <div className="mt-4 rounded-2xl border border-brand/20 bg-warm-50 p-3">
                         <BillItemEditor
                           billId={selectedBillLive.id}
                           businessId={businessId}
                           currentItems={selectedBill.items || []}
                           onItemsChanged={handleItemsChanged}
+                          waitingOrderIds={selectedWaitingOrderIds}
                           tString={tString}
                           currency={currency}
                           locale={locale}
@@ -1417,7 +1452,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       </div>
                     )}
 
-                    {selectedBillLive.status === "open" && !isEditing ? (
+                    {selectedBillLive.status === "open" &&
+                    canEditItems &&
+                    !isEditing ? (
                       <button
                         type="button"
                         onClick={() => setIsEditing(true)}
@@ -1582,7 +1619,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   ) : null}
                 </div>
 
-                {selectedBillLive.status === "open" ? (
+                {canCloseBill && isBillClosable(selectedBillLive) ? (
                   <div className="border-t border-warm-200 bg-white/95 px-4 py-4 md:px-6 space-y-2">
                     <Button
                       fullWidth
@@ -1591,9 +1628,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       startContent={<XCircle className="h-4 w-4" />}
                       onPress={() => onCloseBill(selectedBillLive.id)}
                     >
-                      {selectedBillLive.paid_amount === 0
-                        ? tString("buttons.closeWithoutPayment")
-                        : tString("buttons.closeBill")}
+                      {tString("buttons.closeBill")}
                     </Button>
                   </div>
                 ) : null}

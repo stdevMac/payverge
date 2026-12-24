@@ -88,6 +88,7 @@ describe("business api", () => {
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/ai/enhance-image",
       { image_url: "https://x/a.png", item_name: "Burger", item_description: "Beef" },
+      { timeout: 90_000 },
     );
     expect(result.url).toBe("https://x/enhanced.png");
   });
@@ -112,6 +113,7 @@ describe("business api", () => {
         ingredients: "Roasted vegetables, grains, herbs",
         dietary_tags: ["vegetarian"],
       },
+      { timeout: 90_000 },
     );
   });
 
@@ -132,6 +134,7 @@ describe("business api", () => {
         item_description: "Veg",
         dietary_tags: ["vegetarian"],
       },
+      { timeout: 90_000 },
     );
   });
 
@@ -151,6 +154,7 @@ describe("business api", () => {
         custom_prompt: "moodier",
         dietary_tags: ["vegan"],
       },
+      { timeout: 90_000 },
     );
 
     await regenerateMenuItemImage(42, "Burger", "Beef", "moodier");
@@ -161,6 +165,7 @@ describe("business api", () => {
         item_description: "Beef",
         custom_prompt: "moodier",
       },
+      { timeout: 90_000 },
     );
   });
 

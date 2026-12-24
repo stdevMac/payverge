@@ -28,9 +28,10 @@ func TestEstimateCostUnknownModelIsZero(t *testing.T) {
 }
 
 func TestEstimateCostEnvOverride(t *testing.T) {
+	// Registered before Setenv, so it reloads after the variable is restored.
+	t.Cleanup(loadPriceOverrides)
 	t.Setenv("OPENROUTER_PRICES", "totally/unknown-model=1.00/2.00")
 	loadPriceOverrides()
-	defer loadPriceOverrides()
 	got := EstimateCostUSD("totally/unknown-model", 1_000_000, 0, 1_000_000)
 	if !approx(got, 3.00) {
 		t.Fatalf("override cost = %v, want 3.00", got)

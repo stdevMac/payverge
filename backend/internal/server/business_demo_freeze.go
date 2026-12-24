@@ -70,14 +70,18 @@ var demoEditableBusinessFields = map[string]struct{}{
 // every field on save.
 var demoFrozenBusinessFields = map[string]func(*UpdateBusinessRequest, *database.Business) bool{
 	"name":    func(r *UpdateBusinessRequest, b *database.Business) bool { return r.Name != b.Name },
-	"logo":    func(r *UpdateBusinessRequest, b *database.Business) bool { return r.Logo != b.Logo },
+	"logo":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Logo != b.Logo },
 	"address": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Address != b.Address },
 	"settlement_address": func(r *UpdateBusinessRequest, b *database.Business) bool {
-		return walletDiffers(r.SettlementAddr, b.SettlementAddr)
+		return walletDiffers(*r.SettlementAddr, b.SettlementAddr)
 	},
 	"tipping_address": func(r *UpdateBusinessRequest, b *database.Business) bool {
-		return walletDiffers(r.TippingAddr, b.TippingAddr)
+		return walletDiffers(*r.TippingAddr, b.TippingAddr)
 	},
+	// foldClearFlags turns these into "" on the fields above before the check.
+	"clear_logo":               func(r *UpdateBusinessRequest, b *database.Business) bool { return b.Logo != "" },
+	"clear_settlement_address": func(r *UpdateBusinessRequest, b *database.Business) bool { return b.SettlementAddr != "" },
+	"clear_tipping_address":    func(r *UpdateBusinessRequest, b *database.Business) bool { return b.TippingAddr != "" },
 	// Turning the public page off would take the shared storefront down for
 	// every visitor until the nightly reset.
 	"business_page_enabled": func(r *UpdateBusinessRequest, b *database.Business) bool {

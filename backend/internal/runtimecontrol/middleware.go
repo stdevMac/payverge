@@ -1,10 +1,13 @@
 package runtimecontrol
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 )
 
 // Middleware applies global maintenance/read-only controls and narrow feature
@@ -17,14 +20,22 @@ func Middleware(service *Service) gin.HandlerFunc {
 		}
 		for _, key := range []ControlKey{ControlMaintenance, ControlReadOnly} {
 			enabled, err := service.Enabled(c.Request.Context(), key)
-			if err != nil || enabled {
+			if err != nil {
+				unverified(c, key, err)
+				return
+			}
+			if enabled {
 				block(c, key)
 				return
 			}
 		}
 		if key, ok := featureControlForPath(c.Request.URL.Path); ok {
 			enabled, err := service.Enabled(c.Request.Context(), key)
-			if err != nil || !enabled {
+			if err != nil {
+				unverified(c, key, err)
+				return
+			}
+			if !enabled {
 				block(c, key)
 				return
 			}
@@ -58,6 +69,20 @@ func featureControlForPath(path string) (ControlKey, bool) {
 	}
 }
 
+// block refuses a write that a control switches off. The code reaches the client
+// so it can say so; which control it was stays in the server log.
 func block(c *gin.Context, key ControlKey) {
-	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"code": "RUNTIME_CONTROL_DISABLED", "error": "This operation is temporarily unavailable.", "control": key})
+	middleware.AllowPublicServerError(c, middleware.PublicServerErrorRuntimeControl)
+	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+		"code":    middleware.PublicServerErrorRuntimeControl,
+		"error":   middleware.RuntimeControlDisabledMessage,
+		"control": key,
+	})
+}
+
+// unverified refuses a write whose control could not be read. That is an outage,
+// not a switched-off feature, so it keeps the generic 503.
+func unverified(c *gin.Context, key ControlKey, err error) {
+	_ = c.Error(fmt.Errorf("read runtime control %s: %w", key, err))
+	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"code": "SERVICE_UNAVAILABLE", "error": "Service temporarily unavailable"})
 }

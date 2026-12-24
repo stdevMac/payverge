@@ -14,11 +14,11 @@ import {
   Button,
   Input,
   Progress,
-  Select,
   SelectItem,
   Autocomplete,
   AutocompleteItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { isBusinessStepComplete, isValidEmail } from "./_stepValidation";
 import {
   buildRegistrationDraft,
@@ -851,15 +851,12 @@ function BusinessRegisterPageInner() {
                         }}
                       />
 
-                      <Select
+                      <LabelledSelect
                         label={tString(
                           "businessInfo.fields.businessType.label",
                         )}
                         placeholder={tString(
                           "businessInfo.fields.businessType.placeholder",
-                        )}
-                        aria-label={tString(
-                          "businessInfo.fields.businessType.label",
                         )}
                         selectedKeys={[formData.business_type || "other"]}
                         onSelectionChange={(keys) => {
@@ -878,7 +875,7 @@ function BusinessRegisterPageInner() {
                             {tString(b.labelKey)}
                           </SelectItem>
                         ))}
-                      </Select>
+                      </LabelledSelect>
 
                       {formData.address?.country && (
                         <p className="text-sm leading-relaxed text-warm-600">
@@ -932,6 +929,16 @@ function BusinessRegisterPageInner() {
                 )}
               </CardBody>
               <div className="border-t border-warm-200 px-6 py-4 sm:px-8 sm:py-5">
+                {/* business_page_enabled is on by default: say so before the
+                    create button, since "/" can serve the venue right away. */}
+                {currentStepIndex === steps.length - 1 && (
+                  <p
+                    className="mb-4 text-sm leading-relaxed text-warm-600"
+                    data-testid="register-publish-notice"
+                  >
+                    {tString("publishNotice")}
+                  </p>
+                )}
                 <div className="flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-center">
                   {/* Hide Back on the first step — a disabled Back is still a
                       competing control on a 0%-conversion funnel. */}

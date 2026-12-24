@@ -8,6 +8,10 @@ export interface MenuFrontDoorProps {
   tString: (key: string) => string;
   onAddCategoryOpen: () => void;
   onOpenAIFeature?: (feature: "pdf" | "wizard") => void;
+  /** The manual path creates categories (menu:categories). */
+  canAddCategory?: boolean;
+  /** Scan and describe import a menu (menu:write). */
+  canImport?: boolean;
 }
 
 interface FrontDoorTile {
@@ -29,6 +33,8 @@ export default function MenuFrontDoor({
   tString,
   onAddCategoryOpen,
   onOpenAIFeature,
+  canAddCategory = true,
+  canImport = true,
 }: MenuFrontDoorProps) {
   // No LLM provider on this install: scan/describe cannot work, so only the
   // manual path is offered (GET /instance features.ai).
@@ -63,11 +69,14 @@ export default function MenuFrontDoor({
       onPress: onAddCategoryOpen,
     },
   ];
-  const tiles = aiOff ? allTiles.filter((tile) => tile.key === "manual") : allTiles;
+  const tiles = allTiles.filter((tile) =>
+    tile.key === "manual" ? canAddCategory : canImport && !aiOff,
+  );
+  if (tiles.length === 0) return null;
 
   return (
     <div
-      className={`grid w-full gap-3 ${aiOff ? "max-w-xs" : "max-w-2xl md:grid-cols-3"}`}
+      className={`grid w-full gap-3 ${tiles.length === 1 ? "max-w-xs" : "max-w-2xl md:grid-cols-3"}`}
     >
       {tiles.map(({ key, title, description, badge, icon: Icon, onPress }) => (
         <button

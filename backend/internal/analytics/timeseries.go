@@ -3,6 +3,8 @@ package analytics
 import (
 	"fmt"
 	"time"
+
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // GetDailySeries returns one zero-filled bucket per day in [from, to],
@@ -18,9 +20,8 @@ import (
 func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (*DailySeries, error) {
 	// Widen the time window to cover whole days so the half-open [from,to)
 	// window includes every event on every day in the series range.
-	queryFrom := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
-	toDay := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, to.Location())
-	queryTo := toDay.AddDate(0, 0, 1) // next local midnight (DST-safe), matches enumerateDays
+	queryFrom := reporting.DayStart(from, from.Location())
+	queryTo := reporting.AddDays(to, 1) // start of the next local day, matches enumerateDays
 
 	recognizedSQL, args := s.recognizedPaymentBillAmountsSubquerySQL(businessID, queryFrom, queryTo)
 	recognizedCTE := s.recognizedEventsCTE(recognizedSQL)
@@ -120,10 +121,11 @@ type DailySeries struct {
 const dateLayout = "2006-01-02"
 
 // enumerateDays returns every day key from `from` to `to` inclusive,
-// stepping in `from`'s location so boundaries match parsePeriod semantics.
+// both read as calendar dates in their own location. It steps through UTC
+// dates: a local midnight that a clock change skips would repeat the day before.
 func enumerateDays(from, to time.Time) []string {
-	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
-	end := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, to.Location())
+	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
+	end := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
 	var days []string
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		days = append(days, d.Format(dateLayout))

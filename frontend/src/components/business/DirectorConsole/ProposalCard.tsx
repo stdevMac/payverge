@@ -39,6 +39,14 @@ interface ProposalCardProps {
   onDismiss: (proposalId: string) => void;
   /** Optional analytics seam, fired once on successful apply. */
   onApplied?: (proposalId: string) => void;
+  /** Fired once the change is reversed (or found already reversed). */
+  onUndone?: (proposalId: string) => void;
+  /**
+   * The parent already saw this proposal applied. The card unmounts while a
+   * question is pending, so it cannot rely on its own state to come back with
+   * Undo instead of a second Apply.
+   */
+  initiallyApplied?: boolean;
   /** Wave 4: navigate to the Menu tab after a menu.* proposal is applied. */
   onViewInMenu?: () => void;
 }
@@ -79,9 +87,13 @@ export default function ProposalCard({
   locale = "en",
   onDismiss,
   onApplied,
+  onUndone,
+  initiallyApplied = false,
   onViewInMenu,
 }: ProposalCardProps) {
-  const [phase, setPhase] = React.useState<Phase>("idle");
+  const [phase, setPhase] = React.useState<Phase>(
+    initiallyApplied ? "applied" : "idle",
+  );
   const [notice, setNotice] = React.useState<string | null>(null);
   // Undo can become unavailable (menu drifted / window elapsed) but the
   // affordance never vanishes — it stays visible and disabled so the operator
@@ -136,12 +148,14 @@ export default function ProposalCard({
     try {
       await undoDirectorAction(businessId, proposal.id);
       setPhase("undone");
+      onUndone?.(proposal.id);
     } catch (err) {
       const info = directorActionErrorInfo(err);
       const key = mapUndoErrorKey(info);
       if (info.code === "already_undone") {
         setPhase("undone");
         setNotice(t(key));
+        onUndone?.(proposal.id);
       } else if (info.status === 409 || info.status === 410) {
         // Menu drifted / window elapsed — keep applied; disable undo (L4-19).
         setPhase("applied");

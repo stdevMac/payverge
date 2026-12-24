@@ -57,7 +57,13 @@ flowchart TD
 1. **Input checks.** An empty message or one over 2,000 bytes is refused.
 2. **Idempotency.** A request with a `client_request_id` is claimed in the
    database. A retry with the same ID replays the stored answer; a retry
-   while the first is still running gets an in-flight error.
+   while the first is still running gets an in-flight error. A failed request
+   can be sent again with the same ID: it runs again in the thread it started,
+   without storing the question twice. A claim left unfinished for 5 minutes
+   (its worker died) can be taken over the same way. If a run fails after
+   `create_support_escalation` already reached support, the request completes
+   with a fixed "support request sent" answer, so a retry replays that answer
+   instead of contacting support again.
 3. **Workflow continuation.** If the thread has a stored multi-step guide
    and the message is a short "next" or "done", the next step is returned
    without a model call

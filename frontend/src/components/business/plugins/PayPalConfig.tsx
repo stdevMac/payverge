@@ -15,7 +15,7 @@ import {
   ModalFooter,
   ModalHeader,
 } from "@nextui-org/react";
-import { CircleCheck, CircleAlert, Shield, ExternalLink, Settings, Link2 } from "lucide-react";
+import { CircleCheck, CircleAlert, Shield, ExternalLink, Settings } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   useSimpleLocale,
@@ -28,15 +28,6 @@ import {
   isMaskedSecret,
   isSecretSatisfied,
 } from "./configFields";
-
-function isValidHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 interface Plugin {
   id: number;
@@ -146,9 +137,6 @@ export default function PayPalConfig({
   const webhookIdValid =
     typeof formData.webhook_id === "string" &&
     /^[A-Za-z0-9]+$/.test(formData.webhook_id.trim());
-  const baseUrlValid = formData.base_url
-    ? isValidHttpUrl(formData.base_url)
-    : null;
 
   useEffect(() => {
     if (
@@ -434,26 +422,6 @@ export default function PayPalConfig({
               }
             />
 
-            <Input
-              type="url"
-              label={
-                <>
-                  {t("baseUrl")} <span className="text-rose-500">*</span>
-                </>
-              }
-              aria-label={t("baseUrl")}
-              placeholder={t("baseUrlPlaceholder")}
-              value={formData.base_url}
-              onValueChange={(value) => handleInputChange("base_url", value)}
-              variant="bordered"
-              labelPlacement="outside"
-              isInvalid={baseUrlValid === false}
-              errorMessage={
-                baseUrlValid === false ? t("baseUrlInvalid") : undefined
-              }
-              description={t("baseUrlDescription")}
-            />
-
             <div className="space-y-3">
               <div className={paypalHelpBoxClass}>
                 <p className="font-medium mb-1">
@@ -495,61 +463,6 @@ export default function PayPalConfig({
 
       {/* Advanced Configuration - Collapsible */}
       <Accordion variant="bordered">
-        <AccordionItem
-          key="payment-urls"
-          aria-label={t("paymentUrls") || "Payment URLs"}
-          title={
-            <div className="flex items-center gap-2">
-              <Link2 size={16} className="text-brand" />
-              <span>{t("paymentUrls")}</span>
-              <Chip size="sm" variant="flat" color="default">
-                {t("optional")}
-              </Chip>
-            </div>
-          }
-        >
-          <div className="space-y-4 pb-4">
-            <div>
-              <label className={paypalLabelClass}>
-                {t("returnUrl")}
-              </label>
-              <input
-                type="text"
-                placeholder={t("returnUrlPlaceholder")}
-                value={formData.return_url}
-                onChange={(e) =>
-                  handleInputChange("return_url", e.target.value)
-                }
-                className={`${paypalInputBaseClass} ${paypalInputDefaultClass}`}
-              />
-            </div>
-
-            <div>
-              <label className={paypalLabelClass}>
-                {t("cancelUrl")}
-              </label>
-              <input
-                type="text"
-                placeholder={t("cancelUrlPlaceholder")}
-                value={formData.cancel_url}
-                onChange={(e) =>
-                  handleInputChange("cancel_url", e.target.value)
-                }
-                className={`${paypalInputBaseClass} ${paypalInputDefaultClass}`}
-              />
-            </div>
-
-            <div className="rounded-2xl border border-brand/15 bg-brand/5 p-3 text-xs text-ink-700">
-              <p className="font-medium mb-1">{t("paymentUrlsInfo")}</p>
-              <ul className="list-disc list-inside space-y-1">
-                <li>{t("returnUrlInfo")}</li>
-                <li>{t("cancelUrlInfo")}</li>
-                <li>{t("defaultBehaviorInfo")}</li>
-              </ul>
-            </div>
-          </div>
-        </AccordionItem>
-
         <AccordionItem
           key="advanced-settings"
           aria-label={t("advancedSettings") || "Advanced Settings"}
@@ -594,6 +507,7 @@ export default function PayPalConfig({
               </label>
               <input
                 type="text"
+                maxLength={127}
                 placeholder={t("brandNamePlaceholder")}
                 value={formData.brand_name}
                 onChange={(e) =>
@@ -608,7 +522,6 @@ export default function PayPalConfig({
               <ul className="list-disc list-inside space-y-1">
                 <li>{t("webhookInfo")}</li>
                 <li>{t("brandNameInfo")}</li>
-                <li>{t("enhancementInfo")}</li>
               </ul>
             </div>
           </div>
@@ -630,8 +543,7 @@ export default function PayPalConfig({
             disabled={
               !credentialsValid.clientId ||
               !credentialsValid.clientSecret ||
-              !webhookIdValid ||
-              baseUrlValid !== true
+              !webhookIdValid
             }
             className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
           >

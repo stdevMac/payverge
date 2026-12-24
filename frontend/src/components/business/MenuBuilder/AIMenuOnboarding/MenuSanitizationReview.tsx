@@ -40,16 +40,23 @@ export default function MenuSanitizationReview({
       aria-modal="true"
       aria-labelledby="menu-sanitization-title"
       tabIndex={-1}
-      className="rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm outline-none"
+      className="flex max-h-[calc(100dvh-2rem)] flex-col rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm outline-none"
     >
-      <h3 id="menu-sanitization-title" className="text-lg font-bold text-ink-950">
+      <h3 id="menu-sanitization-title" className="shrink-0 text-lg font-bold text-ink-950">
         {translate("sanitization.title")}
       </h3>
-      <p className="mt-1 text-sm text-ink-700">
+      <p className="mt-1 shrink-0 text-sm text-ink-700">
         {translate("sanitization.description")}
       </p>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      {/* A long import can list hundreds of changes: only this list scrolls, so
+          the actions stay on screen. Focusable so the keyboard can scroll it. */}
+      <div
+        role="group"
+        aria-labelledby="menu-sanitization-title"
+        tabIndex={0}
+        className="mt-4 grid min-h-0 flex-1 gap-4 overflow-y-auto md:grid-cols-2"
+      >
         <div>
           <h4 className="text-sm font-bold text-rose-700">
             {translate("sanitization.dropped")}
@@ -75,7 +82,9 @@ export default function MenuSanitizationReview({
           </h4>
           <ul className="mt-2 space-y-2 text-sm text-ink-800">
             {report.retained
-              .filter((decision) => decision.reason === "alias_normalized")
+              .filter((decision) =>
+                ["alias_normalized", "name_shortened"].includes(decision.reason),
+              )
               .map((decision, index) => (
                 <li key={`${decision.field}-${decision.item_index}-${decision.value}-${index}`}>
                   <span className="font-semibold">
@@ -93,7 +102,7 @@ export default function MenuSanitizationReview({
         </div>
       </div>
 
-      <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="mt-5 flex shrink-0 flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button
           type="button"
           onClick={onBack}

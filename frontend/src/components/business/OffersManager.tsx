@@ -9,7 +9,6 @@ import {
   ModalBody,
   ModalFooter,
   Input,
-  Select,
   SelectItem,
   Autocomplete,
   AutocompleteItem,
@@ -19,23 +18,28 @@ import {
   useDisclosure,
   Switch,
 } from "@nextui-org/react";
-import { Plus, Tag, Pencil, Trash2, Calendar, Sparkles, AlertTriangle, ImageIcon } from "lucide-react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { Plus, Tag, Pencil, Trash2, Calendar, Sparkles, AlertTriangle, ImageIcon, RefreshCcw } from "lucide-react";
 import { businessApi, Offer, Bundle, getBusiness } from "../../api/business";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { useInstance } from "@/hooks/useInstance";
 import { useSharedMenu } from "@/hooks/useSharedMenu";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import ImageUpload from "./ImageUpload";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import { runWithFeedback } from "@/lib/runWithFeedback";
-import { localDateKey } from "@/lib/localDate";
+import { businessDateKey } from "@/utils/businessTime";
 import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import {
   isOfferDiscountValid,
   offerDiscountErrorKey,
 } from "./offerDiscountValidation";
+import { getApiErrorCode } from "@/utils/apiError";
 import { surfaceBackendError } from "@/utils/localizedError";
 import toast from "react-hot-toast";
 import { PremiumPanel } from "./premium";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { btnPrimary } from "@/components/ui/buttonStyles";
 import {
   OFFER_EDIT_MODAL_TEST_ID,
   bindOfferModalEscape,
@@ -71,6 +75,9 @@ interface OfferFormData {
   target_id: string;
 }
 
+/** Matches the offers.code column. */
+const MAX_OFFER_CODE_LENGTH = 50;
+
 const WEEKDAYS = [
   "sunday",
   "monday",
@@ -95,30 +102,34 @@ const timeToMinute = (value: string) => {
 
 interface OffersManagerProps {
   businessId: number;
+  /** Creating, editing and deleting need menu:write; without it the list is read-only. */
+  canWrite?: boolean;
 }
 
-const toDateInput = (value?: string) => {
+/**
+ * The venue-local calendar day of a stored offer date. Offers saved before the
+ * server resolved dates in the venue timezone hold the picked day at 00:00:00Z or
+ * 23:59:59Z, so those read back as the day the operator picked.
+ */
+const toDateInput = (value: string | undefined, timeZone: string | null) => {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  // Local date key, not the UTC day — otherwise a stored offer date near
-  // midnight shows the wrong day in the date input for non-UTC operators.
-  return localDateKey(date);
+  const legacyDay = /^(.+)T(?:00:00:00|23:59:59)\.000Z$/.exec(date.toISOString());
+  if (legacyDay) return legacyDay[1];
+  return businessDateKey(date, timeZone);
 };
 
 /** Human-friendly schedule cue: prefer "Ends in N days" over raw ISO (#151). */
 function offerScheduleCue(
   endDate: string | undefined,
+  timeZone: string | null,
   t: (key: string, params?: Record<string, string | number>) => string,
 ): string | null {
-  if (!endDate) return null;
-  const end = new Date(endDate);
-  if (Number.isNaN(end.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const endDay = new Date(end);
-  endDay.setHours(0, 0, 0, 0);
-  const days = Math.round((endDay.getTime() - today.getTime()) / 86_400_000);
+  const endDay = toDateInput(endDate, timeZone);
+  if (!endDay) return null;
+  const today = businessDateKey(new Date(), timeZone);
+  const days = Math.round((Date.parse(endDay) - Date.parse(today)) / 86_400_000);
   if (days < 0) return t("ended");
   if (days === 0) return t("endsToday");
   return t("endsInDays", { days });
@@ -186,8 +197,10 @@ function OffersContentSkeleton() {
   );
 }
 
-export default function OffersManager({ businessId }: OffersManagerProps) {
+export default function OffersManager({ businessId, canWrite = true }: OffersManagerProps) {
   const { locale } = useSimpleLocale();
+  // No model on this install: the generate endpoint can only answer 503.
+  const aiOff = useInstance().isOff("ai");
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) =>
       getTranslation(
@@ -200,6 +213,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
 
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   // Menu categories from the shared React Query cache (§3.7 fix 7) so switching
@@ -209,6 +223,8 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
   // Business default currency for the "$N OFF" preview stamp; AED
   // operators saw their offers stamped in dollars before this fetch.
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
+  // Offer dates are calendar days in the venue's timezone, not the browser's.
+  const [businessTimeZone, setBusinessTimeZone] = useState<string | null>(null);
 
   // Localized fixed-amount discount stamp ("AED 20.00 OFF" / "AED 20.00 de
   // descuento"). The amount is pre-formatted with the business currency; the
@@ -220,21 +236,6 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
     },
     [businessCurrency, t],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!businessId) return;
-    getBusiness(businessId)
-      .then((biz) => {
-        if (!cancelled && biz?.default_currency) {
-          setBusinessCurrency(biz.default_currency);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [businessId]);
 
   const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
   // #665: Cancel calls ModalContent's `close`. useDisclosure.onClose alone
@@ -278,20 +279,27 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
   const [targetDraft, setTargetDraft] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
-    await runWithFeedback(
+    const loaded = await runWithFeedback(
       async () => {
-        const [offersData, bundlesData] = await Promise.all([
+        // The venue timezone loads with the offers: editing dates without it
+        // would show, and save back, the wrong day.
+        const [business, offersData, bundlesData] = await Promise.all([
+          getBusiness(businessId),
           businessApi.getOffers(businessId),
           businessApi.getBundles(businessId),
         ]);
+        if (business?.default_currency) setBusinessCurrency(business.default_currency);
+        setBusinessTimeZone(business?.timezone || null);
         setOffers(offersData || []);
         setBundles(bundlesData || []);
+        return true;
       },
       {
         error: t("messages.fetchError"),
         setBusy: setLoading,
       },
     );
+    setLoadFailed(!loaded);
   }, [businessId, t]);
 
   useEffect(() => {
@@ -522,8 +530,8 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
       // #835: is_active on a read is the effective answer; the modal edits
       // the operator switch, so seed it from the stored column.
       is_active: offerManualActive(offer),
-      start_date: toDateInput(offer.start_date),
-      end_date: toDateInput(offer.end_date),
+      start_date: toDateInput(offer.start_date, businessTimeZone),
+      end_date: toDateInput(offer.end_date, businessTimeZone),
       weekday_mask: offer.weekday_mask || 127,
       start_time: minuteToTime(offer.start_minute),
       end_time: minuteToTime(offer.end_minute),
@@ -589,12 +597,14 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
     name: formData.name.trim(),
     description: formData.description.trim(),
     image: formData.image,
-    code: formData.code.trim() || undefined,
+    // Always sent: an empty string is how the server knows the code was removed.
+    code: formData.code.trim(),
     discount_type: formData.discount_type,
     discount_value: parsedDiscountValue,
     is_active: formData.is_active,
-    start_date: formData.start_date ? `${formData.start_date}T00:00:00Z` : undefined,
-    end_date: formData.end_date ? `${formData.end_date}T23:59:59Z` : undefined,
+    // Plain days: the server resolves them in the venue timezone.
+    start_date: formData.start_date || undefined,
+    end_date: formData.end_date || undefined,
     weekday_mask: formData.weekday_mask,
     start_minute: timeToMinute(formData.start_time),
     end_minute: timeToMinute(formData.end_time),
@@ -654,7 +664,11 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
     } catch (err) {
       // L3-14: route save failures through the shared error surface (not a
       // generic local string that hides the backend reason).
-      toast.error(surfaceBackendError(err, locale) || t("messages.saveError"));
+      toast.error(
+        getApiErrorCode(err) === "offer_code_taken"
+          ? t("messages.codeTaken")
+          : surfaceBackendError(err, locale) || t("messages.saveError"),
+      );
     } finally {
       setSaving(false);
     }
@@ -703,17 +717,39 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
           <h3 className="text-lg font-semibold text-ink-950">{t("title")}</h3>
           <p className="mt-1 text-sm text-ink-600">{t("subtitle")}</p>
         </div>
-        <Button
-          className="w-full rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark sm:w-auto"
-          startContent={<Plus className="w-4 h-4" />}
-          onPress={handleCreate}
-        >
-          {t("createButton")}
-        </Button>
+        {canWrite ? (
+          <Button
+            className="w-full rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark sm:w-auto"
+            startContent={<Plus className="w-4 h-4" />}
+            onPress={handleCreate}
+          >
+            {t("createButton")}
+          </Button>
+        ) : null}
       </div>
 
       {loading ? (
         <OffersContentSkeleton />
+      ) : loadFailed && offers.length === 0 ? (
+        <EmptyState
+          panel
+          icon={RefreshCcw}
+          title={t("messages.fetchError")}
+          data-testid="offers-load-failed"
+          action={
+            <button
+              type="button"
+              onClick={() => void fetchData()}
+              className={btnPrimary}
+            >
+              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+              {getTranslation(
+                "businessDashboard.dashboard.menuBuilder.retryLoad",
+                locale,
+              )}
+            </button>
+          }
+        />
       ) : offers.length === 0 ? (
         <PremiumPanel className="p-8 text-center" withTexture={false}>
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-brand/15 bg-brand/5 shadow-sm shadow-brand/10">
@@ -721,12 +757,14 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
           </div>
           <h4 className="mb-1 font-semibold text-ink-950">{t("empty.title")}</h4>
           <p className="mx-auto mb-5 max-w-md text-sm text-ink-600">{t("empty.subtitle")}</p>
-          <Button
-            className="rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark"
-            onPress={handleCreate}
-          >
-            {t("createButton")}
-          </Button>
+          {canWrite ? (
+            <Button
+              className="rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark"
+              onPress={handleCreate}
+            >
+              {t("createButton")}
+            </Button>
+          ) : null}
         </PremiumPanel>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -796,6 +834,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                     )}
                   </div>
                 </div>
+                {canWrite ? (
                 <div className="flex gap-2 w-full sm:w-auto justify-end">
                   <Button
                     isIconOnly
@@ -819,6 +858,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>
+                ) : null}
               </div>
               <div className="pt-4">
                 <OfferCardImage
@@ -836,7 +876,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                   </span>
                 </div>
                 {(() => {
-                  const endsCue = offerScheduleCue(offer.end_date, t);
+                  const endsCue = offerScheduleCue(offer.end_date, businessTimeZone, t);
                   if (!endsCue) return null;
                   return (
                     <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-ink-500">
@@ -911,6 +951,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                 <Input
                   label={t("form.nameLabel")}
                   placeholder={t("form.namePlaceholder")}
+                  maxLength={255}
                   value={formData.name}
                   onValueChange={(val) => setFormData({ ...formData, name: val })}
                   variant="bordered"
@@ -928,6 +969,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                   description={t("form.codeHelp")}
                   value={formData.code}
                   onValueChange={(val) => setFormData({ ...formData, code: val })}
+                  maxLength={MAX_OFFER_CODE_LENGTH}
                   variant="bordered"
                 />
                 <div className="space-y-3">
@@ -939,17 +981,19 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                     currentImage={formData.image}
                     onImageUploaded={(imageUrl) => setFormData((prev) => ({ ...prev, image: imageUrl }))}
                   />
-                  <Button
-                    variant="flat"
-                    startContent={<Sparkles className="w-4 h-4" />}
-                    isLoading={isGeneratingImage}
-                    onPress={handleGenerateImage}
-                  >
-                    {t("form.generateImage")}
-                  </Button>
+                  {!aiOff && (
+                    <Button
+                      variant="flat"
+                      startContent={<Sparkles className="w-4 h-4" />}
+                      isLoading={isGeneratingImage}
+                      onPress={handleGenerateImage}
+                    >
+                      {t("form.generateImage")}
+                    </Button>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Select
+                  <LabelledSelect
                     label={t("form.discountTypeLabel")}
                     selectedKeys={[formData.discount_type]}
                     onChange={(e) => {
@@ -961,7 +1005,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                   >
                     <SelectItem key="percentage" value="percentage">{t("form.discountTypePercentage")}</SelectItem>
                     <SelectItem key="fixed" value="fixed">{t("form.discountTypeFixed")}</SelectItem>
-                  </Select>
+                  </LabelledSelect>
                   <Input
                     type="text"
                     inputMode="decimal"
@@ -1078,7 +1122,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Select
+                  <LabelledSelect
                     label={t("form.appliesToLabel")}
                     selectedKeys={[formData.applicable_to]}
                     disallowEmptySelection
@@ -1101,7 +1145,7 @@ export default function OffersManager({ businessId }: OffersManagerProps) {
                     <SelectItem key="category" value="category">{t("scope.category")}</SelectItem>
                     <SelectItem key="item" value="item">{t("scope.item")}</SelectItem>
                     <SelectItem key="bundle" value="bundle">{t("scope.bundle")}</SelectItem>
-                  </Select>
+                  </LabelledSelect>
 
                   {/* Searchable target picker (§3.7 fix 6). Items are grouped by
                       category; categories and bundles are a flat searchable list.

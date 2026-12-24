@@ -49,12 +49,21 @@ const PublicServerErrorAINotConfigured = "ai_not_configured"
 // LLM_API_KEY when the endpoint needs one) for a self-hosted model.
 const AINotConfiguredMessage = "AI features are not configured on this server. Ask the operator to configure an LLM provider (OPENROUTER_API_KEY, or LLM_BASE_URL plus LLM_API_KEY for a self-hosted or OpenAI-compatible model) and restart."
 
+// PublicServerErrorRuntimeControl is the 503 a write answers while a runtime
+// control switches it off.
+const PublicServerErrorRuntimeControl = "RUNTIME_CONTROL_DISABLED"
+
+// RuntimeControlDisabledMessage says who can switch the operation back on.
+// Guests see it too, so it names no control.
+const RuntimeControlDisabledMessage = "This operation is switched off on this server. Ask the server administrator to check the runtime controls."
+
 // publicServerErrors is the allowlist of 5xx codes whose identity is safe and
 // useful to show publicly. The body the sanitizer writes for them is built
 // from this table only (server-authored constants), never from the handler's
 // own bytes, so an allowlisted code cannot carry private detail out.
 var publicServerErrors = map[string]string{
 	PublicServerErrorAINotConfigured: AINotConfiguredMessage,
+	PublicServerErrorRuntimeControl:  RuntimeControlDisabledMessage,
 }
 
 // AllowPublicServerError marks the current response as an allowlisted public
@@ -149,7 +158,12 @@ func (w *publicErrorResponseWriter) capturePrivateBody(body []byte) {
 
 func marshalPublicErrorWithCode(status int, code string) []byte {
 	if message, ok := publicServerErrors[code]; ok {
-		body, err := json.Marshal(publicErrorEnvelope{Error: code, Code: code, Message: message})
+		envelope := publicErrorEnvelope{Error: code, Code: code, Message: message}
+		if code == PublicServerErrorRuntimeControl {
+			// Any write can answer this, and clients print `error` as a sentence.
+			envelope = publicErrorEnvelope{Error: message, Code: code}
+		}
+		body, err := json.Marshal(envelope)
 		if err == nil {
 			return body
 		}
@@ -223,9 +237,9 @@ func logPrivateServerError(c *gin.Context, status int, privateDetail string) {
 		"private_error": sanitizePrivateLogDetail(privateDetail),
 	})
 	if isExpectedUnavailable(c, status) {
-		// AI-off instances answer these routes with 503 by
+		// AI-off instances and switched-off controls answer 503 by
 		// design; logging them at ERROR would be noise on every visit.
-		entry.Info("feature not configured on this server")
+		entry.Info("feature not available on this server")
 		return
 	}
 	entry.Error("server request failed")
@@ -236,7 +250,7 @@ func isExpectedUnavailable(c *gin.Context, status int) bool {
 		return false
 	}
 	w, ok := c.Writer.(*publicErrorResponseWriter)
-	return ok && w.publicCode == PublicServerErrorAINotConfigured
+	return ok && w.publicCode != ""
 }
 
 func sanitizePrivateLogDetail(detail string) string {

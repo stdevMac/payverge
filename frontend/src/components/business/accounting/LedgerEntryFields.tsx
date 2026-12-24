@@ -6,7 +6,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Input, Select, SelectItem, Textarea } from "@nextui-org/react";
+import { Input, SelectItem, Textarea } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { accountingApi } from "@/api/accounting";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import SegmentedTabs from "../shared/SegmentedTabs";
@@ -47,6 +48,7 @@ export default function LedgerEntryFields({
   onChange,
   t,
   showType = true,
+  referenceMaxLength,
 }: {
   businessId: string;
   currency: string;
@@ -55,6 +57,7 @@ export default function LedgerEntryFields({
   onChange: (patch: Partial<LedgerEntryFieldValues>) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
   showType?: boolean;
+  referenceMaxLength?: number;
 }) {
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
 
@@ -113,9 +116,8 @@ export default function LedgerEntryFields({
         </div>
       ) : null}
 
-      <Select
+      <LabelledSelect
         label={t("entryForm.category")}
-        aria-label={t("entryForm.category")}
         labelPlacement="outside"
         placeholder=" "
         variant="bordered"
@@ -143,7 +145,7 @@ export default function LedgerEntryFields({
             {item.label}
           </SelectItem>
         )}
-      </Select>
+      </LabelledSelect>
 
       <DecimalInput
         min={0}
@@ -201,6 +203,7 @@ export default function LedgerEntryFields({
         placeholder=" "
         variant="bordered"
         value={values.reference}
+        maxLength={referenceMaxLength}
         onValueChange={(val) => onChange({ reference: val })}
         onChange={(e) => onChange({ reference: e.target.value })}
         classNames={{ inputWrapper: inputWrapperClass }}

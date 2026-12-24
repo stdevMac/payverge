@@ -1,5 +1,6 @@
 {
   "resend": {
+    "error": "No pudimos solicitar un nuevo enlace. Esperá un momento e intentá de nuevo.",
     "emailLabel": "Correo electrónico"
   },
   "messages": {

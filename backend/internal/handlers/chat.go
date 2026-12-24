@@ -113,7 +113,7 @@ func (h *ChatHandler) GetChannels(c *gin.Context) {
 	}
 	// Attach the per-channel unread badge source in ONE grouped aggregate (no N+1).
 	// Channels with zero unread are simply absent from the map; the FE treats a
-	// missing key as 0. Owners (staffID 0) have no read markers, so this is empty.
+	// missing key as 0. Owners use the staffID 0 marker (see MarkRead).
 	ids := make([]uint, len(channels))
 	for i := range channels {
 		ids[i] = channels[i].ID
@@ -480,11 +480,8 @@ func (h *ChatHandler) MarkRead(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// Owners (staffID 0) keep a marker too, so their unread badge can clear.
 	staffID := callerStaffID(c)
-	if staffID == 0 {
-		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Only staff can mark channels read")
-		return
-	}
 	if _, ok := h.authorizeChannel(c, businessID, channelID); !ok {
 		return
 	}

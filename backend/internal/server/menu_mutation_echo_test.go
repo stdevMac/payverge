@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -336,4 +337,130 @@ func TestUpdateMenuCategoryRequiresSanitizationConfirmationBeforeMutation(t *tes
 	assert.Equal(t, 1, resp.Sanitization.DroppedAllergens)
 	assert.Equal(t, 1, resp.Sanitization.DroppedDietaryTags)
 	assert.False(t, resp.RequiresConfirmation)
+}
+
+// A dish in a high-denomination currency (34,000 ARS) is an ordinary price: adding
+// it, editing it and renaming its category must all keep it.
+func TestMenuWrites_AcceptHighDenominationPrices(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+
+	biz := createMenuInvalidationBusiness(t, "menu-ars-prices")
+	seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 10.0)
+	bizParam := gin.Param{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}
+	itemsPath := fmt.Sprintf("/businesses/%d/menu/items", biz.ID)
+
+	version := uint(1)
+	add := doJSON(t, http.MethodPost, itemsPath, gin.Params{bizParam}, AddMenuItemRequest{
+		CategoryID: "cat-001",
+		Item:       database.MenuItem{Name: "Bife de chorizo", Price: 34000},
+		Version:    &version,
+	}, AddMenuItem)
+	require.Equal(t, http.StatusCreated, add.Code, add.Body.String())
+
+	version = 2
+	update := doJSON(t, http.MethodPut, itemsPath, gin.Params{bizParam}, UpdateMenuItemRequest{
+		CategoryID: "cat-001", ItemID: "item-001",
+		Item:    database.MenuItem{Name: "Ojo de bife", Price: 41500},
+		Version: &version,
+	}, UpdateMenuItem)
+	require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+
+	_, categories, err := database.GetMenuByBusinessID(biz.ID)
+	require.NoError(t, err)
+	version = 3
+	rename := doJSON(t, http.MethodPut, fmt.Sprintf("/businesses/%d/menu/categories/cat-001", biz.ID),
+		gin.Params{bizParam, {Key: "category_id", Value: "cat-001"}},
+		UpdateCategoryRequest{Name: "Parrilla", Items: categories[0].Items, Version: &version}, UpdateMenuCategory)
+	require.Equal(t, http.StatusOK, rename.Code, rename.Body.String())
+
+	_, categories, err = database.GetMenuByBusinessID(biz.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Parrilla", categories[0].Name)
+	prices := []float64{}
+	for _, item := range categories[0].Items {
+		prices = append(prices, item.Price)
+	}
+	assert.ElementsMatch(t, []float64{41500, 34000}, prices)
+
+	version = 4
+	tooHigh := doJSON(t, http.MethodPost, itemsPath, gin.Params{bizParam}, AddMenuItemRequest{
+		CategoryID: "cat-001",
+		Item:       database.MenuItem{Name: "Typo", Price: services.MaxMenuItemPriceExclusive},
+		Version:    &version,
+		// Past the review step, where the price itself is refused.
+		ConfirmSanitization: true,
+	}, AddMenuItem)
+	assert.Equal(t, http.StatusBadRequest, tooHigh.Code)
+	assert.Contains(t, tooHigh.Body.String(), "less than 10000000")
+}
+
+// Renaming a category sends no items, so dishes the price limits would drop
+// must survive on every addressing path.
+func TestUpdateMenuCategory_RenameWithoutItemsKeepsStoredDishes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, key, value string
+		versioned        bool
+	}{
+		{"by id", "category_id", "cat-001", true},
+		{"by index with version", "category_index", "0", true},
+		{"by index", "category_index", "0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupMenuInvalidationDB(t)
+			t.Cleanup(services.ResetPricingCache)
+			biz := createMenuInvalidationBusiness(t, "menu-rename-keeps-items")
+			seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 0)
+
+			body := map[string]any{"name": "Renamed", "description": "New"}
+			if tc.versioned {
+				body["version"] = 1
+			}
+			w := doJSON(t, http.MethodPut, "/menu/category", gin.Params{
+				{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}, {Key: tc.key, Value: tc.value},
+			}, body, UpdateMenuCategory)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			var resp menuMutationResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			require.False(t, resp.RequiresConfirmation)
+			require.NotNil(t, resp.Category)
+			require.Len(t, resp.Category.Items, 1)
+
+			_, categories, err := database.GetMenuByBusinessID(biz.ID)
+			require.NoError(t, err)
+			require.Equal(t, "Renamed", categories[0].Name)
+			require.Len(t, categories[0].Items, 1)
+			require.Equal(t, "item-001", categories[0].Items[0].ID)
+		})
+	}
+}
+
+// bill_items.name holds 255 characters; a longer dish name could be saved but
+// never ordered.
+func TestMenuItemWrite_RejectsNameTooLongToOrder(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "menu-long-name")
+	seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 10.0)
+
+	version := uint(1)
+	add := func(name string) *httptest.ResponseRecorder {
+		return doJSON(t, http.MethodPost, fmt.Sprintf("/businesses/%d/menu/items", biz.ID),
+			gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}, AddMenuItemRequest{
+				CategoryID: "cat-001",
+				Item:       database.MenuItem{Name: name, Price: 5},
+				Version:    &version,
+			}, AddMenuItem)
+	}
+
+	w := add(strings.Repeat("é", services.MaxMenuItemNameLength+1))
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "255 characters or fewer")
+
+	w = add(strings.Repeat("é", services.MaxMenuItemNameLength))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }

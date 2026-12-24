@@ -170,7 +170,7 @@ func TestConnectCustomerToBusinessReactivatesInactiveConnection(t *testing.T) {
 	require.Equal(t, connection.ID, reactivated.ID)
 	require.True(t, reactivated.IsActive)
 	require.True(t, reactivated.OptInMarketing)
-	require.True(t, reactivated.OptInEmail)
+	require.False(t, reactivated.OptInEmail, "a withdrawn email opt-in must survive reactivation")
 	require.Equal(t, 120, reactivated.LoyaltyPoints)
 	require.InDelta(t, 45.50, reactivated.TotalSpent, 0.001)
 	require.Equal(t, 4, reactivated.VisitCount)

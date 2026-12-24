@@ -18,26 +18,31 @@ import (
 //   - Sets payment.Status to "reversed"
 //   - Recomputes bill status from the remaining paid amount
 //
+// A bill that was already settled stays settled, with the lower paid amount.
+//
 // Returns nil if no payment is found for the given txHash or if the payment is
 // already terminally reversed or refunded (idempotent).
 func ReversePluginPayment(txHash string) error {
+	return reversePluginPayment(txHash, changeRefund)
+}
+
+// UndoPluginPayment is ReversePluginPayment for a payment that was recorded a
+// moment ago and should not have counted: the bill it settled takes payments
+// again.
+func UndoPluginPayment(txHash string) error {
+	return reversePluginPayment(txHash, changePaymentUndone)
+}
+
+func reversePluginPayment(txHash string, change billChange) error {
 	txHash = txhash.NormalizeReference(txHash)
 	if txHash == "" {
 		return fmt.Errorf("txHash must not be empty")
 	}
 
 	return db.Transaction(func(tx *gorm.DB) error {
-		// Lock the payment row first to prevent concurrent reversals.
-		var payment Payment
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tx_hash = ?", txHash).
-			First(&payment).Error
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				// Nothing to reverse — idempotent.
-				return nil
-			}
-			return fmt.Errorf("failed to look up payment: %w", err)
+		bill, payment, found, err := lockBillAndPluginPaymentTx(tx, txHash)
+		if err != nil || !found {
+			return err // nothing to reverse is idempotent
 		}
 
 		// Already terminally reversed/refunded — idempotent. The operator in-app
@@ -45,22 +50,18 @@ func ReversePluginPayment(txHash string) error {
 		// decremented the revenue aggregate; a subsequent provider 'refunded'
 		// webhook must be a no-op here or it double-decrements the books.
 		//
-		// refund_pending is also skipped: the manual refund flow has called the
-		// PSP and owns the reversal (it finalizes via RefundBillPayment). If the
-		// inbound 'refunded' webhook reversed it here first, that finalize would
-		// then 409 the operator after the money already moved, and the audit /
-		// credit-note enrichment on the manual path would be skipped.
-		if payment.Status == PaymentStatusReversed ||
-			payment.Status == PaymentStatusRefunded ||
-			payment.Status == PaymentStatusRefundPending {
-			return nil
+		// refund_pending belongs to the manual refund flow: it has called the
+		// PSP and finalizes via RefundBillPayment. If the inbound 'refunded'
+		// webhook reversed it here first, that finalize would then 409 the
+		// operator after the money already moved, and the audit / credit-note
+		// enrichment on the manual path would be skipped. The caller must try
+		// again later: that refund may still fail or be interrupted.
+		if payment.Status == PaymentStatusRefundPending {
+			return ErrPaymentRefundInProgress
 		}
-
-		// Lock the bill row before modifying amounts.
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			First(&bill, payment.BillID).Error; err != nil {
-			return fmt.Errorf("failed to lock bill %d: %w", payment.BillID, err)
+		if payment.Status == PaymentStatusReversed ||
+			payment.Status == PaymentStatusRefunded {
+			return nil
 		}
 
 		// Reverse the amounts (floor at zero to guard against double-reversal data
@@ -74,12 +75,7 @@ func ReversePluginPayment(txHash string) error {
 			newTip = 0
 		}
 
-		billUpdates, err := pluginReversalBillUpdates(tx, &bill, newPaid, newTip)
-		if err != nil {
-			return err
-		}
-
-		if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+		if err := settleReversedBillTx(tx, &bill, newPaid, newTip, change); err != nil {
 			return fmt.Errorf("failed to update bill %d after reversal: %w", bill.ID, err)
 		}
 
@@ -127,20 +123,16 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 	}
 
 	return db.Transaction(func(tx *gorm.DB) error {
-		var payment Payment
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tx_hash = ?", txHash).
-			First(&payment).Error
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
-			return fmt.Errorf("failed to look up payment: %w", err)
+		bill, payment, found, err := lockBillAndPluginPaymentTx(tx, txHash)
+		if err != nil || !found {
+			return err
 		}
 
+		if payment.Status == PaymentStatusRefundPending {
+			return ErrPaymentRefundInProgress
+		}
 		if payment.Status == PaymentStatusReversed ||
-			payment.Status == PaymentStatusRefunded ||
-			payment.Status == PaymentStatusRefundPending {
+			payment.Status == PaymentStatusRefunded {
 			return nil
 		}
 
@@ -164,12 +156,6 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 			billPortion = payment.Amount
 		}
 
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			First(&bill, payment.BillID).Error; err != nil {
-			return fmt.Errorf("failed to lock bill %d: %w", payment.BillID, err)
-		}
-
 		newPaid := bill.PaidAmount - billPortion
 		if newPaid < 0 {
 			newPaid = 0
@@ -179,11 +165,7 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 			newTip = 0
 		}
 
-		billUpdates, err := pluginReversalBillUpdates(tx, &bill, newPaid, newTip)
-		if err != nil {
-			return err
-		}
-		if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+		if err := settleReversedBillTx(tx, &bill, newPaid, newTip, changeRefund); err != nil {
 			return fmt.Errorf("failed to update bill %d after partial refund: %w", bill.ID, err)
 		}
 
@@ -215,48 +197,16 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 	})
 }
 
-// pluginReversalBillUpdates returns the bill columns a provider reversal
-// (refund, chargeback, dispute withdrawal or reinstatement) writes once the
-// paid amount moves to newPaid. Money columns always move. The lifecycle:
-//   - a closed or voided bill stays terminal: it is a finished service record
-//     and must never re-occupy its table;
-//   - a paid bill reopens to open/partial so the money now owed is visible,
-//     unless another check is already active on its table or counter, in
-//     which case it stays paid (reopening would trip the one-active-check
-//     unique index and fail the webhook on every redelivery);
-//   - open and partial bills recompute open/partial/paid from newPaid.
-func pluginReversalBillUpdates(tx *gorm.DB, bill *Bill, newPaid, newTip int64) (map[string]interface{}, error) {
-	updates := map[string]interface{}{
-		"paid_amount": newPaid,
-		"tip_amount":  newTip,
+// settleReversedBillTx moves a bill to newPaid after a provider reversal
+// (refund, chargeback, dispute withdrawal or reinstatement).
+func settleReversedBillTx(tx *gorm.DB, bill *Bill, newPaid, newTip int64, change billChange) error {
+	updates, status, err := settleBillTx(tx, bill, newPaid, change)
+	if err != nil {
+		return err
 	}
-	if bill.Status == BillStatusClosed || bill.Status == BillStatusVoided {
-		return updates, nil
-	}
-	newStatus := BillStatusOpen
-	if newPaid > billPaymentAmountTolerance {
-		if newPaid >= bill.TotalAmount-billPaymentAmountTolerance {
-			newStatus = BillStatusPaid
-		} else {
-			newStatus = BillStatusPartial
-		}
-	}
-	reopening := newStatus == BillStatusOpen || newStatus == BillStatusPartial
-	if reopening && bill.Status == BillStatusPaid {
-		taken, err := billSlotTakenByAnotherActiveBillTx(tx, bill)
-		if err != nil {
-			return nil, err
-		}
-		if taken {
-			return updates, nil
-		}
-	}
-	updates["status"] = newStatus
-	if reopening {
-		updates["closed_at"] = nil
-		updates["closed_by_staff_id"] = nil
-	}
-	return updates, nil
+	updates["paid_amount"] = newPaid
+	updates["tip_amount"] = newTip
+	return saveSettledBillTx(tx, bill, updates, status)
 }
 
 // billSlotTakenByAnotherActiveBillTx reports whether another open or partial
@@ -280,26 +230,34 @@ func billSlotTakenByAnotherActiveBillTx(tx *gorm.DB, bill *Bill) (bool, error) {
 	return len(ids) > 0, nil
 }
 
-// lockPluginPaymentForProviderDelta locks the payment row for txHash. found is
-// false when no row exists.
-func lockPluginPaymentForProviderDelta(tx *gorm.DB, txHash string) (Payment, bool, error) {
-	var payment Payment
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("tx_hash = ?", txHash).
-		First(&payment).Error
+// lockBillAndPluginPaymentTx locks the payment row for txHash and its bill.
+// found is false when no row exists. The bill is locked first, as everywhere
+// else in the ledger; the payment's bill never changes, so reading it before
+// the lock is safe.
+func lockBillAndPluginPaymentTx(tx *gorm.DB, txHash string) (bill Bill, payment Payment, found bool, err error) {
+	err = tx.Select("id", "bill_id").Where("tx_hash = ?", txHash).First(&payment).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return payment, false, nil
+		return bill, payment, false, nil
 	}
 	if err != nil {
-		return payment, false, fmt.Errorf("failed to look up payment: %w", err)
+		return bill, payment, false, fmt.Errorf("failed to look up payment: %w", err)
 	}
-	return payment, true, nil
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, payment.BillID).Error; err != nil {
+		return bill, payment, false, fmt.Errorf("failed to lock bill %d: %w", payment.BillID, err)
+	}
+	paymentID := payment.ID
+	payment = Payment{}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&payment, paymentID).Error; err != nil {
+		return bill, payment, false, fmt.Errorf("failed to lock payment %d: %w", paymentID, err)
+	}
+	return bill, payment, true, nil
 }
 
 // reducePluginPaymentTx takes up to want cents out of payment (bill portion
-// first, then tip) and out of its bill. It returns the bill and tip portions
-// actually taken. finalStatus is applied when nothing of the payment remains.
-func reducePluginPaymentTx(tx *gorm.DB, payment *Payment, want int64, paymentExtra map[string]interface{}, finalStatus PaymentStatus) (int64, int64, error) {
+// first, then tip) and out of its bill, both already locked by the caller. It
+// returns the bill and tip portions actually taken. finalStatus is applied when
+// nothing of the payment remains.
+func reducePluginPaymentTx(tx *gorm.DB, bill *Bill, payment *Payment, want int64, paymentExtra map[string]interface{}, finalStatus PaymentStatus) (int64, int64, error) {
 	remaining := payment.Amount + payment.TipAmount
 	if want > remaining {
 		want = remaining
@@ -315,11 +273,6 @@ func reducePluginPaymentTx(tx *gorm.DB, payment *Payment, want int64, paymentExt
 	}
 
 	if want > 0 {
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			First(&bill, payment.BillID).Error; err != nil {
-			return 0, 0, fmt.Errorf("failed to lock bill %d: %w", payment.BillID, err)
-		}
 		newPaid := bill.PaidAmount - billPortion
 		if newPaid < 0 {
 			newPaid = 0
@@ -328,11 +281,7 @@ func reducePluginPaymentTx(tx *gorm.DB, payment *Payment, want int64, paymentExt
 		if newTip < 0 {
 			newTip = 0
 		}
-		billUpdates, err := pluginReversalBillUpdates(tx, &bill, newPaid, newTip)
-		if err != nil {
-			return 0, 0, err
-		}
-		if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+		if err := settleReversedBillTx(tx, bill, newPaid, newTip, changeRefund); err != nil {
 			return 0, 0, fmt.Errorf("failed to update bill %d after provider reversal: %w", bill.ID, err)
 		}
 		recognizedBillDelta := int64(0)
@@ -370,9 +319,10 @@ func reducePluginPaymentTx(tx *gorm.DB, payment *Payment, want int64, paymentExt
 // a no-op and a later larger total reverses only the difference. It returns
 // the cents reversed by this call.
 //
-// A refunded, reversed or refund_pending payment is left alone: the operator
-// in-app refund (RefundBillPayment) and the full provider reversal already
-// settled the books, and refund_pending belongs to the manual refund flow.
+// A refunded or reversed payment is left alone: the operator in-app refund
+// (RefundBillPayment) and the full provider reversal already settled the books.
+// A new total for a refund_pending payment, which belongs to the manual refund
+// flow, returns ErrPaymentRefundInProgress so the caller tries again later.
 func ApplyPluginRefundCumulative(txHash string, cumulativeCents int64) (int64, error) {
 	txHash = txhash.NormalizeReference(txHash)
 	if txHash == "" {
@@ -383,20 +333,22 @@ func ApplyPluginRefundCumulative(txHash string, cumulativeCents int64) (int64, e
 	}
 	var applied int64
 	err := db.Transaction(func(tx *gorm.DB) error {
-		payment, found, err := lockPluginPaymentForProviderDelta(tx, txHash)
+		bill, payment, found, err := lockBillAndPluginPaymentTx(tx, txHash)
 		if err != nil || !found {
 			return err
 		}
 		if payment.Status == PaymentStatusReversed ||
-			payment.Status == PaymentStatusRefunded ||
-			payment.Status == PaymentStatusRefundPending {
+			payment.Status == PaymentStatusRefunded {
 			return nil
 		}
 		delta := cumulativeCents - payment.ProviderRefundedCents
 		if delta <= 0 {
 			return nil
 		}
-		billPortion, tipPortion, err := reducePluginPaymentTx(tx, &payment, delta,
+		if payment.Status == PaymentStatusRefundPending {
+			return ErrPaymentRefundInProgress
+		}
+		billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, delta,
 			map[string]interface{}{"provider_refunded_cents": cumulativeCents},
 			PaymentStatusRefunded)
 		applied = billPortion + tipPortion
@@ -422,7 +374,7 @@ func SetPluginDisputedCents(txHash string, targetCents int64) (int64, error) {
 	}
 	var change int64
 	err := db.Transaction(func(tx *gorm.DB) error {
-		payment, found, err := lockPluginPaymentForProviderDelta(tx, txHash)
+		bill, payment, found, err := lockBillAndPluginPaymentTx(tx, txHash)
 		if err != nil || !found {
 			return err
 		}
@@ -438,9 +390,17 @@ func SetPluginDisputedCents(txHash string, targetCents int64) (int64, error) {
 			return nil
 		}
 		current := payment.ProviderDisputedCents
+		if payment.Status == PaymentStatusReversed || payment.Status == PaymentStatusRefunded {
+			// Nothing of the payment is left on the bill. A staff refund keeps
+			// the refunded sum on the row, so it must not count again.
+			if targetCents > current {
+				return nil
+			}
+			payment.Amount, payment.TipAmount = 0, 0
+		}
 		switch {
 		case targetCents > current:
-			billPortion, tipPortion, err := reducePluginPaymentTx(tx, &payment, targetCents-current, nil, PaymentStatusReversed)
+			billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, targetCents-current, nil, PaymentStatusReversed)
 			if err != nil {
 				return err
 			}
@@ -461,20 +421,11 @@ func SetPluginDisputedCents(txHash string, targetCents int64) (int64, error) {
 			}
 			billRestore := restore - tipRestore
 
-			var bill Bill
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				First(&bill, payment.BillID).Error; err != nil {
-				return fmt.Errorf("failed to lock bill %d: %w", payment.BillID, err)
-			}
 			newPaid := bill.PaidAmount + billRestore
 			newTip := bill.TipAmount + tipRestore
 			// A bill staff closed or voided meanwhile stays terminal; the
 			// restored money is still recorded against it.
-			billUpdates, err := pluginReversalBillUpdates(tx, &bill, newPaid, newTip)
-			if err != nil {
-				return err
-			}
-			if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+			if err := settleReversedBillTx(tx, &bill, newPaid, newTip, changeRefund); err != nil {
 				return fmt.Errorf("failed to update bill %d after dispute reinstatement: %w", bill.ID, err)
 			}
 			recognizedBillDelta := int64(0)

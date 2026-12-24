@@ -358,11 +358,12 @@ func TestProcessCryptoPayment_QuoteCannotBeUsedTwice(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Payment already processed")
 
 	tx2 := f.chain.send("single-use-2", bindingGuestB, bindingVenueWallet, q.USDMicrounits)
-	callsBefore := f.chain.calls
 	w = f.pay(bill, 30, tx2, q.QuoteToken)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "crypto_quote_used")
-	assert.Equal(t, callsBefore, f.chain.calls, "a used quote is refused before any chain lookup")
+	alerts := f.reviewAlerts(bill)
+	require.Len(t, alerts, 1, "the second transfer is real money, so staff must hear about it")
+	assert.Contains(t, string(alerts[0].Metadata), tx2)
 
 	reloaded, _, err := database.GetBillByID(bill.ID)
 	require.NoError(t, err)
@@ -370,19 +371,122 @@ func TestProcessCryptoPayment_QuoteCannotBeUsedTwice(t *testing.T) {
 	assert.Equal(t, int64(1), f.cryptoPaymentCount())
 }
 
-// (c) An expired quote cannot settle, even while its signed token is still
-// inside the HMAC expiry: the persisted row is authoritative.
+// lapseQuote moves a quote (and its signed token) into the past, as if it had
+// been issued issuedAgo ago, and returns the re-signed token.
+func (f *payerBindingFixture) lapseQuote(q issuedBindingQuote, issuedAgo time.Duration, swept bool) string {
+	f.t.Helper()
+	issued := time.Now().UTC().Add(-issuedAgo).Truncate(time.Second)
+	expires := issued.Add(cryptoQuoteTTL)
+	updates := map[string]any{"issued_at": issued, "expires_at": expires}
+	if swept {
+		updates["status"] = database.CryptoPaymentQuoteStatusExpired
+	}
+	require.NoError(f.t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("id = ?", q.QuoteID).Updates(updates).Error)
+	claims, err := parseCryptoQuote(q.QuoteToken, []byte("quote-test-secret"), time.Now())
+	require.NoError(f.t, err)
+	claims.Iat, claims.Exp = issued.Unix(), expires.Unix()
+	return signCryptoQuote(claims, []byte("quote-test-secret"))
+}
+
+func (f *payerBindingFixture) reviewAlerts(bill *database.Bill) []database.OperationalAlert {
+	f.t.Helper()
+	var alerts []database.OperationalAlert
+	require.NoError(f.t, database.GetDB().Where("resource_id = ? AND alert_type = ?", bill.ID, database.OperationalAlertTypePaymentRefundReview).Find(&alerts).Error)
+	return alerts
+}
+
+// A guest who paid in time but reports it hours later (lost signal, locked
+// phone) is credited: once, and at the quoted amount.
+func TestProcessCryptoPayment_LateReportOfTransferSentInTimeSettlesOnce(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-late-report")
+	for name, swept := range map[string]bool{"active_row": false, "swept_row": true} {
+		t.Run(name, func(t *testing.T) {
+			bill := createPaymentRegressionBill(t, f.business.ID, 90)
+			q := f.quote(bill, 30)
+			token := f.lapseQuote(q, 5*time.Hour, swept)
+			tx := f.chain.sendAt("late-"+name, bindingGuestA, bindingVenueWallet, q.USDMicrounits, time.Now().Add(-5*time.Hour+10*time.Minute))
+
+			for i := 0; i < 2; i++ {
+				w := f.pay(bill, 30, tx, token)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			}
+			reloaded, _, err := database.GetBillByID(bill.ID)
+			require.NoError(t, err)
+			assert.Equal(t, int64(3000), reloaded.PaidAmount)
+			assert.Equal(t, database.CryptoPaymentQuoteStatusConsumed, f.quoteRow(q.QuoteID).Status)
+			assert.Empty(t, f.reviewAlerts(bill))
+		})
+	}
+}
+
+// A transfer mined after its quote lapsed may match an amount reserved again
+// since, so it is never credited; staff get it instead.
+func TestProcessCryptoPayment_TransferMinedAfterExpiryGoesToStaff(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-mined-late")
+	for name, swept := range map[string]bool{"active_row": false, "swept_row": true} {
+		t.Run(name, func(t *testing.T) {
+			bill := createPaymentRegressionBill(t, f.business.ID, 30)
+			q := f.quote(bill, 30)
+			token := f.lapseQuote(q, 2*time.Hour, swept)
+			tx := f.chain.send("mined-late-"+name, bindingGuestA, bindingVenueWallet, q.USDMicrounits)
+
+			for i := 0; i < 2; i++ {
+				w := f.pay(bill, 30, tx, token)
+				require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				assert.Contains(t, w.Body.String(), "crypto_transfer_review")
+			}
+			requireBillUnpaid(t, bill)
+			alerts := f.reviewAlerts(bill)
+			require.Len(t, alerts, 1)
+			assert.Equal(t, database.OperationalAlertPriorityUrgent, alerts[0].Priority)
+			assert.Contains(t, string(alerts[0].Metadata), tx)
+		})
+	}
+}
+
+// Refusals that come before the chain lookup must not swallow a real payment.
+func TestProcessCryptoPayment_RefusedReportOfRealTransferGoesToStaff(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-refused-report")
+	bill := createPaymentRegressionBill(t, f.business.ID, 30)
+	q := f.quote(bill, 30)
+
+	// An invented hash pages nobody, and a changed amount is still refused.
+	w := f.pay(bill, 20, testEVMTxHash("never-sent"), q.QuoteToken)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Empty(t, f.reviewAlerts(bill))
+
+	tx := f.chain.send("refused-report", bindingGuestA, bindingVenueWallet, q.USDMicrounits)
+	w = f.pay(bill, 20, tx, q.QuoteToken)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "quote_invalid")
+	requireBillUnpaid(t, bill)
+	alerts := f.reviewAlerts(bill)
+	require.Len(t, alerts, 1)
+	assert.Contains(t, string(alerts[0].Metadata), tx)
+
+	// Once credited, a refused repeat of the same report raises nothing.
+	paidBill := createPaymentRegressionBill(t, f.business.ID, 90)
+	paidQuote := f.quote(paidBill, 30)
+	paidTx := f.chain.send("refused-after-credit", bindingGuestB, bindingVenueWallet, paidQuote.USDMicrounits)
+	require.Equal(t, http.StatusOK, f.pay(paidBill, 30, paidTx, paidQuote.QuoteToken).Code)
+	require.Equal(t, http.StatusBadRequest, f.pay(paidBill, 20, paidTx, paidQuote.QuoteToken).Code)
+	assert.Empty(t, f.reviewAlerts(paidBill))
+}
+
+// (c) A quote whose row lapsed long ago cannot settle a transfer made now,
+// even while its signed token is still inside the HMAC expiry: the persisted
+// row is authoritative.
 func TestProcessCryptoPayment_ExpiredQuoteCannotSettle(t *testing.T) {
 	f := newPayerBindingFixture(t, "binding-expired")
 
 	for name, expire := range map[string]func(id uint){
 		"expires_at_passed": func(id uint) {
 			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("id = ?", id).
-				Update("expires_at", time.Now().UTC().Add(-time.Second)).Error)
+				Update("expires_at", time.Now().UTC().Add(-time.Hour)).Error)
 		},
 		"status_expired": func(id uint) {
 			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("id = ?", id).
-				Update("status", database.CryptoPaymentQuoteStatusExpired).Error)
+				Updates(map[string]any{"status": database.CryptoPaymentQuoteStatusExpired, "expires_at": time.Now().UTC().Add(-time.Hour)}).Error)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -390,13 +494,12 @@ func TestProcessCryptoPayment_ExpiredQuoteCannotSettle(t *testing.T) {
 			q := f.quote(bill, 30)
 			tx := f.chain.send("expired-"+name, bindingGuestA, bindingVenueWallet, q.USDMicrounits)
 			expire(q.QuoteID)
-			callsBefore := f.chain.calls
 
 			w := f.pay(bill, 30, tx, q.QuoteToken)
-			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-			assert.Contains(t, w.Body.String(), "crypto_quote_expired")
-			assert.Equal(t, callsBefore, f.chain.calls)
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "crypto_transfer_review")
 			requireBillUnpaid(t, bill)
+			require.Len(t, f.reviewAlerts(bill), 1, "real money must reach staff")
 		})
 	}
 
@@ -563,10 +666,9 @@ func TestGuestCryptoQuoteClientKey(t *testing.T) {
 	assert.Empty(t, guestCryptoQuoteClientKey(secret, ""), "no address means no per-client cap")
 }
 
-// Review c1 L4: a quote that lapses while the transfer is being verified is
-// reported as expired, not as "already used for another transaction". The
-// transfer verified, so the settlement-review alert still fires.
-func TestProcessCryptoPayment_QuoteExpiringDuringVerifyIsReportedExpired(t *testing.T) {
+// A quote that lapses while the transfer is being verified still settles: the
+// transfer was mined while the quote was open.
+func TestProcessCryptoPayment_QuoteExpiringDuringVerifyStillSettles(t *testing.T) {
 	f := newPayerBindingFixture(t, "binding-expire-mid-verify")
 	bill := createPaymentRegressionBill(t, f.business.ID, 30)
 	q := f.quote(bill, 30)
@@ -575,20 +677,12 @@ func TestProcessCryptoPayment_QuoteExpiringDuringVerifyIsReportedExpired(t *test
 	f.chain.onVerify = func() {
 		require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).
 			Where("id = ?", q.QuoteID).
-			Update("expires_at", time.Now().Add(-time.Second)).Error)
+			Update("expires_at", time.Now().UTC().Add(-time.Second)).Error)
 	}
 	w := f.pay(bill, 30, tx, q.QuoteToken)
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "crypto_quote_expired")
-	assert.NotContains(t, w.Body.String(), "crypto_quote_used")
-	requireBillUnpaid(t, bill)
-	assert.Zero(t, f.cryptoPaymentCount())
-	assert.Equal(t, database.CryptoPaymentQuoteStatusActive, f.quoteRow(q.QuoteID).Status, "rolled back with the payment")
-
-	var alert database.OperationalAlert
-	require.NoError(t, database.GetDB().Where("business_id = ? AND resource_id = ?", f.business.ID, bill.ID).Take(&alert).Error)
-	assert.Equal(t, database.OperationalAlertPriorityUrgent, alert.Priority, "a verified transfer that did not settle still needs review")
-	assert.Contains(t, string(alert.Metadata), tx)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, int64(1), f.cryptoPaymentCount())
+	assert.Equal(t, database.CryptoPaymentQuoteStatusConsumed, f.quoteRow(q.QuoteID).Status)
 }
 
 // (e) A verified transfer already recorded on another bill is the replay

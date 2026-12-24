@@ -263,7 +263,7 @@ func TestRateLimiter_doesNotEvictActiveEntries(t *testing.T) {
 
 // TestPaymentRateLimit_ScopedPerBill_SameIP verifies that two different bills
 // from the same venue IP are not mutually throttled, while the same bill IS
-// throttled on a rapid second attempt.
+// throttled once its burst is spent.
 func TestPaymentRateLimit_ScopedPerBill_SameIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -283,19 +283,22 @@ func TestPaymentRateLimit_ScopedPerBill_SameIP(t *testing.T) {
 	if got := call("200"); got != http.StatusOK {
 		t.Errorf("bill 200 (different guest, same IP): expected 200, got %d", got)
 	}
+	for range paymentPerBillBurst - 1 {
+		call("100")
+	}
 	if got := call("100"); got != http.StatusTooManyRequests {
-		t.Errorf("bill 100 second call (<10s): expected 429, got %d", got)
+		t.Errorf("bill 100 past its burst (<10s): expected 429, got %d", got)
 	}
 }
 
 // TestPaymentRateLimit_IPFallback_NoBillParam verifies that the legacy IP-only
-// throttle is preserved on routes without a bill_id param (e.g. PayPal/Tron return).
+// throttle is preserved on routes without a bill param (e.g. OAuth callbacks).
 func TestPaymentRateLimit_IPFallback_NoBillParam(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/paypal/return", PaymentRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/oauth/callback", PaymentRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
 	call := func() int {
-		req := httptest.NewRequest(http.MethodGet, "/paypal/return", nil)
+		req := httptest.NewRequest(http.MethodGet, "/oauth/callback", nil)
 		req.RemoteAddr = "198.51.100.4:4444"
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -378,8 +381,11 @@ func TestManagerActionRateLimit_SeparateBucketFromPayments(t *testing.T) {
 	if got := payCall(); got != http.StatusOK {
 		t.Fatalf("payment first call: expected 200, got %d", got)
 	}
+	for range paymentPerBillBurst - 1 {
+		payCall()
+	}
 	if got := payCall(); got != http.StatusTooManyRequests {
-		t.Fatalf("payment second call: expected the payment bucket to be spent (429), got %d", got)
+		t.Fatalf("payment past its burst: expected the payment bucket to be spent (429), got %d", got)
 	}
 
 	mgr := managerActionTestRouter(nil)

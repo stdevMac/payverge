@@ -6,11 +6,12 @@ import {
   Card,
   CardBody,
   Input,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Plus, Trash2, Upload } from "lucide-react";
 import { uploadFile } from "@/api/uploads";
+import { isOwnMediaUrl } from "@/lib/media/ownMedia";
 import {
   PROVIDER_CATALOG,
   PROVIDER_CATALOG_BY_KEY,
@@ -22,6 +23,67 @@ export interface ExternalPartnerLink {
   url: string;
   provider_key?: string;
   icon_url?: string;
+}
+
+/** Mirrors MaxExternalPartnerLinks in external_partner_links.go. */
+export const MAX_PARTNER_LINKS = 5;
+
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const { protocol, host } = new URL(value);
+    return (protocol === "http:" || protocol === "https:") && host !== "";
+  } catch {
+    return false;
+  }
+};
+
+/** A branded row may only link to that provider's own site. */
+const isProviderUrl = (provider: ProviderCatalogItem, url: string): boolean => {
+  const { hostname } = new URL(url);
+  return provider.hosts.some(
+    (host) => hostname === host || hostname.endsWith(`.${host}`),
+  );
+};
+
+interface PartnerLinkIssues {
+  name: boolean;
+  url: boolean;
+  /** A valid link, but not to the chosen provider. */
+  urlHost: boolean;
+  icon: boolean;
+}
+
+/**
+ * What the backend would refuse in one row (external_partner_links.go). A
+ * provider outside the surface's catalog is not held to its hosts: the
+ * delivery save drops such a legacy row instead of refusing it (#829).
+ */
+function partnerLinkIssues(
+  link: ExternalPartnerLink,
+  catalog: ProviderCatalogItem[],
+): PartnerLinkIssues {
+  const icon = (link.icon_url ?? "").trim();
+  const url = link.url.trim();
+  const validUrl = isHttpUrl(url);
+  const provider = catalog.find((p) => p.key === link.provider_key);
+  return {
+    name: !link.name.trim(),
+    url: !validUrl,
+    urlHost: validUrl && !!provider && !isProviderUrl(provider, url),
+    icon: icon
+      ? !isHttpUrl(icon) && !isOwnMediaUrl(icon)
+      : !link.provider_key,
+  };
+}
+
+/** False while a row is incomplete; saving it would be refused. */
+export function arePartnerLinksComplete(
+  links: ExternalPartnerLink[],
+  catalog: ProviderCatalogItem[] = PROVIDER_CATALOG,
+): boolean {
+  return links.every((link) =>
+    Object.values(partnerLinkIssues(link, catalog)).every((issue) => !issue),
+  );
 }
 
 interface ExternalPartnerLinksEditorLabels {
@@ -40,6 +102,11 @@ interface ExternalPartnerLinksEditorLabels {
   maxReached: string;
   uploadError?: string;
   imageOnlyError?: string;
+  nameRequired: string;
+  urlInvalid: string;
+  /** Contains a {provider} placeholder. */
+  urlWrongProvider: string;
+  iconRequired: string;
 }
 
 interface ExternalPartnerLinksEditorProps {
@@ -53,9 +120,9 @@ interface ExternalPartnerLinksEditorProps {
    * platforms (OpenTable, Resy) are not selectable as couriers (#829).
    */
   catalog?: ProviderCatalogItem[];
+  /** Marks incomplete rows; set it once the operator tried to save. */
+  showErrors?: boolean;
 }
-
-const MAX_PARTNER_LINKS = 5;
 
 const ExternalPartnerLinksEditor = React.memo(
   function ExternalPartnerLinksEditor({
@@ -64,12 +131,15 @@ const ExternalPartnerLinksEditor = React.memo(
     onChange,
     labels,
     catalog = PROVIDER_CATALOG,
+    showErrors = false,
   }: ExternalPartnerLinksEditorProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const [uploadTargetIndex, setUploadTargetIndex] = useState<number | null>(
+    // Rows can be edited, added or removed during an upload, so remember the
+    // row by its id, never by its position.
+    const [uploadTargetRowId, setUploadTargetRowId] = useState<string | null>(
       null,
     );
-    const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
+    const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
     const [uploadError, setUploadError] = useState<string>("");
 
     // Stable per-row keys so React reconciles rows by identity, not array index.
@@ -81,6 +151,12 @@ const ExternalPartnerLinksEditor = React.memo(
     const nextRowId = () => `row-${rowIdSeq.current++}`;
     const [rowIds, setRowIds] = useState<string[]>(() =>
       links.map(() => nextRowId()),
+    );
+
+    // Rows switched to a custom icon that have no icon URL yet: the link itself
+    // cannot tell them apart from a predefined row.
+    const [customRowIds, setCustomRowIds] = useState<ReadonlySet<string>>(
+      () => new Set(),
     );
 
     useEffect(() => {
@@ -97,14 +173,27 @@ const ExternalPartnerLinksEditor = React.memo(
       });
     }, [links.length]);
 
+    // What the upload must patch once it finishes: the current rows, not the
+    // ones captured when the file was picked.
+    const latest = useRef({ links, rowIds, onChange });
+    latest.current = { links, rowIds, onChange };
+
     const updateLink = (index: number, patch: Partial<ExternalPartnerLink>) => {
       onChange(
         links.map((link, i) => (i === index ? { ...link, ...patch } : link)),
       );
     };
 
-    const getMode = (link: ExternalPartnerLink): "predefined" | "custom" =>
-      link.icon_url ? "custom" : "predefined";
+    const getMode = (
+      link: ExternalPartnerLink,
+      index: number,
+    ): "predefined" | "custom" =>
+      link.icon_url || (!link.provider_key && customRowIds.has(rowIds[index]))
+        ? "custom"
+        : "predefined";
+
+    const keepCustomMode = (index: number) =>
+      setCustomRowIds((current) => new Set(current).add(rowIds[index]));
 
     const addLink = () => {
       if (links.length >= MAX_PARTNER_LINKS) return;
@@ -136,6 +225,7 @@ const ExternalPartnerLinksEditor = React.memo(
         return;
       }
 
+      keepCustomMode(index);
       updateLink(index, {
         provider_key: undefined,
       });
@@ -143,7 +233,7 @@ const ExternalPartnerLinksEditor = React.memo(
 
     const triggerUpload = (index: number) => {
       setUploadError("");
-      setUploadTargetIndex(index);
+      setUploadTargetRowId(rowIds[index] ?? null);
       fileInputRef.current?.click();
     };
 
@@ -151,7 +241,7 @@ const ExternalPartnerLinksEditor = React.memo(
       event: React.ChangeEvent<HTMLInputElement>,
     ) => {
       const file = event.target.files?.[0];
-      if (!file || uploadTargetIndex === null) return;
+      if (!file || uploadTargetRowId === null) return;
 
       if (!file.type.startsWith("image/")) {
         setUploadError(labels.imageOnlyError ?? "Please choose an image file.");
@@ -159,20 +249,27 @@ const ExternalPartnerLinksEditor = React.memo(
       }
 
       try {
-        setUploadingIndex(uploadTargetIndex);
+        setUploadingRowId(uploadTargetRowId);
         const result = await uploadFile(file, "partner-icons", businessId);
         const iconUrl = result.location;
-        updateLink(uploadTargetIndex, {
-          icon_url: iconUrl,
-          provider_key: undefined,
-        });
+        const current = latest.current;
+        const index = current.rowIds.indexOf(uploadTargetRowId);
+        if (index >= 0) {
+          current.onChange(
+            current.links.map((link, i) =>
+              i === index
+                ? { ...link, icon_url: iconUrl, provider_key: undefined }
+                : link,
+            ),
+          );
+        }
         setUploadError("");
       } catch (error) {
         console.error("Failed to upload partner icon:", error);
         setUploadError(labels.uploadError ?? "Failed to upload icon.");
       } finally {
-        setUploadingIndex(null);
-        setUploadTargetIndex(null);
+        setUploadingRowId(null);
+        setUploadTargetRowId(null);
         if (fileInputRef.current) {
           fileInputRef.current.value = "";
         }
@@ -201,7 +298,8 @@ const ExternalPartnerLinksEditor = React.memo(
 
           <div className="space-y-4">
             {links.map((link, index) => {
-              const mode = getMode(link);
+              const mode = getMode(link, index);
+              const issues = showErrors ? partnerLinkIssues(link, catalog) : null;
               // Links saved without a provider_key (older rows, API imports)
               // infer it from the name/URL instead of silently defaulting to
               // the first catalog entry — "Uber Eats" rendered a Talabat icon.
@@ -227,6 +325,14 @@ const ExternalPartnerLinksEditor = React.memo(
                 ? PROVIDER_CATALOG_BY_KEY[selectedProviderKey]?.iconPath
                 : "";
               const previewIcon = link.icon_url || providerIcon;
+              const urlError = issues?.url
+                ? labels.urlInvalid
+                : issues?.urlHost
+                  ? labels.urlWrongProvider.replace(
+                      "{provider}",
+                      PROVIDER_CATALOG_BY_KEY[selectedProviderKey]?.name ?? "",
+                    )
+                  : undefined;
 
               return (
                 <div
@@ -240,6 +346,8 @@ const ExternalPartnerLinksEditor = React.memo(
                       onValueChange={(value) =>
                         updateLink(index, { name: value })
                       }
+                      isInvalid={issues?.name}
+                      errorMessage={issues?.name ? labels.nameRequired : undefined}
                       variant="bordered"
                     />
                     <Input
@@ -248,12 +356,14 @@ const ExternalPartnerLinksEditor = React.memo(
                       onValueChange={(value) =>
                         updateLink(index, { url: value })
                       }
+                      isInvalid={!!urlError}
+                      errorMessage={urlError}
                       variant="bordered"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-                    <Select
+                    <LabelledSelect
                       label={labels.iconSourceLabel}
                       selectedKeys={[mode]}
                       onSelectionChange={(keys) => {
@@ -280,19 +390,24 @@ const ExternalPartnerLinksEditor = React.memo(
                       >
                         {labels.sourceCustom}
                       </SelectItem>
-                    </Select>
+                    </LabelledSelect>
 
                     {mode === "predefined" ? (
-                      <Select
+                      <LabelledSelect
                         label={labels.providerLabel}
                         selectedKeys={[selectedProviderKey]}
                         onSelectionChange={(keys) => {
                           const value = Array.from(keys)[0] as string;
                           updateLink(index, {
-                            provider_key: value,
+                            // Picking the shown provider again deselects it.
+                            provider_key: value || selectedProviderKey,
                             icon_url: undefined,
                           });
                         }}
+                        isInvalid={issues?.icon}
+                        errorMessage={
+                          issues?.icon ? labels.iconRequired : undefined
+                        }
                         variant="bordered"
                       >
                         {rowCatalog.map((provider) => (
@@ -304,16 +419,21 @@ const ExternalPartnerLinksEditor = React.memo(
                             {provider.name}
                           </SelectItem>
                         ))}
-                      </Select>
+                      </LabelledSelect>
                     ) : (
                       <Input
                         label={labels.iconUrlLabel}
                         value={link.icon_url || ""}
-                        onValueChange={(value) =>
+                        onValueChange={(value) => {
+                          keepCustomMode(index);
                           updateLink(index, {
                             icon_url: value,
                             provider_key: undefined,
-                          })
+                          });
+                        }}
+                        isInvalid={issues?.icon}
+                        errorMessage={
+                          issues?.icon ? labels.iconRequired : undefined
                         }
                         variant="bordered"
                       />
@@ -326,7 +446,11 @@ const ExternalPartnerLinksEditor = React.memo(
                           className="bg-brand/10 text-brand-dark"
                           startContent={<Upload className="w-4 h-4" />}
                           onPress={() => triggerUpload(index)}
-                          isLoading={uploadingIndex === index}
+                          isLoading={
+                            uploadingRowId !== null &&
+                            uploadingRowId === rowIds[index]
+                          }
+                          isDisabled={uploadingRowId !== null}
                         >
                           {labels.uploadIcon}
                         </Button>
@@ -378,7 +502,15 @@ const ExternalPartnerLinksEditor = React.memo(
             >
               {labels.addProvider}
             </Button>
-            <p className="text-xs text-ink-500">
+            {/* Older data can hold more rows than a save accepts. */}
+            <p
+              role={links.length > MAX_PARTNER_LINKS ? "alert" : undefined}
+              className={
+                links.length > MAX_PARTNER_LINKS
+                  ? "text-xs font-medium text-rose-700"
+                  : "text-xs text-ink-500"
+              }
+            >
               {labels.maxReached.replace("{max}", String(MAX_PARTNER_LINKS))}
             </p>
           </div>

@@ -1,19 +1,26 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Card, CardBody, CardHeader, Button, Input, Chip, Switch, Avatar, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Spinner } from "@nextui-org/react";
-import { User, Mail, Phone, Cake, Wallet, Store, Star, DollarSign, Pencil, Settings } from "lucide-react";
+import { User, Mail, Phone, Cake, Wallet, Store, Star, DollarSign, Pencil, Settings, LogOut } from "lucide-react";
 import { crmAPI, CustomerBusiness } from "@/api/crm";
 import { formatGuestCurrency, normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
+import { intlLocaleFor } from "@/utils/intlLocale";
 import { useCustomerAuth } from "@/contexts/CustomerAuthContext";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
 import { runWithFeedback } from "@/lib/runWithFeedback";
 import { localDateKey } from "@/lib/localDate";
 import CustomerAuthModal from "./CustomerAuthModal";
 
-export default function CustomerProfile() {
+interface CustomerProfileProps {
+  /** Where the guest lands after signing out, e.g. their table page. */
+  signOutPath?: string;
+}
+
+export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
   const { t, currentLanguage } = useGuestTranslation();
+  const intlLocale = intlLocaleFor(currentLanguage);
   const fmtCurrency = (amount: number, code: string) =>
     formatGuestCurrency(amount, code, currentLanguage);
-  const { customer, loading: authLoading, refreshCustomer } = useCustomerAuth();
+  const { customer, loading: authLoading, refreshCustomer, logout } = useCustomerAuth();
   const [businesses, setBusinesses] = useState<CustomerBusiness[]>([]);
   const [businessesLoading, setBusinessesLoading] = useState(false);
   // Surfaces loyalty/businesses fetch failures instead of a silent empty list.
@@ -23,6 +30,7 @@ export default function CustomerProfile() {
   const [preferencesModal, setPreferencesModal] = useState(false);
   const [deleteModal, setDeleteModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
     phone: "",
@@ -44,9 +52,13 @@ export default function CustomerProfile() {
     if (!value) {
       return "";
     }
+    // A birthday is a calendar date, but the API sends it as UTC midnight
+    // ("1990-05-12T00:00:00Z"). Reading that in local time shifts it a day back
+    // west of UTC, and saving the form would store the shifted day.
     const trimmed = value.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      return trimmed;
+    const calendarDate = /^\d{4}-\d{2}-\d{2}/.exec(trimmed);
+    if (calendarDate) {
+      return calendarDate[0];
     }
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) {
@@ -135,6 +147,12 @@ export default function CustomerProfile() {
       await loadBusinesses();
     }
   };
+
+  const handleSignOut = () =>
+    runWithFeedback(() => logout(signOutPath), {
+      setBusy: setSigningOut,
+      error: t("payment.errors.generic"),
+    });
 
   const handleDeleteAccount = async () => {
     const result = await runWithFeedback(
@@ -267,7 +285,7 @@ export default function CustomerProfile() {
                 <p className="text-lg font-semibold text-ink-900">
                   {businesses
                     .reduce((sum, b) => sum + b.loyalty_points, 0)
-                    .toLocaleString()}
+                    .toLocaleString(intlLocale)}
                 </p>
                 <p className="text-xs text-ink-600">{translate("points")}</p>
               </CardBody>
@@ -406,7 +424,10 @@ export default function CustomerProfile() {
                         {translate("birthday")}
                       </p>
                       <p className="text-sm font-medium text-ink-900">
-                        {new Date(customer.birthday).toLocaleDateString()}
+                        {new Date(customer.birthday).toLocaleDateString(
+                          intlLocale,
+                          { timeZone: "UTC" },
+                        )}
                       </p>
                     </div>
                   </div>
@@ -463,7 +484,7 @@ export default function CustomerProfile() {
                             {translate("lastVisit")}:{" "}
                             {new Date(
                               business.last_visit_at,
-                            ).toLocaleDateString()}
+                            ).toLocaleDateString(intlLocale)}
                           </p>
                         )}
                       </div>
@@ -508,6 +529,16 @@ export default function CustomerProfile() {
             )}
           </CardBody>
         </Card>
+
+        <Button
+          variant="bordered"
+          className="mb-6 w-full"
+          startContent={<LogOut className="h-4 w-4" />}
+          isLoading={signingOut}
+          onPress={() => void handleSignOut()}
+        >
+          {translate("signOut")}
+        </Button>
 
         {/* Account Actions */}
         <Card className="border border-red-200 shadow-sm">
@@ -557,6 +588,7 @@ export default function CustomerProfile() {
                   {translate("receivePromotions")}
                 </p>
                 <Switch
+                  aria-label={translate("receivePromotions")}
                   size="sm"
                   isSelected={preferences.receive_promotions}
                   onValueChange={(value) =>
@@ -572,6 +604,7 @@ export default function CustomerProfile() {
                   {translate("receiveNewsletters")}
                 </p>
                 <Switch
+                  aria-label={translate("receiveNewsletters")}
                   size="sm"
                   isSelected={preferences.receive_newsletters}
                   onValueChange={(value) =>
@@ -587,6 +620,7 @@ export default function CustomerProfile() {
                   {translate("receiveBirthdayOffers")}
                 </p>
                 <Switch
+                  aria-label={translate("receiveBirthdayOffers")}
                   size="sm"
                   isSelected={preferences.receive_birthday_offers}
                   onValueChange={(value) =>
@@ -603,6 +637,7 @@ export default function CustomerProfile() {
                   {translate("shareDataWithBusinesses")}
                 </p>
                 <Switch
+                  aria-label={translate("shareDataWithBusinesses")}
                   size="sm"
                   isSelected={preferences.share_data_with_businesses}
                   onValueChange={(value) =>

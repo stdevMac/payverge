@@ -45,7 +45,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
         "Refund requires manual support",
       "billManager.cryptoRefund.mainnetOffNotice": "Mainnet signing is off",
       "billManager.cryptoRefund.mainnetOffDisabled": "Instant mainnet signing disabled",
-      "billManager.cryptoRefund.mainnetOffSettingsLink": "Open settlement settings",
+      "billManager.cryptoRefund.errors.detailsFailed": "Details failed",
       "billManager.cryptoRefund.irreversibleNotice": "Irreversible once confirmed",
       "billManager.cryptoRefund.labels.destination": "Verified destination",
       "billManager.cryptoRefund.labels.network": "Network",
@@ -54,6 +54,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "billManager.cryptoRefund.labels.explorer": "View on explorer",
       "billManager.cryptoRefund.labels.txHash": "Transaction hash",
       "billManager.cryptoRefund.labels.txHashHint": "Paste hash",
+      "billManager.cryptoRefund.labels.txHashCorrectionHint":
+        "No transaction found, paste the correct hash",
       "billManager.cryptoRefund.labels.reason": "Reason",
       "billManager.cryptoRefund.labels.reasonPlaceholder": "Why?",
       "billManager.cryptoRefund.actions.request": "Request on-chain refund",
@@ -102,6 +104,11 @@ jest.mock("react-hot-toast", () => ({
   default: { success: jest.fn(), error: jest.fn() },
 }));
 
+let mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
+}));
+
 const payment: Payment = {
   id: 7,
   bill_id: 3,
@@ -117,6 +124,7 @@ const payment: Payment = {
 describe("CryptoRefundPanel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStaff = { isStaff: false, permissions: [] };
   });
 
   it("shows manual support when destination evidence is missing", async () => {
@@ -196,8 +204,9 @@ describe("CryptoRefundPanel", () => {
   });
 
   // Task 8 / finding 5 corrected: mainnet=off must not be a silent no-op —
-  // show an explicit disabled control naming the reason + a settings link.
-  it("renders an explicit mainnet-off disabled state with a settings link", async () => {
+  // show an explicit disabled control naming the reason. No link: only the
+  // server administrator can change it.
+  it("renders an explicit mainnet-off disabled state without a settings link", async () => {
     mockGetDest.mockResolvedValue({
       payment_id: 7,
       has_evidence: true,
@@ -249,11 +258,77 @@ describe("CryptoRefundPanel", () => {
       name: /Instant mainnet signing disabled/i,
     });
     expect(disabled).toBeDisabled();
-    const settings = screen.getByRole("link", {
-      name: /Open settlement settings/i,
-    });
-    expect(settings).toHaveAttribute("href", expect.stringContaining("tab=settings"));
+    expect(screen.queryByRole("link")).toBeNull();
   });
+
+  const confirmingRefund = (canCorrect: boolean) => ({
+    id: 14,
+    business_id: 9,
+    bill_id: 3,
+    payment_id: 7,
+    chain_id: 84532,
+    token: "USDC",
+    amount_base_units: 5_000_000,
+    masked_recipient: "0xdead…beef",
+    recipient_override: false,
+    reason: "refund",
+    status: "confirming",
+    honest_lifecycle_label: "Confirming",
+    idempotency_key: "k",
+    submitted_tx_hash: `0x${"a".repeat(64)}`,
+    confirmations: 0,
+    mainnet_submission_off: false,
+    manual_tx_hash_required: false,
+    can_correct_tx_hash: canCorrect,
+    requested_by: "owner",
+    requested_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+
+  it.each([true, false])(
+    "offers a corrected hash only when the submitted one has no transaction (%s)",
+    async (canCorrect) => {
+      mockGetDest.mockResolvedValue({
+        payment_id: 7,
+        has_evidence: true,
+        manual_support_required: false,
+        chain_id: 84532,
+        token: "USDC",
+        refundable_base_units: 5_000_000,
+        masked_address: "0xdead…beef",
+      });
+      mockList.mockResolvedValue([confirmingRefund(canCorrect)]);
+      mockSubmit.mockResolvedValue({});
+      render(
+        <CryptoRefundPanel
+          businessId={9}
+          billId={3}
+          payment={payment}
+          onRefresh={jest.fn()}
+        />,
+      );
+      expect(await screen.findByText("Confirming")).toBeInTheDocument();
+      expect(screen.queryByText("Request on-chain refund")).toBeNull();
+      if (!canCorrect) {
+        expect(screen.queryByLabelText("Transaction hash")).toBeNull();
+        return;
+      }
+      expect(
+        screen.getByText("No transaction found, paste the correct hash"),
+      ).toBeInTheDocument();
+      const corrected = `0x${"b".repeat(64)}`;
+      await userEvent.type(
+        screen.getByLabelText("Transaction hash"),
+        corrected,
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Submit transaction hash" }),
+      );
+      await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
+      expect(mockSubmit.mock.calls[0].slice(0, 3)).toEqual([9, 14, corrected]);
+    },
+  );
 
   it("shows Refunded chip only for confirmed status", async () => {
     mockGetDest.mockResolvedValue({
@@ -340,5 +415,144 @@ describe("CryptoRefundPanel", () => {
       expect(toast.error).toHaveBeenCalled();
     });
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  describe("a refund the owner still has to send", () => {
+    const TO = "0x1111111111111111111111111111111111111111";
+    const FROM = "0x2222222222222222222222222222222222222222";
+    const TOKEN = "0x3333333333333333333333333333333333333333";
+    const renderPanel = (status: string) => {
+      mockGetDest.mockResolvedValue({
+        payment_id: 7,
+        has_evidence: true,
+        manual_support_required: false,
+        chain_id: 84532,
+        token: "USDC",
+        refundable_base_units: 5_000_000,
+        masked_address: "0x1111…1111",
+      });
+      mockList.mockResolvedValue([{ ...confirmingRefund(false), status }]);
+      mockUnsigned.mockResolvedValue({
+        refund_id: 14,
+        chain_id: 84532,
+        token: "USDC",
+        token_address: TOKEN,
+        from: FROM,
+        to: TO,
+        amount_base_units: 5_250_000,
+        mainnet_disabled: false,
+        message: "Sign and submit",
+      });
+      render(
+        <CryptoRefundPanel
+          businessId={9}
+          billId={3}
+          payment={payment}
+          onRefresh={jest.fn()}
+        />,
+      );
+    };
+
+    it.each(["approved", "awaiting_signature", "failed"])(
+      "shows the full transfer after a reload (%s)",
+      async (status) => {
+        renderPanel(status);
+        expect(await screen.findByText(TO)).toBeInTheDocument();
+        expect(screen.getByText(FROM)).toBeInTheDocument();
+        expect(screen.getByText(TOKEN)).toBeInTheDocument();
+        expect(screen.getByText("5.25")).toBeInTheDocument();
+        expect(mockUnsigned).toHaveBeenCalledWith(9, 14);
+      },
+    );
+
+    it("copies the full recipient", async () => {
+      const user = userEvent.setup();
+      const writeText = jest
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue(undefined);
+      renderPanel("approved");
+      await screen.findByText(TO);
+      await user.click(
+        screen.getByRole("button", { name: /labels\.copy: .*sendTo/ }),
+      );
+      expect(writeText).toHaveBeenCalledWith(TO);
+    });
+
+    it("keeps the rest of the panel when the details cannot be loaded", async () => {
+      renderPanel("approved");
+      mockUnsigned.mockReset();
+      mockUnsigned.mockRejectedValueOnce(new Error("boom"));
+      expect(await screen.findByText("Details failed")).toBeInTheDocument();
+      expect(screen.getByText("Approved")).toBeInTheDocument();
+      expect(screen.getByLabelText("Transaction hash")).toBeInTheDocument();
+    });
+
+    it("does not offer approval controls to staff without the permission", async () => {
+      mockStaff = { isStaff: true, permissions: ["refunds:crypto:request"] };
+      renderPanel("approved");
+      expect(await screen.findByText("Approved")).toBeInTheDocument();
+      expect(mockUnsigned).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Transaction hash")).toBeNull();
+    });
+  });
+
+  it("leaves approve and reject to staff who may approve refunds", async () => {
+    mockGetDest.mockResolvedValue({ payment_id: 7, has_evidence: true });
+    mockList.mockResolvedValue([
+      {
+        id: 1,
+        payment_id: 7,
+        status: "requested",
+        amount_base_units: 1_000_000,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    // A USDC payment from another chain is refunded here as well.
+    const element = (
+      <CryptoRefundPanel
+        businessId={9}
+        billId={3}
+        payment={{ ...payment, payment_method: "cross_chain" }}
+        onRefresh={jest.fn()}
+      />
+    );
+    try {
+      mockStaff = { isStaff: true, permissions: ["refunds:crypto:request"] };
+      const { unmount } = render(element);
+      expect(await screen.findByText("Requested")).toBeInTheDocument();
+      expect(screen.queryByText("Approve")).toBeNull();
+      expect(screen.queryByText("Reject")).toBeNull();
+      unmount();
+      mockStaff.permissions = [
+        "refunds:crypto:request",
+        "refunds:crypto:approve",
+      ];
+      render(element);
+      expect(await screen.findByText("Approve")).toBeInTheDocument();
+    } finally {
+      mockStaff = { isStaff: false, permissions: [] };
+    }
+  });
+
+  it("offers a retry when refunds fail to load", async () => {
+    mockGetDest.mockResolvedValue({
+      payment_id: 7,
+      has_evidence: false,
+      manual_support_required: true,
+    });
+    mockList.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([]);
+    render(
+      <CryptoRefundPanel
+        businessId={9}
+        billId={3}
+        payment={payment}
+        onRefresh={jest.fn()}
+      />,
+    );
+    expect(await screen.findByText("Load failed")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("billManager.emptyState.listLoadRetry"));
+    await waitFor(() =>
+      expect(screen.queryByText("Load failed")).not.toBeInTheDocument(),
+    );
   });
 });

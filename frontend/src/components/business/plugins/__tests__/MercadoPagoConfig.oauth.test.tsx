@@ -7,15 +7,6 @@ import toast from "react-hot-toast";
 import MercadoPagoConfig from "../MercadoPagoConfig";
 import { businessPluginAPI } from "@/api/plugins";
 
-const mockReplace = jest.fn();
-const mockSearchParams = new URLSearchParams();
-
-jest.mock("next/navigation", () => ({
-  useSearchParams: () => mockSearchParams,
-  useRouter: () => ({ replace: mockReplace }),
-  usePathname: () => "/business/42/plugins",
-}));
-
 jest.mock("@/api/plugins", () => ({
   businessPluginAPI: {
     startMercadoPagoOAuth: jest.fn(),
@@ -174,9 +165,6 @@ function renderConfig(
 describe("MercadoPagoConfig OAuth UX", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    Array.from(mockSearchParams.keys()).forEach((k) =>
-      mockSearchParams.delete(k),
-    );
   });
 
   it("shows Connect hero when disconnected and starts OAuth", async () => {
@@ -276,19 +264,10 @@ describe("MercadoPagoConfig OAuth UX", () => {
     ).toBeInTheDocument();
   });
 
-  it("toasts on mp_connect success query param", async () => {
-    mockSearchParams.set("mp_connect", "success");
-    renderConfig({});
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalled();
-    });
-    expect(mockReplace).toHaveBeenCalled();
-  });
-
   it("disables the plugin after disconnect confirm", async () => {
     (businessPluginAPI.disablePlugin as jest.Mock).mockResolvedValue(undefined);
     const onCancel = jest.fn();
+    const onDisconnected = jest.fn();
 
     renderConfig(
       {
@@ -298,7 +277,7 @@ describe("MercadoPagoConfig OAuth UX", () => {
         access_token: "••••••••",
         refresh_token: "••••••••",
       },
-      { onCancel },
+      { onCancel, onDisconnected },
     );
 
     fireEvent.click(screen.getByRole("button", { name: /^disconnect$/i }));
@@ -312,6 +291,7 @@ describe("MercadoPagoConfig OAuth UX", () => {
     await waitFor(() => {
       expect(businessPluginAPI.disablePlugin).toHaveBeenCalledWith("42", 7);
     });
-    expect(onCancel).toHaveBeenCalled();
+    expect(onDisconnected).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

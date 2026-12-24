@@ -34,8 +34,10 @@ interface Props {
   handoff: MarketingCreativeHandoff | null;
   onNotYet: () => void;
   onConfirmPublished: (handoff: MarketingCreativeHandoff) => void;
+  /** The owner has not approved this post, so it can only be sent for review. */
+  needsApproval?: boolean;
+  onMarkReady?: (handoff: MarketingCreativeHandoff) => void;
   error?: string | null;
-  onRetry?: () => void;
   isConfirming?: boolean;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
@@ -57,8 +59,9 @@ export function ExportOutcomeDialog({
   handoff,
   onNotYet,
   onConfirmPublished,
+  needsApproval = false,
+  onMarkReady,
   error,
-  onRetry,
   isConfirming = false,
   t,
 }: Props) {
@@ -97,37 +100,43 @@ export function ExportOutcomeDialog({
       hideCloseButton={isConfirming}
     >
       <ModalContent>
-        <ModalHeader>{t("outcome.title")}</ModalHeader>
+        <ModalHeader>
+          {t(needsApproval ? "outcome.approvalTitle" : "outcome.title")}
+        </ModalHeader>
         <ModalBody>
           <p className="text-sm leading-6 text-ink-600">
-            {destinationLabel
-              ? t(bodyKey, { destination: destinationLabel })
-              : t(bodyKey)}
+            {needsApproval
+              ? t("outcome.approvalBody")
+              : destinationLabel
+                ? t(bodyKey, { destination: destinationLabel })
+                : t(bodyKey)}
           </p>
-          <label className="mt-3 block space-y-1.5">
-            <span className="text-xs font-medium text-ink-500">
-              {t("outcome.channelLabel")}
-            </span>
-            <input
-              type="text"
-              data-testid="outcome-posted-channel"
-              value={channel}
-              maxLength={POSTED_CHANNEL_MAX_LEN}
-              disabled={isConfirming}
-              onChange={(e) =>
-                setChannel(e.target.value.slice(0, POSTED_CHANNEL_MAX_LEN))
-              }
-              placeholder={t("outcome.channelPlaceholder")}
-              className="w-full rounded-xl border border-warm-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-brand/40 focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:opacity-60"
-              autoComplete="off"
-            />
-            <span className="block text-xs text-ink-400">
-              {t("outcome.channelHint")}
-            </span>
-          </label>
+          {needsApproval ? null : (
+            <label className="mt-3 block space-y-1.5">
+              <span className="text-xs font-medium text-ink-500">
+                {t("outcome.channelLabel")}
+              </span>
+              <input
+                type="text"
+                data-testid="outcome-posted-channel"
+                value={channel}
+                maxLength={POSTED_CHANNEL_MAX_LEN}
+                disabled={isConfirming}
+                onChange={(e) =>
+                  setChannel(e.target.value.slice(0, POSTED_CHANNEL_MAX_LEN))
+                }
+                placeholder={t("outcome.channelPlaceholder")}
+                className="w-full rounded-xl border border-warm-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-brand/40 focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:opacity-60"
+                autoComplete="off"
+              />
+              <span className="block text-xs text-ink-400">
+                {t("outcome.channelHint")}
+              </span>
+            </label>
+          )}
           {error ? (
             <p className="text-sm text-amber-700" role="alert">
-              {t("outcome.error")}
+              {t(needsApproval ? "errors.mark_ready_failed" : "outcome.error")}
             </p>
           ) : null}
         </ModalBody>
@@ -135,9 +144,14 @@ export function ExportOutcomeDialog({
           <Button variant="flat" onPress={onNotYet} isDisabled={isConfirming}>
             {t("outcome.notYet")}
           </Button>
-          {error && onRetry ? (
-            <Button color="primary" onPress={onRetry}>
-              {t("outcome.retry")}
+          {needsApproval ? (
+            <Button
+              color="primary"
+              isLoading={isConfirming}
+              isDisabled={!handoff || !onMarkReady}
+              onPress={() => handoff && onMarkReady?.(handoff)}
+            >
+              {t("handoff.markReady")}
             </Button>
           ) : (
             <Button
@@ -146,7 +160,7 @@ export function ExportOutcomeDialog({
               isDisabled={!handoff}
               onPress={confirm}
             >
-              {t("outcome.confirmPublished")}
+              {t(error ? "outcome.retry" : "outcome.confirmPublished")}
             </Button>
           )}
         </ModalFooter>

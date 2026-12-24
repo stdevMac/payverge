@@ -3955,7 +3955,7 @@ CREATE TABLE public.marketing_activities (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     creative_snapshot jsonb,
-    CONSTRAINT marketing_activities_status_check CHECK (((status)::text = ANY (ARRAY[('posted'::character varying)::text, ('dismissed'::character varying)::text])))
+    CONSTRAINT marketing_activities_status_check CHECK (((status)::text = ANY (ARRAY[('posted'::character varying)::text, ('dismissed'::character varying)::text, ('ready'::character varying)::text, ('approved'::character varying)::text])))
 );
 
 

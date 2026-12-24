@@ -155,3 +155,38 @@ func TestCreatePayrollRun_PeriodEndIsDateNotShiftedByTimezone(t *testing.T) {
 	w = performAccountingRequest(t, router, http.MethodPost, path, body("2026-04-01T00:00:00Z", "2026-04-01T00:00:00Z"))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
+
+// The dashboard form posts date-input values (YYYY-MM-DD); PayrollRunFormDrawer.test.tsx
+// asserts this same payload. They are stored as calendar dates at UTC midnight.
+func TestCreatePayrollRun_AcceptsCalendarDates(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xDateOnlyOwner")
+	router := payrollLockRouter(business)
+	path := fmt.Sprintf("/inside/businesses/%d/accounting/payroll-runs", business.ID)
+	post := func(start, end any) int {
+		body := map[string]any{
+			"line_items": []map[string]any{{"payee_type": "contractor", "payee_name": "Freelancer", "gross_amount": 500}},
+		}
+		if start != nil {
+			body["period_start"] = start
+		}
+		if end != nil {
+			body["period_end"] = end
+		}
+		return performAccountingRequest(t, router, http.MethodPost, path, body).Code
+	}
+
+	require.Equal(t, http.StatusCreated, post("2026-01-13", "2026-01-19"))
+	var run database.PayrollRun
+	require.NoError(t, database.GetDB().Where("business_id = ?", business.ID).First(&run).Error)
+	require.True(t, run.PeriodStart.Equal(time.Date(2026, 1, 13, 0, 0, 0, 0, time.UTC)), run.PeriodStart)
+	require.True(t, run.PeriodEnd.Equal(time.Date(2026, 1, 19, 0, 0, 0, 0, time.UTC)), run.PeriodEnd)
+
+	require.Equal(t, http.StatusConflict, post("2026-01-19T00:00:00Z", "2026-01-25T00:00:00Z"), "both forms share one calendar")
+	require.Equal(t, http.StatusCreated, post("2026-01-20", "2026-01-20"), "a one-day run")
+	require.Equal(t, http.StatusBadRequest, post(nil, "2026-02-01"))
+	require.Equal(t, http.StatusBadRequest, post("2026-02-01", ""))
+	require.Equal(t, http.StatusBadRequest, post("2026-02-30", "2026-03-01"))
+	require.Equal(t, http.StatusBadRequest, post(20260201, "2026-03-01"))
+}

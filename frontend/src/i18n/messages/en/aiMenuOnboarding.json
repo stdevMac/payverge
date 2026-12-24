@@ -70,7 +70,10 @@
       "startExtractionFailed": "Could not start menu extraction. Try again.",
       "timeout": "Processing timeout. Server took too long to respond.",
       "processFileFailed": "Failed to process file",
-      "fileUnreadable": "We couldn't read this file. Please select it again from your computer."
+      "fileUnreadable": "We couldn't read this file. Please select it again from your computer.",
+      "loadInputsFailed": "We couldn't read the uploaded pages. Select the file again.",
+      "providerFailed": "The AI service could not process this menu. Try again in a few minutes, or ask your administrator to check the AI settings.",
+      "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text."
     },
     "success": {
       "title": "Menu Extracted Successfully!",
@@ -113,13 +116,15 @@
       "fields": {
         "allergens": "Allergen",
         "dietary_tags": "Dietary tag",
-        "price": "Item"
+        "price": "Item",
+        "name": "Item name"
       },
       "reasons": {
         "unknown_enum_value": "Unsupported value",
         "price_out_of_range": "Price outside the allowed range",
         "alias_normalized": "Matched a supported value",
-        "canonical_value": "Supported value"
+        "canonical_value": "Supported value",
+        "name_shortened": "Shortened to 255 characters"
       },
       "confirm": "Confirm and import",
       "confirming": "Importing...",

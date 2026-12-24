@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -53,7 +54,7 @@ func TestGuestReservationEmailsDoNotRelayGuestText(t *testing.T) {
 			},
 			"reminder": func() error {
 				return server.SendReservationReminderEmail(to, relayNameMarker, "Bistro", "Main St 1", "Mon 1", "20:00", 2, "T1",
-					relayRequestsMarker, "https://example.test/r", "https://example.test/c", venuePhoneMarker, lang)
+					relayRequestsMarker, "https://example.test/r", "https://example.test/c", venuePhoneMarker, lang, time.Now().Add(time.Hour))
 			},
 			"updated": func() error {
 				return server.SendReservationUpdatedEmail(to, relayNameMarker, "Bistro", "Main St 1", "Mon 1", "20:00", 2, "T1",
@@ -96,7 +97,7 @@ func TestApprovalReminderStillShowsGuestTextToTheVenue(t *testing.T) {
 	provider := &capturingProvider{}
 	server := newBudgetTestServer(t, provider, nil)
 	require.NoError(t, server.SendReservationApprovalReminderEmail([]string{"owner@example.test"}, "Owner", "Bistro",
-		"Ana Guest", 2, "Mon 1", "20:00", "Mon 1 18:00", "Window seat please", "https://example.test/dash", "en"))
+		"Ana Guest", 2, "Mon 1", "20:00", "Mon 1 18:00", "Window seat please", "https://example.test/dash", "en", time.Now().Add(time.Hour)))
 	require.Len(t, provider.msgs, 1)
 	require.Contains(t, provider.msgs[0].HTMLBody, "Ana Guest")
 	require.Contains(t, provider.msgs[0].HTMLBody, "Window seat please")

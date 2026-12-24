@@ -14,7 +14,9 @@ import {
 } from "@nextui-org/react";
 import { Mail, User } from "lucide-react";
 import { useCustomerAuth } from "@/contexts/CustomerAuthContext";
-import type { Customer } from "@/api/crm";
+import { crmAPI, type Customer } from "@/api/crm";
+import { useInstance } from "@/hooks/useInstance";
+import { isPasswordTooLong } from "@/lib/fieldValidation";
 import PasswordField from "@/components/auth/PasswordField";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
@@ -42,9 +44,16 @@ export default function CustomerAuthModal({
   // Footer actions sit where the cookie banner is pinned on a phone; a tap
   // on the banner would also count as a click outside and close the modal.
   useSuppressCookieBanner(isOpen);
-  const { t: guestT } = useGuestTranslation();
+  const { t: guestT, currentLanguage } = useGuestTranslation();
+  const { isOff } = useInstance();
+  const emailOff = isOff("email");
   const { login, register } = useCustomerAuth();
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
+  // Password-reset request, shown in place of the sign-in/sign-up form.
+  const [resetView, setResetView] = useState<"closed" | "form" | "sent">(
+    "closed",
+  );
+  const [offerReset, setOfferReset] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
@@ -59,6 +68,7 @@ export default function CustomerAuthModal({
   // Update mode when defaultMode changes
   useEffect(() => {
     setMode(defaultMode);
+    setResetView("closed");
   }, [defaultMode]);
 
   const clearNativeValidity = useCallback(() => {
@@ -73,6 +83,7 @@ export default function CustomerAuthModal({
   // an empty sign-in submit cannot paint a native bubble on unused signup fields.
   useEffect(() => {
     setError("");
+    setOfferReset(false);
     clearNativeValidity();
   }, [mode, clearNativeValidity]);
 
@@ -113,8 +124,14 @@ export default function CustomerAuthModal({
       passwordRef.current?.focus();
       return;
     }
+    if (mode === "register" && isPasswordTooLong(password)) {
+      setError(guestT("customerAuth.validation.passwordTooLong"));
+      passwordRef.current?.focus();
+      return;
+    }
 
     setLoading(true);
+    setOfferReset(false);
     try {
       const resultCustomer =
         mode === "register"
@@ -128,6 +145,45 @@ export default function CustomerAuthModal({
       onClose();
     } catch (err: unknown) {
       // Use guestT (full key paths) — local `t` prefixes customerAuth.${mode}.
+      setError(guestPaymentToastMessage(err, guestT) || t("errorOccurred"));
+      setOfferReset(mode === "register");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openReset = () => {
+    setError("");
+    setPassword("");
+    setResetView("form");
+  };
+
+  const backToLogin = () => {
+    setError("");
+    setMode("login");
+    setResetView("closed");
+  };
+
+  const handleResetRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail)) {
+      setError(
+        guestT(
+          normalizedEmail
+            ? "customerAuth.validation.emailInvalid"
+            : "customerAuth.validation.emailRequired",
+        ),
+      );
+      emailRef.current?.focus();
+      return;
+    }
+    setLoading(true);
+    try {
+      await crmAPI.requestPasswordReset(normalizedEmail, currentLanguage);
+      setResetView("sent");
+    } catch (err: unknown) {
       setError(guestPaymentToastMessage(err, guestT) || t("errorOccurred"));
     } finally {
       setLoading(false);
@@ -146,6 +202,8 @@ export default function CustomerAuthModal({
     setName("");
     setError("");
     setMode(defaultMode);
+    setResetView("closed");
+    setOfferReset(false);
     onClose();
   };
 
@@ -160,6 +218,72 @@ export default function CustomerAuthModal({
       }}
     >
       <ModalContent>
+        {resetView !== "closed" ? (
+          <form noValidate onSubmit={handleResetRequest}>
+            <ModalHeader className="flex flex-col gap-1">
+              <h2 className="text-2xl font-light text-gray-900 tracking-wide">
+                {guestT("customerAuth.forgot.title")}
+              </h2>
+              {resetView === "form" && (
+                <p className="text-sm text-gray-600 font-light">
+                  {guestT(
+                    emailOff
+                      ? "customerAuth.forgot.emailOff"
+                      : "customerAuth.forgot.subtitle",
+                  )}
+                </p>
+              )}
+            </ModalHeader>
+            <ModalBody className="space-y-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 rounded-lg border border-red-200"
+                >
+                  <p className="text-sm text-red-600">{error}</p>
+                </div>
+              )}
+              {resetView === "sent" ? (
+                <p role="status" className="text-sm text-gray-700">
+                  {guestT(
+                    emailOff
+                      ? "customerAuth.forgot.sentEmailOff"
+                      : "customerAuth.forgot.sent",
+                  )}
+                </p>
+              ) : (
+                <Input
+                  ref={emailRef}
+                  key="email-forgot"
+                  type="email"
+                  dir="ltr"
+                  label={guestT("customerAuth.login.email")}
+                  placeholder={guestT("customerAuth.login.emailPlaceholder")}
+                  value={email}
+                  onValueChange={setEmail}
+                  autoComplete="email"
+                  startContent={<Mail size={16} className="text-gray-400" />}
+                  aria-required="true"
+                  classNames={{ input: "font-light", label: "font-light" }}
+                />
+              )}
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="light" onPress={backToLogin}>
+                {guestT("customerAuth.forgot.backToLogin")}
+              </Button>
+              {resetView === "form" && (
+                <Button
+                  type="submit"
+                  className="bg-brand text-white font-medium hover:bg-brand-dark"
+                  isLoading={loading}
+                >
+                  {guestT("customerAuth.forgot.button")}
+                </Button>
+              )}
+            </ModalFooter>
+          </form>
+        ) : (
         <form ref={formRef} noValidate onSubmit={handleSubmit}>
           <ModalHeader className="flex flex-col gap-1">
             <h2 className="text-2xl font-light text-gray-900 tracking-wide">
@@ -245,6 +369,25 @@ export default function CustomerAuthModal({
               }
             />
 
+            {mode === "login" && (
+              <button
+                type="button"
+                onClick={openReset}
+                className="self-start text-sm text-gray-900 font-medium hover:underline"
+              >
+                {t("forgotPassword")}
+              </button>
+            )}
+            {mode === "register" && offerReset && (
+              <button
+                type="button"
+                onClick={openReset}
+                className="self-start text-start text-sm text-gray-900 font-medium hover:underline"
+              >
+                {guestT("customerAuth.forgot.registerHint")}
+              </button>
+            )}
+
             <Divider />
 
             {/* Switch mode link */}
@@ -277,6 +420,7 @@ export default function CustomerAuthModal({
             </Button>
           </ModalFooter>
         </form>
+        )}
       </ModalContent>
     </Modal>
   );

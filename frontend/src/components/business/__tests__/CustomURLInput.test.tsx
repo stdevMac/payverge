@@ -38,6 +38,14 @@ describe("isReservedPublicSlug", () => {
 });
 
 describe("CustomURLInput live-page zone", () => {
+  it("states the current URL in colours that read on white", () => {
+    render(
+      <CustomURLInput value="my-cafe" onChange={() => {}} businessId={1} savedUrl="my-cafe" />,
+    );
+    expect(screen.getByRole("status").className).toContain("text-emerald-700");
+    expect(document.querySelector("label")?.className).toContain("text-success-700");
+  });
+
   it("shows an Open link for a saved slug without waiting on the availability check", () => {
     render(
       <CustomURLInput value="my-cafe" onChange={() => {}} businessId={1} savedUrl="my-cafe" />,

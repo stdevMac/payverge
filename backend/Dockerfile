@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:87999aa3d42bdc6bea60565083ee17e86d1f3339802f543c0d03998580f9cb89
 # Builder: cgo-free static Go build (CGO_ENABLED=0).
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS builder
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS builder
 
 WORKDIR /app
 
@@ -17,9 +17,14 @@ COPY . .
 # docs/self-hosting/whatsapp.md.
 ARG GO_TAGS=""
 
+# Release version reported by /api/v1/health and the admin system page.
+# scripts/ci/image-build-args.sh passes it for published images.
+ARG VERSION=dev
+
 # Static, stripped binaries for distroless runtime.
 RUN CGO_ENABLED=0 GOOS=linux go build \
-    -tags "$GO_TAGS" -trimpath -ldflags="-s -w" \
+    -tags "$GO_TAGS" -trimpath \
+    -ldflags="-s -w -X github.com/stdevmac/payverge/backend/internal/health.Version=$VERSION" \
     -o /out/server ./cmd/app/ \
  && CGO_ENABLED=0 GOOS=linux go build \
     -tags "$GO_TAGS" -trimpath -ldflags="-s -w" \

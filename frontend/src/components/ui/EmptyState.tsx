@@ -7,7 +7,7 @@ interface EmptyStateProps {
   icon: LucideIcon;
   title: string;
   /** Canonical description line. */
-  subtitle: string;
+  subtitle?: string;
   /** Simple built-in CTA: a link (with actionHref) or a button (with onAction). */
   actionLabel?: string;
   onAction?: () => void;
@@ -89,9 +89,11 @@ export function EmptyState({
       >
         {iconTile}
         {heading}
-        <p className="mt-1 max-w-sm text-sm leading-6 text-ink-500">
-          {subtitle}
-        </p>
+        {subtitle ? (
+          <p className="mt-1 max-w-sm text-sm leading-6 text-ink-500">
+            {subtitle}
+          </p>
+        ) : null}
         {actionArea}
         {hintNode}
       </section>
@@ -107,7 +109,9 @@ export function EmptyState({
     >
       {iconTile}
       {heading}
-      <p className="mt-1 max-w-sm text-sm text-ink-500">{subtitle}</p>
+      {subtitle ? (
+        <p className="mt-1 max-w-sm text-sm text-ink-500">{subtitle}</p>
+      ) : null}
       {actionArea}
       {hintNode}
     </div>

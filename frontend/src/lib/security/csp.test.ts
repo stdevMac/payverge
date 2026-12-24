@@ -38,6 +38,10 @@ describe("buildContentSecurityPolicy", () => {
     expect(directive(csp, "connect-src")).toBe(
       "connect-src 'self' https://sepolia.base.org",
     );
+    // The contact tab's Google Maps embed is the only third-party frame.
+    expect(directive(csp, "frame-src")).toBe(
+      "frame-src 'self' blob: https://www.google.com",
+    );
     expect(csp).not.toMatch(/payverge\.io/);
     expect(csp).not.toMatch(/cloudflareinsights/);
     expect(csp).not.toMatch(/posthog/);

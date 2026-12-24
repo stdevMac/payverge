@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import {
   Modal,
   ModalContent,
@@ -56,8 +56,6 @@ interface AddItemModalProps {
   setItemImages: (images: string[]) => void;
   itemAvailable: boolean;
   setItemAvailable: (available: boolean) => void;
-  itemSortOrder: number;
-  setItemSortOrder: (order: number) => void;
   businessId: number;
   itemOptions: MenuItemOption[];
   newOptionName: string;
@@ -107,8 +105,6 @@ export default function AddItemModal({
   setItemImages,
   itemAvailable,
   setItemAvailable,
-  itemSortOrder,
-  setItemSortOrder,
   businessId,
   itemOptions,
   newOptionName,
@@ -139,6 +135,9 @@ export default function AddItemModal({
   isSaving = false,
   dailyLimitReached,
 }: AddItemModalProps) {
+  // An AI photo takes up to a minute; add it to the images as they are then.
+  const latestImages = useRef(itemImages);
+  latestImages.current = itemImages;
   // L3-2: tryParseLocaleDecimal returns null for garbage ("abc", "USD12.50").
   // parseLocaleDecimal returned 0 for garbage, so priceValid was true and a
   // $0.00 menu item saved.
@@ -213,6 +212,7 @@ export default function AddItemModal({
                   placeholder={tString("items.itemNamePlaceholder")}
                   value={itemName}
                   onValueChange={setItemName}
+                  maxLength={255}
                   isRequired
                   variant="bordered"
                 />
@@ -294,25 +294,6 @@ export default function AddItemModal({
                     {tString("items.available")}
                   </span>
                 </Switch>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-ink-500">
-                    {tString("items.sortOrder")}
-                  </span>
-                  <Input
-                    aria-label={tString("items.sortOrder")}
-                    placeholder="0"
-                    value={itemSortOrder.toString()}
-                    onValueChange={(value) =>
-                      setItemSortOrder(parseInt(value, 10) || 0)
-                    }
-                    type="number"
-                    size="sm"
-                    classNames={{
-                      base: "w-20",
-                      inputWrapper: "h-8 min-h-8 border border-warm-200 bg-white",
-                    }}
-                  />
-                </div>
               </div>
 
               {/* Photos */}
@@ -336,17 +317,17 @@ export default function AddItemModal({
                   onBreakdown={async () => {
                     if (!onGenerateBreakdown || itemImages.length >= 5) return;
                     const url = await onGenerateBreakdown(itemName, itemDescription, itemDietaryTags);
-                    if (url) setItemImages([...itemImages, url]);
+                    if (url) setItemImages([...latestImages.current, url]);
                   }}
                   onGenerate={async () => {
                     if (!onGeneratePhoto || itemImages.length >= 5) return;
                     const url = await onGeneratePhoto(itemName, itemDescription, itemDietaryTags);
-                    if (url) setItemImages([...itemImages, url]);
+                    if (url) setItemImages([...latestImages.current, url]);
                   }}
                   onEnhance={async (imageUrl) => {
                     if (!onEnhancePhoto || itemImages.length >= 5) return;
                     const url = await onEnhancePhoto(itemName, itemDescription, imageUrl, itemDietaryTags);
-                    if (url) setItemImages([...itemImages, url]);
+                    if (url) setItemImages([...latestImages.current, url]);
                   }}
                   dailyLimitReached={dailyLimitReached}
                 />

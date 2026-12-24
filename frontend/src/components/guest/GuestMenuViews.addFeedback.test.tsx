@@ -18,7 +18,6 @@ jest.mock("@/i18n/GuestTranslationProvider", () => ({
         "menu.close": "Close",
         "menu.totalLabel": "Total",
         "accessibility.openItem": "Open {name}",
-        "accessibility.addItemToCart": "Add {name} to cart",
         "accessibility.addItemToOrder": "Add {name} to order",
         "accessibility.increaseItemQuantity": "Increase {name} quantity",
         "accessibility.decreaseItemQuantity": "Decrease {name} quantity",
@@ -96,7 +95,7 @@ describe("GuestMenuViews named add controls (#424)", () => {
     (viewMode) => {
       renderView(viewMode);
       expect(
-        screen.getAllByRole("button", { name: /Add Market Tacos/i }).length,
+        screen.getAllByRole("button", { name: /Add( to Cart)?, Market Tacos|Add Market Tacos to order/i }).length,
       ).toBeGreaterThan(0);
     },
   );
@@ -114,7 +113,7 @@ describe("GuestMenuViews add confirmation (#426)", () => {
     fireEvent.click(increase);
     fireEvent.click(increase);
     const addButtons = screen.getAllByRole("button", {
-      name: "Add Market Tacos to cart",
+      name: "Add (3), Market Tacos",
     });
     fireEvent.click(addButtons[addButtons.length - 1]);
 
@@ -136,7 +135,7 @@ describe("GuestMenuViews add confirmation (#426)", () => {
   it("does not show Added success when addToCart returns false", () => {
     const onAddToCart = jest.fn(() => false);
     renderView("detailed", onAddToCart);
-    fireEvent.click(screen.getAllByRole("button", { name: /Add Iced Tea/i })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /Add( to Cart)?, Iced Tea/i })[0]);
     expect(onAddToCart).toHaveBeenCalled();
     expect(screen.queryByText("Added 1!")).not.toBeInTheDocument();
     expect(screen.getByTestId("guest-menu-item-status")).toHaveTextContent("");
@@ -145,7 +144,7 @@ describe("GuestMenuViews add confirmation (#426)", () => {
   it("still reports one unit for a card quick-add", () => {
     const onAddToCart = jest.fn();
     renderView("detailed", onAddToCart);
-    fireEvent.click(screen.getAllByRole("button", { name: /Add Market Tacos/i })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /Add( to Cart)?, Market Tacos|Add Market Tacos to order/i })[0]);
     expect(onAddToCart).toHaveBeenCalledWith(
       "Market Tacos",
       21,

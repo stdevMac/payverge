@@ -309,7 +309,7 @@ func TestEnqueueTelegramPluginPaymentNotification_RespectsEligibilityGate(t *tes
 	}
 
 	// No telegram plugin configured → the enqueue must be skipped entirely.
-	enqueueTelegramPaymentReceivedNotification(bill, "gate-pay-1", 1000, 0, "usd")
+	enqueueTelegramPaymentReceivedNotification(bill, "gate-pay-1", 1000, 0, "usd", "stripe")
 	require.EqualValues(t, 0, countDeliveries(),
 		"business without a connected Telegram config must not get plugin payment outbox rows")
 
@@ -324,6 +324,15 @@ func TestEnqueueTelegramPluginPaymentNotification_RespectsEligibilityGate(t *tes
 	}).Error)
 	services.ResetTelegramNotificationEligibilityCache()
 
-	enqueueTelegramPaymentReceivedNotification(bill, "gate-pay-2", 1000, 0, "usd")
+	enqueueTelegramPaymentReceivedNotification(bill, "gate-pay-2", 1000, 0, "usd", "stripe")
 	require.EqualValues(t, 1, countDeliveries(), "eligible business enqueues the plugin payment notification")
+
+	// A settled provider payment names the provider, not the internal "plugin".
+	_, applied, err := (&PluginHandlers{}).updateBillPaymentStatus(bill.ID, "gate-pay-3", 1000, 0, "usd", "mercadopago", nil)
+	require.NoError(t, err)
+	require.True(t, applied)
+	var settled database.PluginNotificationDelivery
+	require.NoError(t, database.GetDB().Where("event_id = ?", "payment:gate-pay-3").First(&settled).Error)
+	require.Equal(t, "mercadopago", settled.Payload["payment_method"])
+	require.Equal(t, "mercadopago", settled.Payload["provider"])
 }

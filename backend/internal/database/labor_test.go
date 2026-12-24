@@ -51,7 +51,7 @@ func seedPaidRun(t *testing.T, gormDB *gorm.DB, businessID uint, periodStart, pe
 
 // TestGetPaidPayrollRunsOverlapping_BoundariesAndStatus verifies that the
 // reader returns exactly the PAID runs whose WORK PERIOD overlaps the window,
-// honoring half-open [PeriodStart,PeriodEnd) overlap semantics and the
+// honoring inclusive calendar-day periods and the
 // status=paid filter (draft/void excluded even when fully inside the window).
 func TestGetPaidPayrollRunsOverlapping_BoundariesAndStatus(t *testing.T) {
 	db, gormDB := newLaborTestDB(t)
@@ -199,4 +199,25 @@ func TestGetPaidPayrollRunsOverlapping_SingleQuery(t *testing.T) {
 	require.NotEmpty(t, rows)
 	require.Equal(t, 1, movementQueries,
 		"GetPaidPayrollRunsOverlapping must issue exactly ONE query touching payroll_runs")
+}
+
+// A payroll period_end is an inclusive calendar day of the venue, so a window
+// covering only that local day must return the run, and the next day must not.
+func TestGetPaidPayrollRunsOverlapping_InclusiveVenueDays(t *testing.T) {
+	db, gormDB := newLaborTestDB(t)
+	biz := Business{Name: "Inclusive Labor"}
+	require.NoError(t, gormDB.Create(&biz).Error)
+	day15 := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	seedPaidRun(t, gormDB, biz.ID, day15, day15, 100, 0)
+
+	for _, zone := range []string{"America/Argentina/Buenos_Aires", "UTC", "Asia/Tokyo"} {
+		loc, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		for day, want := range map[int]int{14: 0, 15: 1, 16: 0} {
+			start := time.Date(2026, 12, day, 0, 0, 0, 0, loc)
+			rows, err := db.GetPaidPayrollRunsOverlapping(biz.ID, start, start.AddDate(0, 0, 1))
+			require.NoError(t, err)
+			require.Len(t, rows, want, "%s day %d", zone, day)
+		}
+	}
 }

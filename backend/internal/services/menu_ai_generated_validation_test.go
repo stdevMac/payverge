@@ -21,7 +21,7 @@ func TestSanitizeGeneratedMenu_DropsHallucinatedEnumsAndBadPrices(t *testing.T) 
 					DietaryTags: []string{"vegan", "keto"},
 				},
 				{Name: "Free Lunch", Price: 0},
-				{Name: "Gold Plate", Price: 250000},
+				{Name: "Gold Plate", Price: MaxMenuItemPriceExclusive},
 				{Name: "Burger", Price: 9.5},
 			},
 		}},

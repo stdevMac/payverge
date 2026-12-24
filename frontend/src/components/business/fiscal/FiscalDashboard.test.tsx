@@ -614,19 +614,18 @@ describe("FiscalDashboard", () => {
   });
 
   // #906: while the server-side fiscal containment control is off, every fiscal
-  // write answers 503 and the backend's global 5xx sanitizer has already
-  // replaced the body with one constant English envelope. The operator console
-  // used to print that English sentence verbatim — in every locale — because the
-  // safe-detail helper accepts any short backend string. Answer the status with
-  // our own localized copy instead.
+  // write answers 503 RUNTIME_CONTROL_DISABLED with one constant English
+  // sentence. The operator console used to print it verbatim — in every locale —
+  // because the safe-detail helper accepts any short backend string. Answer the
+  // code with our own localized copy instead.
   it("shows localized copy, not the sanitized English 5xx body, when issuing is switched off", async () => {
     const user = userEvent.setup();
     (fiscalApi.getSettings as jest.Mock).mockResolvedValue(settings());
     (fiscalApi.listReceipts as jest.Mock).mockResolvedValue([]);
     (fiscalApi.issueReceipt as jest.Mock).mockRejectedValueOnce(
       sanitizedApiError(503, {
-        error: "Service temporarily unavailable",
-        code: "SERVICE_UNAVAILABLE",
+        error: "This operation is switched off on this server.",
+        code: "RUNTIME_CONTROL_DISABLED",
       }),
     );
 
@@ -641,8 +640,33 @@ describe("FiscalDashboard", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText("Service temporarily unavailable"),
+      screen.queryByText("This operation is switched off on this server."),
     ).not.toBeInTheDocument();
+  });
+
+  // The first thing a fresh install does is save this form, so it needs the same
+  // answer as issuing.
+  it("shows localized copy when saving the setup while invoicing is switched off", async () => {
+    const user = userEvent.setup();
+    (fiscalApi.getSettings as jest.Mock).mockResolvedValue(settings());
+    (fiscalApi.listReceipts as jest.Mock).mockResolvedValue([]);
+    (fiscalApi.updateSettings as jest.Mock).mockRejectedValueOnce(
+      sanitizedApiError(503, {
+        error: "This operation is switched off on this server.",
+        code: "RUNTIME_CONTROL_DISABLED",
+      }),
+    );
+
+    render(<FiscalDashboard businessId={42} />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit setup" }));
+    await user.click(screen.getByRole("button", { name: "Save invoice setup" }));
+
+    expect(
+      await screen.findByText(
+        "Electronic invoicing is switched off on the server right now.",
+      ),
+    ).toBeInTheDocument();
   });
 
   // The credential/validate slot renders through a different state setter, and
@@ -658,8 +682,8 @@ describe("FiscalDashboard", () => {
     (fiscalApi.listReceipts as jest.Mock).mockResolvedValue([]);
     (fiscalApi.validateFiscalSettings as jest.Mock).mockRejectedValueOnce(
       sanitizedApiError(503, {
-        error: "Service temporarily unavailable",
-        code: "SERVICE_UNAVAILABLE",
+        error: "This operation is switched off on this server.",
+        code: "RUNTIME_CONTROL_DISABLED",
       }),
     );
 
@@ -672,6 +696,37 @@ describe("FiscalDashboard", () => {
         "Electronic invoicing is switched off on the server right now.",
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText("This operation is switched off on this server."),
+    ).not.toBeInTheDocument();
+  });
+
+  // A database outage or a proxy 503 says nothing about the control, so the
+  // operator must not be sent to switch it on.
+  it.each([
+    ["the backend", { error: "Service temporarily unavailable", code: "SERVICE_UNAVAILABLE" }],
+    ["a proxy", "<html>503</html>"],
+  ])("does not blame the control for another 503 from %s", async (_source, data) => {
+    const user = userEvent.setup();
+    (fiscalApi.getSettings as jest.Mock).mockResolvedValue(settings());
+    (fiscalApi.listReceipts as jest.Mock).mockResolvedValue([]);
+    (fiscalApi.issueReceipt as jest.Mock).mockRejectedValueOnce(
+      sanitizedApiError(503, data),
+    );
+
+    render(<FiscalDashboard businessId={42} />);
+
+    await user.type(await screen.findByLabelText("Bill ID to issue"), "321");
+    await user.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+    expect(
+      await screen.findByText(I18N_STUB["fiscal.history.issue.error"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Electronic invoicing is switched off on the server right now.",
+      ),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText("Service temporarily unavailable"),
     ).not.toBeInTheDocument();

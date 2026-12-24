@@ -54,6 +54,7 @@
         "description": "Send targeted promotions and communications"
       }
     },
-    "button": "Activate CRM"
+    "button": "Activate CRM",
+    "noPermission": "Ask the owner or a manager with settings access to turn CRM on."
   }
 }

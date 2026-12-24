@@ -403,7 +403,7 @@ func TestSubmitTxHashUniqueAndConfirmAppliesLedgerOnce(t *testing.T) {
 
 	// Reuse same hash on another refund must fail.
 	// First complete this one to free active slot, then try reuse.
-	bill, pay, refund, err := ConfirmCryptoRefundAndApplyLedgerWithHook(r.ID, 3, "worker", nil)
+	bill, pay, refund, err := ConfirmCryptoRefundAndApplyLedgerWithHook(r.ID, *submitted.SubmittedTxHash, 3, "worker", nil)
 	require.NoError(t, err)
 	require.NotNil(t, bill)
 	require.Equal(t, PaymentStatusRefunded, pay.Status)
@@ -412,7 +412,7 @@ func TestSubmitTxHashUniqueAndConfirmAppliesLedgerOnce(t *testing.T) {
 	require.Equal(t, int64(0), bill.PaidAmount)
 
 	// Idempotent re-confirm does not double-apply.
-	_, pay2, refund2, err := ConfirmCryptoRefundAndApplyLedgerWithHook(r.ID, 5, "worker", nil)
+	_, pay2, refund2, err := ConfirmCryptoRefundAndApplyLedgerWithHook(r.ID, *submitted.SubmittedTxHash, 5, "worker", nil)
 	require.NoError(t, err)
 	require.Equal(t, PaymentRefundStatusConfirmed, refund2.Status)
 	if pay2 != nil {

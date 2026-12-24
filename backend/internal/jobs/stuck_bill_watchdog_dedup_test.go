@@ -1,15 +1,14 @@
 package jobs
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -20,11 +19,9 @@ import (
 // same stuck set every 5 minutes spams operators). A NEW bill crossing the
 // threshold (count increase) must publish again.
 func TestStuckBillWatchdog_DedupsRepeatSweeps(t *testing.T) {
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+	gormDB := testdb.OpenSQLite(t, &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
-	require.NoError(t, err)
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)

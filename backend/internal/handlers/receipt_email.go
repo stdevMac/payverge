@@ -224,47 +224,10 @@ func guestReceiptRecipientAllowed(db *gorm.DB, billID uint, address string) bool
 	if want == "" {
 		return false
 	}
-	for _, have := range associatedGuestReceiptEmails(db, billID) {
+	for _, have := range database.GuestReceiptEmails(db, billID) {
 		if strings.EqualFold(want, have) {
 			return true
 		}
 	}
 	return false
-}
-
-func associatedGuestReceiptEmails(db *gorm.DB, billID uint) []string {
-	var emails []string
-	add := func(raw string) {
-		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			emails = append(emails, trimmed)
-		}
-	}
-
-	var bill database.Bill
-	if err := db.Select("fiscal_customer_email", "crm_customer_id").First(&bill, billID).Error; err != nil {
-		return emails
-	}
-	if bill.FiscalCustomerEmail != nil {
-		add(*bill.FiscalCustomerEmail)
-	}
-	if bill.CRMCustomerID != nil && *bill.CRMCustomerID != 0 {
-		var email string
-		if err := db.Model(&database.Customer{}).
-			Select("email").
-			Where("id = ?", *bill.CRMCustomerID).
-			Limit(1).
-			Scan(&email).Error; err == nil {
-			add(email)
-		}
-	}
-	var deliveryEmail string
-	if err := db.Model(&database.DeliveryOrder{}).
-		Select("customer_email").
-		Where("bill_id = ?", billID).
-		Order("id DESC").
-		Limit(1).
-		Scan(&deliveryEmail).Error; err == nil {
-		add(deliveryEmail)
-	}
-	return emails
 }

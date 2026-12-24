@@ -26,6 +26,7 @@
  *     a crafted path can never make the proxy call another host.
  */
 
+import { randomUUID } from "@/lib/randomUUID";
 import { PEER_STAMP_HEADER, readPeerStamp } from "./peerStamp";
 import { isTrustedProxy } from "./trustedProxies";
 
@@ -198,7 +199,7 @@ function buildUpstreamRequestHeaders(
   const requestId = (incoming.get("x-request-id") ?? "").trim();
   out.set(
     "x-request-id",
-    REQUEST_ID_RE.test(requestId) ? requestId : crypto.randomUUID(),
+    REQUEST_ID_RE.test(requestId) ? requestId : randomUUID(),
   );
 
   // undici transparently decodes compressed bodies but keeps the

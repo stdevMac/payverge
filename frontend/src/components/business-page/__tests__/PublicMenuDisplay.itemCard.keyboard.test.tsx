@@ -3,7 +3,7 @@
  * F21: public storefront menu items need a native, named details control so
  * keyboard activation works without turning the entire card into a button.
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PublicMenuDisplay from "../PublicMenuDisplay";
 
@@ -64,6 +64,17 @@ describe("PublicMenuDisplay item card keyboard access (F21)", () => {
     const details = screen.getByRole("button", { name: "Open Grilled Steak" });
     expect(details.tagName).toBe("BUTTON");
     expect(details.closest("article")).not.toHaveAttribute("role", "button");
+  });
+
+  it("leaves the price and description outside the control's label", () => {
+    render(<PublicMenuDisplay {...(baseProps as any)} />);
+    const details = screen.getByRole("button", { name: "Open Grilled Steak" });
+    expect(details).toHaveTextContent(/^Grilled Steak$/);
+    // ...while a tap anywhere on the card still opens the dish.
+    fireEvent.click(screen.getByText("Char-grilled"));
+    expect(
+      screen.getByRole("dialog", { name: "Grilled Steak" }),
+    ).toBeInTheDocument();
   });
 
   it("opens the item modal through keyboard activation", async () => {

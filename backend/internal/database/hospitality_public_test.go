@@ -91,6 +91,24 @@ func TestGetPublicBusinessOperatingExceptions_ExcludesPastAndBounds(t *testing.T
 	assert.Contains(t, operatorLabels, "years-ago", "operator editor must still see historical exceptions")
 }
 
+// A date with its own hours used to be stored as closed: is_closed had a
+// default of true in the model, which gorm writes in place of false.
+func TestUpdateBusinessOperatingExceptions_KeepsSpecialHours(t *testing.T) {
+	setupPublicHospitalityDB(t, nil)
+	biz := seedPublicHospitalityBusiness(t)
+	open, closeAt := "18:00", "03:00"
+	require.NoError(t, UpdateBusinessOperatingExceptions(biz.ID, []BusinessOperatingException{
+		{ExceptionDate: time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC), OpenTime: &open, CloseTime: &closeAt},
+		{ExceptionDate: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), IsClosed: true},
+	}))
+	rows, err := GetBusinessOperatingExceptions(biz.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.False(t, rows[0].IsClosed)
+	require.Equal(t, closeAt, *rows[0].CloseTime)
+	require.True(t, rows[1].IsClosed)
+}
+
 func TestGetPublicStorefrontHospitalityAccessShape(t *testing.T) {
 	rec := &publicBizSQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
 	setupPublicHospitalityDB(t, rec)

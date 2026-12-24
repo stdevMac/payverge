@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/money"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // loadLoyaltyProgram returns the LoyaltyProgram for the given business.
@@ -115,8 +117,12 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		// the plugin charge amount, the fully-paid check, printers, accounting), so
 		// recording the discount without reducing the total leaves the redemption
 		// inert: the guest spends points and still pays full price.
+		//
+		// The row lock keeps the new total from overwriting a concurrent order,
+		// payment or void. Lock order is bill, then customer_businesses, as in
+		// VoidBill.
 		var bill database.Bill
-		if err := tx.Select("id", "business_id", "counter_id", "subtotal", "tax_amount", "service_fee_amount", "status", "loyalty_discount_cents", "paid_amount", "closed_at", "settled_at").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "business_id", "counter_id", "subtotal", "tax_amount", "service_fee_amount", "status", "loyalty_discount_cents", "paid_amount", "closed_at", "settled_at").
 			Where("id = ? AND status IN ('open', 'partial')", billID).
 			First(&bill).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -158,6 +164,22 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		// leaving the rest of the balance intact.
 		discountCents := requestedDiscountCents
 		pointsToDeduct := points
+		if discountCents%100 != 0 {
+			// Whole-unit currencies cannot collect what a fractional discount
+			// would leave owing: grant the whole units, keep the other points.
+			var currency string
+			if err := tx.Model(&database.Business{}).Select("default_currency").
+				Where("id = ?", bill.BusinessID).Limit(1).Scan(&currency).Error; err != nil {
+				return fmt.Errorf("failed to load billing currency: %w", err)
+			}
+			if whole := money.FloorToChargeableCents(discountCents, currency); whole != discountCents {
+				if whole <= 0 {
+					return ErrPointsTooSmall
+				}
+				discountCents = whole
+				pointsToDeduct = min(points, int(math.Ceil(float64(whole)/100*rate)))
+			}
+		}
 		if discountCents > remainingCents {
 			discountCents = remainingCents
 			// Points worth exactly this capped discount, rounded up so the discount
@@ -194,14 +216,9 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		}
 
 		netTotal := database.NetBillTotalCents(grossTotal, discountCents)
-		// Race-safety: the read above and this write are not atomic on their own —
-		// two guests can both read loyalty_discount_cents = 0 and both proceed.
-		// Gate the write on loyalty_discount_cents = 0 in SQL so only one wins; if
-		// a concurrent tx already applied a discount, RowsAffected == 0 and we
-		// return the same error, rolling back this tx (including the point
-		// deduction above). paid_amount in the WHERE is a CAS guard: if a payment
-		// lands between our read and this write, the clamp math is stale and the
-		// redemption fails instead of underwriting collected money.
+		// The bill row is locked above. The conditions here are a second guard: a
+		// discount or payment that still slipped in makes RowsAffected == 0 and
+		// rolls back this tx, including the point deduction.
 		updates := map[string]interface{}{
 			"loyalty_discount_cents":          discountCents,
 			"total_amount":                    netTotal,
@@ -222,9 +239,6 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 			return fmt.Errorf("failed to apply discount to bill: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
-			// Bill is still open (we loaded it) but a discount got applied between
-			// our read and this write — a concurrent redemption won the race.
-			// (Or paid_amount moved: CAS guard rejected a stale clamp.)
 			return ErrDiscountAlreadyApplied
 		}
 		bill.TotalAmount = netTotal
@@ -262,9 +276,10 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		// Read the current discount, gross components, redeemer, and the points
-		// recorded at redeem time on the bill.
+		// recorded at redeem time on the bill. The row lock keeps a concurrent
+		// payment, void or order from being overwritten (see RedeemPoints).
 		var bill database.Bill
-		if err := tx.Select("id", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
 			Where("id = ? AND business_id = ? AND status IN ('open', 'partial')", billID, businessID).
 			First(&bill).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -293,11 +308,8 @@ func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) 
 			return ErrCannotDetermineRefund
 		}
 
-		// Race-safety: clear the bill discount FIRST, gated in SQL on the discount
-		// still being present (loyalty_discount_cents > 0). Two concurrent undos can
-		// both read a non-zero discount; only the tx whose conditional UPDATE wins
-		// (RowsAffected == 1) proceeds to credit the points — the loser sees
-		// RowsAffected == 0 and rolls back, so points are credited at most once.
+		// Clear the bill discount FIRST, gated in SQL on the discount still being
+		// present, so points are credited at most once even without the row lock.
 		// Performing the clear before the point credit means a rollback here leaves
 		// no stray credit behind.
 		grossTotal := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount

@@ -60,7 +60,7 @@ test.describe("QR dine-in journey", () => {
 
     // 2. Add the first available menu item, then open the cart.
     const addButton = page
-      .getByRole("button", { name: /add(\s|$)|add to (cart|order)/i })
+      .getByRole("button", { name: /^add(,|\s|$)/i })
       .first();
     await expect(addButton).toBeVisible({ timeout: 15_000 });
     await addButton.click();

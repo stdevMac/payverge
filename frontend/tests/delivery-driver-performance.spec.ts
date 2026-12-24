@@ -13,16 +13,22 @@
  */
 
 import { test, expect } from "@playwright/test";
+import { API_BASE, MANAGER_EMAIL, resolveBusinessId } from "./helpers/journeys";
 import { loginStaff } from "./helpers/staff-login";
 
-const BUSINESS_ID = process.env.PLAYWRIGHT_BUSINESS_ID || "1";
-const MANAGER_EMAIL = process.env.PLAYWRIGHT_MANAGER_EMAIL || "manager@core-demo.payverge.test";
+const SERVER_EMAIL =
+  process.env.PLAYWRIGHT_SERVER_EMAIL || "server1@core-demo.payverge.example";
+let businessId = 0;
 
 test.describe.serial("Driver Performance API", () => {
   test.skip(
     !process.env.PLAYWRIGHT_RUN_DELIVERY_E2E,
     "Set PLAYWRIGHT_RUN_DELIVERY_E2E=1 to run (requires full stack + demo seed + manager role)",
   );
+
+  test.beforeAll(async () => {
+    businessId = await resolveBusinessId();
+  });
 
   // Auth uses a 5-req/window rate-limit; pause between distinct logins to
   // avoid 429s when this spec runs alongside others that also call /staff.
@@ -34,12 +40,12 @@ test.describe.serial("Driver Performance API", () => {
     playwright,
   }) => {
     const apiRequest = await playwright.request.newContext({
-      baseURL: process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1",
+      baseURL: API_BASE,
     });
     try {
       await loginStaff(apiRequest, MANAGER_EMAIL);
 
-      const listResp = await apiRequest.get(`${process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1"}/inside/businesses/${BUSINESS_ID}/drivers/performance`);
+      const listResp = await apiRequest.get(`${API_BASE}/inside/businesses/${businessId}/drivers/performance`);
       expect(listResp.status()).toBe(200);
       const listJson = await listResp.json();
       expect(Array.isArray(listJson.drivers)).toBe(true);
@@ -70,7 +76,7 @@ test.describe.serial("Driver Performance API", () => {
       expect(Array.isArray(first.active_queue)).toBe(true);
 
       const detailResp = await apiRequest.get(
-        `${process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1"}/inside/businesses/${BUSINESS_ID}/drivers/${first.driver_id}/performance`,
+        `${API_BASE}/inside/businesses/${businessId}/drivers/${first.driver_id}/performance`,
       );
       expect(detailResp.status()).toBe(200);
       const detailJson = await detailResp.json();
@@ -83,16 +89,13 @@ test.describe.serial("Driver Performance API", () => {
 
   test("non-manager (server) cannot read driver performance", async ({ playwright }) => {
     const apiRequest = await playwright.request.newContext({
-      baseURL: process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1",
+      baseURL: API_BASE,
     });
     try {
-      const serverEmail =
-        process.env.PLAYWRIGHT_SERVER_EMAIL || "server1@core-demo.payverge.test";
-      await loginStaff(apiRequest, serverEmail);
+      await loginStaff(apiRequest, SERVER_EMAIL);
 
-      const resp = await apiRequest.get(`${process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1"}/inside/businesses/${BUSINESS_ID}/drivers/performance`);
-      // RBAC denies — exact code may be 403 (forbidden) or 401, both reject.
-      expect([401, 403]).toContain(resp.status());
+      const resp = await apiRequest.get(`${API_BASE}/inside/businesses/${businessId}/drivers/performance`);
+      expect(resp.status(), await resp.text()).toBe(403);
     } finally {
       await apiRequest.dispose();
     }

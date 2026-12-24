@@ -24,17 +24,12 @@ func TestPrintJobStatus_IsValid(t *testing.T) {
 }
 
 func TestPrintJobKind_IsValid(t *testing.T) {
-	for _, k := range []PrintJobKind{PrintJobKindBill, PrintJobKindReceipt} {
+	for _, k := range []PrintJobKind{
+		PrintJobKindBill, PrintJobKindReceipt, PrintJobKindKitchen,
+		PrintJobKindBar, PrintJobKindVoid, PrintJobKindModify,
+	} {
 		if !k.IsValid() {
 			t.Fatalf("expected %q to be valid", k)
-		}
-	}
-	// Sprint 1 only accepts bill + receipt; kitchen/bar/void/modify
-	// are still declared as constants for forward-compat but IsValid
-	// returns true for them so Sprint 2 can use them without churn.
-	for _, k := range []PrintJobKind{PrintJobKindKitchen, PrintJobKindBar, PrintJobKindVoid, PrintJobKindModify} {
-		if !k.IsValid() {
-			t.Fatalf("expected %q to be valid (forward-compat)", k)
 		}
 	}
 }

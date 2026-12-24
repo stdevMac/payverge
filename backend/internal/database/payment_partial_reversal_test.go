@@ -25,7 +25,7 @@ func TestPartialReversePluginPayment_ReducesPaidAmount(t *testing.T) {
 	var refreshedBill Bill
 	require.NoError(t, GetDB().First(&refreshedBill, bill.ID).Error)
 	require.Equal(t, int64(700), refreshedBill.PaidAmount)
-	require.Equal(t, BillStatusPartial, refreshedBill.Status)
+	require.Equal(t, BillStatusPaid, refreshedBill.Status)
 
 	var refreshedPayment Payment
 	require.NoError(t, GetDB().Where("tx_hash = ?", payment.TxHash).First(&refreshedPayment).Error)

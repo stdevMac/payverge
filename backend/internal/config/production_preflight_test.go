@@ -764,7 +764,7 @@ func TestProductionPreflight_OneFieldAtATime(t *testing.T) {
 		{
 			name: "payment signing secret rejects placeholder",
 			mutate: func(in *ProductionInputs) {
-				in.PaymentSecrets = map[string]string{"PAYPAL_WEBHOOK_SECRET": "replace_with_paypal_secret"}
+				in.PaymentSecrets = map[string]string{"MERCADOPAGO_WEBHOOK_SECRET": "replace_with_mercadopago_secret"}
 			},
 			wantCode: "payment.secret.placeholder",
 		},

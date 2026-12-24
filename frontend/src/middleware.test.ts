@@ -339,6 +339,21 @@ describe("middleware", () => {
     expect(forwardedLocale(response)).toBe("es");
   });
 
+  it.each([
+    ["/es/privacy-policy", "es"],
+    ["/es-ar/terms-and-conditions", "es-AR"],
+    ["/es/refund", "es"],
+  ])("keeps the locale of %s when Next proxies the rewrite", async (path, locale) => {
+    const first = await middleware(
+      new NextRequest(`https://app.payverge.test${path}`),
+    );
+    // A proxied rewrite is a fresh request: only the rewritten URL survives.
+    const second = await middleware(
+      new NextRequest(first.headers.get("x-middleware-rewrite")!),
+    );
+    expect(forwardedLocale(second)).toBe(locale);
+  });
+
   it("redirects bare /business to /business/register so the URL is not a 404", async () => {
     const request = new NextRequest("https://app.payverge.test/business");
     const response = await middleware(request);

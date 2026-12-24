@@ -11,6 +11,10 @@ import {
 } from "../walletBridgeStore";
 
 const mockSign = jest.fn();
+const mockConnect = {
+  connectors: [{ name: "Injected" }, { name: "Rabby" }],
+  connectAsync: jest.fn(),
+};
 let mockAccount: {
   address: `0x${string}` | undefined;
   isConnected: boolean;
@@ -20,6 +24,7 @@ let mockAccount: {
 jest.mock("wagmi", () => ({
   useAccount: () => mockAccount,
   useChainId: () => 8453,
+  useConnect: () => mockConnect,
   useSignMessage: () => ({ signMessageAsync: mockSign }),
 }));
 
@@ -39,6 +44,26 @@ describe("WalletBridge", () => {
       isConnected: true,
       chainId: 8453,
       signMessageAsync: mockSign,
+      connectWallet: expect.any(Function),
+    });
+  });
+
+  it("opens the wallet and hands back the connected account", async () => {
+    mockAccount = {
+      address: undefined,
+      isConnected: false,
+      status: "disconnected",
+    };
+    mockConnect.connectAsync.mockResolvedValue({
+      accounts: ["0xabc"],
+      chainId: 8453,
+    });
+    render(<WalletBridge />);
+    await expect(
+      useWalletBridgeStore.getState().connectWallet!(),
+    ).resolves.toEqual({ address: "0xabc", chainId: 8453 });
+    expect(mockConnect.connectAsync).toHaveBeenCalledWith({
+      connector: { name: "Rabby" },
     });
   });
 
@@ -60,6 +85,8 @@ describe("WalletBridge", () => {
       mockAccount = { address: undefined, isConnected: false, status };
       render(<WalletBridge />);
       expect(useWalletBridgeStore.getState().available).toBe(false);
+      // The sign-in button must not vanish while the wallet prompt is open.
+      expect(useWalletBridgeStore.getState().connectWallet).not.toBeNull();
     },
   );
 

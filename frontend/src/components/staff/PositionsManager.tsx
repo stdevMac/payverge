@@ -41,9 +41,15 @@ export interface PositionsManagerLabels {
 export interface PositionsManagerProps {
   businessId: string;
   labels: PositionsManagerLabels;
+  /** Adding and retiring positions needs schedule:write. */
+  canManage?: boolean;
 }
 
-export default function PositionsManager({ businessId, labels }: PositionsManagerProps) {
+export default function PositionsManager({
+  businessId,
+  labels,
+  canManage = true,
+}: PositionsManagerProps) {
   const queryClient = useQueryClient();
   const [positions, setPositions] = useState<Position[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,50 +171,54 @@ export default function PositionsManager({ businessId, labels }: PositionsManage
       <h2 className="text-base font-semibold text-gray-900">{labels.title}</h2>
       <p className="text-[11px] text-gray-500">{labels.subtitle}</p>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleAdd();
-        }}
-        className="mt-3 flex flex-col gap-2 sm:flex-row"
-      >
-        <Input
-          size="sm"
-          className="min-w-0 sm:flex-1"
-          aria-label={labels.namePlaceholder}
-          placeholder={labels.namePlaceholder}
-          value={name}
-          onValueChange={(v) => {
-            setName(v);
-            if (nameInvalid) setNameInvalid(false);
-          }}
-          isInvalid={nameInvalid}
-          errorMessage={
-            nameInvalid
-              ? labels.duplicateName ?? labels.saveError
-              : undefined
-          }
-          data-testid="position-name-input"
-        />
-        <Input
-          size="sm"
-          className="min-w-0 sm:flex-1"
-          aria-label={labels.departmentPlaceholder}
-          placeholder={labels.departmentPlaceholder}
-          value={department}
-          onValueChange={setDepartment}
-        />
-        {/* shrink-0 + nowrap: full-width sibling inputs otherwise squeeze the
-            button until its label clips ("dd position"). */}
-        <Button size="sm" type="submit" color="primary" className="shrink-0 whitespace-nowrap self-start sm:self-auto" isLoading={saving} isDisabled={!name.trim()}>
-          {labels.addButton}
-        </Button>
-      </form>
-      <p className="mt-1.5 text-[11px] text-gray-500">{labels.departmentHint}</p>
+      {canManage ? (
+        <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleAdd();
+            }}
+            className="mt-3 flex flex-col gap-2 sm:flex-row"
+          >
+            <Input
+              size="sm"
+              className="min-w-0 sm:flex-1"
+              aria-label={labels.namePlaceholder}
+              placeholder={labels.namePlaceholder}
+              value={name}
+              onValueChange={(v) => {
+                setName(v);
+                if (nameInvalid) setNameInvalid(false);
+              }}
+              isInvalid={nameInvalid}
+              errorMessage={
+                nameInvalid
+                  ? labels.duplicateName ?? labels.saveError
+                  : undefined
+              }
+              data-testid="position-name-input"
+            />
+            <Input
+              size="sm"
+              className="min-w-0 sm:flex-1"
+              aria-label={labels.departmentPlaceholder}
+              placeholder={labels.departmentPlaceholder}
+              value={department}
+              onValueChange={setDepartment}
+            />
+            {/* shrink-0 + nowrap: full-width sibling inputs otherwise squeeze the
+                button until its label clips ("dd position"). */}
+            <Button size="sm" type="submit" color="primary" className="shrink-0 whitespace-nowrap self-start sm:self-auto" isLoading={saving} isDisabled={!name.trim()}>
+              {labels.addButton}
+            </Button>
+          </form>
+          <p className="mt-1.5 text-[11px] text-gray-500">{labels.departmentHint}</p>
+        </>
+      ) : null}
 
       {/* Quick-add for the cold start: common restaurant roles, one tap each.
           Disappears as soon as the first position exists. */}
-      {!loading && !loadError && positions.length === 0 && suggestions.length > 0 ? (
+      {canManage && !loading && !loadError && positions.length === 0 && suggestions.length > 0 ? (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-gray-500">{labels.suggestionsLabel}</span>
           {suggestions.map((role) => (
@@ -252,14 +262,16 @@ export default function PositionsManager({ businessId, labels }: PositionsManage
                     </Chip>
                   ) : null}
                 </span>
-                <Button
-                  size="sm"
-                  variant="light"
-                  aria-label={`${labels.retire} ${p.name}`}
-                  onPress={() => requestRetire(p)}
-                >
-                  {labels.retire}
-                </Button>
+                {canManage ? (
+                  <Button
+                    size="sm"
+                    variant="light"
+                    aria-label={`${labels.retire} ${p.name}`}
+                    onPress={() => requestRetire(p)}
+                  >
+                    {labels.retire}
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>

@@ -12,13 +12,21 @@ import PollComposer from "./PollComposer";
 // only the active tab's composer mounts, so list queries stay lazy. Self-resolves
 // the dashboard.engagement namespace. Money-free — engagement carries no dollars.
 
-type EngagementTab = "checklists" | "documents" | "polls";
+export type EngagementTab = "checklists" | "documents" | "polls";
 
 const TABS: EngagementTab[] = ["checklists", "documents", "polls"];
 
-export default function EngagementPanel({ businessId }: { businessId: string }) {
+export default function EngagementPanel({
+  businessId,
+  allowedTabs = TABS,
+}: {
+  businessId: string;
+  /** The composers this viewer may use; each needs its own manage permission. */
+  allowedTabs?: readonly EngagementTab[];
+}) {
   const { locale } = useSimpleLocale();
-  const [tab, setTab] = useState<EngagementTab>("checklists");
+  const [selectedTab, setTab] = useState<EngagementTab>("checklists");
+  const tab = allowedTabs.includes(selectedTab) ? selectedTab : allowedTabs[0];
 
   const t = useCallback(
     (key: string): string => {
@@ -44,7 +52,7 @@ export default function EngagementPanel({ businessId }: { businessId: string }) 
           ariaLabel={t("title")}
           activeKey={tab}
           onChange={(key) => setTab(key as EngagementTab)}
-          tabs={TABS.map((key) => ({ key, label: t(`tabs.${key}`) }))}
+          tabs={TABS.filter((key) => allowedTabs.includes(key)).map((key) => ({ key, label: t(`tabs.${key}`) }))}
         />
       </div>
 

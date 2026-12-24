@@ -13,7 +13,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { localDateKey } from "@/lib/localDate";
 import { Button } from "@nextui-org/react";
-import { TrendingDown, DollarSign, Download } from "lucide-react";
+import { DollarSign, Download } from "lucide-react";
 import { analyticsApi, SalesData } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
@@ -26,6 +26,7 @@ import { TrendChart } from "@/components/dashboard/charts/TrendChart";
 import { HourOfDayChart } from "@/components/dashboard/charts/HourOfDayChart";
 import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
+import PanelLoadError, { TrendState } from "./PanelLoadError";
 
 interface RevenuePanelProps {
   businessId: string;
@@ -196,16 +197,26 @@ export default function RevenuePanel({
     );
   }
 
+  // Periods list — keys from the canonical tuple, labels ported verbatim
+  // from SalesOverview.tsx (`periods.<key>` i18n entries).
+  const periods = REVENUE_PERIOD_KEYS.map((key) => ({
+    key,
+    label: tString(`periods.${key}`),
+  }));
+
   if (error) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-        <div className="flex items-center gap-3">
-          <TrendingDown className="w-5 h-5 text-red-600 flex-shrink-0" />
-          <p className="text-red-800 font-medium">
-            {tString("error")}: {error}
-          </p>
-        </div>
-      </div>
+      <PanelLoadError
+        title={tString("title")}
+        subtitle={tString("subtitle")}
+        periods={periods}
+        period={period}
+        onPeriodChange={setPeriod}
+        periodLabel={tString("period")}
+        errorTitle={tString("error")}
+        message={error}
+        onRetry={() => void fetchSalesData()}
+      />
     );
   }
 
@@ -228,13 +239,6 @@ export default function RevenuePanel({
       />
     );
   }
-
-  // Periods list — keys from the canonical tuple, labels ported verbatim
-  // from SalesOverview.tsx (`periods.<key>` i18n entries).
-  const periods = REVENUE_PERIOD_KEYS.map((key) => ({
-    key,
-    label: tString(`periods.${key}`),
-  }));
 
   return (
     <RevenueBody
@@ -287,7 +291,12 @@ function RevenueBody({
     new Date(today.getTime() - TREND_WINDOW_DAYS[period] * 864e5),
   );
   const to = localDateKey(new Date(today.getTime() - 864e5));
-  const { series } = useAnalyticsTimeseries(businessId, { from, to });
+  const {
+    series,
+    loading: trendLoading,
+    error: trendError,
+    refetch: refetchTrend,
+  } = useAnalyticsTimeseries(businessId, { from, to });
   const buckets = series?.buckets ?? [];
   // Backend zero-fills EVERY calendar day, so a no-data day is indistinguishable
   // from a genuine $0 day by revenue alone — use the transaction count as the
@@ -403,13 +412,21 @@ function RevenueBody({
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">
           {tString("trend.title")}
         </h3>
-        <TrendChart
-          points={revenuePoints}
-          formatValue={(n) => formatCurrency(n)}
-          ariaLabel={tString("trend.title")}
-          emptyLabel={tString("noData")}
-          locale={locale}
-        />
+        <TrendState
+          loading={trendLoading}
+          error={trendError}
+          errorTitle={tString("error")}
+          message={tString("trend.loadError")}
+          onRetry={refetchTrend}
+        >
+          <TrendChart
+            points={revenuePoints}
+            formatValue={(n) => formatCurrency(n)}
+            ariaLabel={tString("trend.title")}
+            emptyLabel={tString("noData")}
+            locale={locale}
+          />
+        </TrendState>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

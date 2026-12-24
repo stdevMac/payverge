@@ -29,7 +29,11 @@ interface CustomerAuthContextType {
   loading: boolean;
   login: (email: string, password: string) => Promise<Customer>;
   register: (email: string, password: string, name: string) => Promise<Customer>;
-  logout: () => Promise<void>;
+  /**
+   * Ends the session and reloads at redirectPath. Rejects, still signed in,
+   * when the server could not end it: the session cookie would survive.
+   */
+  logout: (redirectPath?: string) => Promise<void>;
   refreshCustomer: () => Promise<void>;
 }
 
@@ -44,6 +48,14 @@ interface CustomerSessionInfo {
 const CustomerAuthContext = createContext<CustomerAuthContextType | undefined>(
   undefined,
 );
+
+// One lost connection at page load must not leave a signed-in guest looking
+// signed out. The API client retries lost connections and server errors only.
+const BOOTSTRAP_MAX_RETRIES = 2;
+const SESSION_INFO_REQUEST = {
+  _skipAuthRefresh: true,
+  _maxRetries: BOOTSTRAP_MAX_RETRIES,
+};
 
 type CustomerSessionHintState = "present" | "absent" | "unavailable";
 
@@ -186,7 +198,7 @@ export function CustomerAuthProvider({
         let { data: sessionInfo } =
           await axiosInstance.get<CustomerSessionInfo>(
             "/customer/session-info",
-            { _skipAuthRefresh: true },
+            SESSION_INFO_REQUEST,
           );
         if (!isBootstrapCurrent()) return;
 
@@ -212,7 +224,7 @@ export function CustomerAuthProvider({
           const refreshedSession =
             await axiosInstance.get<CustomerSessionInfo>(
               "/customer/session-info",
-              { _skipAuthRefresh: true },
+              SESSION_INFO_REQUEST,
             );
           if (!isBootstrapCurrent()) return;
 
@@ -232,7 +244,9 @@ export function CustomerAuthProvider({
 
         hasCustomerSessionRef.current = true;
         writeCustomerSessionHint(true);
-        const customerData = await crmAPI.getProfile();
+        const customerData = await crmAPI.getProfile({
+          _maxRetries: BOOTSTRAP_MAX_RETRIES,
+        });
         if (!isBootstrapCurrent()) return;
 
         setAuthenticatedCustomer(customerData);
@@ -331,7 +345,7 @@ export function CustomerAuthProvider({
     }
   }, [beginAuthTransition, isAuthEpochCurrent, scheduleRefreshTimer, setAuthenticatedCustomer]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (redirectPath = "/") => {
     const transitionEpoch = beginAuthTransition();
     stopRefreshTimer();
     setIsSessionExpired(false);
@@ -339,16 +353,23 @@ export function CustomerAuthProvider({
       await crmAPI.logout();
     } catch (error) {
       void logError(error instanceof Error ? error : String(error), "CustomerAuth", "logout");
+      if (statusOf(error) !== 401) {
+        if (isAuthEpochCurrent(transitionEpoch)) {
+          setLoading(false);
+          scheduleRefreshTimer();
+        }
+        throw error;
+      }
     }
     if (!isAuthEpochCurrent(transitionEpoch)) return;
 
     clearCustomerState();
     setLoading(false);
     if (typeof window !== "undefined") {
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload on customer logout drops all client state
-      window.location.href = "/";
+      // Full reload on customer logout drops all client state.
+      window.location.href = redirectPath;
     }
-  }, [beginAuthTransition, clearCustomerState, isAuthEpochCurrent, stopRefreshTimer]);
+  }, [beginAuthTransition, clearCustomerState, isAuthEpochCurrent, scheduleRefreshTimer, stopRefreshTimer]);
 
   const refreshCustomer = useCallback(async () => {
     const transitionEpoch = beginAuthTransition();

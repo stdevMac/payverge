@@ -9,7 +9,13 @@ import {
   CardHeader,
   Chip,
   Divider,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
   Spinner,
+  useDisclosure,
   type ChipProps,
 } from "@nextui-org/react";
 import {
@@ -198,6 +204,8 @@ export default function AdminDemoPage() {
   const [loading, setLoading] = useState(true);
   const [action, setAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const resetModal = useDisclosure();
+  const busy = action !== null;
 
   const load = useCallback(async () => {
     try {
@@ -260,7 +268,7 @@ export default function AdminDemoPage() {
   if (loading) {
     return (
       <div className="flex min-h-[420px] items-center justify-center p-8">
-        <Spinner size="lg" aria-label="Loading demo" />
+        <Spinner role="status" size="lg" aria-label="Loading demo" />
       </div>
     );
   }
@@ -281,6 +289,7 @@ export default function AdminDemoPage() {
             variant="flat"
             startContent={<RefreshCw size={16} />}
             isLoading={action === "Ensure"}
+            isDisabled={busy}
             onPress={() => void runSummaryAction("Ensure", ensureAdminDemo)}
           >
             Ensure
@@ -289,6 +298,7 @@ export default function AdminDemoPage() {
             variant="flat"
             startContent={<Activity size={16} />}
             isLoading={action === "Append Day"}
+            isDisabled={busy}
             onPress={() =>
               void runSummaryAction("Append Day", appendAdminDemoDay)
             }
@@ -299,6 +309,7 @@ export default function AdminDemoPage() {
             variant="flat"
             startContent={<ShieldCheck size={16} />}
             isLoading={action === "Verify"}
+            isDisabled={busy}
             onPress={() => void runVerify()}
           >
             Verify
@@ -308,7 +319,8 @@ export default function AdminDemoPage() {
             variant="flat"
             startContent={<RotateCcw size={16} />}
             isLoading={action === "Reset"}
-            onPress={() => void runSummaryAction("Reset", resetAdminDemo)}
+            isDisabled={busy}
+            onPress={resetModal.onOpen}
           >
             Reset
           </Button>
@@ -337,6 +349,12 @@ export default function AdminDemoPage() {
                 seed {summary?.instance?.seed_version || "unknown"}
               </span>
             </div>
+            {summary?.instance?.status === "failed" &&
+              summary.instance.last_error && (
+                <p className="break-words text-xs text-danger">
+                  {summary.instance.last_error}
+                </p>
+              )}
           </CardBody>
         </Card>
         <Card className="border border-default-200 shadow-sm">
@@ -455,6 +473,32 @@ export default function AdminDemoPage() {
           </CardBody>
         </Card>
       </div>
+
+      <Modal isOpen={resetModal.isOpen} onClose={resetModal.onClose}>
+        <ModalContent>
+          <ModalHeader>Reset demo</ModalHeader>
+          <ModalBody>
+            <p className="text-sm">
+              This deletes your demo restaurants, including any manual edits and
+              the run history, and generates them again.
+            </p>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="flat" onPress={resetModal.onClose}>
+              Cancel
+            </Button>
+            <Button
+              color="danger"
+              onPress={() => {
+                resetModal.onClose();
+                void runSummaryAction("Reset", resetAdminDemo);
+              }}
+            >
+              Confirm Reset
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
     </div>
   );
 }

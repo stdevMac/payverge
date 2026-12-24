@@ -12,7 +12,6 @@
     "openItem": "Open {name}",
     "previousImage": "Previous image",
     "removeItem": "Remove item from cart",
-    "addItemToCart": "Add {name} to cart",
     "addItemToOrder": "Add {name} to order",
     "addNamedBundle": "Add {name} bundle",
     "decreaseItemQuantity": "Decrease {name} quantity",
@@ -723,7 +722,10 @@
         "viewReservation": "View reservation",
         "invalidEmail": "Please enter a valid email address.",
         "invalidPhone": "Please enter a valid phone number.",
-        "fillAllFields": "Please complete the required fields before continuing."
+        "fillAllFields": "Please complete the required fields before continuing.",
+        "availabilityErrorTitle": "We couldn't load the available times",
+        "availabilityErrorDesc": "There may still be tables. Please try again.",
+        "availabilityRetry": "Try again"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "Email is required.",
       "emailInvalid": "Enter a valid email address.",
-      "passwordRequired": "Password is required."
+      "passwordRequired": "Password is required.",
+      "passwordTooLong": "That password is too long. Use a shorter one."
     },
     "login": {
       "title": "Welcome Back",
@@ -912,7 +915,8 @@
       "register": "Create one",
       "cancel": "Cancel",
       "errorOccurred": "An error occurred",
-      "joinRewards": "Join rewards program at"
+      "joinRewards": "Join rewards program at",
+      "forgotPassword": "Forgot password?"
     },
     "register": {
       "title": "Create Your Account",
@@ -933,6 +937,28 @@
       "cancel": "Cancel",
       "errorOccurred": "An error occurred",
       "joinRewards": "Join rewards program at"
+    },
+    "forgot": {
+      "title": "Reset your password",
+      "subtitle": "Enter your email and we'll send you a link to set a new password.",
+      "button": "Send reset link",
+      "backToLogin": "Back to sign in",
+      "sent": "If there is an account for this email, a reset link is on its way. It works once and expires in one hour.",
+      "emailOff": "This server cannot send email, so you won't receive a link. You can still request one, but only the person who runs the server may be able to pass it on: ask the restaurant.",
+      "sentEmailOff": "This server cannot send email, so no link was sent. Ask the restaurant whether the person who runs its server can get you a reset link.",
+      "registerHint": "Already have an account here, or did the restaurant add you? Set a password by email."
+    },
+    "reset": {
+      "title": "Set a new password",
+      "subtitle": "Choose a new password for your guest account.",
+      "newPassword": "New password",
+      "button": "Save new password",
+      "invalidTitle": "This link no longer works",
+      "invalidBody": "Reset links work once and expire after one hour. Open the sign-in form on the restaurant's page and ask for a new link.",
+      "doneTitle": "Password saved",
+      "doneBody": "You were signed out on every device. Return to the restaurant's page and sign in with your new password.",
+      "home": "Go to the home page",
+      "signOutPartial": "Your new password was saved, but some devices may still be signed in. Sign in again and contact the restaurant if you don't recognize any activity."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Couldn't save your changes. Please try again.",
     "updateSuccess": "Profile updated",
     "visits": "Visits",
-    "wallet": "Wallet"
+    "wallet": "Wallet",
+    "signOut": "Sign out"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Auto-refreshing…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Add {quantity} to Cart - {price}",
     "addToCartWithQuantity": "Add {quantity} to Cart",
     "added": "Added",
-    "additionalApprovalWarning": "Items added to bill, but failed to send for approval. Please notify staff.",
+    "additionalApprovalWarning": "We couldn't confirm that the extra items were received. Please check with staff before ordering again.",
     "additionalItemsSubmitted": "Additional items sent to kitchen for approval. Check your bill for updates.",
     "allItems": "All Items",
     "allergenInformation": "Allergen Information",
@@ -1212,7 +1239,7 @@
       "badge": "Offer"
     },
     "optionsAndAddons": "Options & Add-ons",
-    "orderApprovalWarning": "Order placed, but failed to send for approval. Please notify staff.",
+    "orderApprovalWarning": "We couldn't confirm that your order was received. Please check with staff before ordering again.",
     "orderInstructions": "Add items to your cart, then click the cart icon to place your order. Your order will be sent to staff for approval.",
     "orderPlaced": "Order Placed!",
     "orderPlacedDescription": "Your order has been sent to the kitchen",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Your Order",
     "orderErrorBillClosed": "Your order wasn't placed — this bill is no longer open. Please ask staff for help.",
+    "orderErrorPaymentInProgress": "Your order wasn't placed — this bill is being paid right now. Try again in a few minutes or ask staff.",
     "orderErrorItemUnavailable": "{name} is no longer available. Remove it from your cart and try again.",
     "orderErrorItemUnavailableGeneric": "An item in your cart is no longer available. Please review your cart and try again.",
     "orderErrorOptionNotFound": "One of the selected add-ons isn't available anymore. Please remove it and try again.",
@@ -1346,9 +1374,7 @@
     "profile": "Profile",
     "settings": "Settings",
     "table": "Table",
-    "viewDetails": "View Details",
-    "billWithSummary": "Bill, {count} items, {amount} due",
-    "billWithSummaryOne": "Bill, 1 item, {amount} due"
+    "viewDetails": "View Details"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Pay at counter"
     },
     "errors": {
+      "amountNotRepresentable": "This amount can't be paid online because this currency has no cents. Use a whole-number tip or ask staff to take the payment.",
+      "rateLimited": "Too many payment attempts right now. Please wait about 10 seconds and try again.",
+      "onlineCheckoutInProgress": "Someone at your table is paying online. Try again in about 5 minutes, or ask staff.",
       "generic": "Something went wrong. Please try again.",
       "awaitingConfirmations": "Your payment is being confirmed on the network. Please wait a moment.",
       "paymentFailed": "The payment could not be completed. Please try again.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Connected Wallet",
     "network": "Network",
     "exactUsdcAmount": "Exact USDC amount",
-    "exactUsdcHint": "The last digits of this amount link your transfer to this bill."
+    "exactUsdcHint": "The last digits of this amount link your transfer to this bill.",
+    "transferUnconfirmedTitle": "Transfer not confirmed yet",
+    "transferUnconfirmedBody": "You sent this transfer, but we could not confirm it on the network yet. Do not pay again. Check again in a moment, or show staff the transaction hash.",
+    "checkAgain": "Check Again",
+    "checkingTransfer": "Checking your transfer on the network. This can take a few minutes. Do not pay again.",
+    "transferNeedsStaffTitle": "Show this to staff",
+    "transferNeedsStaffBody": "We could not add this transfer to the bill automatically. Show staff the transaction hash below. Do not pay again.",
+    "noBrowserWallet": "No wallet was found in this browser. Open this page in your wallet app's browser, or choose another payment method.",
+    "walletConnectRejected": "The wallet connection was declined. Try again when you are ready.",
+    "walletConnectFailed": "Could not connect to your wallet. Please try again."
   },
   "paymentStatus": {
     "cancelledBody": "Your {method} payment was cancelled.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Email me this receipt",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Receipt sent. Check your inbox.",
+    "emailNotOnBill": "That email isn't on this bill. Download the receipt or ask the staff.",
+    "emailLimit": "The limit for receipt emails has been reached. Download the receipt or try again later.",
     "emailFailed": "Couldn't send the receipt. Please try again.",
     "emailInvalid": "Enter a valid email address."
   },

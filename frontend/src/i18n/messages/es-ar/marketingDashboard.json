@@ -19,7 +19,8 @@
     "retry": "Intentar de nuevo",
     "allHandled": "Ya gestionaste todas las ideas actuales. Las nuevas oportunidades van a aparecer cuando cambien los datos de tu restaurante.",
     "noEnabledPlays": "No hay tipos de sugerencia activos. Activá al menos uno en Ajustes creativos para reconstruir esta cola.",
-    "readOnly": "Acceso de solo lectura: podés revisar los posts preparados, pero solo un editor de marketing puede cambiar su estado."
+    "readOnly": "Acceso de solo lectura: podés revisar los posts preparados, pero solo un editor de marketing puede cambiar su estado.",
+    "allDismissed": "Ocultaste todas las ideas actuales. Restauralas o actualizá para un nuevo lote."
   },
   "card": {
     "addPhotoHint": "Agregá una foto para terminar esta publicación",
@@ -29,9 +30,16 @@
       "needs_photo": "Agregá una foto antes de compartir o descargar.",
       "photo_too_dark": "Esta foto está demasiado oscura — tomala de nuevo con más luz o mejorala antes de publicar.",
       "photo_weak": "Esta foto necesita una nueva toma — arreglala antes de publicar.",
-      "needs_caption": "Agregá un texto antes de compartir o descargar."
+      "needs_caption": "Agregá un texto antes de compartir o descargar.",
+      "preview_rendering": "La vista previa todavía se está renderizando — intentalo en un momento.",
+      "caption_loading": "El texto todavía se está escribiendo — esperá antes de exportar."
     },
-    "localExportHint": "Exportar y compartir quedan en este dispositivo — Payverge no publica por vos."
+    "localExportHint": "Exportar y compartir quedan en este dispositivo — Payverge no publica por vos.",
+    "photoLoadFailed": "Esta foto no cargó — reintentá la vista previa o abrí el editor para regenerar.",
+    "tips": {
+      "happyHour": "Publicá antes de {window} — tu franja más tranquila.",
+      "happyHourWithPct": "Publicá antes de {window} — {pct}% por debajo de tus ventas promedio."
+    }
   },
   "outcome": {
     "title": "¿Se publicó este post?",
@@ -44,7 +52,9 @@
     "notYet": "Todavía no",
     "confirmPublished": "Sí, se publicó",
     "error": "No pudimos marcar este post como publicado. Sigue en tu cola.",
-    "retry": "Intentar marcarlo de nuevo"
+    "retry": "Intentar marcarlo de nuevo",
+    "channelHint": "Solo una nota libre — Payverge nunca programa ni publica por vos.",
+    "approvalBody": "Tus archivos están listos. Enviá la publicación al dueño para que la revise; cuando la apruebe vas a poder registrarla como publicada desde la Biblioteca."
   },
   "brand": {
     "logoLoadFailed": "No se pudo cargar tu logo, así que no va a aparecer en esta publicación. Revisá la URL del logo en los ajustes de diseño del negocio."
@@ -69,7 +79,8 @@
       "download": "Descargá los archivos del paquete a tu dispositivo",
       "motion": "Opcional: descargá un video corto si querés movimiento",
       "post_manual": "Abrí la app y publicá cuando quieras: acá no se programa nada",
-      "print_shop": "Imprimí desde el navegador o mandá el archivo a una imprenta"
+      "print_shop": "Imprimí desde el navegador o mandá el archivo a una imprenta",
+      "print_file": "Abrí el archivo HTML de impresión en el navegador"
     },
     "ig_feed": {
       "hint": "Vertical 4:5 (y cuadrado). Texto listo para pegar."
@@ -83,6 +94,12 @@
     "print_window": {
       "name": "Vinilo de vidriera",
       "hint": "PNG de alta resolución cuadrado para vinilos y carteles de ventana."
+    },
+    "ig_stories": {
+      "hint": "Pantalla completa 9:16 con zonas seguras. Mantené el texto corto."
+    },
+    "tiktok": {
+      "hint": "Vertical 9:16. Exportá video o imagen y publicá en TikTok."
     }
   },
   "attribution": {
@@ -95,6 +112,12 @@
     "presets": {
       "flyer_half_letter": {
         "instructions": "Instrucciones de imprenta — flyer (base media carta apaisada)\n=============================================================\n\nArchivo: PNG ancho de alta resolución (2× 1920×1080 = 3840 × 2160 px).\nEscalá a media carta (5.5 × 8.5 in) o A5; márgenes ≥ 5 mm.\nSangrado: agregá 3 mm en la imprenta si necesitás sangre total (este PNG es seguro al corte).\n\nProporción: 16:9 ancha. Recortá con cuidado si la media carta es vertical.\nColor: PNG sRGB.\n\nNo es un ticket térmico.\nDistribuí los flyers cuando quieras — Payverge no fija un horario de publicación.\n"
+      },
+      "window_clings_square": {
+        "instructions": "Instrucciones de imprenta — vinilo de vidriera (cuadrado)\n=========================================================\n\nArchivo: PNG de alta resolución (2× el cuadrado social = 2160 × 2160 px).\nPedí a la imprenta el tamaño del cristal; lo habitual son 20–40 cm de lado.\nSi el vinilo es transparente, solicitá base blanca.\n\nProporción: 1:1. No estires; recortá o dejá bandas solo si el panel no es cuadrado.\nColor: PNG sRGB. Pedí conversión CMYK en la imprenta si hace falta.\n\nNo es un ticket térmico.\nAplicá el vinilo cuando quieras — Payverge no fija un horario de publicación.\n"
+      },
+      "table_tent_5x7": {
+        "hint": "HTML a 300 dpi con sangrado y marcas de corte. Imprimí o guardá como PDF desde el navegador."
       }
     }
   },
@@ -117,6 +140,10 @@
       "combo_deal": "PEDÍ EL COMBO",
       "offer": "RECLAMÁ LA OFERTA"
     },
+    "ctaStyle": {
+      "soft": "PASÁ A VERNOS",
+      "direct": "PEDÍ AHORA"
+    },
     "badge": {
       "move_item": "PROBALO"
     }
@@ -129,6 +156,7 @@
   },
   "photoSource": {
     "noneSelected": "Elegí una foto arriba o generá una con IA.",
+    "noneSelectedNoAi": "Elegí una foto arriba.",
     "galleryLoading": "Cargando fotos de la galería…",
     "galleryFailed": "No pudimos cargar tu galería.",
     "galleryRetry": "Reintentar galería"
@@ -136,7 +164,10 @@
   "photoReadiness": {
     "empty": "Agregá fotos a los platos de tu menú y las revisamos acá.",
     "openInMenu": "Abrir en el Menú",
-    "replacePhoto": "Reemplazá con una foto más clara"
+    "replacePhoto": "Reemplazá con una foto más clara",
+    "explain": {
+      "reshoot": "Cambiá esta foto antes de usarla en una campaña."
+    }
   },
   "provenance": {
     "free": "{source} · Gratis",
@@ -201,7 +232,9 @@
     "exportNotReady": "Completá todos los pasos antes de descargar.",
     "checklist": {
       "preview": "Vista previa"
-    }
+    },
+    "previewBrokenHint": "La vista previa falló — la foto puede estar bloqueada o dañada. Reintentá arriba, regenerá con IA o limpiá tu propia foto.",
+    "previewBrokenNoGenerate": "Reintentá la vista previa o elegí otra foto de la galería o subiendo una."
   },
   "discard": {
     "body": "Tenés cambios que se van a perder si cerrás esta publicación."
@@ -214,7 +247,12 @@
     "image_decode_failed": "No se pudo decodificar la foto generada. No se guardó nada: intentá de nuevo.",
     "image_not_hosted": "Esta foto no está alojada en tu galería, así que no se puede mejorar. Subila o elegí una imagen de la galería primero.",
     "no_photo": "Primero generá una foto.",
-    "download_failed": "No se pudo descargar la publicación. Tu navegador puede estar bloqueando la foto: probá con otra imagen o generá una nueva."
+    "download_failed": "No se pudo descargar la publicación. Tu navegador puede estar bloqueando la foto: probá con otra imagen o generá una nueva.",
+    "suggestions_failed": "No se pudieron cargar las ideas. Intentá actualizar.",
+    "dismiss_failed": "No se pudo ocultar esa idea. Volvió a tu feed — intentalo de nuevo.",
+    "mark_posted_failed": "No se pudo marcar como publicado. Volvió a tu feed — intentalo de nuevo.",
+    "mark_ready_failed": "No se pudo marcar este creativo como listo para revisión. Intentalo de nuevo.",
+    "approve_failed": "No se pudo aprobar este creativo. Intentalo de nuevo."
   },
   "library": {
     "unknownPlay": "Otra campaña",
@@ -370,5 +408,11 @@
     "readme": "Los archivos están listos ahora: publicá cuando quieras.\nEste zip no es un calendario. No hay fecha de vencimiento ni cola de publicación.\nUsá cada archivo en el canal que corresponde a su rol (héroe, story, mesa, …).",
     "manifestNote": "Los archivos están listos ahora: publicá cuando quieras.",
     "failed": "No se pudo armar el pack narrativo. Tu navegador puede estar bloqueando la foto: probá generando una nueva."
+  },
+  "paused": {
+    "body": "Las sugerencias automáticas están desactivadas. Volvé a activarlas para recibir ideas nuevas listas para publicar desde tu menú y tus ofertas."
+  },
+  "handoff": {
+    "approveSuccess": "Aprobado — publicá cuando quieras."
   }
 }

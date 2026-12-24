@@ -54,14 +54,15 @@ func CheckInCustomerToTable(c *gin.Context) {
 		billID = &bill.ID
 	}
 
-	connection, err := connectCustomerToActiveBusinessForCheckIn(customerID, business.ID, true)
+	// Checking in at a table is not consent to marketing.
+	connection, err := connectCustomerToActiveBusinessForCheckIn(customerID, business.ID, false)
 	if err != nil {
 		respondCheckInConnectionError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"customer_business": connection,
+		"customer_business": database.NewGuestCustomerBusiness(connection),
 		"bill_attached":     billAttached,
 		"bill_id":           billID,
 	})

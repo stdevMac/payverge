@@ -125,6 +125,10 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 		return outcome, nil
 	}
 
+	if owesNothing(jobCtx.Bill) {
+		return s.closeEmptyIssueJob(ctx, job, provider)
+	}
+
 	input := s.buildIssueInput(job, jobCtx)
 	input.AttemptedProviderReceiptID = attemptedProviderReceiptID(job)
 	input.OnAttempt = func(id string) error { return s.repo.RecordJobAttempt(job.ID, jobLockOwner(job), id) }
@@ -244,6 +248,102 @@ func (s *Service) enqueueDeliveryForAuthorizedReceipt(receiptID uint) {
 	}
 }
 
+// nothingSold reports a bill that charges nothing. What is still collected on it
+// waits to be refunded, so no invoice is queued for it.
+func nothingSold(bill database.Bill) bool {
+	return bill.TotalAmount <= 0
+}
+
+// owesNothing reports a bill whose dishes were all cancelled and refunded
+// before it was invoiced.
+func owesNothing(bill database.Bill) bool {
+	return nothingSold(bill) && bill.PaidAmount <= 0
+}
+
+func nothingToInvoice() *JobOutcome {
+	return &JobOutcome{
+		TerminalStatus: database.FiscalStatusCancelled,
+		ErrorCode:      "nothing_to_invoice",
+		ErrorMessage:   "the bill was refunded and owes nothing",
+	}
+}
+
+// closeEmptyIssueJob ends the issue job of a bill that owes nothing. An earlier
+// try may have reached the tax authority without its answer being saved, so a
+// recorded attempt is looked up first: an invoice that exists there needs a
+// person, and one that cannot be confirmed is retried until the worker gives up
+// and raises an alert.
+func (s *Service) closeEmptyIssueJob(ctx context.Context, job database.FiscalJob, provider Provider) (*JobOutcome, error) {
+	attempted := attemptedProviderReceiptID(job)
+	if attempted == "" {
+		return nothingToInvoice(), nil
+	}
+	claimed, err := s.repo.ProviderReceiptClaimedByOtherJob(job, attempted)
+	if err != nil {
+		return &JobOutcome{Retryable: true, ErrorCode: "attempt_lookup_failed", ErrorMessage: err.Error()}, nil
+	}
+	if claimed {
+		return nothingToInvoice(), nil // the number went to another bill
+	}
+	status, err := provider.GetStatus(ctx, attempted)
+	if err != nil {
+		return classifyProviderError(err), nil
+	}
+	if status != nil {
+		switch status.Status {
+		case database.FiscalStatusAuthorized, database.FiscalStatusCredited:
+			return &JobOutcome{
+				TerminalStatus: database.FiscalStatusFailedPermanent,
+				ErrorCode:      "attempted_invoice_authorized",
+				ErrorMessage:   fmt.Sprintf("invoice %s was authorized before the bill was refunded in full; reconcile manually and credit it", attempted),
+			}, nil
+		case database.FiscalStatusRejected:
+			return nothingToInvoice(), nil
+		}
+	}
+	return &JobOutcome{
+		Retryable:    true,
+		ErrorCode:    "attempt_unconfirmed",
+		ErrorMessage: fmt.Sprintf("the bill owes nothing, but the tax authority did not confirm what became of invoice %s; reconcile manually", attempted),
+	}, nil
+}
+
+// invoiceMayExist reports whether an issue job of the bill may still get an
+// invoice, or may have got one that was never saved.
+func (s *Service) invoiceMayExist(ctx context.Context, businessID, billID uint) (bool, error) {
+	var count int64
+	err := s.db.WithContext(ctx).Model(&database.FiscalJob{}).
+		Where("bill_id = ? AND business_id = ? AND action = ?", billID, businessID, ActionIssueReceipt).
+		Where("status IN ? OR (status = ? AND attempted_provider_receipt_id IS NOT NULL)",
+			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusFailedRetryable},
+			database.FiscalStatusFailedPermanent).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// NothingLeftToCredit reports whether the bill's invoice is credited in full and
+// no other one can follow, so that a refund needs no credit note.
+func (s *Service) NothingLeftToCredit(ctx context.Context, businessID, billID uint) (bool, error) {
+	// Jobs first: one that ends in between has saved its receipt by then.
+	mayExist, err := s.invoiceMayExist(ctx, businessID, billID)
+	if err != nil || mayExist {
+		return false, err
+	}
+	var statuses []database.FiscalStatus
+	err = s.db.WithContext(ctx).Model(&database.FiscalReceipt{}).
+		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
+			billID, businessID, ActionIssueReceipt, InvoiceStatuses).
+		Order(NewestInvoiceOrder).Limit(1).Pluck("status", &statuses).Error
+	return len(statuses) > 0 && statuses[0] == database.FiscalStatusCredited, err
+}
+
+// InvoiceStatuses are those of an invoice that the tax authority authorized.
+var InvoiceStatuses = []database.FiscalStatus{database.FiscalStatusAuthorized, database.FiscalStatusCredited}
+
+// NewestInvoiceOrder puts the newest invoice first, and any authorized one
+// before the credited ones ("authorized" sorts before "credited").
+const NewestInvoiceOrder = "status, created_at DESC, id DESC"
+
 func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJob, jobCtx *JobContext, provider Provider) (*JobOutcome, error) {
 	var original database.FiscalReceipt
 	if job.ReceiptID != nil {
@@ -284,20 +384,47 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 		// each attempt; until it exists the job stays retryable so the
 		// worker's backoff keeps polling instead of dropping the nota de
 		// crédito (the pre-Wave-4 behavior was a silent skip in the handler).
+		awaiting := &JobOutcome{
+			Retryable:    true,
+			ErrorCode:    "awaiting_issue_receipt",
+			ErrorMessage: "issue receipt not authorized yet; deferring credit note",
+		}
 		err := s.db.WithContext(ctx).
-			Where("bill_id = ? AND business_id = ? AND action = ? AND status = ?",
-				job.BillID, job.BusinessID, ActionIssueReceipt, database.FiscalStatusAuthorized).
-			Order("created_at DESC, id DESC").
+			Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
+				job.BillID, job.BusinessID, ActionIssueReceipt, InvoiceStatuses).
+			Order(NewestInvoiceOrder).
 			First(&original).Error
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return &JobOutcome{
-					Retryable:    true,
-					ErrorCode:    "awaiting_issue_receipt",
-					ErrorMessage: "issue receipt not authorized yet; deferring credit note",
-				}, nil
+				if nothingSold(jobCtx.Bill) && attemptedProviderReceiptID(job) == "" {
+					waiting, err := s.invoiceMayExist(ctx, job.BusinessID, job.BillID)
+					if err != nil {
+						return &JobOutcome{Retryable: true, ErrorCode: "issue_job_lookup_failed", ErrorMessage: err.Error()}, nil
+					}
+					if !waiting {
+						return nothingToInvoice(), nil
+					}
+				}
+				return awaiting, nil
 			}
 			return &JobOutcome{Retryable: true, ErrorCode: "issue_receipt_lookup_failed", ErrorMessage: err.Error()}, nil
+		}
+		if original.Status == database.FiscalStatusCredited {
+			if attemptedProviderReceiptID(job) != "" {
+				return awaiting, nil // this note may have been authorized too
+			}
+			done, err := s.NothingLeftToCredit(ctx, job.BusinessID, job.BillID)
+			if err != nil {
+				return &JobOutcome{Retryable: true, ErrorCode: "issue_job_lookup_failed", ErrorMessage: err.Error()}, nil
+			}
+			if !done {
+				return awaiting, nil // a newer invoice may still come
+			}
+			return &JobOutcome{
+				TerminalStatus: database.FiscalStatusCancelled,
+				ErrorCode:      "credit_note_not_needed",
+				ErrorMessage:   "the invoice is already credited in full",
+			}, nil
 		}
 		// Over-credit guard for the deferred path (IssueCreditNote's in-tx
 		// guard could not run at enqueue time — there was no receipt). Reject
@@ -313,6 +440,28 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 		priorLive, sumErr := s.repo.SumLiveCreditCents(s.db, original, job.ID, "")
 		if sumErr != nil {
 			return &JobOutcome{Retryable: true, ErrorCode: "credit_sum_failed", ErrorMessage: sumErr.Error()}, nil
+		}
+		// A refund takes cancelled dishes off the bill, so an invoice issued
+		// after it may already leave them out. Credit only what the invoice has
+		// above the money the bill still holds. Once a note was sent to the
+		// provider its amount stays.
+		if attemptedProviderReceiptID(job) == "" {
+			excess := original.TotalAmountCents - priorLive - jobCtx.Bill.PaidAmount
+			if excess <= 0 {
+				return &JobOutcome{
+					TerminalStatus: database.FiscalStatusCancelled,
+					ErrorCode:      "credit_note_not_needed",
+					ErrorMessage:   "the invoice does not exceed what the bill still holds",
+				}, nil
+			}
+			if excess < requested {
+				requested = excess
+				if err := s.db.WithContext(ctx).Model(&database.FiscalJob{}).Where("id = ?", job.ID).
+					Update("credit_amount_cents", requested).Error; err != nil {
+					return &JobOutcome{Retryable: true, ErrorCode: "credit_amount_update_failed", ErrorMessage: err.Error()}, nil
+				}
+				job.CreditAmountCents = &requested
+			}
 		}
 		if priorLive+requested > original.TotalAmountCents {
 			return &JobOutcome{

@@ -10,7 +10,7 @@ func TestApplySettlementRates_NYCTaxOn2100DoesNotSnapToWholeBasisPoints(t *testi
 	// 8.875% of $2,100.00 = $186.375. Half-up once on the final cent is
 	// $186.38 (18638). Snapping the rate to 8.88% first yields $186.48 (18648).
 	quote := Quote{TotalCents: 210000}
-	applySettlementRates(&quote, 8.875, 4.00, 0)
+	applySettlementRates(&quote, 8.875, 4.00, 0, "USD")
 	assert.EqualValues(t, 210000, quote.NetSubtotalCents)
 	assert.EqualValues(t, 18638, quote.TaxCents)
 	assert.EqualValues(t, 8400, quote.ServiceFeeCents)
@@ -37,7 +37,7 @@ func TestApplySettlementRates_PreservesRatePrecisionAcrossSubtotals(t *testing.T
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			quote := Quote{TotalCents: tc.netSubtotalCents}
-			applySettlementRates(&quote, tc.taxRate, tc.serviceFeeRate, 250)
+			applySettlementRates(&quote, tc.taxRate, tc.serviceFeeRate, 250, "USD")
 			assert.EqualValues(t, tc.netSubtotalCents, quote.NetSubtotalCents)
 			assert.EqualValues(t, tc.wantTax, quote.TaxCents)
 			assert.EqualValues(t, tc.wantService, quote.ServiceFeeCents)
@@ -51,7 +51,7 @@ func TestApplySettlementRates_ServiceFeeUsesSameHelper(t *testing.T) {
 	// 3.875% of $2,100.00 = $81.375 → 8138 cents half-up. Whole-basis-point
 	// truncation would apply 3.88% and produce 8148.
 	quote := Quote{TotalCents: 210000}
-	applySettlementRates(&quote, 0, 3.875, 0)
+	applySettlementRates(&quote, 0, 3.875, 0, "USD")
 	assert.EqualValues(t, 8138, quote.ServiceFeeCents)
 	assert.Zero(t, quote.TaxCents)
 	assert.EqualValues(t, 218138, quote.FinalTotalCents)
@@ -61,6 +61,6 @@ func BenchmarkApplySettlementRates(b *testing.B) {
 	quote := Quote{TotalCents: 210000}
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		applySettlementRates(&quote, 8.875, 4.00, 0)
+		applySettlementRates(&quote, 8.875, 4.00, 0, "USD")
 	}
 }

@@ -15,10 +15,10 @@ import {
   CardBody,
   Progress,
   Spinner,
-  Select,
   SelectItem,
   Chip,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   Wallet,
   AlertCircle,
@@ -428,7 +428,7 @@ function CrossChainPaymentInner({
 
       // Backend recorded the settlement — the resume guard has done its job;
       // drop it so a later unrelated open of the same device can't rehydrate it.
-      clearCryptoInflight();
+      clearCryptoInflight(billToken);
       setPaymentStep("success");
     },
     [
@@ -789,7 +789,7 @@ function CrossChainPaymentInner({
         )}
 
         {/* Chain selector */}
-        <Select
+        <LabelledSelect
           label={(t("crossChain.selectChainLabel") as string) || "Select Chain"}
           placeholder={
             (t("crossChain.selectChainPlaceholder") as string) ||
@@ -808,7 +808,7 @@ function CrossChainPaymentInner({
               {chain.name}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
 
         {/* Token list */}
         <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -943,7 +943,7 @@ function CrossChainPaymentInner({
                     {paymentRoute.fromToken.symbol}
                   </span>
                   <ArrowRight className="w-4 h-4 text-gray-400" />
-                  <span className="font-medium text-green-600">
+                  <span className="font-medium text-green-700">
                     {formatTokenAmount(paymentRoute.toAmount, 6)} USDC
                   </span>
                 </div>

@@ -22,11 +22,11 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/session"
 	"github.com/stdevmac/payverge/backend/internal/structs"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -54,12 +54,10 @@ func (m *mockGuestPaymentVerifier) ChainID() int64 { return baseMainnetChainID }
 
 func (m *mockGuestPaymentVerifier) TokenSymbolForChain() string { return "USDC" }
 
-func setupPaymentRegressionDB(t *testing.T) *gorm.DB {
+func setupPaymentRegressionDB(t testing.TB) *gorm.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	gormDB := testdb.OpenSQLite(t, &gorm.Config{})
 
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
@@ -144,7 +142,7 @@ CREATE TABLE bill_items (
 )`).Error
 }
 
-func createPaymentRegressionBusiness(t *testing.T, suffix string, userID *uint, email string) *database.Business {
+func createPaymentRegressionBusiness(t testing.TB, suffix string, userID *uint, email string) *database.Business {
 	t.Helper()
 
 	business := &database.Business{
@@ -167,7 +165,7 @@ func createPaymentRegressionBusiness(t *testing.T, suffix string, userID *uint, 
 	return business
 }
 
-func enablePaymentRegressionPlugin(t *testing.T, businessID uint, pluginName string, config map[string]interface{}) {
+func enablePaymentRegressionPlugin(t testing.TB, businessID uint, pluginName string, config map[string]interface{}) {
 	t.Helper()
 
 	plugin := database.Plugin{
@@ -218,7 +216,7 @@ func enableFiscalRuntimeControl(t testing.TB, db *gorm.DB) {
 	}).Error)
 }
 
-func createPaymentRegressionBill(t *testing.T, businessID uint, total float64) *database.Bill {
+func createPaymentRegressionBill(t testing.TB, businessID uint, total float64) *database.Bill {
 	t.Helper()
 	totalCents := int64(math.Round(total * 100))
 
@@ -237,7 +235,7 @@ func createPaymentRegressionBill(t *testing.T, businessID uint, total float64) *
 	return bill
 }
 
-func openPaymentRegressionCashSession(t *testing.T, businessID uint) {
+func openPaymentRegressionCashSession(t testing.TB, businessID uint) {
 	t.Helper()
 	session := &database.CashRegisterSession{
 		BusinessID:        businessID,
@@ -249,7 +247,7 @@ func openPaymentRegressionCashSession(t *testing.T, businessID uint) {
 	require.NoError(t, database.GetDB().Create(session).Error)
 }
 
-func createPaymentRegressionCustomer(t *testing.T, email string) *database.Customer {
+func createPaymentRegressionCustomer(t testing.TB, email string) *database.Customer {
 	t.Helper()
 	customer := &database.Customer{
 		Email:        email,
@@ -261,7 +259,7 @@ func createPaymentRegressionCustomer(t *testing.T, email string) *database.Custo
 	return customer
 }
 
-func connectPaymentRegressionCustomer(t *testing.T, customerID, businessID uint) *database.CustomerBusiness {
+func connectPaymentRegressionCustomer(t testing.TB, customerID, businessID uint) *database.CustomerBusiness {
 	t.Helper()
 	connection := &database.CustomerBusiness{
 		CustomerID:     customerID,
@@ -366,13 +364,13 @@ func assertPaymentRegressionBillUnchanged(t *testing.T, bill *database.Bill) {
 	assert.Zero(t, paymentCount)
 }
 
-func performPaymentRegressionRequest(t *testing.T, router *gin.Engine, method, path string, body any) *httptest.ResponseRecorder {
+func performPaymentRegressionRequest(t testing.TB, router *gin.Engine, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 
 	return performPaymentRegressionRequestWithGuestSession(t, router, method, path, body, "")
 }
 
-func performPaymentRegressionRequestWithGuestSession(t *testing.T, router *gin.Engine, method, path string, body any, guestSessionID string) *httptest.ResponseRecorder {
+func performPaymentRegressionRequestWithGuestSession(t testing.TB, router *gin.Engine, method, path string, body any, guestSessionID string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var reqBody *bytes.Reader
@@ -408,6 +406,13 @@ func TestPaymentWriteErrorMapsTxHashConflict(t *testing.T) {
 
 	assert.Equal(t, http.StatusConflict, status)
 	assert.Equal(t, "Payment transaction already recorded", message)
+}
+
+func TestPaymentWriteErrorMapsReusedIdempotencyKey(t *testing.T) {
+	status, _ := paymentWriteError(database.ErrAlternativePaymentRequestConflict)
+
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, "idempotency_conflict", paymentWriteErrorCode(database.ErrAlternativePaymentRequestConflict))
 }
 
 func TestPaymentWriteErrorMapsInvalidTipAmount(t *testing.T) {
@@ -458,7 +463,7 @@ func TestBillPaymentLedgerParityAcrossSettlementPaths(t *testing.T) {
 	require.True(t, applied)
 	assertPaymentLedgerParity(t, bill.ID)
 
-	require.NoError(t, database.ReversePluginPayment("ledger-parity-plugin-reversal"))
+	require.NoError(t, database.UndoPluginPayment("ledger-parity-plugin-reversal"))
 	assertPaymentLedgerParity(t, bill.ID)
 
 	_, applied, err = database.ApplyConfirmedPayment(database.ConfirmedPaymentInput{

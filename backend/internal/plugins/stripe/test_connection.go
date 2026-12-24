@@ -18,18 +18,29 @@ var StripeAPIBaseURL = "https://api.stripe.com"
 // caller can surface an "invalid credentials" message instead of a generic one.
 var ErrStripeAuthFailed = errors.New("stripe authentication failed")
 
-// TestConnection performs a cheap read-only GET /v1/account with the stored
-// secret key to verify the credentials reach Stripe. It never echoes the key.
+// TestConnection performs a cheap read-only GET /v1/account to verify the
+// credentials reach Stripe: the stored secret key, or for an account connected
+// with Stripe Connect the platform key acting on that account. It never echoes
+// the key.
 // A 401 maps to ErrStripeAuthFailed; other >=400 responses and transport errors
 // return generic errors. The caller controls the timeout via ctx.
 func TestConnection(ctx context.Context, config map[string]interface{}) error {
-	secretKey, _ := config["secret_key"].(string)
-	secretKey = strings.TrimSpace(secretKey)
-	if secretKey == "" {
-		return errors.New("stripe secret_key is not configured")
-	}
-	if !isValidStripeSecretKey(secretKey) {
-		return ErrStripeAuthFailed
+	var secretKey, connectedAccount string
+	if mode, _ := config["connection_mode"].(string); strings.EqualFold(strings.TrimSpace(mode), "oauth") {
+		resolved, err := (*StripePlugin)(nil).configFromMap(config)
+		if err != nil {
+			return err
+		}
+		secretKey, connectedAccount = resolved.SecretKey, resolved.StripeUserID
+	} else {
+		secretKey, _ = config["secret_key"].(string)
+		secretKey = strings.TrimSpace(secretKey)
+		if secretKey == "" {
+			return errors.New("stripe secret_key is not configured")
+		}
+		if !isValidStripeSecretKey(secretKey) {
+			return ErrStripeAuthFailed
+		}
 	}
 
 	endpoint := strings.TrimRight(StripeAPIBaseURL, "/") + "/v1/account"
@@ -38,6 +49,9 @@ func TestConnection(ctx context.Context, config map[string]interface{}) error {
 		return fmt.Errorf("failed to build stripe request: %w", err)
 	}
 	req.SetBasicAuth(secretKey, "")
+	if connectedAccount != "" {
+		req.Header.Set("Stripe-Account", connectedAccount)
+	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

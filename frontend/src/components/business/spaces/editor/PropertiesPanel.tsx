@@ -3,7 +3,8 @@
 /* eslint-disable no-restricted-syntax -- region color input default uses brand hex */
 
 import React, { useMemo } from "react";
-import { Input, Switch, Select, SelectItem } from "@nextui-org/react";
+import { Input, Switch, SelectItem } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import type { TableShape } from "@/api/spaces";
 import type {
   EditorDocument,
@@ -148,7 +149,7 @@ export function PropertiesPanel({
           variant="bordered"
           classNames={{ inputWrapper: "border-warm-200" }}
         />
-        <Select
+        <LabelledSelect
           size="sm"
           label={t("editor.properties.shape")}
           selectedKeys={[table.shape || "square"]}
@@ -164,7 +165,7 @@ export function PropertiesPanel({
               {t(`editor.shapes.${s}`)}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
         <div className="grid grid-cols-2 gap-2">
           <Input
             size="sm"
@@ -290,7 +291,7 @@ export function PropertiesPanel({
           variant="bordered"
           classNames={{ inputWrapper: "border-warm-200" }}
         />
-        <Select
+        <LabelledSelect
           size="sm"
           label={t("editor.properties.region")}
           selectedKeys={
@@ -319,7 +320,7 @@ export function PropertiesPanel({
                 </SelectItem>
               )),
           ]}
-        </Select>
+        </LabelledSelect>
         <div className="space-y-2 pt-1">
           <Switch
             size="sm"

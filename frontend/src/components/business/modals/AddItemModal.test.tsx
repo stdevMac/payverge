@@ -27,8 +27,6 @@ function renderModal(overrides: Partial<React.ComponentProps<typeof AddItemModal
       setItemImages={jest.fn()}
       itemAvailable
       setItemAvailable={jest.fn()}
-      itemSortOrder={0}
-      setItemSortOrder={jest.fn()}
       businessId={1}
       itemOptions={[]}
       newOptionName=""

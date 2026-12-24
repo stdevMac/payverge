@@ -1,10 +1,18 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+// The path decides the language of public pages: unprefixed ones are English
+// whatever the visitor's cookie says, and /es-ar ones are Argentine Spanish.
+// The home page of an instance with several venues is a plain list of them, with
+// no language control of its own.
 const ROUTES = [
-  "/",
-  "/privacy-policy",
-  "/terms-and-conditions",
-  "/refund",
+  { path: "/", lang: "en" },
+  { path: "/privacy-policy", lang: "en" },
+  { path: "/terms-and-conditions", lang: "en" },
+  { path: "/refund", lang: "en" },
+  { path: "/es-ar", lang: "es-AR" },
+  { path: "/es-ar/privacy-policy", lang: "es-AR" },
+  { path: "/es-ar/terms-and-conditions", lang: "es-AR" },
+  { path: "/es-ar/refund", lang: "es-AR" },
 ] as const;
 
 const VIEWPORTS = [
@@ -45,8 +53,8 @@ function captureFatalBrowserErrors(page: Page): string[] {
 
 test.describe("request locale hydration contract", () => {
   for (const viewport of VIEWPORTS) {
-    for (const route of ROUTES) {
-      test(`${route} stays es-AR without hydration errors at ${viewport.width}px`, async ({
+    for (const { path: route, lang } of ROUTES) {
+      test(`${route} stays ${lang} with an es-AR cookie and without hydration errors at ${viewport.width}px`, async ({
         browser,
         baseURL,
       }) => {
@@ -98,9 +106,9 @@ test.describe("request locale hydration contract", () => {
         const browserErrors = captureFatalBrowserErrors(page);
         await page.goto(target, { waitUntil: "networkidle" });
 
-        await expect(page.locator("html")).toHaveAttribute("lang", "es-AR");
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
         await expect(page.locator("h1").first()).toHaveText(ssrHeading);
-        expect(ssrLang).toBe("es-AR");
+        expect(ssrLang).toBe(lang);
         expect(browserErrors).toEqual([]);
 
         const snapshots = await page.evaluate(
@@ -118,14 +126,16 @@ test.describe("request locale hydration contract", () => {
         const observedHeadings = [
           ...new Set(snapshots.map(({ heading }) => heading).filter(Boolean)),
         ];
-        expect(observedLanguages).toEqual(["es-AR"]);
+        expect(observedLanguages).toEqual([lang]);
         expect(observedHeadings).toEqual([ssrHeading]);
 
-        const visibleSwitchers = page.getByRole("button", {
-          name: /change language|cambiar idioma/i,
-        });
-        await expect(visibleSwitchers).toHaveCount(1);
-        await expect(visibleSwitchers).toBeVisible();
+        if (route !== "/" && route !== "/es-ar") {
+          const visibleSwitchers = page.getByRole("button", {
+            name: /change language|cambiar idioma/i,
+          });
+          await expect(visibleSwitchers).toHaveCount(1);
+          await expect(visibleSwitchers).toBeVisible();
+        }
 
         await hydratedContext.close();
       });

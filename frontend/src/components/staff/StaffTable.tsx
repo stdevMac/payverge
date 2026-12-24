@@ -10,7 +10,14 @@ import {
   TableRow,
   TableCell,
 } from "@nextui-org/react";
-import { Users, Trash2, Edit, UserPlus } from "lucide-react";
+import {
+  Users,
+  Trash2,
+  Edit,
+  KeyRound,
+  LockKeyhole,
+  UserPlus,
+} from "lucide-react";
 import * as StaffAPI from "../../api/staff";
 import IconTile from "@/components/ui/IconTile";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -29,7 +36,16 @@ interface StaffTableProps {
   formatDate: (dateString: string) => string;
   handleUpdateRole: (staff: Staff) => void;
   handleRemoveStaff: (staffId: number, staffName: string) => void;
+  /** Hide the row actions the backend would refuse this viewer. */
+  canManage?: (staff: Staff) => boolean;
+  canRemove?: (staff: Staff) => boolean;
+  /** Sets or resets the member's PIN. Omit when the viewer may not. */
+  onSetPin?: (staff: Staff) => void;
+  canSetPin?: (staff: Staff) => boolean;
   onInviteClick?: () => void;
+  /** Creates a one-time sign-in link. Omit when the viewer may not. */
+  onSignInLink?: (staff: Staff) => void;
+  canCreateSignInLink?: (staff: Staff) => boolean;
   /**
    * L5-15: when a search/filter is active and the list is empty, show the
    * filtered empty framing (not the cold-start "no team yet" setup copy).
@@ -65,7 +81,13 @@ export default function StaffTable({
   formatDate,
   handleUpdateRole,
   handleRemoveStaff,
+  canManage = () => true,
+  canRemove = () => true,
+  onSetPin,
+  canSetPin = () => true,
   onInviteClick,
+  onSignInLink,
+  canCreateSignInLink = () => true,
   isFiltered = false,
   filterQuery = "",
   onClearFilter,
@@ -94,7 +116,7 @@ export default function StaffTable({
                   className={btnPrimaryNextUI}
                   onPress={onClearFilter}
                 >
-                  {tString("search.clear") || "Clear search"}
+                  {tString("search.clear")}
                 </Button>
               ) : undefined
             }
@@ -196,40 +218,88 @@ export default function StaffTable({
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-2">
-                    <Button
-                      isIconOnly
-                      aria-label={staffActionName(
-                        tString("table.manageStaffNamed"),
-                        member.name,
+                    {canManage(member) && (
+                      <Button
+                        isIconOnly
+                        aria-label={staffActionName(
+                          tString("table.manageStaffNamed"),
+                          member.name,
+                        )}
+                        size="sm"
+                        variant="light"
+                        onPress={() => handleUpdateRole(member)}
+                        className="text-ink-600 hover:text-brand"
+                        title={staffActionName(
+                          tString("table.manageStaffNamed"),
+                          member.name,
+                        )}
+                      >
+                        <Edit className="w-4 h-4" />
+                      </Button>
+                    )}
+                    {onSignInLink &&
+                      member.is_active !== false &&
+                      canCreateSignInLink(member) && (
+                        <Button
+                          isIconOnly
+                          aria-label={staffActionName(
+                            tString("table.signInLinkNamed"),
+                            member.name,
+                          )}
+                          size="sm"
+                          variant="light"
+                          onPress={() => onSignInLink(member)}
+                          className="text-ink-600 hover:text-brand"
+                          title={staffActionName(
+                            tString("table.signInLinkNamed"),
+                            member.name,
+                          )}
+                        >
+                          <KeyRound className="w-4 h-4" />
+                        </Button>
                       )}
-                      size="sm"
-                      variant="light"
-                      onPress={() => handleUpdateRole(member)}
-                      className="text-ink-600 hover:text-brand"
-                      title={staffActionName(
-                        tString("table.manageStaffNamed"),
-                        member.name,
+                    {onSetPin &&
+                      member.is_active !== false &&
+                      canSetPin(member) && (
+                        <Button
+                          isIconOnly
+                          aria-label={staffActionName(
+                            tString("table.setPinNamed"),
+                            member.name,
+                          )}
+                          size="sm"
+                          variant="light"
+                          onPress={() => onSetPin(member)}
+                          className="text-ink-600 hover:text-brand"
+                          title={staffActionName(
+                            tString("table.setPinNamed"),
+                            member.name,
+                          )}
+                        >
+                          <LockKeyhole className="w-4 h-4" />
+                        </Button>
                       )}
-                    >
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      isIconOnly
-                      aria-label={staffActionName(
-                        tString("table.removeStaffNamed"),
-                        member.name,
-                      )}
-                      size="sm"
-                      variant="light"
-                      onPress={() => handleRemoveStaff(member.id, member.name)}
-                      className="text-ink-600 hover:text-red-600"
-                      title={staffActionName(
-                        tString("table.removeStaffNamed"),
-                        member.name,
-                      )}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
+                    {canRemove(member) && (
+                      <Button
+                        isIconOnly
+                        aria-label={staffActionName(
+                          tString("table.removeStaffNamed"),
+                          member.name,
+                        )}
+                        size="sm"
+                        variant="light"
+                        onPress={() =>
+                          handleRemoveStaff(member.id, member.name)
+                        }
+                        className="text-ink-600 hover:text-red-600"
+                        title={staffActionName(
+                          tString("table.removeStaffNamed"),
+                          member.name,
+                        )}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

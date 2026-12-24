@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
 // newTestOrphanSweepWorker creates an OrphanSweepWorker backed by an
@@ -74,4 +76,25 @@ func TestOrphanSweepNoOrphansOnEmptyDB(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("expected 0 orphans on empty DB, got %d", n)
 	}
+}
+
+// TestOrphanSweepUsesBusinessLanguage asserts a recovered ticket prints in the
+// venue's language, like the approve-time one.
+func TestOrphanSweepUsesBusinessLanguage(t *testing.T) {
+	f := newChangeFixture(t, "["+changeItemB+"]")
+	f.printer(t)
+	requireNoErr(t, f.db.Model(f.business).Update("default_language", "es").Error)
+	requireNoErr(t, f.db.Model(f.order).Update("created_at", time.Now().Add(-5*time.Minute)).Error)
+
+	n, err := NewOrphanSweepWorker(f.db, f.svc, time.Minute, 30*time.Second).RunOnce(context.Background())
+	requireNoErr(t, err)
+	if n != 1 {
+		t.Fatalf("expected 1 recovered order, got %d", n)
+	}
+	var job database.PrintJob
+	requireNoErr(t, f.db.Where("order_id = ?", f.order.ID).First(&job).Error)
+	if job.Language != "es" {
+		t.Fatalf("expected language es, got %q", job.Language)
+	}
+	assertHas(t, payload(t, &job), "COCINA")
 }

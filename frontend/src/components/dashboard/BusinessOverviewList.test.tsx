@@ -301,12 +301,12 @@ describe("BusinessOverviewList — portfolio master/detail", () => {
     ]);
     expect(
       screen.getByRole("button", {
-        name: /viewMetrics.*Payverge Core Demo Kitchen \(demo-admin-8-core\)/i,
+        name: /viewMetrics.*Payverge Core Demo Kitchen.*demo-admin-8-core/i,
       }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: /viewMetrics.*Payverge Core Demo Kitchen \(demo-admin-1-core\)/i,
+        name: /viewMetrics.*Payverge Core Demo Kitchen.*demo-admin-1-core/i,
       }),
     ).toBeInTheDocument();
     expect(

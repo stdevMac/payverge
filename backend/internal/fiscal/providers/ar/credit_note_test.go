@@ -315,7 +315,73 @@ func TestMapCreditNoteToWSFE_FacturaACarriesRecipientCUIT(t *testing.T) {
 	require.Equal(t, CondicionIVAReceptorRI, p.CondicionIVAReceptorId)
 }
 
-// factura_b / factura_c credit notes still use consumidor final (99/0).
+// A nota de crédito A for a monotributo customer keeps condición 6 (RG 5003/2021).
+func TestMapCreditNoteToWSFE_FacturaAMonotributo(t *testing.T) {
+	origNum := "9"
+	input := validCreditNoteInput("factura_a", &origNum)
+	input.OriginalReceipt.CustomerDocType = stringPtr("CUIT")
+	input.OriginalReceipt.CustomerDocNumber = stringPtr("20111111112")
+	input.OriginalReceipt.CustomerTaxCondition = stringPtr("monotributo")
+
+	p, err := MapCreditNoteToWSFE(input)
+	require.NoError(t, err)
+	require.Equal(t, 3, p.ReceiptTypeCode)
+	require.Equal(t, 80, p.DocTypeCode)
+	require.Equal(t, CondicionIVAReceptorMonotributo, p.CondicionIVAReceptorId)
+}
+
+// A B/C credit note names the recipient the original was issued to, and falls
+// back to consumidor final only when the stored document is unusable.
+func TestMapCreditNoteToWSFE_BAndCCarryOriginalRecipient(t *testing.T) {
+	for _, tc := range []struct {
+		name, receiptType, docType, docNumber string
+		wantType                              int
+		wantNumber                            int64
+	}{
+		{"B with DNI", "factura_b", "DNI", "12345678", 96, 12345678},
+		{"B with CUIT", "factura_b", "CUIT", "20111111112", 80, 20111111112},
+		{"C with CUIT", "factura_c", "CUIT", "20111111112", 80, 20111111112},
+		{"B with unusable CUIT", "factura_b", "CUIT", "123", 99, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origNum := "7"
+			input := validCreditNoteInput(tc.receiptType, &origNum)
+			input.OriginalReceipt.CustomerDocType = &tc.docType
+			input.OriginalReceipt.CustomerDocNumber = &tc.docNumber
+			p, err := MapCreditNoteToWSFE(input)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantType, p.DocTypeCode)
+			require.Equal(t, tc.wantNumber, p.DocNumber)
+		})
+	}
+}
+
+// CbtesAsoc names the point of sale that issued the original, even after the
+// venue moved to another one; the credit note itself uses the current one.
+func TestMapCreditNoteToWSFE_AssociatesOriginalPointOfSale(t *testing.T) {
+	for _, tc := range []struct {
+		name, providerID string
+		wantAssoc        int
+	}{
+		{"moved after issuing", "6-3-812", 3},
+		{"other receipt number", "6-3-811", 5},
+		{"unreadable id", "demo-812", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origNum := "812"
+			input := validCreditNoteInput("factura_b", &origNum)
+			input.OriginalReceipt.ProviderReceiptID = &tc.providerID
+			input.Settings.PointOfSale = intPtr(5)
+			p, err := MapCreditNoteToWSFE(input)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantAssoc, p.AssocPointOfSale)
+			require.Equal(t, 5, p.PointOfSale)
+		})
+	}
+}
+
+// factura_b / factura_c credit notes without a stored recipient use consumidor
+// final (99/0).
 func TestMapCreditNoteToWSFE_FacturaBStaysConsumerFinal(t *testing.T) {
 	origNum := "7"
 	input := validCreditNoteInput("factura_b", &origNum)

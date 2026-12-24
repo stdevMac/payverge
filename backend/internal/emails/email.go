@@ -49,6 +49,10 @@ type EmailServer struct {
 	// tenantBudget bounds tenant-triggered (origin-stamped) mail; see
 	// tenant_budget.go. Nil disables it.
 	tenantBudget TenantMailBudget
+	// expiresAt is when the message becomes useless (its code or link stops
+	// working, the reservation it is about has begun); zero is no limit. Set per
+	// send by withExpiry, like origin.
+	expiresAt time.Time
 }
 
 const (
@@ -463,7 +467,24 @@ func (e *EmailServer) sendEmailWithAttachmentsIdempotent(to []string, from, tag,
 		IdempotencyKey: strings.TrimSpace(idempotencyKey),
 		TemplateName:   templateName,
 	}
+	if !e.expiresAt.IsZero() {
+		expiresAt := e.expiresAt.UTC()
+		msg.ExpiresAt = &expiresAt
+	}
 	return e.dispatch(msg)
+}
+
+// withExpiry returns a shallow copy of the server whose queued messages are not
+// sent at or after t.
+func (e *EmailServer) withExpiry(t time.Time) *EmailServer {
+	clone := *e
+	clone.expiresAt = t
+	return &clone
+}
+
+// withValidity is withExpiry for a message that is good for d from now.
+func (e *EmailServer) withValidity(d time.Duration) *EmailServer {
+	return e.withExpiry(time.Now().Add(d))
 }
 
 func (e *EmailServer) SendTransactionalEmail(to []string, templateName string, templateBody map[string]interface{}, language string) error {

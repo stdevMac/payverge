@@ -6,10 +6,10 @@ import {
   Button,
   Divider,
   Input,
-  Select,
   SelectItem,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   CreditCard,
   Upload,
@@ -52,12 +52,16 @@ import {
 import { useUrlState } from "@/hooks/useUrlState";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import IconTile from "@/components/ui/IconTile";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { clearableBusinessField } from "@/utils/clearableBusinessField";
 
 interface BusinessSettingsProps {
   businessId: number;
+  /** Tells the dashboard that ordering was turned on or off here. */
+  onKitchenStatusChange?: (enabled: boolean) => void;
 }
 
 interface BusinessProfile {
@@ -77,6 +81,23 @@ interface BusinessProfile {
   business_type?: string;
 }
 
+// The fields each sub-tab edits and saves. One tab's save must leave the other
+// tab's edits pending.
+const SECTION_FIELDS: Record<
+  "profile" | "payments",
+  readonly (keyof BusinessProfile)[]
+> = {
+  profile: ["name", "logo", "business_type"],
+  payments: [
+    "tax_rate",
+    "service_fee_rate",
+    "tax_inclusive",
+    "service_inclusive",
+    "settlement_address",
+    "tipping_address",
+  ],
+};
+
 const PaymentSettingsTab = dynamic(
   () => import("./BusinessPaymentSettingsTab"),
   {
@@ -91,6 +112,7 @@ const NotificationPreferencesTab = dynamic(
 
 export default function BusinessSettings({
   businessId,
+  onKitchenStatusChange,
 }: BusinessSettingsProps) {
   const { locale: currentLocale } = useSimpleLocale();
   const { isStaffUser } = useAuth();
@@ -154,7 +176,12 @@ export default function BusinessSettings({
   });
 
   const [isLoading, setIsLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // The profile as last loaded or saved, field by field.
+  const [savedProfile, setSavedProfile] = useState<BusinessProfile | null>(
+    null,
+  );
   // Deep-compare profile against the last loaded/saved snapshot so reverting
   // an edit clears dirty (and Save disables via SaveBar's isDisabled).
   const { dirty: isDirty, markClean } = useDirtyForm(profile);
@@ -205,6 +232,11 @@ export default function BusinessSettings({
   // a single canonical save CTA on this page.
   const currencyRef = useRef<CurrencySettingsHandle | null>(null);
   const [localizationDirty, setLocalizationDirty] = useState(false);
+  // CurrencySettings owns its draft and drops it on unmount, so leaving the
+  // sub-tab with edits asks first.
+  const [pendingSection, setPendingSection] = useState<SettingsSection | null>(
+    null,
+  );
 
   // H2a: profile/payments dirty stays registered even on other Settings
   // sub-tabs so a sidebar leave still prompts. CurrencySettings registers
@@ -212,22 +244,28 @@ export default function BusinessSettings({
   // into the footer (#224 / #268).
   useUnsavedChangesGuard(isDirty, "business-settings");
 
-  // H3/M17: the SaveBar reflects dirtiness, but the button-mode tabs (profile /
-  // payments) that persist via handleSave must not offer Save while the payment
-  // address/rate fields are invalid. Localization saves via its own path, so it
-  // is unaffected. Notifications auto-save — never show the profile dirty
-  // pill on that sub-tab. The registry above still tracks profile dirty so a
-  // beforeunload / sidebar leave can prompt.
+  // The SaveBar reflects the open sub-tab only, because Save persists only that
+  // sub-tab. Invalid payment values still count as unsaved: handleSave refuses
+  // them and says why. Localization saves via its own path. Notifications
+  // auto-save, so they never show the profile dirty pill. The registry above
+  // still tracks the whole profile so a beforeunload / sidebar leave can prompt.
+  const sectionDirty =
+    isDirty &&
+    savedProfile !== null &&
+    SECTION_FIELDS[activeTab === "payments" ? "payments" : "profile"].some(
+      (field) => profile[field] !== savedProfile[field],
+    );
   const saveBarDirty =
     activeTab === "notifications"
       ? false
       : activeTab === "localization"
         ? localizationDirty
-        : isDirty && paymentValid;
+        : sectionDirty;
 
   const loadBusinessProfile = useCallback(async () => {
     try {
       setIsLoading(true);
+      setLoadFailed(false);
       const business = await businessApi.getBusiness(businessId);
       if (business) {
         const next: BusinessProfile = {
@@ -252,6 +290,7 @@ export default function BusinessSettings({
           business_type: business.business_type || "other",
         };
         setProfile(next);
+        setSavedProfile(next);
         markClean(next);
 
         // H3: remember the payout addresses as loaded so we can detect a
@@ -266,6 +305,7 @@ export default function BusinessSettings({
         // Load hospitality data
       }
     } catch (err) {
+      setLoadFailed(true);
       const message = getSafeApiErrorMessage(
         err,
         tString("messages.loadProfileError"),
@@ -304,18 +344,39 @@ export default function BusinessSettings({
             }
           : {
               name: profile.name,
-              logo: profile.logo,
+              ...clearableBusinessField(
+                "logo",
+                profile.logo,
+                savedProfile?.logo,
+              ),
               business_type: profile.business_type,
             };
       // P1-12: owner-only wallet fields. Staff sessions must not submit them —
       // the backend strips them anyway (stripOwnerOnlyFieldsForStaff) and
       // discloses the drop via skipped_fields; omitting keeps the payload honest.
       if (section === "payments" && !isStaffUser) {
-        updateData.settlement_address = profile.settlement_address;
-        updateData.tipping_address = profile.tipping_address;
+        for (const field of ["settlement_address", "tipping_address"] as const) {
+          Object.assign(
+            updateData,
+            clearableBusinessField(
+              field,
+              profile[field],
+              originalPayoutAddresses[field],
+            ),
+          );
+        }
       }
 
       const updated = await businessApi.updateBusiness(businessId, updateData);
+
+      // Only the fields just sent are saved now; the other sub-tab's edits stay
+      // pending.
+      const nextSaved: BusinessProfile = {
+        ...(savedProfile ?? profile),
+        ...Object.fromEntries(
+          SECTION_FIELDS[section].map((field) => [field, profile[field]]),
+        ),
+      };
 
       // P1-12: rehydrate the payout baseline from the PUT response (server
       // truth), never from local form state. Staff projections omit wallet
@@ -333,22 +394,18 @@ export default function BusinessSettings({
           settlement_address: serverSettlement,
           tipping_address: serverTipping,
         });
+        nextSaved.settlement_address = serverSettlement;
+        nextSaved.tipping_address = serverTipping;
         if (!isStaffUser) {
-          setProfile((prev) => {
-            const next = {
-              ...prev,
-              settlement_address: serverSettlement,
-              tipping_address: serverTipping,
-            };
-            markClean(next);
-            return next;
-          });
-        } else {
-          markClean();
+          setProfile((prev) => ({
+            ...prev,
+            settlement_address: serverSettlement,
+            tipping_address: serverTipping,
+          }));
         }
-      } else {
-        markClean();
       }
+      setSavedProfile(nextSaved);
+      markClean(nextSaved);
 
       const skipped = updated?.skipped_fields;
       if (skipped && skipped.length > 0) {
@@ -384,36 +441,44 @@ export default function BusinessSettings({
     profile.tipping_address.trim() !==
       originalPayoutAddresses.tipping_address.trim();
 
-  // H3: build the old → new confirmation body for whichever payout address(es)
-  // changed. Falls back to an em dash when a side is empty.
+  // H3: confirmation body for whichever payout address(es) changed. Removing a
+  // wallet gets its own copy, because it changes what guests can pay with.
   const buildAddressChangeDescription = (): string => {
     const dash = "—";
-    const changedSettlement =
-      profile.settlement_address.trim() !==
-      originalPayoutAddresses.settlement_address.trim();
-    const changedTipping =
-      profile.tipping_address.trim() !==
-      originalPayoutAddresses.tipping_address.trim();
-    // Prefer whichever address actually changed; if both changed, settlement
-    // leads the sentence and tipping is appended.
-    const primaryOld = changedSettlement
-      ? originalPayoutAddresses.settlement_address
-      : originalPayoutAddresses.tipping_address;
-    const primaryNew = changedSettlement
-      ? profile.settlement_address
-      : profile.tipping_address;
+    const changes = [
+      {
+        previous: originalPayoutAddresses.settlement_address.trim(),
+        next: profile.settlement_address.trim(),
+        label: tString("payment.settlementAddressLabel"),
+        clearedKey: "payment.confirmSettlementCleared",
+      },
+      {
+        previous: originalPayoutAddresses.tipping_address.trim(),
+        next: profile.tipping_address.trim(),
+        label: tString("payment.tippingAddressLabel"),
+        clearedKey: "payment.confirmTippingCleared",
+      },
+    ].filter(({ previous, next }) => previous !== next);
 
-    let body = tString("payment.confirmAddressChangeDescription")
-      .replace("{old}", primaryOld || dash)
-      .replace("{new}", primaryNew || dash);
-
-    if (changedSettlement && changedTipping) {
-      body = `${body} ${tString("payment.tippingAddressLabel")}: ${
-        originalPayoutAddresses.tipping_address || dash
-      } → ${profile.tipping_address || dash}`;
+    const parts = changes
+      .filter(({ next }) => !next)
+      .map(({ previous, clearedKey }) =>
+        tString(clearedKey).replace("{old}", previous),
+      );
+    const updates = changes.filter(({ next }) => next);
+    updates.forEach(({ previous, next, label }, index) => {
+      parts.push(
+        index === 0
+          ? tString("payment.confirmAddressChangeDescription")
+              .replace("{old}", previous || dash)
+              .replace("{new}", next)
+          : `${label}: ${previous || dash} → ${next}`,
+      );
+    });
+    if (updates.length > 0) {
+      parts.push(tString("payment.confirmAddressChangeTipNotice"));
     }
-    body = `${body} ${tString("payment.confirmAddressChangeTipNotice")}`;
-    return body;
+    return parts.join(" ");
   };
 
   const handleSave = async () => {
@@ -492,6 +557,23 @@ export default function BusinessSettings({
       icon: Bell,
     },
   ];
+  // The form still holds its blank defaults after a failed load. Show the error
+  // instead, so they can never be saved over the real values.
+  const loadFailure = (
+    <PanelFailure
+      title={tString("messages.error")}
+      message={tString("messages.loadProfileError")}
+      retryLabel={tString("businessPage.retryLoad")}
+      onRetry={() => void loadBusinessProfile()}
+      isRetrying={isLoading}
+    />
+  );
+  const tUnsaved = (key: string) =>
+    getTranslation(
+      `businessDashboard.unsavedChanges.${key}`,
+      currentLocale,
+    ) as string;
+
   return (
     <DashboardTabShell
       loading={isLoading ? <SettingsSkeleton /> : null}
@@ -507,9 +589,17 @@ export default function BusinessSettings({
         })),
         activeKey: activeTab,
         onChange: (key: string) => {
-          if ((SETTINGS_SECTIONS as readonly string[]).includes(key)) {
-            setActiveTab(key as SettingsSection);
+          if (!(SETTINGS_SECTIONS as readonly string[]).includes(key)) return;
+          const next = key as SettingsSection;
+          if (
+            activeTab === "localization" &&
+            localizationDirty &&
+            next !== activeTab
+          ) {
+            setPendingSection(next);
+            return;
           }
+          setActiveTab(next);
         },
         ariaLabel: tString("title"),
       }}
@@ -522,11 +612,14 @@ export default function BusinessSettings({
                 title={tString("tabs.profile")}
                 businessId={businessId}
               />
+            ) : loadFailed ? (
+              loadFailure
             ) : (
               <BusinessProfileTab
                 profile={profile}
                 handleInputChange={handleInputChange}
                 businessId={businessId}
+                onKitchenStatusChange={onKitchenStatusChange}
               />
             ))}
           {activeTab === "payments" &&
@@ -535,6 +628,8 @@ export default function BusinessSettings({
                 title={tString("tabs.payments")}
                 businessId={businessId}
               />
+            ) : loadFailed ? (
+              loadFailure
             ) : (
               <PaymentSettingsTab
                 profile={profile}
@@ -553,7 +648,6 @@ export default function BusinessSettings({
                 <CurrencySettings
                   ref={currencyRef}
                   businessId={businessId}
-                  onSave={loadBusinessProfile}
                   onDirtyChange={setLocalizationDirty}
                 />
               </div>
@@ -565,7 +659,10 @@ export default function BusinessSettings({
                 businessId={businessId}
               />
             ) : (
-              <NotificationPreferencesTab businessId={businessId} />
+              <NotificationPreferencesTab
+                businessId={businessId}
+                isStaffUser={isStaffUser}
+              />
             ))}
         </DashboardTabTransition>
       </PremiumPanel>
@@ -600,6 +697,18 @@ export default function BusinessSettings({
         }}
         isDanger
       />
+      <ConfirmationModal
+        isOpen={pendingSection !== null}
+        onOpenChange={() => setPendingSection(null)}
+        title={tUnsaved("title")}
+        description={tUnsaved("description")}
+        confirmLabel={tUnsaved("discard")}
+        cancelLabel={tUnsaved("keepEditing")}
+        onConfirm={() => {
+          if (pendingSection) setActiveTab(pendingSection);
+        }}
+        isDanger
+      />
     </DashboardTabShell>
   );
 }
@@ -609,6 +718,7 @@ function BusinessProfileTab({
   profile,
   handleInputChange,
   businessId,
+  onKitchenStatusChange,
 }: {
   profile: BusinessProfile;
   handleInputChange: (
@@ -616,6 +726,7 @@ function BusinessProfileTab({
     value: string | number | boolean,
   ) => void;
   businessId: number;
+  onKitchenStatusChange?: (enabled: boolean) => void;
 }) {
   const { locale: currentLocale } = useSimpleLocale();
   const router = useRouter();
@@ -654,10 +765,9 @@ function BusinessProfileTab({
           variant="bordered"
         />
 
-        <Select
+        <LabelledSelect
           label={tString("profile.businessType")}
           placeholder={tString("profile.businessTypePlaceholder")}
-          aria-label={tString("profile.businessType")}
           selectedKeys={[profile.business_type || "other"]}
           onSelectionChange={(keys) => {
             // NextUI can fire an empty selection on mount. Ignoring it keeps
@@ -679,7 +789,7 @@ function BusinessProfileTab({
               }
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
 
         {/* Stream 9 #5: phone / website / address are owned by Business Page →
             Contact. Profile shows read-only values + a deep-link so the two
@@ -826,6 +936,7 @@ function BusinessProfileTab({
             businessId={businessId}
             isLocked={false}
             variant="button"
+            onStatusChange={onKitchenStatusChange}
           />
         </div>
       </div>

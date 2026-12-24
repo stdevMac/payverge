@@ -34,7 +34,7 @@ import { asDollars, type Dollars } from "@/types/money";
 import { asMoneyString, PaymentMethod } from "@/types/alternativePayments";
 import { parseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { CurrencyPrice } from "../common/CurrencyConverter";
-import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
+import { chargesWholeUnits, normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
 import {
   guestPaymentErrorInfo,
@@ -63,6 +63,9 @@ interface GuestBillSplitPanelProps {
   billSubtotal?: Dollars;
   billTaxAmount?: Dollars;
   billServiceFeeAmount?: Dollars;
+  /** What earlier payments covered. The gap between the bill's lines and what is
+   * left to pay is not that: a loyalty discount lowers only the total. */
+  billPaidAmount?: Dollars;
   defaultCurrency: string;
   displayCurrency: string;
   items?: Pick<BillItem, "id" | "name" | "price" | "quantity" | "subtotal" | "item_type">[];
@@ -184,6 +187,7 @@ export default function GuestBillSplitPanel({
   billSubtotal,
   billTaxAmount,
   billServiceFeeAmount,
+  billPaidAmount,
   defaultCurrency,
   displayCurrency,
   items = [],
@@ -245,10 +249,14 @@ export default function GuestBillSplitPanel({
   // the full-bill "Pay Now" section (which would otherwise let them pay the
   // whole bill while holding a partial share, at an amount that ignores held
   // shares). Fires on hold/settle/release transitions.
+  // "Not active" is only known once the guest's own shares were looked up:
+  // reporting it earlier would bring the full-bill section back during a reload.
   const splitShareActive = Boolean(heldShare || settledReceipt);
+  const [recoverySettled, setRecoverySettled] = useState(false);
   useEffect(() => {
+    if (!splitShareActive && !recoverySettled) return;
     onActiveChange?.(splitShareActive);
-  }, [splitShareActive, onActiveChange]);
+  }, [splitShareActive, recoverySettled, onActiveChange]);
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
@@ -357,6 +365,8 @@ export default function GuestBillSplitPanel({
         if (!cancelled) {
           console.error("Failed to recover guest split shares:", error);
         }
+      } finally {
+        setRecoverySettled(true);
       }
     })();
 
@@ -397,6 +407,9 @@ export default function GuestBillSplitPanel({
 
   // PG-23: pure dual of BE seat count + floor re-split. nowMs is wall-clock
   // (ticked while any live equal hold has an expiry, not only local heldShare).
+  // Shares of a currency charged without cents are whole amounts, as on the
+  // server; whoever takes the last share pays what the rounding left over.
+  const wholeUnits = chargesWholeUnits(defaultCurrency);
   const equalPreview = useMemo(() => {
     if (peopleOutOfRange || sharesOutOfRange || peopleFieldEmpty || sharesFieldEmpty) {
       return asDollars(0);
@@ -412,6 +425,7 @@ export default function GuestBillSplitPanel({
         sharesCovered: covered,
         shares: liveState?.shares,
         nowMs,
+        wholeUnits,
       }),
     );
   }, [
@@ -425,6 +439,7 @@ export default function GuestBillSplitPanel({
     sharesCovered,
     sharesFieldEmpty,
     sharesOutOfRange,
+    wholeUnits,
   ]);
 
   const liveAvailableAmount = asDollars((liveState?.available_cents ?? Math.round(Number(remainingAmount) * 100)) / 100);
@@ -470,11 +485,14 @@ export default function GuestBillSplitPanel({
     !customFieldEmpty &&
     Number.isFinite(rawCustomParsed) &&
     rawCustomParsed > Number(liveAvailableAmount) + 0.001;
+  const customAmountInRange = Math.min(
+    Math.max(0, Number.isFinite(rawCustomParsed) ? rawCustomParsed : 0),
+    Number(liveAvailableAmount),
+  );
   const customAmountValue = asDollars(
-    Math.min(
-      Math.max(0, Number.isFinite(rawCustomParsed) ? rawCustomParsed : 0),
-      Number(liveAvailableAmount),
-    ),
+    wholeUnits && customAmountInRange < Number(liveAvailableAmount)
+      ? Math.floor(customAmountInRange)
+      : customAmountInRange,
   );
   const itemPreview = useMemo(() => {
     const selected = new Set(selectedItemIDs);
@@ -495,15 +513,13 @@ export default function GuestBillSplitPanel({
       denominator > 0
         ? Number(liveAvailableAmount) * (selectedSubtotal / denominator)
         : selectedSubtotal;
-    return asDollars(Math.min(Math.max(0, proportionalShare), Number(liveAvailableAmount)));
-  }, [availableItemSubtotal, billSubtotal, claimableItems, liveAvailableAmount, selectedFractions, selectedItemIDs]);
-  const priorPaidAmount = useMemo(() => {
-    const gross =
-      Number(billSubtotal ?? 0) +
-      Number(billTaxAmount ?? 0) +
-      Number(billServiceFeeAmount ?? 0);
-    return Math.max(0, gross - Number(remainingAmount));
-  }, [billServiceFeeAmount, billSubtotal, billTaxAmount, remainingAmount]);
+    const share = Math.min(Math.max(0, proportionalShare), Number(liveAvailableAmount));
+    const claimsRemainder = selectedSubtotal >= denominator - 0.005;
+    return asDollars(
+      wholeUnits && !claimsRemainder ? Math.floor(share + 1e-6) : share,
+    );
+  }, [availableItemSubtotal, billSubtotal, claimableItems, liveAvailableAmount, selectedFractions, selectedItemIDs, wholeUnits]);
+  const priorPaidAmount = Math.max(0, Number(billPaidAmount ?? 0));
   const hasPriorPayment = priorPaidAmount > 0.009;
   const selectedAmount =
     mode === "equal"
@@ -666,7 +682,9 @@ export default function GuestBillSplitPanel({
         tipAmount > 0 ? asMoneyString(tipAmount) : "0.00",
       );
       if (result.success) {
-        setCashierRequestAmount(Number(heldShare.amount));
+        setCashierRequestAmount(
+          Math.round((Number(heldShare.amount) + tipAmount) * 100) / 100,
+        );
         setCashierModalOpen(true);
         await onBillRefresh?.();
         return;

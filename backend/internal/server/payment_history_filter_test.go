@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/database/dbtest"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // TestLoadPaymentHistoryItemsFilteredPaginates asserts the paginated path bounds
@@ -407,6 +408,33 @@ func TestResolvePaymentHistoryRangeInterpretsDatesInBusinessTimezone(t *testing.
 
 	// Verify the start really is anchored at NY-local midnight (04:00 or 05:00 UTC).
 	assert.Equal(t, 0, start.In(loc).Hour(), "range start must be business-local midnight")
+}
+
+// Payments and Revenue share one period tab, so each preset must cover the
+// same dates in both. 2026-08-05 is a Wednesday; 01:00 UTC is still the 4th in
+// New York.
+func TestResolvePaymentHistoryRangeMatchesAnalyticsPresets(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	now := time.Date(2026, 8, 5, 1, 0, 0, 0, time.UTC)
+
+	wantStart := map[string]time.Time{
+		"week":    time.Date(2026, 8, 3, 0, 0, 0, 0, loc),
+		"month":   time.Date(2026, 8, 1, 0, 0, 0, 0, loc),
+		"quarter": time.Date(2026, 7, 1, 0, 0, 0, 0, loc),
+		"year":    time.Date(2026, 1, 1, 0, 0, 0, 0, loc),
+	}
+	for period, want := range wantStart {
+		start, end, err := resolvePaymentHistoryRange(period, "", "", now, loc)
+		require.NoError(t, err, period)
+		assert.True(t, want.Equal(start), "%s starts at %s, want %s", period, start, want)
+		assert.True(t, now.Equal(end), "%s ends at %s", period, end)
+
+		window, err := reporting.ResolveWindowAt(period, nil, nil, loc, now)
+		require.NoError(t, err, period)
+		assert.True(t, window.Start.Equal(start), period)
+		assert.True(t, window.End.Equal(end), period)
+	}
 }
 
 var _ = database.ResolveBusinessLocation

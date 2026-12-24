@@ -15,8 +15,22 @@ jest.mock("@/contexts/CustomerAuthContext", () => ({
   useCustomerAuth: jest.fn(),
 }));
 
+const mockRequestReset = jest.fn();
+let mockEmailOff = false;
+jest.mock("@/api/crm", () => ({
+  crmAPI: {
+    requestPasswordReset: (...args: unknown[]) => mockRequestReset(...args),
+  },
+}));
+jest.mock("@/hooks/useInstance", () => ({
+  useInstance: () => ({
+    isOff: (feature: string) => feature === "email" && mockEmailOff,
+  }),
+}));
+
 jest.mock("@/i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
+    currentLanguage: "es",
     t: (key: string) =>
       ({
         "customerAuth.login.title": "Sign in",
@@ -369,5 +383,72 @@ describe("CustomerAuthModal", () => {
 
     expect(screen.getByText("Name is required")).toBeInTheDocument();
     expect(register).not.toHaveBeenCalled();
+  });
+
+  describe("password reset", () => {
+    beforeEach(() => {
+      mockEmailOff = false;
+      mockRequestReset.mockReset().mockResolvedValue({});
+    });
+
+    const requestReset = () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "customerAuth.login.forgotPassword",
+        }),
+      );
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: " Guest@Example.com " },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "customerAuth.forgot.button" }),
+      );
+    };
+
+    it("requests a link in the guest's language and never says if the account exists", async () => {
+      mountWith("login");
+      requestReset();
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "customerAuth.forgot.sent",
+      );
+      expect(mockRequestReset).toHaveBeenCalledWith("guest@example.com", "es");
+    });
+
+    it("says so when this instance cannot send email", async () => {
+      mockEmailOff = true;
+      mountWith("login");
+      requestReset();
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "customerAuth.forgot.sentEmailOff",
+      );
+    });
+
+    it("offers the reset after a failed registration", async () => {
+      const { register } = mountWith("register");
+      register.mockRejectedValue(new Error("Registration failed"));
+      fireEvent.change(screen.getByLabelText("customerAuth.register.name"), {
+        target: { value: "Guest" },
+      });
+      fireEvent.change(screen.getByLabelText("customerAuth.register.email"), {
+        target: { value: "guest@example.com" },
+      });
+      fireEvent.change(
+        screen.getByLabelText("customerAuth.register.password"),
+        { target: { value: "long-enough-password" } },
+      );
+      fireEvent.submit(
+        screen
+          .getByLabelText("customerAuth.register.email")
+          .closest("form") as HTMLFormElement,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "customerAuth.forgot.registerHint",
+        }),
+      );
+      expect(
+        screen.getByText("customerAuth.forgot.title"),
+      ).toBeInTheDocument();
+    });
   });
 });

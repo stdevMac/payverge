@@ -433,6 +433,17 @@ func BenchmarkGetTableByCodePublicSQLite(b *testing.B) {
 
 	business := createSensitiveGuestTableBusiness(b, "SCANBENCH1")
 	table := createGuestPublicTable(b, business.ID, "SCANBENCH1")
+	require.NoError(b, database.GetDB().AutoMigrate(&database.BusinessOperatingHours{}, &database.BusinessOperatingException{}))
+	for i := 0; i < 14; i++ {
+		require.NoError(b, database.GetDB().Create(&database.BusinessOperatingHours{
+			BusinessID: business.ID, DayOfWeek: i / 2, OpenTime: []string{"12:00", "19:00"}[i%2], CloseTime: []string{"15:00", "23:00"}[i%2],
+		}).Error)
+	}
+	for i := 0; i < 60; i++ {
+		require.NoError(b, database.GetDB().Create(&database.BusinessOperatingException{
+			BusinessID: business.ID, ExceptionDate: time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 6*i-60), IsClosed: true,
+		}).Error)
+	}
 	require.NoError(b, database.GetDB().Create(&database.Menu{
 		BusinessID: business.ID,
 		Categories: `[]`,
@@ -879,4 +890,42 @@ func TestGetTableByCodePublic_ExposesOperatingHours(t *testing.T) {
 	// Sensitive embedded Business relation must not leak via hours rows.
 	assert.NotContains(t, first, "business")
 	assert.NotContains(t, first, "settlement_addr")
+}
+
+// The table page needs the special dates around today to agree with ordering:
+// yesterday's too, because last night's service can still be running.
+func TestGetTableByCodePublic_ExposesSpecialDatesAroundToday(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupPublicGuestTableHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessOperatingException{}))
+
+	business := createSensitiveGuestTableBusiness(t, "SPC00001")
+	now := time.Now().In(database.ResolveBusinessLocation(business))
+	day := func(offset int) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day()+offset, 0, 0, 0, 0, time.UTC)
+	}
+	open, closeAt := "09:00", "23:30"
+	for _, offset := range []int{-30, -2, -1, 0, 1, 2, 40} {
+		row := database.BusinessOperatingException{BusinessID: business.ID, ExceptionDate: day(offset), IsClosed: offset != 0, Label: "private"}
+		if offset == 0 {
+			row.OpenTime, row.CloseTime = &open, &closeAt
+		}
+		require.NoError(t, database.GetDB().Create(&row).Error)
+	}
+	table := createGuestPublicTable(t, business.ID, "SPC00001")
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "code", Value: table.TableCode}}
+	c.Request = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/guest/table/%s", table.TableCode), nil)
+	GetTableByCodePublic(c)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]any
+	require.NoError(t, decodeJSONResponse(w.Body.Bytes(), &resp))
+	require.Equal(t, []any{
+		map[string]any{"exception_date": day(-1).Format("2006-01-02"), "open_time": nil, "close_time": nil, "is_closed": true},
+		map[string]any{"exception_date": day(0).Format("2006-01-02"), "open_time": "09:00", "close_time": "23:30", "is_closed": false},
+		map[string]any{"exception_date": day(1).Format("2006-01-02"), "open_time": nil, "close_time": nil, "is_closed": true},
+	}, requireMapField(t, resp, "business")["operating_exceptions"])
 }

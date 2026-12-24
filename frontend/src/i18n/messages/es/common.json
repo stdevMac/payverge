@@ -45,7 +45,7 @@
     "notFound": "No se encontr\u00f3 el recurso solicitado.",
     "conflict": "Esta acci\u00f3n entra en conflicto con un cambio m\u00e1s reciente. Actualiza la p\u00e1gina e int\u00e9ntalo de nuevo.",
     "default": "Ocurri\u00f3 un error inesperado. Int\u00e9ntalo de nuevo.",
-    "rangeTooLarge": "Este rango es demasiado grande para exportar. Elige un per\u00edodo de 31 d\u00edas o menos."
+    "rangeTooLarge": "Este rango es demasiado grande para exportar. Elige un per\u00edodo m\u00e1s corto."
   },
   "metric": {
     "empty": "—",

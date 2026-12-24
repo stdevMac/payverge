@@ -191,7 +191,7 @@ test("entry-point documentation matches release pins and migration startup seman
   assert.doesNotMatch(onboarding, /despite the dep/);
 
   const dataMap = read("docs", "CODEMAPS", "data.md");
-  assert.match(dataMap, new RegExp(`\\*\\*${migrationHead} migrations\\*\\* currently`));
+  assert.match(dataMap, new RegExp(`\\*\\*${migrationHead} migrations?\\*\\* currently`));
   assert.match(dataMap, /Main `database\.RunMigrations` failure aborts startup/);
 
   const backendMap = read("docs", "CODEMAPS", "backend.md");
@@ -645,4 +645,21 @@ test("container images ship the root LICENSE and NOTICE with OCI labels (D-8)", 
     assert.match(dockerfile, /org\.opencontainers\.image\.licenses="Apache-2\.0 AND LGPL-3\.0-or-later"/, `${image}/Dockerfile licenses label`);
     assert.match(dockerfile, /org\.opencontainers\.image\.source="https:\/\/github\.com\/stdevMac\/payverge"/, `${image}/Dockerfile source label`);
   }
+});
+
+// Merges of the append-only log have dropped closing fences, which turns the
+// next section into code.
+test("every code block in summary.md is closed before the next section", () => {
+  let openedAt = 0;
+  const broken = [];
+  read("summary.md").split("\n").forEach((line, index) => {
+    const fence = line.match(/^\s*```(.*)$/);
+    if (openedAt && (fence?.[1].trim() || line.startsWith("## "))) {
+      broken.push(`summary.md:${openedAt}`);
+      openedAt = 0;
+    }
+    if (fence) openedAt = openedAt ? 0 : index + 1;
+  });
+  if (openedAt) broken.push(`summary.md:${openedAt}`);
+  assert.deepEqual(broken, []);
 });

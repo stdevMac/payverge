@@ -4,7 +4,7 @@ import {
 } from "@/utils/partnerFallbackToggles";
 
 describe("partner fallback toggle helpers", () => {
-  it("flips only delivery_enabled when enabling, preserving sub-flag state", () => {
+  it("turns the configured routes back on when enabling", () => {
     const updated = buildDeliveryToggleSettings(
       {
         external_partner_links: [
@@ -20,9 +20,8 @@ describe("partner fallback toggle helpers", () => {
       true,
     );
 
-    // Master flag flipped on; sub-flags untouched (server accepts setup-in-progress).
     expect(updated.delivery_enabled).toBe(true);
-    expect(updated.third_party_enabled).toBe(false);
+    expect(updated.third_party_enabled).toBe(true);
     expect(updated.in_house_delivery_enabled).toBe(false);
     expect(updated.external_partner_links).toEqual([
       {
@@ -33,20 +32,42 @@ describe("partner fallback toggle helpers", () => {
     ]);
   });
 
-  it("preserves prior sub-flag state when re-enabling", () => {
-    // Merchant who previously had partners enabled, disabled delivery, now
-    // re-enables — partner mode should come back without manual reconfig.
+  it("restores both routes after switching delivery off and on again", () => {
+    const configured = {
+      zones: [{ is_active: false }, { is_active: true }],
+      external_partner_links: [
+        { name: "Talabat", url: "https://www.talabat.com/store/example" },
+      ],
+      third_party_enabled: true,
+      in_house_delivery_enabled: true,
+    };
+
+    const off = buildDeliveryToggleSettings(configured, false);
+    expect(off.in_house_delivery_enabled).toBe(false);
+
+    const on = buildDeliveryToggleSettings(off, true);
+    expect(on.delivery_enabled).toBe(true);
+    expect(on.in_house_delivery_enabled).toBe(true);
+    expect(on.third_party_enabled).toBe(true);
+  });
+
+  it("does not switch on a route the server would reject", () => {
     const updated = buildDeliveryToggleSettings(
       {
+        zones: [{ is_active: false }],
+        external_partner_links: [
+          { name: "", url: "https://example.com" },
+          { name: "Partner", url: "ftp://example.com" },
+        ],
         third_party_enabled: true,
-        in_house_delivery_enabled: false,
+        in_house_delivery_enabled: true,
       },
       true,
     );
 
     expect(updated.delivery_enabled).toBe(true);
-    expect(updated.third_party_enabled).toBe(true);
     expect(updated.in_house_delivery_enabled).toBe(false);
+    expect(updated.third_party_enabled).toBe(false);
   });
 
   it("hides partner visibility when disabling delivery", () => {

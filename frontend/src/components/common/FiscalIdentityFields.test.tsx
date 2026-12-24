@@ -310,14 +310,23 @@ describe("FiscalIdentityFields — Responsable Inscripto ⇄ CUIT coupling (T11)
     ).not.toBeInTheDocument();
   });
 
-  it("does not show the CUIT hint for other tax conditions (monotributo / consumidor final)", () => {
+  it("shows the CUIT hint for monotributo, which is also due a factura A", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("fiscalCustomer.toggle"));
+    fireEvent.change(screen.getByLabelText("fiscalCustomer.taxConditionLabel"), {
+      target: { value: "monotributo" },
+    });
+    expect(screen.getByText("fiscalCustomer.cuitHint")).toBeInTheDocument();
+  });
+
+  it("does not show the CUIT hint for other tax conditions (exento / consumidor final)", () => {
     render(<Harness />);
     fireEvent.click(screen.getByText("fiscalCustomer.toggle"));
 
     const taxSelect = screen.getByLabelText(
       "fiscalCustomer.taxConditionLabel",
     ) as HTMLSelectElement;
-    fireEvent.change(taxSelect, { target: { value: "monotributo" } });
+    fireEvent.change(taxSelect, { target: { value: "exento" } });
     expect(
       screen.queryByText("fiscalCustomer.cuitHint"),
     ).not.toBeInTheDocument();

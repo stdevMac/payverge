@@ -92,6 +92,7 @@ Every option is a flag or an environment variable. The flags are explained in
 | `--build` | `PAYVERGE_BUILD` | off |
 | `--no-start` | – | off |
 | `--no-backup` | `PAYVERGE_NO_BACKUP` | off |
+| `--allow-downgrade` | `PAYVERGE_ALLOW_DOWNGRADE` | off: a `--version` older than the installed one is refused ([upgrades.md](upgrades.md#rolling-back)) |
 | `--require-signature` | `PAYVERGE_REQUIRE_SIGNATURE` | off: a downloaded release is checked against `SHA256SUMS`, and that file's cosign signature is checked only when `cosign` is installed. With the flag, a missing `cosign` stops the installer before the download, and a failed signature stops it before any release file is installed. |
 | – | `PAYVERGE_READY_TIMEOUT` | `600`: seconds to wait for `/api/v1/health/ready` |
 | – | `PAYVERGE_DOCKER_TIMEOUT` | `30`: seconds before an unresponsive Docker daemon counts as down |
@@ -131,17 +132,22 @@ Caddy signs `localhost` with its own local CA; trust it as described in
 [deploy/README.md](../../deploy/README.md#local-trial), or accept the browser
 warning. The trial listens on `127.0.0.1` only. Use
 `--http-port 8080 --https-port 8443` if 80 and 443 are taken,
-then open `https://localhost:8443`. Emails are written to the backend log
-instead of being sent until you configure a provider ([email.md](email.md)).
+then open `https://localhost:8443`. No email is sent until you
+configure a provider ([email.md](email.md)). Until then, share staff invitation
+and sign-in links from the Team page yourself.
 
 ## First login
 
 1. Open `https://pay.example.com/dashboard` and sign in with the admin email
    and the printed password. If you lost it, reset it from the command line
-   ([deploy/README.md](../../deploy/README.md#admin-access)). Until a venue
+   ([deploy/README.md](../../deploy/README.md#admin-access)). While no venue
    is published, `https://pay.example.com/` sends you there too.
 2. Create your restaurant, or open a demo restaurant if you loaded them.
-   Once its public page is published, `/` serves it to guests. With several
+   A new restaurant's public page is live as soon as you create it, so `/`
+   serves it to guests within about 90 seconds, even before the menu is
+   ready. To take it offline while you set up, turn the page off in the
+   **Storefront** tab of its dashboard; its table QR codes stop working
+   until you turn it back on. With several
    published venues `/` lists them; set `PRIMARY_VENUE` to pin one
    ([configuration.md](configuration.md)). Platform admin tools stay at
    `/admin`.

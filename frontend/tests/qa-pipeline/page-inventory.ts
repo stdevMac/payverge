@@ -71,6 +71,13 @@ export const APP_PAGES: AppPage[] = [
     group: "auth",
   },
   {
+    id: "page.guest-reset-password",
+    path: "/guest/reset-password",
+    label: "Guest reset password",
+    auth: "none",
+    group: "auth",
+  },
+  {
     id: "page.verify-email",
     path: "/verify-email",
     label: "Verify email",

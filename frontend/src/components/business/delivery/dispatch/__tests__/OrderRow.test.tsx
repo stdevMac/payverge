@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { OrderRow } from "../OrderRow";
 import type { DeliveryOrder } from "@/api/delivery";
 
@@ -75,6 +75,8 @@ describe("OrderRow i18n", () => {
     const chip = screen.getByTestId("status-chip");
     expect(chip).toHaveTextContent("Picked up");
     expect(chip).not.toHaveTextContent("picked_up");
+    // The dispatch board is a role="list"; each order is one of its items.
+    expect(screen.getByRole("listitem")).toContainElement(chip);
   });
 
   it("advance label interpolates the translated next status, not the enum", () => {
@@ -142,5 +144,63 @@ describe("OrderRow business-timezone correctness (R17)", () => {
     // UTC fallback → 16:00 → "04:00 PM"; the Buenos Aires 13:00 ("1:00") must not appear.
     expect(container.textContent).toMatch(/4:00/);
     expect(container.textContent).not.toMatch(/1:00/);
+  });
+});
+
+describe("OrderRow claim lock", () => {
+  const renderRow = (status: string, extra = {}, props = {}) => {
+    const onClaim = jest.fn();
+    const onRelease = jest.fn();
+    render(
+      <OrderRow
+        order={{ ...makeOrder(status), ...extra }}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        onClaim={onClaim}
+        onRelease={onRelease}
+        myStaffId={7}
+        tString={tString}
+        {...props}
+      />,
+    );
+    return { onClaim, onRelease };
+  };
+
+  it("offers Claim on the small-screen list, intake included", () => {
+    const { onClaim } = renderRow("pending");
+    fireEvent.click(screen.getByTestId("dispatch-claim-btn"));
+    expect(onClaim.mock.calls[0][0].id).toBe(1);
+  });
+
+  it("offers Release to the holder", () => {
+    const { onRelease } = renderRow("preparing", {
+      claimed_by_staff_id: 7,
+      claimed_by_name: "Me",
+      claimed_at: new Date().toISOString(),
+    });
+    fireEvent.click(screen.getByTestId("dispatch-release-btn"));
+    expect(onRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Take over only to roles that may steal", () => {
+    const held = {
+      claimed_by_staff_id: 8,
+      claimed_by_name: "Ana",
+      claimed_at: new Date().toISOString(),
+    };
+    renderRow("preparing", held);
+    expect(screen.queryByTestId("dispatch-steal-btn")).toBeNull();
+    const { onClaim } = renderRow("preparing", held, { canSteal: true });
+    fireEvent.click(screen.getByTestId("dispatch-steal-btn"));
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), {
+      steal: true,
+    });
+  });
+
+  it("hides the claim controls once the delivery is finished", () => {
+    renderRow("delivered");
+    expect(screen.queryByTestId("dispatch-claim-row")).toBeNull();
   });
 });

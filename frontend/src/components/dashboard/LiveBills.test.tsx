@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import LiveBills from "./LiveBills";
 import { analyticsApi } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
-import { getBill } from "@/api/bills";
+import { closeBill, getBill } from "@/api/bills";
 
 // Force the operator locale to Argentine Spanish; keep the real getTranslation so
 // labels resolve. es-AR money must render "US$ 37,82" (comma decimal), not the
@@ -27,18 +27,22 @@ jest.mock("@/api/business", () => ({
 jest.mock("@/api/bills", () => ({
   __esModule: true,
   getBill: jest.fn(),
+  closeBill: jest.fn(),
 }));
 jest.mock("@/components/business/BillDetailsModal", () => ({
   BillDetailsModal: ({
     isOpen,
     bill,
+    onCloseBill,
   }: {
     isOpen: boolean;
     bill: { bill?: { id?: number } } | null;
+    onCloseBill: (id: number) => void;
   }) =>
     isOpen && bill?.bill?.id != null ? (
       <div data-testid="bill-details-modal" data-bill-id={String(bill.bill.id)}>
         BillDetailsModal
+        <button onClick={() => onCloseBill(bill.bill!.id!)}>close bill</button>
       </div>
     ) : null,
 }));
@@ -187,5 +191,42 @@ describe("LiveBills business-timezone correctness (R17)", () => {
     // Business-time 09:00 present; the UTC/device 12:00 absent from that span.
     expect(createdSpan).toBeInTheDocument();
     expect(createdSpan.textContent).not.toMatch(/\b12:00\b/);
+  });
+});
+
+describe("LiveBills close bill", () => {
+  afterEach(() => jest.clearAllMocks());
+
+  const openBill = async () => {
+    mockGetBusiness.mockResolvedValue({ default_currency: "USD" });
+    mockGetLiveBills.mockResolvedValue([bill({ id: 2 })]);
+    (getBill as jest.Mock).mockResolvedValue({
+      bill: { id: 2, status: "open", total_amount: 0, paid_amount: 0 },
+      items: [],
+    });
+    render(<LiveBills businessId="42" />);
+    await userEvent.click(await screen.findByRole("button", { name: /ver/i }));
+    await userEvent.click(await screen.findByText("close bill"));
+    return screen.findByText(/^Sí, Cerrar Cuenta$/);
+  };
+
+  it("asks first, closes the bill and reloads", async () => {
+    (closeBill as jest.Mock).mockResolvedValue({});
+    const confirm = await openBill();
+    expect(closeBill).not.toHaveBeenCalled();
+    const loads = mockGetLiveBills.mock.calls.length;
+    await userEvent.click(confirm);
+    await waitFor(() => expect(closeBill).toHaveBeenCalledWith(2));
+    await waitFor(() =>
+      expect(screen.queryByTestId("bill-details-modal")).toBeNull(),
+    );
+    expect(mockGetLiveBills.mock.calls.length).toBeGreaterThan(loads);
+  });
+
+  it("keeps the bill open on screen when closing fails", async () => {
+    (closeBill as jest.Mock).mockRejectedValue(new Error("offline"));
+    await userEvent.click(await openBill());
+    await waitFor(() => expect(closeBill).toHaveBeenCalled());
+    expect(screen.getByTestId("bill-details-modal")).toBeInTheDocument();
   });
 });

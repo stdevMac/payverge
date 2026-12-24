@@ -2,8 +2,10 @@ package workflowcontract
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -29,6 +31,81 @@ func TestBackendMakeTargetsAreHonest(t *testing.T) {
 	}
 	if !strings.Contains(makefile, "LINT_BASE ?= origin/main") {
 		t.Error("backend/Makefile must set LINT_BASE ?= origin/main")
+	}
+}
+
+// TestRunDevSuppliesEveryRequiredSetting: `make run` alone exits on a fresh
+// clone, so run-dev must supply what startup validation requires, with the
+// PostgreSQL image and JWT default of the root compose file.
+func TestRunDevSuppliesEveryRequiredSetting(t *testing.T) {
+	makefile := readRepoFile(t, "backend", "Makefile")
+	requireContainsAll(t, "run-dev recipe", makefileRecipe(t, makefile, "run-dev"),
+		"DB_HOST=localhost", "DB_PORT=$(DEV_DB_PORT)", "DB_PASSWORD=$(DEV_DB_PASSWORD)",
+		"DB_SSLMODE=disable", "JWT_SECRET_KEY=$(DEV_JWT_SECRET_KEY)", "go run ./cmd/app")
+	requireContainsAll(t, "dev-db recipe", makefileRecipe(t, makefile, "dev-db"),
+		"-p 127.0.0.1:$(DEV_DB_PORT):5432", "$(DEV_DB_IMAGE)")
+
+	secret := regexp.MustCompile(`(?m)^DEV_JWT_SECRET_KEY \?= (\S+)$`).FindStringSubmatch(makefile)
+	if secret == nil {
+		t.Fatal("backend/Makefile sets no DEV_JWT_SECRET_KEY default")
+	}
+	compose := readRepoFile(t, "docker-compose.yml")
+	if !strings.Contains(compose, "${JWT_SECRET_KEY:-"+secret[1]+"}") {
+		t.Errorf("DEV_JWT_SECRET_KEY %q is not the compose default, which production mode refuses", secret[1])
+	}
+	if !regexp.MustCompile(`(?m)^ *image: postgres:\S+$`).MatchString(compose) {
+		t.Error("docker-compose.yml has no postgres image line for DEV_DB_IMAGE to read")
+	}
+}
+
+// TestDevDBKeepsPortAndContainerInStep runs make dev-db against a stub docker:
+// a failed docker run must not leave its container behind, and a container
+// published on another port must be reported, never removed.
+func TestDevDBKeepsPortAndContainerInStep(t *testing.T) {
+	const stub = `#!/bin/sh
+echo "$*" >> "$STUB_LOG"
+case "$1" in
+container) [ -n "$STUB_PORT" ] && echo "$STUB_PORT" ;;
+run) exit "$STUB_RUN_EXIT" ;;
+start) exit "$STUB_START_EXIT" ;;
+esac
+`
+	for _, tc := range []struct {
+		name, existingPort, runExit, startExit string
+		wantOK                                 bool
+		wantCall, wantOutput, forbiddenCall    string
+	}{
+		{"new container", "", "0", "0", true, "run", "ready on 127.0.0.1:55993", "rm"},
+		{"new container on a busy port", "", "125", "0", false, "rm", "", "exec"},
+		{"existing container", "55993", "0", "0", true, "start", "ready on 127.0.0.1:55993", "run"},
+		{"existing container on another port", "55992", "0", "0", false, "container", "DEV_DB_PORT=55992", "start"},
+		{"existing container that cannot start", "55993", "0", "1", false, "start", "", "rm"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(stub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(dir, "calls")
+			cmd := exec.Command("make", "-C", repoPath("backend"), "dev-db", "DEV_DB_PORT=55993")
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"STUB_LOG="+log, "STUB_PORT="+tc.existingPort,
+				"STUB_RUN_EXIT="+tc.runExit, "STUB_START_EXIT="+tc.startExit)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.wantOK {
+				t.Errorf("make dev-db error = %v, want success %v\n%s", err, tc.wantOK, out)
+			}
+			raw, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := "\n" + string(raw)
+			requireContainsAll(t, "docker calls", calls, "\n"+tc.wantCall+" ")
+			requireContainsAll(t, "make output", string(out), tc.wantOutput)
+			if strings.Contains(calls, "\n"+tc.forbiddenCall+" ") {
+				t.Errorf("make dev-db must not call docker %s:%s", tc.forbiddenCall, calls)
+			}
+		})
 	}
 }
 

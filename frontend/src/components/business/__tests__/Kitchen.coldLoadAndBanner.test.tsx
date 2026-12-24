@@ -5,8 +5,17 @@
  * the parent dashboard already shows it.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const mockToastError = jest.fn();
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: {
+    error: (...args: unknown[]) => mockToastError(...args),
+    success: jest.fn(),
+  },
+}));
 
 const translations: Record<string, string> = {
   "businessDashboard.dashboard.kitchenManager.disabled.title":
@@ -283,4 +292,103 @@ it("renders the cap banner once in standalone fallback when the live fetch is ca
   expect(await screen.findByText("#K-SOLO")).toBeInTheDocument();
   expect(screen.getAllByTestId("kitchen-order-cap-banner")).toHaveLength(1);
   expect(screen.getAllByText(capCopy)).toHaveLength(1);
+});
+
+const KITCHEN = "businessDashboard.dashboard.kitchenManager";
+
+it("asks the dashboard for new orders on Refresh and reports a failure", async () => {
+  let finish: (result: { ok: boolean }) => void = () => {};
+  const onRefreshOrders = jest.fn(
+    () =>
+      new Promise<{ ok: boolean }>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  renderKitchen({
+    kitchenEnabled: true,
+    kitchenStatusLoading: false,
+    globalOrders: {},
+    globalOrdersLoaded: true,
+    onRefreshOrders,
+  });
+  const refresh = await screen.findByRole("button", {
+    name: `${KITCHEN}.buttons.refresh`,
+  });
+  fireEvent.click(refresh);
+  expect(refresh).toBeDisabled();
+  fireEvent.click(refresh);
+  expect(onRefreshOrders).toHaveBeenCalledTimes(1);
+
+  finish({ ok: false });
+  await waitFor(() => expect(refresh).toBeEnabled());
+  expect(mockToastError).toHaveBeenCalledWith(`${KITCHEN}.loadFailed.title`);
+});
+
+it("shows an error with retry, not an empty board, when the first load fails", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  getAllActiveOrdersMock.mockRejectedValueOnce(new Error("down"));
+  renderKitchen({ kitchenEnabled: true, kitchenStatusLoading: false });
+
+  expect(
+    await screen.findByTestId("kitchen-board-load-failed"),
+  ).toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-board-empty")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+  expect(await screen.findByTestId("kitchen-board-empty")).toBeInTheDocument();
+  consoleError.mockRestore();
+});
+
+describe("when the dashboard never loaded the live orders", () => {
+  const delivered = { ...approvedTicket("K-DONE"), status: "delivered" } as Order;
+  const cooking = {
+    ...approvedTicket("K-COOK"),
+    id: 2,
+    bill_id: 11,
+    status: "in_kitchen",
+  } as Order;
+  const board = (globalOrders: Record<number, Order[]>, props = {}) =>
+    renderKitchen({
+      kitchenEnabled: true,
+      kitchenStatusLoading: false,
+      globalOrders,
+      globalOrdersLoaded: false,
+      globalOrdersFailed: true,
+      ...props,
+    });
+
+  it("shows the error, not an empty queue, when only history is known", async () => {
+    const onRefreshOrders = jest.fn(() => Promise.resolve({ ok: true }));
+    board({ 10: [delivered] }, { onRefreshOrders });
+
+    expect(
+      await screen.findByTestId("kitchen-board-load-failed"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("kitchen-board-empty")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    await waitFor(() => expect(onRefreshOrders).toHaveBeenCalledTimes(1));
+  });
+
+  it("warns above the orders it does know", async () => {
+    board({ 10: [delivered], 11: [cooking] });
+    fireEvent.click(
+      await screen.findByRole("tab", { name: /tabs\.inKitchen/ }),
+    );
+
+    expect(await screen.findByText("#K-COOK")).toBeInTheDocument();
+    expect(screen.getByTestId("kitchen-load-failed-banner")).toHaveTextContent(
+      `${KITCHEN}.loadFailed.title`,
+    );
+  });
+
+  it.each([
+    ["a later poll fails", { globalOrdersLoaded: true }],
+    ["the first poll is still running", { globalOrdersFailed: false }],
+  ])("keeps the normal board when %s", async (_name, props) => {
+    board({ 10: [delivered] }, props);
+    expect(await screen.findByTestId("kitchen-board-empty")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("kitchen-load-failed-banner"),
+    ).not.toBeInTheDocument();
+  });
 });

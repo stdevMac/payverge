@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import GuestBill from "@/components/guest/GuestBill";
 import { type BillWithItemsResponse } from "@/api/bills";
 import { getGuestOrdersByBillNumber } from "@/api/orders";
+import { SplittingAPI } from "@/api/splitting";
 import { asDollars } from "@/types/money";
 
 jest.mock("@/api/bills", () => ({
@@ -20,6 +21,10 @@ jest.mock("@/api/bills", () => ({
 }));
 
 jest.mock("@/api/orders", () => ({ getGuestOrdersByBillNumber: jest.fn() }));
+
+jest.mock("@/api/splitting", () => ({
+  SplittingAPI: { getMySplitShares: jest.fn() },
+}));
 
 jest.mock("@/hooks/usePolling", () => ({
   usePolling: () => ({ startPolling: jest.fn(), stopPolling: jest.fn(), isPolling: false }),
@@ -43,8 +48,15 @@ jest.mock("@/components/guest/PaymentSection", () => {
 // The split panel exposes buttons to toggle its "active share" state so we can
 // assert the parent hides/reveals the full-bill section accordingly.
 jest.mock("@/components/splitting/GuestBillSplitPanel", () => {
-  const MockPanel = ({ onActiveChange }: { onActiveChange?: (a: boolean) => void }) => (
+  const MockPanel = ({
+    billPaidAmount,
+    onActiveChange,
+  }: {
+    billPaidAmount?: number;
+    onActiveChange?: (a: boolean) => void;
+  }) => (
     <div>
+      <span data-testid="split-paid-amount">{billPaidAmount}</span>
       <button data-testid="hold-share" onClick={() => onActiveChange?.(true)}>
         hold
       </button>
@@ -90,6 +102,7 @@ describe("GuestBill hides the full-bill Pay Now while a split share is active", 
   beforeEach(() => {
     jest.clearAllMocks();
     (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({ orders: [], total: 0 });
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([]);
   });
 
   it("hides the full-bill section when a share is held and restores it on release", async () => {
@@ -124,5 +137,57 @@ describe("GuestBill hides the full-bill Pay Now while a split share is active", 
     // Releasing the share restores it.
     fireEvent.click(screen.getByTestId("release-share"));
     expect(await screen.findByTestId("full-bill-pay")).toBeInTheDocument();
+  });
+
+  const renderBill = () =>
+    render(
+      <GuestBill
+        bill={openBill}
+        business={{ id: 42, name: "Cafe", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+
+  it("tells the split panel what earlier payments covered", async () => {
+    render(
+      <GuestBill
+        bill={{ ...openBill, bill: { ...openBill.bill, status: "partial", paid_amount: asDollars(15) } }}
+        business={{ id: 42, name: "Cafe", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("guest-bill-split-toggle"));
+    expect(await screen.findByTestId("split-paid-amount")).toHaveTextContent("15");
+  });
+
+  it.each(["held", "settled"])(
+    "reopens the split panel after a reload when the guest has a %s share",
+    async (status) => {
+      (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+        { id: 7, status },
+      ]);
+      renderBill();
+
+      expect(await screen.findByTestId("hold-share")).toBeInTheDocument();
+      expect(screen.queryByTestId("full-bill-pay")).not.toBeInTheDocument();
+      expect(SplittingAPI.getMySplitShares).toHaveBeenCalledWith("B42-opaque");
+    },
+  );
+
+  it.each([
+    ["only released shares", () => Promise.resolve([{ id: 7, status: "released" }])],
+    ["a failed lookup", () => Promise.reject(new Error("offline"))],
+  ])("keeps full-bill payment with %s", async (_name, lookup) => {
+    (SplittingAPI.getMySplitShares as jest.Mock).mockImplementation(lookup);
+    renderBill();
+
+    expect(await screen.findByTestId("full-bill-pay")).toBeInTheDocument();
+    await waitFor(() => expect(SplittingAPI.getMySplitShares).toHaveBeenCalled());
+    expect(screen.getByTestId("full-bill-pay")).toBeInTheDocument();
+    expect(screen.queryByTestId("hold-share")).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import BannerImageUploader from "../BannerImageUploader";
+import { uploadFile } from "@/api/uploads";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
@@ -42,5 +43,47 @@ describe("BannerImageUploader — removal hygiene (INT-7) + a11y overlay (A11Y-1
     const overlay = container.querySelector('[class*="group-hover:opacity-100"]');
     expect(overlay).not.toBeNull();
     expect(overlay!.className).toContain("group-focus-within:opacity-100");
+  });
+});
+
+describe("BannerImageUploader — one upload at a time", () => {
+  it("locks the other slots while uploading and merges into the current list", async () => {
+    let finish!: (v: { location: string }) => void;
+    (uploadFile as jest.Mock).mockReturnValue(new Promise((r) => (finish = r)));
+    const picker = document.createElement("input");
+    const realCreate = document.createElement.bind(document);
+    const spy = jest
+      .spyOn(document, "createElement")
+      .mockImplementation(((tag: string, o?: ElementCreationOptions) =>
+        tag === "input" ? picker : realCreate(tag, o)) as typeof document.createElement);
+    jest.spyOn(picker, "click").mockImplementation(() => {});
+
+    const onChange = jest.fn();
+    const { rerender } = render(
+      <BannerImageUploader bannerImages={[]} onBannersChange={jest.fn()} businessId={1} />,
+    );
+    const slots = () => screen.getAllByRole("button", { name: /addBanner/ });
+    fireEvent.click(slots()[1]);
+    spy.mockRestore();
+    Object.defineProperty(picker, "files", {
+      value: [new File(["x"], "b.png", { type: "image/png" })],
+    });
+    act(() => {
+      picker.onchange?.({ target: picker } as unknown as Event);
+    });
+    slots().forEach((slot) => expect(slot).toBeDisabled());
+
+    rerender(
+      <BannerImageUploader
+        bannerImages={["https://example.com/a.jpg"]}
+        onBannersChange={onChange}
+        businessId={1}
+      />,
+    );
+    await act(async () => finish({ location: "https://example.com/b.jpg" }));
+    expect(onChange).toHaveBeenCalledWith([
+      "https://example.com/a.jpg",
+      "https://example.com/b.jpg",
+    ]);
   });
 });

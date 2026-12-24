@@ -574,12 +574,11 @@ describe("PostEditorDrawer", () => {
     const user = userEvent.setup();
     const onClose = jest.fn();
     renderEditor({ onClose });
-    const languageTrigger = screen
-      .getAllByLabelText(t("editor.captionLanguage"))
-      .find((element) => element.getAttribute("aria-haspopup") === "listbox");
-    expect(languageTrigger).toBeDefined();
-
-    await user.click(languageTrigger!);
+    await user.click(
+      screen.getByRole("button", {
+        name: new RegExp(`^${t("editor.captionLanguage")}`),
+      }),
+    );
     expect(await screen.findByRole("listbox")).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
@@ -764,11 +763,11 @@ describe("PostEditorDrawer", () => {
         screen.getByRole("button", { name: t(`tones.${tone}`) }),
       ).toBeDisabled();
     }
-    for (const languageControl of screen.getAllByLabelText(
-      t("editor.captionLanguage"),
-    )) {
-      expect(languageControl).toBeDisabled();
-    }
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`^${t("editor.captionLanguage")}`),
+      }),
+    ).toBeDisabled();
     expect(screen.getByLabelText(t("editor.caption"))).toBeDisabled();
     expect(
       screen.getByRole("button", { name: t("editor.regenerateCaption") }),
@@ -924,6 +923,18 @@ describe("PostEditorDrawer", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: t("editor.regenerateCaption") }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not suggest AI photos when the install has no model", () => {
+    const withoutPhoto = { ...defaultProps.suggestion, image_url: "" };
+    renderEditor({ canGenerate: false, suggestion: withoutPhoto } as any);
+
+    expect(
+      screen.getByText(t("photoSource.noneSelectedNoAi")),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(t("photoSource.noneSelected")),
     ).not.toBeInTheDocument();
   });
 

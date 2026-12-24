@@ -15,6 +15,7 @@ import { getLocaleDirection } from "@/i18n/localeRegistry";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { getRadiusClass, getShadowClass } from "./designClasses";
 import ReviewsEmptyState from "./ReviewsEmptyState";
+import { nameInitial } from "@/lib/nameInitial";
 
 // ReviewText component for handling long text with read more functionality
 const ReviewText: React.FC<{
@@ -371,7 +372,7 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-white font-bold text-sm">
-                        {review.author_name.charAt(0).toUpperCase()}
+                        {nameInitial(review.author_name)}
                       </div>
                     )}
                   </div>

@@ -62,7 +62,7 @@ func GetAdminSystemHealth(c *gin.Context) {
 	c.JSON(http.StatusOK, adminSystemHealthResponse{
 		Status:    overall,
 		Uptime:    time.Since(adminruntime.StartedAt).Round(time.Second).String(),
-		Version:   "1.0.0",
+		Version:   health.Version,
 		Timestamp: time.Now(),
 		Checks:    checks,
 		Workers:   adminruntime.ListWorkers(),

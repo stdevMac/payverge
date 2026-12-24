@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Input, Select, SelectItem } from "@nextui-org/react";
+import { Input, SelectItem } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   accountingApi,
   type RecurringTemplate,
@@ -29,14 +30,18 @@ export default function RecurringTemplatesPanel({
   businessId,
   t,
   currency = "USD",
+  canWrite = true,
 }: {
   businessId: string;
   t: (key: string, params?: Record<string, string | number>) => string;
   currency?: string;
+  /** financial:write. When false the list is read-only. */
+  canWrite?: boolean;
 }) {
   const [rows, setRows] = useState<RecurringTemplate[]>([]);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [fields, setFields] = useState<LedgerEntryFieldValues>(blankFields);
   const [cadence, setCadence] = useState<"monthly" | "weekly">("monthly");
@@ -48,8 +53,10 @@ export default function RecurringTemplatesPanel({
       const data = await accountingApi.listRecurringTemplates(businessId);
       setRows(data || []);
       setError(null);
+      setLoadFailed(false);
     } catch {
       setError(t("recurring.loadError"));
+      setLoadFailed(true);
     }
   }, [businessId, t]);
 
@@ -100,6 +107,9 @@ export default function RecurringTemplatesPanel({
   };
 
   const toggleActive = async (row: RecurringTemplate) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
     try {
       await accountingApi.updateRecurringTemplate(businessId, row.id, {
         entry_type: row.entry_type,
@@ -117,6 +127,22 @@ export default function RecurringTemplatesPanel({
       await load();
     } catch {
       setError(t("recurring.updateError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (row: RecurringTemplate) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await accountingApi.deleteRecurringTemplate(businessId, row.id);
+      await load();
+    } catch {
+      setError(t("recurring.deleteError"));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -130,7 +156,7 @@ export default function RecurringTemplatesPanel({
           {t("recurring.title")}
         </h4>
         <div className="flex gap-2">
-          {open ? (
+          {open && canWrite ? (
             <button
               type="button"
               className={accountingSecondaryButtonClass}
@@ -154,9 +180,19 @@ export default function RecurringTemplatesPanel({
           {error ? (
             <p role="alert" className="text-sm text-rose-700">
               {error}
+              {loadFailed ? (
+                <button
+                  type="button"
+                  className="ml-2 font-medium underline"
+                  onClick={() => void load()}
+                  data-testid="recurring-retry"
+                >
+                  {t("recurring.retry")}
+                </button>
+              ) : null}
             </p>
           ) : null}
-          {showCreate ? (
+          {showCreate && canWrite ? (
             <div
               className="flex flex-col gap-2 rounded-lg border border-warm-200 bg-warm-50/50 p-3"
               data-testid="recurring-create-form"
@@ -166,11 +202,12 @@ export default function RecurringTemplatesPanel({
                 currency={currency}
                 t={t}
                 values={fields}
+                referenceMaxLength={160}
                 onChange={(patch) =>
                   setFields((prev) => ({ ...prev, ...patch }))
                 }
               />
-              <Select
+              <LabelledSelect
                 label={t("recurring.fields.cadence")}
                 labelPlacement="outside"
                 placeholder=" "
@@ -187,7 +224,7 @@ export default function RecurringTemplatesPanel({
                 <SelectItem key="weekly">
                   {t("entryForm.cadenceWeekly")}
                 </SelectItem>
-              </Select>
+              </LabelledSelect>
               <Input
                 type="date"
                 label={t("recurring.fields.nextRun")}
@@ -209,7 +246,9 @@ export default function RecurringTemplatesPanel({
             </div>
           ) : null}
           {rows.length === 0 ? (
-            <p className="text-sm text-ink-500">{t("recurring.empty")}</p>
+            loadFailed ? null : (
+              <p className="text-sm text-ink-500">{t("recurring.empty")}</p>
+            )
           ) : (
             <ul className="divide-y divide-warm-100">
               {rows.map((r) => (
@@ -236,29 +275,30 @@ export default function RecurringTemplatesPanel({
                       </span>
                     ) : null}
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className="text-xs text-brand-700 underline"
-                      onClick={() => void toggleActive(r)}
-                      data-testid={`recurring-pause-${r.id}`}
-                    >
-                      {r.active ? t("recurring.pause") : t("recurring.resume")}
-                    </button>
-                    <button
-                      type="button"
-                      className="text-xs text-rose-700 underline"
-                      onClick={async () => {
-                        await accountingApi.deleteRecurringTemplate(
-                          businessId,
-                          r.id,
-                        );
-                        void load();
-                      }}
-                    >
-                      {t("recurring.delete")}
-                    </button>
-                  </div>
+                  {canWrite ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="text-xs text-brand-700 underline disabled:opacity-50"
+                        disabled={busy}
+                        onClick={() => void toggleActive(r)}
+                        data-testid={`recurring-pause-${r.id}`}
+                      >
+                        {r.active
+                          ? t("recurring.pause")
+                          : t("recurring.resume")}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs text-rose-700 underline disabled:opacity-50"
+                        disabled={busy}
+                        onClick={() => void remove(r)}
+                        data-testid={`recurring-delete-${r.id}`}
+                      >
+                        {t("recurring.delete")}
+                      </button>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

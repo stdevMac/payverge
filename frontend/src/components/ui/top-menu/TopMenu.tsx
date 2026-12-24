@@ -61,6 +61,7 @@ import { flushSync } from "react-dom";
 import { useOperatorAccessError } from "@/hooks/useOperatorAccessError";
 import { useInstance } from "@/hooks/useInstance";
 import { getOperatorDashboardPath } from "@/utils/businessUrl";
+import { nameInitial } from "@/lib/nameInitial";
 
 export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
   const { isConnected, address } = useAccount();
@@ -121,7 +122,8 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
   };
 
   const isAuthenticated =
-    !authLoading && (isConnected || isStaffUser || isOAuthUser);
+    // A connected wallet is not a session until it has signed in.
+    !authLoading && (isWeb3User || isStaffUser || isOAuthUser);
 
   const searchParams = useSearchParams();
   // `?auth=…` asks for the sign-in dialog. On /dashboard the page owns that
@@ -393,9 +395,9 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                 />
               ) : (
                 <div className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-white text-sm font-bold ring-2 ring-white shadow-sm">
-                  {(oauthUserName || oauthUserEmail || staffData?.name || "U")
-                    ?.charAt(0)
-                    .toUpperCase()}
+                  {nameInitial(
+                    oauthUserName || oauthUserEmail || staffData?.name || "U",
+                  )}
                 </div>
               )}
               <ChevronDown
@@ -548,14 +550,12 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-brand flex items-center justify-center text-white font-bold ring-2 ring-white">
-                          {(
+                          {nameInitial(
                             oauthUserName ||
-                            oauthUserEmail ||
-                            staffData?.name ||
-                            "U"
-                          )
-                            ?.charAt(0)
-                            .toUpperCase()}
+                              oauthUserEmail ||
+                              staffData?.name ||
+                              "U",
+                          )}
                         </div>
                       )}
                       <div>

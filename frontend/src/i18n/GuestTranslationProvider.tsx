@@ -20,6 +20,7 @@ import { loadApiErrorCatalog } from "./apiErrors";
 import { getLocaleDirection, getLocaleFlag, localeRegistry, storefrontLocales, type StorefrontLocale } from "./localeRegistry";
 import { writeGuestLocaleCookie } from "./guestLocaleResolver";
 import { restoreOperatorHtmlAttributes } from "./operatorHtmlLang";
+import { safeLocalStorage } from "@/lib/safeStorage";
 
 // GUEST_SUPPORTED_LANGUAGES is derived from the canonical locale registry —
 // every locale that declares the `guestStorefront` required surface must ship
@@ -233,7 +234,7 @@ export function GuestTranslationProvider({
   useEffect(() => {
     if (preferInitialLanguage) return;
     if (businessId) {
-      const savedLanguage = localStorage.getItem(
+      const savedLanguage = safeLocalStorage.getItem(
         `guest-language-${businessId}`,
       ) as GuestLanguageCode;
       if (
@@ -253,7 +254,7 @@ export function GuestTranslationProvider({
     // operator payverge_locale cookie).
     writeGuestLocaleCookie(language);
     if (businessId) {
-      localStorage.setItem(`guest-language-${businessId}`, language);
+      safeLocalStorage.setItem(`guest-language-${businessId}`, language);
     }
     // Always notify listeners (menu refetch, skip-link chrome) even before a
     // business id is attached — the table layout mounts the provider with

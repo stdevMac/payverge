@@ -19,6 +19,9 @@ const EDITING_ITEM = {
   sort_order: 0,
 };
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("../hooks/useMenuData", () => ({
   useMenuData: () => ({
     menu: [{ name: "Dessert", description: "", items: [EDITING_ITEM] }],

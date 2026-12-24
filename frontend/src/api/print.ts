@@ -3,6 +3,7 @@
 
 import { API_BASE_URL } from "@/api/tools/baseUrl";
 import { authenticatedFetch } from "@/api/authenticatedFetch";
+import { offlineCopy } from "@/i18n/offlineCopy";
 
 export interface Printer {
   id: number;
@@ -156,10 +157,19 @@ async function readErrorBody(res: Response): Promise<unknown> {
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
+  // Same rule as the axios client: only a change started offline is known not
+  // to have reached the server; one cut off midway keeps its own error.
+  const startedOffline =
+    init.method !== "GET" &&
+    typeof navigator !== "undefined" &&
+    navigator.onLine === false;
   const res = await authenticatedFetch(`${API_BASE_URL}${path}`, {
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     ...init,
+  }).catch((error: unknown) => {
+    if (!startedOffline || (error as Error)?.name === "AbortError") throw error;
+    throw Object.assign(new Error(offlineCopy()), { offline: true });
   });
   if (!res.ok) {
     throw new PrintApiError(res.status, await readErrorBody(res));

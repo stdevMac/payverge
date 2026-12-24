@@ -327,6 +327,7 @@ Routes:
 GET  /api/v1/inside/businesses/:id/fiscal/settings
 PUT  /api/v1/inside/businesses/:id/fiscal/settings
 GET  /api/v1/inside/businesses/:id/fiscal/receipts
+GET  /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/pdf   (fiscal:read; streams the stored PDF)
 POST /api/v1/inside/businesses/:id/fiscal/receipts/issue
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/retry
 ```

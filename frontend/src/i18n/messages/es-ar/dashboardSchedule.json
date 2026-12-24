@@ -37,5 +37,7 @@
   },
   "positions": {
     "server": "Mozo"
-  }
+  },
+  "saveInFlightBody": "El guardado anterior todavía está terminando. Esperá un momento e intentalo de nuevo: los días ya creados no se duplicarán.",
+  "saveConflictBody": "Ese guardado ya se usó con detalles distintos. Cerrá el editor y creá los días que falten como un turno nuevo."
 }

@@ -702,8 +702,9 @@ const (
 	WebhookFailureRejected           = "rejected"
 	WebhookFailureInternal           = "internal_error"
 	// WebhookFailureCapturePending is a deliberate, bounded retry: a refund,
-	// dispute or reversal arrived before its capture was recorded. It is not
-	// an application failure; alert rules exclude it.
+	// dispute or reversal arrived before its capture was recorded, or while
+	// staff were refunding the same payment. It is not an application failure;
+	// alert rules exclude it.
 	WebhookFailureCapturePending = "capture_pending"
 	WebhookFailureOther          = "other"
 )

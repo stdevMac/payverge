@@ -209,12 +209,12 @@ describe("EntryDetailDrawer", () => {
     expect(screen.getByText(/Owner Kim/)).toBeInTheDocument();
   });
 
-  it("hides void actions when canWrite is false", () => {
+  it("hides every write action when canWrite is false", () => {
     renderDrawer({ canWrite: false });
 
     expect(
-      screen.getByRole("button", { name: "entryDetail.actions.duplicate" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "entryDetail.actions.duplicate" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "entryDetail.actions.void" }),
     ).not.toBeInTheDocument();

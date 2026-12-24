@@ -4,6 +4,7 @@ import type {
   DeliveryStatus,
 } from "@/api/delivery";
 import { isAbortError } from "@/api/tools/abort";
+import { businessDateKey, resolveBusinessTimeZone } from "@/utils/businessTime";
 
 /** In-app tab switches abort the dispatch fetch; that is not a board failure (#715). */
 export function isDispatchLoadCanceled(
@@ -96,6 +97,60 @@ function businessDayKey(d: Date, timeZone?: string): string {
     }
   }
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Offset of `timeZone` from UTC at `instantMs`, in milliseconds. */
+function zoneOffsetMs(instantMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instantMs);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const wall = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return wall - Math.floor(instantMs / 1000) * 1000;
+}
+
+/**
+ * The instant a calendar day (YYYY-MM-DD, plus `addDays`) starts in the business
+ * timezone, as RFC3339 UTC. Null for anything that is not a real date, such as
+ * one still being typed.
+ */
+export function businessDayStartISO(
+  dateKey: string,
+  timeZone: string | null,
+  addDays = 0,
+): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const typed = new Date(Date.UTC(year, month - 1, day));
+  if (typed.getUTCMonth() !== month - 1 || typed.getUTCDate() !== day) {
+    return null;
+  }
+  const zone = resolveBusinessTimeZone(timeZone);
+  const wallMidnight = Date.UTC(year, month - 1, day + addDays);
+  // Two passes: the first guess can sit on the other side of a clock change.
+  let start = wallMidnight - zoneOffsetMs(wallMidnight, zone);
+  start = wallMidnight - zoneOffsetMs(start, zone);
+  // Where clocks jump forward at midnight, 00:00 does not exist and the day
+  // starts an hour later.
+  const wantedKey = businessDateKey(wallMidnight, "UTC");
+  if (businessDateKey(start, zone) < wantedKey) start += 60 * 60 * 1000;
+  return new Date(start).toISOString();
 }
 
 export interface DispatchBoardLoadOptions {

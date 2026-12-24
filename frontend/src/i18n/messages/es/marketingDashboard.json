@@ -4,6 +4,7 @@
   "loading": "Cargando estudio de marketing",
   "hero": {
     "eyebrow": "Estudio de marketing con IA",
+    "eyebrowNoAi": "Estudio de marketing",
     "ideas": "Ideas de post",
     "ready": "Listas",
     "handledRecently": "Gestionadas recientemente",
@@ -162,7 +163,9 @@
     "retry": "Intentar marcarlo de nuevo",
     "channelLabel": "¿Dónde lo publicaste? (opcional)",
     "channelPlaceholder": "p. ej. Instagram, grupo de WhatsApp",
-    "channelHint": "Solo una nota libre — Payverge nunca programa ni publica por ti."
+    "channelHint": "Solo una nota libre — Payverge nunca programa ni publica por ti.",
+    "approvalTitle": "Esta publicación necesita la aprobación del dueño",
+    "approvalBody": "Tus archivos están listos. Envía la publicación al dueño para que la revise; cuando la apruebe podrás registrarla como publicada desde la Biblioteca."
   },
   "preview": {
     "aspects": {
@@ -256,7 +259,8 @@
     "galleryEmpty": "Todavía no hay fotos en la galería.",
     "upload": "Subir",
     "ai": "IA",
-    "noneSelected": "Elige una foto arriba o genera una con IA."
+    "noneSelected": "Elige una foto arriba o genera una con IA.",
+    "noneSelectedNoAi": "Elige una foto arriba."
   },
   "photoReadiness": {
     "heading": "Tu biblioteca de fotos",
@@ -648,7 +652,8 @@
     "dismiss_failed": "No se pudo ocultar esa idea. Volvió a tu feed — inténtalo de nuevo.",
     "mark_posted_failed": "No se pudo marcar como publicado. Volvió a tu feed — inténtalo de nuevo.",
     "mark_ready_failed": "No se pudo marcar este creativo como listo para revisión. Inténtalo de nuevo.",
-    "approve_failed": "No se pudo aprobar este creativo. Inténtalo de nuevo."
+    "approve_failed": "No se pudo aprobar este creativo. Inténtalo de nuevo.",
+    "approval_required": "El dueño tiene que aprobar esta publicación antes de que puedas marcarla como publicada."
   },
   "handoff": {
     "markReady": "Marcar listo para el dueño",

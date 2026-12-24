@@ -8,6 +8,14 @@ import { resetTestUrl } from "@/test/nextNavigationMock";
 // next/navigation mock in jest.setup.js can never advance the view. Swap in the
 // stateful double that actually round-trips router writes back into
 // useSearchParams.
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: mockIsStaffUser }),
+}));
+let mockIsStaffUser = false;
+let mockPermissions: string[] = [];
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({ permissions: mockPermissions }),
+}));
 jest.mock("next/navigation", () =>
   require("@/test/nextNavigationMock").createStatefulNavigationMock(),
 );
@@ -15,13 +23,31 @@ jest.mock("next/navigation", () =>
 // Mock DeliverySettings to avoid deep render
 jest.mock("@/components/business/DeliverySettings", () => ({
   __esModule: true,
-  default: () => <div data-testid="delivery-settings">DeliverySettings</div>,
+  default: ({ canEdit }: { canEdit?: boolean }) => (
+    <div data-testid="delivery-settings" data-can-edit={String(canEdit)}>
+      DeliverySettings
+    </div>
+  ),
 }));
 
 // Mock DispatchConsole
 jest.mock("../DispatchConsole", () => ({
   __esModule: true,
-  default: () => <div data-testid="dispatch-console">DispatchConsole</div>,
+  default: ({
+    canEdit,
+    canLoadDrivers,
+  }: {
+    canEdit?: boolean;
+    canLoadDrivers?: boolean;
+  }) => (
+    <div
+      data-testid="dispatch-console"
+      data-can-edit={String(canEdit)}
+      data-can-load-drivers={String(canLoadDrivers)}
+    >
+      DispatchConsole
+    </div>
+  ),
 }));
 
 // Mock DriversManager
@@ -67,7 +93,72 @@ jest.mock("@/components/ui/spinners/PrimarySpinner", () => ({
 }));
 
 describe("DeliveryAdmin", () => {
-  beforeEach(() => resetTestUrl("/business/1/dashboard?tab=delivery"));
+  beforeEach(() => {
+    mockIsStaffUser = false;
+    mockPermissions = [];
+    resetTestUrl("/business/1/dashboard?tab=delivery");
+  });
+
+  const tabNames = () =>
+    screen.getAllByRole("tab").map((tab) => tab.textContent ?? "");
+
+  it("opens on Dispatch and hides driver management for service staff", async () => {
+    mockIsStaffUser = true;
+    mockPermissions = [
+      "delivery:settings:read",
+      "delivery:dispatch:read",
+      "delivery:dispatch:write",
+    ];
+    render(<DeliveryAdmin businessId={1} />);
+
+    expect(screen.getByTestId("dispatch-console")).toBeInTheDocument();
+    expect(tabNames().join()).not.toMatch(/tabs\.(drivers|performance)/);
+
+    fireEvent.click(
+      screen.getByRole("tab", {
+        name: /deliverySettings\.dispatch\.tabs\.configuration/,
+      }),
+    );
+    expect(await screen.findByTestId("delivery-settings")).toHaveAttribute(
+      "data-can-edit",
+      "false",
+    );
+  });
+
+  it("ignores a link to a sub-tab the role cannot read", () => {
+    mockIsStaffUser = true;
+    mockPermissions = ["delivery:dispatch:read"];
+    resetTestUrl("/business/1/dashboard?tab=delivery&sub=drivers");
+    render(<DeliveryAdmin businessId={1} />);
+
+    expect(screen.getByTestId("dispatch-console")).toBeInTheDocument();
+    expect(screen.queryByTestId("drivers-manager")).toBeNull();
+    expect(tabNames()).toHaveLength(2);
+  });
+
+  it.each([
+    [["delivery:dispatch:read"], "false", "false"],
+    [["delivery:dispatch:read", "delivery:drivers:read"], "false", "true"],
+    [["delivery:dispatch:read", "delivery:dispatch:write"], "true", "true"],
+  ])("gives the board the rights of %j", (permissions, canEdit, canLoad) => {
+    mockIsStaffUser = true;
+    mockPermissions = permissions;
+    resetTestUrl("/business/1/dashboard?tab=delivery&sub=dispatch");
+    render(<DeliveryAdmin businessId={1} />);
+
+    const board = screen.getByTestId("dispatch-console");
+    expect(board).toHaveAttribute("data-can-edit", canEdit);
+    expect(board).toHaveAttribute("data-can-load-drivers", canLoad);
+  });
+
+  it("lets owners edit without a staff permission list", () => {
+    render(<DeliveryAdmin businessId={1} />);
+    expect(screen.getByTestId("delivery-settings")).toHaveAttribute(
+      "data-can-edit",
+      "true",
+    );
+    expect(tabNames()).toHaveLength(5);
+  });
 
   it("renders delivery tabs", () => {
     render(<DeliveryAdmin businessId={1} />);

@@ -36,6 +36,11 @@ jest.mock("@/api/opsAssistant", () => ({
   OpsResponseContractMismatchError: class extends Error {},
 }));
 
+let mockPermissions: string[] = [];
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({ permissions: mockPermissions }),
+}));
+
 jest.mock("@/utils/analytics", () => ({
   trackEvent: jest.fn(),
 }));
@@ -253,6 +258,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockLocale = "test";
+  mockPermissions = [];
   mockAskOpsAssistant.mockReset();
   const api = jest.requireMock("@/api/opsAssistant") as {
     readOpsSession: jest.Mock;
@@ -1108,5 +1114,73 @@ describe("OpsAssistantWidget", () => {
     await waitFor(() =>
       expect(mockSubmitOpsFeedback).toHaveBeenCalledWith(7, 42, "up"),
     );
+  });
+
+  it("keeps the draft and the pending answer when the dashboard tab changes", async () => {
+    const api = jest.requireMock("@/api/opsAssistant") as {
+      writeOpsSession: jest.Mock;
+    };
+    const ask = deferred<Awaited<ReturnType<typeof askOpsAssistant>>>();
+    mockAskOpsAssistant.mockReturnValueOnce(ask.promise);
+    const view = renderWidget();
+    openAndSend("Hello");
+    fireEvent.change(screen.getByPlaceholderText("placeholder"), {
+      target: { value: "next draft" },
+    });
+
+    view.rerender(
+      <OpsAssistantWidget businessId={7} activeTab="menu" dock="content" />,
+    );
+    await act(async () => {
+      ask.resolve({
+        contract_version: "v2",
+        thread: { id: 12, title: "Thread" },
+        assistant_message: { id: 43, content: "Late answer." },
+        response_v2: legacyV2("ops-test-late", {
+          answer: "Late answer.",
+          steps: [],
+          actions: [],
+          follow_ups: [],
+        }),
+        usage: { model: "test", latency_ms: 1 },
+      } as Awaited<ReturnType<typeof askOpsAssistant>>);
+    });
+
+    expect(await screen.findByText("Late answer.")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("placeholder")).toHaveValue(
+      "next draft",
+    );
+    expect(api.writeOpsSession).toHaveBeenCalledWith(7, 12);
+  });
+
+  it("offers feedback only to staff who may submit it", async () => {
+    const staffWidget = (
+      <OpsAssistantWidget
+        businessId={7}
+        activeTab="overview"
+        dock="content"
+        isStaffUser
+      />
+    );
+    mockPermissions = ["assistant:read"];
+    const view = render(staffWidget);
+    openAndSend("Hello");
+    expect(await screen.findByText("Here you go.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "feedbackUp" }),
+    ).not.toBeInTheDocument();
+
+    mockPermissions = ["assistant:read", "assistant:write"];
+    view.rerender(
+      <OpsAssistantWidget
+        businessId={7}
+        activeTab="menu"
+        dock="content"
+        isStaffUser
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "feedbackUp" }),
+    ).toBeInTheDocument();
   });
 });

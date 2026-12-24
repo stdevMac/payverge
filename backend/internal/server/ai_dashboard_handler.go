@@ -795,7 +795,7 @@ func ClaimAiConversation(c *gin.Context) {
 			services.NotifyStaff(database.GetDBWrapper(), GetWebPushService(), conv.BusinessID,
 				[]uint{*prevStaffID}, "claim.stolen", services.PushKeyClaimStolen,
 				services.PushArgs{StealerName: name, Resource: "conversation"},
-				fmt.Sprintf("/business/%d/ai-waiter", conv.BusinessID),
+				fmt.Sprintf("/business/%d/dashboard?tab=ai-waiter", conv.BusinessID),
 			)
 		}
 	}
@@ -893,7 +893,7 @@ func ReleaseAiConversation(c *gin.Context) {
 			services.NotifyStaff(database.GetDBWrapper(), GetWebPushService(), conv.BusinessID,
 				[]uint{*prevStaffID}, "claim.force_released", services.PushKeyClaimStolen,
 				services.PushArgs{StealerName: name, Resource: "conversation"},
-				fmt.Sprintf("/business/%d/ai-waiter", conv.BusinessID),
+				fmt.Sprintf("/business/%d/dashboard?tab=ai-waiter", conv.BusinessID),
 			)
 		}
 	}

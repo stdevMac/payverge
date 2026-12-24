@@ -258,6 +258,7 @@ export async function markAlternativePayment(
       success: false,
       message:
         sanitizeError(error).message || "Failed to mark alternative payment",
+      error,
       paymentBreakdown: {
         totalAmount: "0",
         cryptoPaid: "0",

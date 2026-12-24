@@ -38,6 +38,7 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { useToast } from "@/contexts/ToastContext";
+import { randomUUID } from "@/lib/randomUUID";
 import { getApiErrorStatus } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { addShiftAccessibleName } from "./addShiftLabel";
@@ -46,7 +47,7 @@ import {
   formatBusinessTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
-import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
+import { instantToWallTime, wallTimeRange } from "@/utils/zonedDateTime";
 import {
   weekStartKey,
   shiftWeekKey,
@@ -237,14 +238,19 @@ function DaypartCoverageChips({
   );
 }
 
-/** Interpret a day + HH:mm as a venue-local wall time → UTC instant. */
-function businessDateTime(
+/** A shift's start and end as instants. An end before the start is overnight. */
+function shiftRange(
   dayKey: string,
-  time: string,
+  startTime: string,
+  endTime: string,
   timeZone: string | null,
-): Date {
-  return wallTimeToInstant(
-    `${dayKey}T${time}`,
+): { start: Date; end: Date } {
+  // L5-28: equal times rejected in the editor; only true overnight wraps.
+  if (endTime === startTime) throw new Error("end_equals_start");
+  return wallTimeRange(
+    dayKey,
+    startTime,
+    endTime,
     resolveBusinessTimeZone(timeZone),
   );
 }
@@ -413,6 +419,12 @@ export default function ScheduleBuilder({
     () => staffQuery.data?.staff ?? [],
     [staffQuery.data],
   );
+  // The roster keeps deactivated people so they can be reactivated, but the
+  // backend refuses to schedule them.
+  const activeStaff = useMemo(
+    () => staffList.filter((s) => s.is_active !== false),
+    [staffList],
+  );
   const invitationCount = staffQuery.data?.pending_invitations?.length ?? 0;
   const positionsById = useMemo(() => {
     const map = new Map<number, Position>();
@@ -440,15 +452,33 @@ export default function ScheduleBuilder({
         colorHex: p.color_hex,
       }));
     }
+    // Deactivated people keep a row only while they still have shifts this week.
+    const scheduledIds = new Set(shifts.map((sh) => sh.staff_id));
+    const rowStaff = staffList.filter(
+      (s) => s.is_active !== false || scheduledIds.has(s.id),
+    );
     return [
-      ...staffList.map((s) => ({
+      ...rowStaff.map((s) => ({
         key: `s${s.id}`,
         label: s.name,
         staffId: s.id,
       })),
       { key: "open", label: t("openShifts"), staffId: null },
     ];
-  }, [mode, positions, staffList, t, positionLabel]);
+  }, [mode, positions, staffList, shifts, t, positionLabel]);
+
+  // A new shift cannot go to a deactivated person, so it starts unassigned.
+  const openCreateShift = (
+    dayKey: string,
+    staffId: number | null,
+    positionId: number | null,
+  ) =>
+    setEditor({
+      kind: "create",
+      dayKey,
+      staffId: activeStaff.some((s) => s.id === staffId) ? staffId : null,
+      positionId,
+    });
 
   // Balance cues: weekly minutes per row + scheduled minutes per day, so an
   // uneven week (Sam at 12h, Bea at 42h) is visible without opening anything.
@@ -568,20 +598,17 @@ export default function ScheduleBuilder({
       ) {
         createAttemptRef.current = {
           fingerprint,
-          attemptId: crypto.randomUUID(),
+          attemptId: randomUUID(),
         };
       }
       const attemptId = createAttemptRef.current.attemptId;
       for (const day of days) {
-        const start = businessDateTime(day, values.startTime, venueTimeZone);
-        let end = businessDateTime(day, values.endTime, venueTimeZone);
-        // L5-28: equal times rejected in the editor; only true overnight wraps.
-        if (end.getTime() === start.getTime()) {
-          throw new Error("end_equals_start");
-        }
-        if (end.getTime() < start.getTime()) {
-          end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
-        }
+        const { start, end } = shiftRange(
+          day,
+          values.startTime,
+          values.endTime,
+          venueTimeZone,
+        );
         // Per-day key stays under the middleware's 128-char limit
         // (UUID 36 + ":" + YYYY-MM-DD 10 = 47).
         await scheduleApi.createShift(
@@ -632,18 +659,12 @@ export default function ScheduleBuilder({
       shiftId: number;
       values: ShiftFormValues;
     }) => {
-      const start = businessDateTime(
+      const { start, end } = shiftRange(
         values.dayKey,
         values.startTime,
+        values.endTime,
         venueTimeZone,
       );
-      let end = businessDateTime(values.dayKey, values.endTime, venueTimeZone);
-      if (end.getTime() === start.getTime()) {
-        throw new Error("end_equals_start");
-      }
-      if (end.getTime() < start.getTime()) {
-        end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
-      }
       return scheduleApi.updateShift(businessId, shiftId, {
         position_id: values.positionId,
         // staff_id:0 unassigns (server contract); a real id assigns/reassigns.
@@ -810,7 +831,7 @@ export default function ScheduleBuilder({
 
   // Cold start: a brand-new business with nothing set up yet. Show the guided
   // setup checklist instead of an unusable empty grid + empty inbox.
-  const hasTeam = staffList.length > 0 || invitationCount > 0;
+  const hasTeam = activeStaff.length > 0 || invitationCount > 0;
   const coldStart =
     !isLoading && !isError && positions.length === 0 && !hasTeam;
 
@@ -1021,7 +1042,7 @@ export default function ScheduleBuilder({
   const shellStats = coldStart
     ? []
     : [
-        { label: t("shell.team"), value: staffList.length },
+        { label: t("shell.team"), value: activeStaff.length },
         { label: t("shell.shifts"), value: shifts.length },
         {
           label: t("shell.inbox"),
@@ -1279,7 +1300,7 @@ export default function ScheduleBuilder({
             fmtMinutes={fmtMinutes}
             onEditShift={(shift) => setEditor({ kind: "edit", shift })}
             onCreateShift={({ dayKey, staffId, positionId }) =>
-              setEditor({ kind: "create", dayKey, staffId, positionId })
+              openCreateShift(dayKey, staffId, positionId)
             }
           />
           ) : null}
@@ -1491,12 +1512,11 @@ export default function ScheduleBuilder({
                             locale,
                           )}
                           onClick={() =>
-                            setEditor({
-                              kind: "create",
+                            openCreateShift(
                               dayKey,
-                              staffId: row.staffId ?? null,
-                              positionId: row.positionId ?? null,
-                            })
+                              row.staffId ?? null,
+                              row.positionId ?? null,
+                            )
                           }
                           className="flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-warm-200 py-1 text-[11px] font-medium text-ink-400 transition hover:border-brand/40 hover:text-brand"
                         >
@@ -1652,7 +1672,11 @@ export default function ScheduleBuilder({
           weekDays={days}
           initial={editorInitial.initial}
           positions={positions}
-          staff={staffList}
+          staff={staffList.filter(
+            (s) =>
+              s.is_active !== false ||
+              (editor?.kind === "edit" && editor.shift.staff_id === s.id),
+          )}
           labels={editorLabels}
           team={teamAvailability}
           approvedTimeOff={approvedTimeOff}

@@ -162,6 +162,41 @@ describe("orders api", () => {
     );
   });
 
+  // 639789591.93 * 100 lands more than a millionth of a cent off as a float.
+  it.each([19.81, 37.37, 639789591.93])("accepts a quote of %s", async (amount) => {
+    (axiosInstance.post as jest.Mock).mockResolvedValue({
+      data: {
+        subtotal: amount,
+        discount: 0,
+        net_subtotal: amount,
+        tax: 0,
+        service_fee: 0,
+        tip: 0,
+        total: amount,
+        lines: [
+          {
+            key: "burger",
+            line_type: "menu_item",
+            unit_price: amount,
+            quantity: 1,
+            subtotal: amount,
+          },
+        ],
+      },
+    });
+    const quote = await quoteGuestOrder("T1", {
+      items: [
+        {
+          menu_item_name: "Burger",
+          menu_item_id: "burger",
+          quantity: 1,
+          price: asDollars(amount),
+        },
+      ],
+    });
+    expect(quote.total).toBe(amount);
+  });
+
   it("rejects a quote that omits the authoritative settlement breakdown", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({
       data: {
@@ -821,6 +856,7 @@ describe("orders api", () => {
     });
 
     expect(result.items.map((order) => order.id)).toEqual([1]);
+    expect(result.failure?.statuses).toEqual(["pending"]);
     expect(result.metadata).toEqual({
       total: 1,
       page: 1,
@@ -842,6 +878,15 @@ describe("orders api", () => {
       3,
       "/inside/businesses/42/orders?status=pending&page=1&page_size=1",
     );
+  });
+
+  it("rejects with the request error when no active order status loads", async () => {
+    const rateLimited = Object.assign(new Error("slow down"), { status: 429 });
+    (axiosInstance.get as jest.Mock).mockRejectedValue(rateLimited);
+
+    await expect(
+      getAllActiveOrders(42, { statuses: ["ready", "pending"] }),
+    ).rejects.toBe(rateLimited);
   });
 
   it("uses the normalized page size for active order metadata", async () => {

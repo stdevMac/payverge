@@ -1,3 +1,5 @@
+import { randomUUID } from "@/lib/randomUUID";
+
 export const AUTH_REFRESH_LEASE_KEY = "payverge:auth-refresh:lease";
 export const AUTH_REFRESH_GENERATION_KEY = "payverge:auth-refresh:generation";
 export const CUSTOMER_AUTH_REFRESH_LEASE_KEY =
@@ -297,13 +299,6 @@ const browserStorageSubscription =
     };
   };
 
-const createBrowserOwnerId = (): string => {
-  if (typeof window !== "undefined" && globalThis.crypto?.randomUUID) {
-    return globalThis.crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-};
-
 const defaultSleep = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
@@ -364,7 +359,7 @@ export const createAuthRefreshCoordinator = (
     environment.lockWaitTimeoutMs,
     DEFAULT_LOCK_WAIT_TIMEOUT_MS,
   );
-  const coordinatorOwner = (environment.createOwnerId ?? createBrowserOwnerId)();
+  const coordinatorOwner = (environment.createOwnerId ?? randomUUID)();
   const stabilizationMs = Math.min(
     pollIntervalMs,
     Math.max(1, Math.floor(leaseDurationMs / 4)),

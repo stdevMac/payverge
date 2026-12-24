@@ -8,7 +8,7 @@ import { notificationsApi } from "@/api/notifications";
 jest.mock("@/api/notifications");
 jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: () => ({ degraded: false, blocked: false, reconnect: jest.fn() }) }));
 
-const labels = { bellAria: "Notifications", empty: "No notifications", markAll: "Mark all read", title: "Notifications" };
+const labels = { bellAria: "Notifications", empty: "No notifications", markAll: "Mark all read", title: "Notifications", loadError: "Could not load", retry: "Try again", markAllError: "Could not mark" };
 
 function wrap(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

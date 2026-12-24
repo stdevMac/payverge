@@ -10,12 +10,13 @@ import "strings"
 //
 // Rules:
 //   - A monotributo / exento emitter always issues factura_c.
-//   - Otherwise (responsable inscripto emitter): a responsable_inscripto customer
-//     identified by a CUIT/CUIL with a non-empty number → factura_a. This gate
-//     mirrors the WSFE mapper, which rejects factura_a without a CUIT/CUIL (D-1):
-//     a responsable_inscripto identified only by a DNI (or with no document) must
-//     NOT become factura_a — it falls through to factura_b, a valid issuable
-//     invoice.
+//   - Otherwise (responsable inscripto emitter): a responsable_inscripto or
+//     monotributo customer identified by a CUIT/CUIL with a non-empty number →
+//     factura_a. Monotributo is class A since RG 5003/2021 art. 20 (it replaced
+//     art. 15 inc. a of RG 1415). The CUIT/CUIL gate mirrors the WSFE mapper,
+//     which rejects factura_a without one (D-1): a customer identified only by a
+//     DNI (or with no document) must NOT become factura_a and falls through to
+//     factura_b.
 //   - Everything else → factura_b.
 func ResolveIssuableReceiptType(emitterCondition, customerCondition, customerDocType, customerDocNumber string) string {
 	emitter := strings.ToLower(strings.TrimSpace(emitterCondition))
@@ -24,7 +25,7 @@ func ResolveIssuableReceiptType(emitterCondition, customerCondition, customerDoc
 	}
 	custCondition := strings.ToLower(strings.TrimSpace(customerCondition))
 	custDocType := strings.ToUpper(strings.TrimSpace(customerDocType))
-	if custCondition == "responsable_inscripto" &&
+	if (custCondition == "responsable_inscripto" || custCondition == "monotributo") &&
 		(custDocType == "CUIT" || custDocType == "CUIL") &&
 		strings.TrimSpace(customerDocNumber) != "" {
 		return "factura_a"

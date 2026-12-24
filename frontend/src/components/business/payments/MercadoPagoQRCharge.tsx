@@ -295,6 +295,12 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     setPhase("form");
   };
 
+  // A finished charge must not greet the next guest; a live one is resumed.
+  const handleOpen = () => {
+    if (phase === "done") handleRetry();
+    onOpen();
+  };
+
   const handleRegenerate = () => {
     void startCharge({ regenerate: true });
   };
@@ -328,7 +334,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
         variant="flat"
         className="rounded-xl font-semibold text-brand-dark bg-brand/10"
         startContent={<QrCode className="h-4 w-4" />}
-        onPress={onOpen}
+        onPress={handleOpen}
         data-testid="mp-qr-charge-open"
       >
         {t("chargeButton")}

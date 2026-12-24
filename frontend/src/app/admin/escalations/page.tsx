@@ -8,17 +8,17 @@ import {
   Button,
   Spinner,
   Chip,
-  Pagination,
   Modal,
   ModalContent,
   ModalHeader,
   ModalBody,
   ModalFooter,
-  Select,
   SelectItem,
   Textarea,
   useDisclosure,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { RefreshCw, LifeBuoy, AlertCircle, MessageSquare, Pencil } from "lucide-react";
 import {
   getAdminEscalations,
@@ -70,6 +70,7 @@ export default function AdminEscalationsPage() {
   const [editStatus, setEditStatus] = useState("open");
   const [editNotes, setEditNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const editModal = useDisclosure();
   const transcriptModal = useDisclosure();
 
@@ -100,12 +101,14 @@ export default function AdminEscalationsPage() {
     setEditing(row);
     setEditStatus(row.status || "open");
     setEditNotes(row.admin_notes || "");
+    setSaveError(null);
     editModal.onOpen();
   };
 
   const saveEscalation = async () => {
     if (!editing) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const updated = await patchEscalation(editing.id, {
         status: editStatus,
@@ -116,7 +119,7 @@ export default function AdminEscalationsPage() {
       );
       editModal.onClose();
     } catch (err: unknown) {
-      setError(apiErrorDetail(err) || "Failed to update escalation");
+      setSaveError(apiErrorDetail(err) || "Failed to update escalation");
     } finally {
       setSaving(false);
     }
@@ -179,7 +182,7 @@ export default function AdminEscalationsPage() {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <EmptyState
+            error ? null : <EmptyState
               compact
               icon={LifeBuoy}
               title="No escalations raised yet"
@@ -278,7 +281,7 @@ export default function AdminEscalationsPage() {
         <ModalContent>
           <ModalHeader>Update escalation</ModalHeader>
           <ModalBody className="gap-4">
-            <Select
+            <LabelledSelect
               label="Status"
               selectedKeys={[editStatus]}
               onChange={(e) => setEditStatus(e.target.value)}
@@ -288,13 +291,18 @@ export default function AdminEscalationsPage() {
                   {s.replace("_", " ")}
                 </SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
             <Textarea
               label="Admin notes"
               value={editNotes}
               onValueChange={setEditNotes}
               minRows={3}
             />
+            {saveError && (
+              <p role="alert" className="text-sm text-danger">
+                {saveError}
+              </p>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="light" onPress={editModal.onClose}>

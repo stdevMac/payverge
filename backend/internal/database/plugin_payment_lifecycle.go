@@ -50,7 +50,8 @@ func GetBusinessIDByPluginPaymentTracker(participantAddr, paymentMethod string) 
 }
 
 // ResolvePendingPluginPayment moves one provider-backed tracker out of pending
-// and releases any split-share hold linked to it. Confirmed and other terminal
+// and releases any split-share hold linked to it, unless the guest is paying the
+// share another way by now. Confirmed and other terminal
 // rows are left untouched so a late cancellation cannot regress captured money.
 func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string, target AlternativePaymentStatus, now time.Time) (bool, error) {
 	if billID == 0 || strings.TrimSpace(provider) == "" || strings.TrimSpace(providerPaymentID) == "" {
@@ -80,8 +81,17 @@ func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string
 		if payment.Status != AltPaymentStatusPending {
 			return nil
 		}
-		if err := releaseBillSplitShareForAlternativePaymentTx(tx, payment, now); err != nil {
+		switched, err := splitShareSwitchedFromCheckoutTx(tx, payment, now)
+		if err != nil {
 			return err
+		}
+		if !switched {
+			// A share another payment settled, or that no longer exists, has no
+			// hold to release; it must not keep this dead attempt pending.
+			if err := releaseBillSplitShareForAlternativePaymentTx(tx, payment, now); err != nil &&
+				!errors.Is(err, ErrSplitShareAlreadyFinal) && !errors.Is(err, ErrSplitShareNotFound) {
+				return err
+			}
 		}
 		result := tx.Model(&AlternativePayment{}).
 			Where("id = ? AND status = ?", payment.ID, AltPaymentStatusPending).
@@ -99,4 +109,48 @@ func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string
 		return nil
 	})
 	return resolved, err
+}
+
+// splitShareSwitchedFromCheckoutTx reports whether the guest is paying the split
+// share of this provider checkout at the counter or in USDC instead. Closing the
+// checkout must then leave the hold, which expires by itself: staff could not
+// confirm the request, nor the server a transfer already sent, for a released
+// share. The share is locked first, so a request made meanwhile is seen.
+//
+// A USDC quote does not name its share. One counts when it was issued for the
+// bill after the checkout was opened and the share was used again since.
+func splitShareSwitchedFromCheckoutTx(tx *gorm.DB, checkout AlternativePayment, now time.Time) (bool, error) {
+	shareID, ok := splitShareIDFromAlternativePayment(checkout)
+	if !ok {
+		return false, nil
+	}
+	var share BillSplitShare
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "updated_at").
+		Where("bill_id = ? AND status = ?", checkout.BillID, BillSplitShareStatusHeld).
+		Take(&share, shareID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	var requests int64
+	if err := tx.Model(&AlternativePayment{}).
+		Where("bill_id = ? AND status = ? AND participant_addr = ? AND payment_method IN ?",
+			checkout.BillID, AltPaymentStatusPending, BillSplitAlternativePaymentParticipantAddr(shareID), billManagedAlternativePaymentMethods).
+		Where("created_at > ? AND (expires_at IS NULL OR expires_at > ?)", now.Add(-AlternativePaymentRequestMaxAge), now).
+		Count(&requests).Error; err != nil || requests > 0 {
+		return requests > 0, err
+	}
+
+	if !share.UpdatedAt.After(checkout.CreatedAt) ||
+		(tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{})) {
+		return false, nil
+	}
+	var quotes int64
+	err := tx.Model(&CryptoPaymentQuote{}).
+		Where("bill_id = ? AND status = ? AND expires_at > ? AND issued_at >= ?",
+			checkout.BillID, CryptoPaymentQuoteStatusActive, now, checkout.CreatedAt.UTC().Truncate(time.Second)).
+		Count(&quotes).Error
+	return quotes > 0, err
 }

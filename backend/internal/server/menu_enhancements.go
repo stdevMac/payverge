@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,55 @@ type OfferRequest struct {
 	IsActive      *bool   `json:"is_active"`
 	ApplicableTo  string  `json:"applicable_to"`
 	TargetID      *string `json:"target_id"`
+	// Code makes the offer apply only when the guest enters it. On update an
+	// absent code keeps the stored one and an empty string clears it.
+	Code *string `json:"code"`
+}
+
+// maxOfferCodeLength matches offers.code varchar(50).
+const maxOfferCodeLength = 50
+
+// normalizeOfferCode trims a promo code and maps blank to nil (auto-apply).
+func normalizeOfferCode(code *string) *string {
+	if code == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*code)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+// refuseTakenOfferCode answers and returns true when another offer of the
+// business already uses the code, or when that cannot be checked.
+func refuseTakenOfferCode(c *gin.Context, businessID uint, code *string, exceptOfferID uint) bool {
+	if code == nil {
+		return false
+	}
+	taken, err := database.OfferCodeTaken(businessID, *code, exceptOfferID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check the offer code"})
+		return true
+	}
+	if taken {
+		writeOfferCodeTaken(c)
+	}
+	return taken
+}
+
+func writeOfferCodeTaken(c *gin.Context) {
+	c.JSON(http.StatusConflict, gin.H{"code": "offer_code_taken", "error": "Another offer already uses this code"})
+}
+
+// writeOfferSaveError maps a lost race for a code to the same 409 as the
+// check before the write; the code index is the only unique one on offers.
+func writeOfferSaveError(c *gin.Context, err error, message string) {
+	if database.IsUniqueConstraintError(err) {
+		writeOfferCodeTaken(c)
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 }
 
 var errInvalidOfferSchedule = errors.New("invalid offer schedule")
@@ -107,20 +158,42 @@ func parseUintParam(c *gin.Context, key string) (uint, error) {
 	return uint(parsed), nil
 }
 
-func parseOptionalDate(dateStr *string) (*time.Time, error) {
+// parseOfferDate resolves an offer bound. YYYY-MM-DD is a calendar day in loc,
+// the venue's timezone: its first instant for a start, its last (at the
+// database's microsecond precision, since readers test end_date >= now) for an
+// end. RFC3339 is an exact instant and is kept as sent.
+func parseOfferDate(dateStr *string, loc *time.Location, endOfDay bool) (*time.Time, error) {
 	if dateStr == nil || strings.TrimSpace(*dateStr) == "" {
 		return nil, nil
 	}
 
 	candidate := strings.TrimSpace(*dateStr)
-	layouts := []string{time.RFC3339, "2006-01-02"}
-	for _, layout := range layouts {
-		if parsed, err := time.Parse(layout, candidate); err == nil {
-			return &parsed, nil
-		}
+	if parsed, err := time.Parse(time.RFC3339, candidate); err == nil {
+		return &parsed, nil
 	}
+	day, err := time.Parse(time.DateOnly, candidate)
+	if err != nil {
+		return nil, fmt.Errorf("invalid date format: %s", candidate)
+	}
+	resolved := reporting.DayStart(day, loc).UTC()
+	if endOfDay {
+		resolved = reporting.DayStart(day.AddDate(0, 0, 1), loc).Add(-time.Microsecond).UTC()
+	}
+	return &resolved, nil
+}
 
-	return nil, fmt.Errorf("invalid date format: %s", candidate)
+// offerDateRange resolves both bounds of an offer request in the venue's timezone.
+func offerDateRange(req OfferRequest, loc *time.Location) (start, end *time.Time, err error) {
+	if start, err = parseOfferDate(req.StartDate, loc, false); err != nil {
+		return nil, nil, err
+	}
+	if end, err = parseOfferDate(req.EndDate, loc, true); err != nil {
+		return nil, nil, err
+	}
+	if start != nil && end != nil && start.After(*end) {
+		return nil, nil, errors.New("start_date must be before or equal to end_date")
+	}
+	return start, end, nil
 }
 
 func normalizeApplicableTo(value string) string {
@@ -134,6 +207,10 @@ func normalizeApplicableTo(value string) string {
 func validateOfferRequest(req OfferRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
 		return errors.New("name is required")
+	}
+	// The discount line of a bill carries the offer name.
+	if msg, ok := validateOrderableName(req.Name); !ok {
+		return errors.New(msg)
 	}
 
 	if req.DiscountType != "percentage" && req.DiscountType != "fixed" {
@@ -157,16 +234,12 @@ func validateOfferRequest(req OfferRequest) error {
 		return errors.New("target_id is required when applicable_to is not 'all'")
 	}
 
-	startDate, err := parseOptionalDate(req.StartDate)
-	if err != nil {
-		return err
+	if code := normalizeOfferCode(req.Code); code != nil && utf8.RuneCountInString(*code) > maxOfferCodeLength {
+		return fmt.Errorf("code must be at most %d characters", maxOfferCodeLength)
 	}
-	endDate, err := parseOptionalDate(req.EndDate)
-	if err != nil {
+
+	if _, _, err := offerDateRange(req, time.UTC); err != nil {
 		return err
-	}
-	if startDate != nil && endDate != nil && startDate.After(*endDate) {
-		return errors.New("start_date must be before or equal to end_date")
 	}
 	if err := validateOfferSchedule(req); err != nil {
 		return err
@@ -271,7 +344,11 @@ func validateBundleItemsWithTotal(businessID uint, refs []database.BundleItemRef
 			matched, found = byName[strings.ToLower(ref.Name)]
 		}
 		if !found {
-			return nil, 0, fmt.Errorf("bundle item '%s' is not a valid menu item", ref.Name)
+			name := ref.Name
+			if name == "" {
+				name = ref.MenuItemID
+			}
+			return nil, 0, &invalidBundleItemError{name: name}
 		}
 		if ref.MenuItemID == "" {
 			ref.MenuItemID = matched.ID
@@ -284,6 +361,25 @@ func validateBundleItemsWithTotal(businessID uint, refs []database.BundleItemRef
 	}
 
 	return normalized, regularTotal, nil
+}
+
+// invalidBundleItemError names a bundle component that is no longer on the menu.
+type invalidBundleItemError struct{ name string }
+
+func (e *invalidBundleItemError) Error() string {
+	return fmt.Sprintf("bundle item '%s' is not a valid menu item", e.name)
+}
+
+// writeBundleItemsError answers 400, with a stable code and the item name when
+// a component is no longer on the menu.
+func writeBundleItemsError(c *gin.Context, err error) {
+	body := gin.H{"error": err.Error()}
+	var invalid *invalidBundleItemError
+	if errors.As(err, &invalid) {
+		body["code"] = "bundle_item_invalid"
+		body["item_name"] = invalid.name
+	}
+	c.JSON(http.StatusBadRequest, body)
 }
 
 // errBundleAntiDeal is returned when a bundle is priced at or above the sum of
@@ -327,8 +423,16 @@ func CreateOffer(c *gin.Context) {
 		return
 	}
 
-	startDate, _ := parseOptionalDate(req.StartDate)
-	endDate, _ := parseOptionalDate(req.EndDate)
+	loc, err := database.LoadBusinessLocation(database.GetDB(), businessID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load business timezone"})
+		return
+	}
+	startDate, endDate, err := offerDateRange(req, loc)
+	if err != nil {
+		writeOfferValidationError(c, err)
+		return
+	}
 	applicableTo := normalizeApplicableTo(req.ApplicableTo)
 
 	var targetID *string
@@ -364,10 +468,14 @@ func CreateOffer(c *gin.Context) {
 		IsActive:      isActive,
 		ApplicableTo:  applicableTo,
 		TargetID:      targetID,
+		Code:          normalizeOfferCode(req.Code),
 	}
 
+	if refuseTakenOfferCode(c, businessID, offer.Code, 0) {
+		return
+	}
 	if err := database.CreateOffer(&offer); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create offer"})
+		writeOfferSaveError(c, err, "Failed to create offer")
 		return
 	}
 	services.InvalidatePricingCache(businessID)
@@ -512,8 +620,16 @@ func UpdateOffer(c *gin.Context) {
 		return
 	}
 
-	startDate, _ := parseOptionalDate(req.StartDate)
-	endDate, _ := parseOptionalDate(req.EndDate)
+	loc, err := database.LoadBusinessLocation(database.GetDB(), businessID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load business timezone"})
+		return
+	}
+	startDate, endDate, err := offerDateRange(req, loc)
+	if err != nil {
+		writeOfferValidationError(c, err)
+		return
+	}
 	applicableTo := normalizeApplicableTo(req.ApplicableTo)
 
 	var targetID *string
@@ -541,12 +657,18 @@ func UpdateOffer(c *gin.Context) {
 	existing.EndMinute = req.EndMinute
 	existing.ApplicableTo = applicableTo
 	existing.TargetID = targetID
+	if req.Code != nil {
+		existing.Code = normalizeOfferCode(req.Code)
+		if refuseTakenOfferCode(c, businessID, existing.Code, existing.ID) {
+			return
+		}
+	}
 	if req.IsActive != nil {
 		existing.IsActive = *req.IsActive
 	}
 
 	if err := database.UpdateOffer(existing); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update offer"})
+		writeOfferSaveError(c, err, "Failed to update offer")
 		return
 	}
 	services.InvalidatePricingCache(businessID)
@@ -611,6 +733,10 @@ func CreateBundle(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
 		return
 	}
+	if msg, ok := validateOrderableName(req.Name); !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg, "code": "VALIDATION_INVALID_INPUT"})
+		return
+	}
 	if req.Price <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "price must be greater than 0"})
 		return
@@ -642,7 +768,7 @@ func CreateBundle(c *gin.Context) {
 	}
 	normalizedRefs, regularTotal, err := validateBundleItemsWithTotal(businessID, refs)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeBundleItemsError(c, err)
 		return
 	}
 	// L3-18: reject anti-deals (bundle price ≥ component sum).
@@ -739,6 +865,10 @@ func UpdateBundle(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
 		return
 	}
+	if msg, ok := validateOrderableName(req.Name); !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg, "code": "VALIDATION_INVALID_INPUT"})
+		return
+	}
 	if req.Price <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "price must be greater than 0"})
 		return
@@ -765,7 +895,7 @@ func UpdateBundle(c *gin.Context) {
 	}
 	normalizedRefs, regularTotal, err := validateBundleItemsWithTotal(businessID, refs)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeBundleItemsError(c, err)
 		return
 	}
 	refsJSON, err := json.Marshal(normalizedRefs)

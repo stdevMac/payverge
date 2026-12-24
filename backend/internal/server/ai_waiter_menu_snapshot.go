@@ -204,13 +204,8 @@ func BuildWaiterMenuSnapshot(input WaiterMenuSnapshotInput) (WaiterMenuSnapshot,
 		}
 	}
 
+	// Array position is the menu order everywhere (builder, guest menu, print).
 	categories := cloneWaiterMenuCategories(input.Categories)
-	sort.SliceStable(categories, func(i, j int) bool {
-		if categories[i].SortOrder == categories[j].SortOrder {
-			return categories[i].ID < categories[j].ID
-		}
-		return categories[i].SortOrder < categories[j].SortOrder
-	})
 	seenCategoryIDs := make(map[string]struct{}, len(categories))
 	for _, category := range categories {
 		category.ID = strings.TrimSpace(category.ID)
@@ -220,12 +215,6 @@ func BuildWaiterMenuSnapshot(input WaiterMenuSnapshotInput) (WaiterMenuSnapshot,
 			}
 			seenCategoryIDs[category.ID] = struct{}{}
 		}
-		sort.SliceStable(category.Items, func(i, j int) bool {
-			if category.Items[i].SortOrder == category.Items[j].SortOrder {
-				return category.Items[i].ID < category.Items[j].ID
-			}
-			return category.Items[i].SortOrder < category.Items[j].SortOrder
-		})
 		for index := range category.Items {
 			category.Items[index] = sanitizeWaiterMenuItemImages(category.Items[index], input.TrustedImageHost)
 		}

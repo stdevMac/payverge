@@ -24,6 +24,7 @@ import {
   OpsHistoryContractMismatchError,
   OpsResponseContractMismatchError,
 } from "@/api/opsAssistant";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import {
   useSimpleLocale,
   getTranslation,
@@ -149,6 +150,10 @@ export default function OpsAssistantWidget({
     return Array.isArray(raw) ? raw.map(String) : [];
   }, [locale]);
 
+  // The feedback route requires assistant:write, which front-line roles lack.
+  const { permissions } = useStaffPermissionsContext();
+  const canVote = !isStaffUser || permissions.includes("assistant:write");
+
   const [open, setOpen] = useState(false);
   const assistantAnalytics = useMemo<AssistantAnalyticsContext>(
     () => ({ surface: "ops", locale }),
@@ -262,7 +267,9 @@ export default function OpsAssistantWidget({
         requestGenerationRef.current += 1;
       }
     };
-  }, [activeTab, businessId]);
+    // Not keyed on the dashboard tab: a tab change must keep the draft, the
+    // conversation and an answer still on its way.
+  }, [businessId]);
 
   useEffect(() => {
     // Restore focus to the launcher when the panel closes.
@@ -494,7 +501,7 @@ export default function OpsAssistantWidget({
             onNewConversation={startNewConversation}
             newConversationLabel={t("newConversation")}
             feedback={
-              lastAssistantMessageId
+              canVote && lastAssistantMessageId
                 ? {
                     onVote: onFeedback,
                     upLabel: t("feedbackUp"),

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Card, CardBody } from "@nextui-org/react";
-import { Truck } from "lucide-react";
+import { AlertCircle, Truck } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useDirtyForm } from "@/hooks/useDirtyForm";
@@ -12,6 +12,7 @@ import {
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import SaveBar from "./SaveBar";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PrimarySpinner } from "@/components/ui/spinners/PrimarySpinner";
 import { DeliveryToggle } from "./DeliveryToggle";
 import {
@@ -29,7 +30,12 @@ import {
   reconcileZoneClientKeys,
 } from "./delivery/ZonesSection";
 import { HoursSection } from "./delivery/HoursSection";
+import {
+  arePartnerLinksComplete,
+  MAX_PARTNER_LINKS,
+} from "./ExternalPartnerLinksEditor";
 import { PartnersSection } from "./delivery/PartnersSection";
+import { DELIVERY_PROVIDER_CATALOG } from "@/constants/providerCatalog";
 import { CustomerNoteSection } from "./delivery/CustomerNoteSection";
 import { useDeliveryBusiness } from "./delivery/useDeliveryQueries";
 import type { Locale } from "@/i18n/config";
@@ -48,6 +54,9 @@ interface DeliverySettingsProps {
   // Reports a successful on/off toggle upward so embedding views (the
   // DeliveryAdmin header status chip) stay in sync without a remount.
   onDeliveryStatusChange?: (enabled: boolean) => void;
+  // delivery:settings:write. Without it the settings are shown but cannot be
+  // edited, switched on/off or saved.
+  canEdit?: boolean;
 }
 
 const defaultSettings: DeliverySettingsDto = {
@@ -151,6 +160,7 @@ export default function DeliverySettings({
   onSave,
   hideHeader = false,
   onDeliveryStatusChange,
+  canEdit = true,
 }: DeliverySettingsProps) {
   const { showSuccess, showError } = useToast();
   const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
@@ -174,6 +184,14 @@ export default function DeliverySettings({
   const [settings, setSettings] = useState<DeliverySettingsDto>(defaultSettings);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [showLinkErrors, setShowLinkErrors] = useState(false);
+  // Until a load succeeds `settings` holds the defaults, which read as
+  // "delivery is off". Never render those as the venue's real state.
+  const [loadError, setLoadError] = useState(false);
+  const onStatusChangeRef = useRef(onDeliveryStatusChange);
+  useEffect(() => {
+    onStatusChangeRef.current = onDeliveryStatusChange;
+  }, [onDeliveryStatusChange]);
   // Deep-compare against the last loaded/saved snapshot (not a sticky
   // "I touched a field" flag) so reverting an edit clears dirty.
   const { dirty: hasChanges, markClean } = useDirtyForm(settings);
@@ -222,7 +240,10 @@ export default function DeliverySettings({
       };
       setSettings(next);
       markClean(next);
+      setLoadError(false);
+      onStatusChangeRef.current?.(next.delivery_enabled);
     } catch (err) {
+      setLoadError(true);
       // The toast stays generic — an operator should not be shown a stack
       // trace. But the cause must not be discarded: a 500 and a TypeError
       // thrown by our own zone normalization look identical from here, and a
@@ -255,6 +276,26 @@ export default function DeliverySettings({
   };
 
   const handleSave = async () => {
+    if (settings.external_partner_links.length > MAX_PARTNER_LINKS) {
+      showError(
+        tString("focused.providers.maxReached").replace(
+          "{max}",
+          String(MAX_PARTNER_LINKS),
+        ),
+      );
+      return;
+    }
+    if (
+      !arePartnerLinksComplete(
+        settings.external_partner_links,
+        DELIVERY_PROVIDER_CATALOG,
+      )
+    ) {
+      setShowLinkErrors(true);
+      showError(tString("focused.providers.incomplete"));
+      return;
+    }
+    setShowLinkErrors(false);
     try {
       setIsSaving(true);
       const payload = buildDeliverySettingsPayload(settings);
@@ -321,8 +362,36 @@ export default function DeliverySettings({
 
   // The delivery form body. Reused by both the standalone (own shell) and the
   // embedded (parent shell) render paths.
-  const body = (
+  const body = loadError ? (
+    <EmptyState
+      panel
+      compact
+      icon={AlertCircle}
+      title={tString("focused.toasts.loadError")}
+      subtitle={tString("focused.loadErrorHint")}
+      actionLabel={tString("dispatch.retry")}
+      onAction={() => void loadDeliveryData()}
+      data-testid="delivery-settings-load-error"
+    />
+  ) : !canEdit && !settings.delivery_enabled ? (
+    <EmptyState
+      panel
+      compact
+      icon={Truck}
+      title={tString("focused.status.off")}
+      subtitle={tString("focused.readOnly")}
+      data-testid="delivery-settings-off-read-only"
+    />
+  ) : (
     <>
+      {!canEdit && (
+        <p
+          role="note"
+          className="rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-700"
+        >
+          {tString("focused.readOnly")}
+        </p>
+      )}
       {!settings.delivery_enabled ? (
         <DeliveryToggle
           businessId={businessId}
@@ -331,7 +400,11 @@ export default function DeliverySettings({
           onStatusChange={handleToggleStatusChange}
         />
       ) : (
-        <>
+        // A disabled fieldset disables every control inside it.
+        <fieldset
+          disabled={!canEdit}
+          className="m-0 min-w-0 space-y-6 border-0 p-0"
+        >
           {/* Status card + toggle button */}
           <Card>
             <CardBody className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -360,12 +433,14 @@ export default function DeliverySettings({
                   </p>
                 </div>
               </div>
-              <DeliveryToggle
-                businessId={businessId}
-                variant="button"
-                enabled={settings.delivery_enabled}
-                onStatusChange={handleToggleStatusChange}
-              />
+              {canEdit && (
+                <DeliveryToggle
+                  businessId={businessId}
+                  variant="button"
+                  enabled={settings.delivery_enabled}
+                  onStatusChange={handleToggleStatusChange}
+                />
+              )}
             </CardBody>
           </Card>
 
@@ -394,6 +469,7 @@ export default function DeliverySettings({
             businessId={businessId}
             links={settings.external_partner_links}
             onChange={(links) => updateSetting("external_partner_links", links)}
+            showErrors={showLinkErrors}
             tString={tString}
           />
 
@@ -402,11 +478,11 @@ export default function DeliverySettings({
             onChange={(value) => updateSetting("delivery_instructions", value)}
             tString={(key) => tString(`focused.${key}`)}
           />
-        </>
+        </fieldset>
       )}
 
       {/* Shared sticky save bar */}
-      {settings.delivery_enabled && (
+      {settings.delivery_enabled && canEdit && (
         <SaveBar
           mode="button"
           isSaving={isSaving}
@@ -440,12 +516,14 @@ export default function DeliverySettings({
       header={{
         title: tString("focused.headerTitle"),
         subtitle: tString("focused.headerDescription"),
-        status: {
-          label: settings.delivery_enabled
-            ? tString("focused.status.on")
-            : tString("focused.status.off"),
-          tone: settings.delivery_enabled ? "positive" : "attention",
-        },
+        status: loadError
+          ? undefined
+          : {
+              label: settings.delivery_enabled
+                ? tString("focused.status.on")
+                : tString("focused.status.off"),
+              tone: settings.delivery_enabled ? "positive" : "attention",
+            },
       }}
     >
       {body}

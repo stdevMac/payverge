@@ -27,8 +27,8 @@ The sequence is in [main.go](../../backend/cmd/app/main.go) (search
 
 1. **Classify.** No tables in the `public` schema means *empty*. A
    `schema_migrations` table means *versioned*; it records the newest
-   migration applied (the baseline itself is version 0, so the table is
-   empty only on a database that predates every numbered migration).
+   migration applied. The table is empty on a database created by a release
+   without numbered migrations (1.0.0 to 1.0.3, version 0).
    Anything else is *legacy*, and startup stops rather than guess.
 2. **Bootstrap, only if empty.** Check the embedded
    [current_schema.sql](../../backend/schema/genesis/current_schema.sql)
@@ -49,8 +49,8 @@ The sequence is in [main.go](../../backend/cmd/app/main.go) (search
 
 The baseline is regenerated with every migration, so a fresh install loads
 it and is already at HEAD; an existing install runs only what is new. The
-numbering restarted at the open-source squash (baseline = version 0); the
-current head is `0`, so no numbered migration exists yet (`migration_head` in
+numbering restarted at the open-source squash (releases 1.0.0 to 1.0.3 are
+version 0); the current head is `1` (`migration_head` in
 [version.json](../../backend/schema/genesis/version.json)).
 
 ## The genesis baseline
@@ -73,11 +73,13 @@ an empty database is at HEAD as soon as the bootstrap finishes.
 ## Writing a migration
 
 1. Add a pair of files to `backend/migrations/`, numbered one above the
-   current highest (`000001` is the first one after the squash):
+   current highest:
    `000NNN_short_description.up.sql` and `000NNN_short_description.down.sql`.
 2. Write plain Postgres SQL. Prefer additive, idempotent statements
    (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`). The down file
-   reverts the change, or says `-- IRREVERSIBLE` when it cannot.
+   reverts the change, or says `-- IRREVERSIBLE` when it cannot. Wrap several
+   statements in `BEGIN`/`COMMIT`. Spell a CHECK list the way `pg_dump` prints
+   it, so an upgraded database and a fresh one are identical.
 3. Update the GORM model in
    [internal/database](../../backend/internal/database/) to match. The model
    describes the table for queries; it does not create it.
@@ -96,6 +98,7 @@ Gates that keep this the only path:
 | `TestProductionStartupHasNoAdHocDDL` ([production_schema_source_gate_test.go](../../backend/cmd/app/production_schema_source_gate_test.go)) | Startup gains schema-changing code outside the baseline and migrations. |
 | `TestDownMigrationPolicy` ([down_migration_policy_test.go](../../backend/internal/database/down_migration_policy_test.go)) | A `.down.sql` has no real revert SQL and is not marked `-- IRREVERSIBLE`. |
 | `TestRollbackRehearsal_EachMigration` ([rollback_rehearsal_test.go](../../backend/internal/database/rollback_rehearsal_test.go), Postgres) | A recent migration's `.down.sql` fails, leaves the version dirty, or does not round-trip. |
+| `TestStatusValuesFitTheProductionSchema` ([status_constraints_test.go](../../backend/internal/database/status_constraints_test.go)) | A Go status constant is not in its column's CHECK list, or is longer than the column. |
 | Genesis tests ([genesis_test.go](../../backend/internal/database/genesis_test.go), build tag `integration_postgres`, needs Docker) | Bootstrap stops being atomic, idempotent, hash-checked or safe under concurrent starts. |
 
 ## What is not in the baseline

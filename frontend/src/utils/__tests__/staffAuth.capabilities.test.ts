@@ -2,7 +2,7 @@ import fixture from "@/constants/__fixtures__/role-default-permissions.json";
 import {
   getReservationCapabilities,
   getKitchenCapabilities,
-  getBillPaymentCapabilities,
+  getBillCapabilities,
   getAllowedStaffTabs,
   getAiWaiterCapabilities,
 } from "@/utils/staffAuth";
@@ -99,31 +99,50 @@ describe("getKitchenCapabilities", () => {
   });
 });
 
-describe("getBillPaymentCapabilities", () => {
-  it("grants record + view to owner, manager, and server", () => {
-    const full = { canViewPayments: true, canRecordPayment: true };
-    expect(getBillPaymentCapabilities(fixture.manager, false)).toEqual(full);
-    expect(getBillPaymentCapabilities(fixture.server, false)).toEqual(full);
-    expect(getBillPaymentCapabilities(null, true)).toEqual(full);
-    expect(getBillPaymentCapabilities(undefined, true)).toEqual(full);
-    expect(getBillPaymentCapabilities([], true)).toEqual(full);
+describe("getBillCapabilities", () => {
+  const allowed = (permissions: string[] | null, isOwner = false) =>
+    Object.entries(getBillCapabilities(permissions, isOwner))
+      .filter(([, can]) => can)
+      .map(([key]) => key)
+      .sort();
+
+  it("gives owners everything", () => {
+    expect(Object.values(getBillCapabilities(null, true))).not.toContain(false);
   });
 
-  it("grants view-only to host and kitchen", () => {
-    const readOnly = { canViewPayments: true, canRecordPayment: false };
-    expect(getBillPaymentCapabilities(fixture.host, false)).toEqual(readOnly);
-    expect(getBillPaymentCapabilities(fixture.kitchen, false)).toEqual(readOnly);
+  it("follows the default staff roles", () => {
+    expect(allowed(fixture.server)).toEqual([
+      "canCloseBill",
+      "canCreateBill",
+      "canEditBill",
+      "canEditItems",
+      "canRecordPayment",
+      "canUpdateOrders",
+      "canViewPayments",
+    ]);
+    expect(allowed(fixture.host)).toEqual(["canViewPayments"]);
+    expect(allowed(fixture.kitchen)).toEqual([
+      "canUpdateOrders",
+      "canViewPayments",
+    ]);
+    expect(allowed(fixture.manager)).toContain("canChargeMercadoPago");
+    expect(allowed(fixture.manager)).not.toContain("canVoidOrRefund");
   });
 
-  it("denies empty permissions for non-owners", () => {
-    expect(getBillPaymentCapabilities([], false)).toEqual({
-      canViewPayments: false,
-      canRecordPayment: false,
-    });
-    expect(getBillPaymentCapabilities(null, false)).toEqual({
-      canViewPayments: false,
-      canRecordPayment: false,
-    });
+  it("allows a delegated void and refund", () => {
+    expect(allowed(["bills:refund"])).toEqual(["canVoidOrRefund"]);
+  });
+
+  it("needs both permissions the create dialog uses", () => {
+    expect(allowed(["bills:create"])).toEqual([]);
+    expect(allowed(["bills:create", "orders:create"])).toEqual([
+      "canCreateBill",
+    ]);
+  });
+
+  it("denies staff without permissions", () => {
+    expect(allowed([])).toEqual([]);
+    expect(allowed(null)).toEqual([]);
   });
 });
 

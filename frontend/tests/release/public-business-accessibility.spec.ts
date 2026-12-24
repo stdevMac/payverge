@@ -3,9 +3,10 @@ import {
   expect,
   test,
   type APIRequestContext,
-  type APIResponse,
   type Page,
 } from "@playwright/test";
+import { prepareGuestPage } from "../helpers/guest-page";
+import { registerVerifiedOwner } from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
@@ -23,31 +24,6 @@ const authHeaders = () => ({
   Authorization: `Bearer ${token}`,
   Origin: ORIGIN,
 });
-
-const wait = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function postWithRateLimitRetry(
-  url: string,
-  options: Parameters<APIRequestContext["post"]>[1],
-): Promise<APIResponse> {
-  const response = await api.post(url, options);
-  if (response.status() !== 429) return response;
-
-  let retryAfterSeconds = 60;
-  try {
-    const body = (await response.json()) as { retry_after?: unknown };
-    const parsed = Number(body.retry_after);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      retryAfterSeconds = Math.min(parsed, 60);
-    }
-  } catch {
-    // Keep the conservative default.
-  }
-
-  await wait(retryAfterSeconds * 1000 + 1000);
-  return api.post(url, options);
-}
 
 /** Mirrors operator-accessibility Root A named-rule tier (Session O). */
 const WAVE_O_NAMED_RULE_IDS = [
@@ -98,16 +74,11 @@ test.describe.serial("public business accessibility release gate", () => {
     api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const email = `public-a11y-${stamp}@payverge.test`;
-    const register = await postWithRateLimitRetry(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: {
-        email,
-        password: "E2e!Public-A11y-42",
-        name: "Public Accessibility Owner",
-      },
+    token = await registerVerifiedOwner(api, {
+      email,
+      password: "E2e!Public-A11y-42",
+      name: "Public Accessibility Owner",
     });
-    expect(register.status(), await register.text()).toBe(201);
-    token = String((await register.json()).token);
 
     businessSlug = `public-a11y-${stamp}`;
     const business = await api.post(`${API_BASE}/inside/businesses`, {
@@ -164,6 +135,7 @@ test.describe.serial("public business accessibility release gate", () => {
   test("public menu is axe-clean and its item dialog restores keyboard focus", async ({
     page,
   }) => {
+    await prepareGuestPage(page);
     await page.goto(`/b/${businessSlug}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(

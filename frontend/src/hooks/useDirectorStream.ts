@@ -301,10 +301,18 @@ export function useDirectorStream(): UseDirectorStreamApi {
         controllerRef.current = null;
       }
 
-      // If the loop exits without a response.complete or error event, mark
-      // streaming as finished. Otherwise the event handlers have already
-      // cleared the flag.
-      setState((prev) => (prev.streaming ? { ...prev, streaming: false } : prev));
+      // A stream that closes without response.complete or error never produced
+      // an answer: report it, or the caller waits on "Thinking" forever. After a
+      // terminal event the handlers have already cleared the flag.
+      setState((prev) =>
+        prev.streaming
+          ? {
+              ...prev,
+              streaming: false,
+              error: { message: "stream ended early" },
+            }
+          : prev,
+      );
     },
     [handleEvent],
   );

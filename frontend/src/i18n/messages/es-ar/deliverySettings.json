@@ -64,7 +64,10 @@
         "phoneInvalid": "Ingresá un teléfono válido (solo dígitos, al menos 7)."
       }
     },
-    "scrollHint": "Desplazate horizontalmente para ver En camino y Entregado"
+    "scrollHint": "Desplazate horizontalmente para ver En camino y Entregado",
+    "detail": {
+      "saveError": "No se pudieron guardar los cambios. Intentá de nuevo."
+    }
   },
   "performance": {
     "empty": {
@@ -77,7 +80,12 @@
       "addProviderHint": "Agregá al menos un proveedor para que tus clientes puedan pedir entrega."
     },
     "providers": {
-      "cardSubtitle": "Elegí los socios a los que tus clientes pueden pasar. Hasta cinco."
+      "cardSubtitle": "Elegí los socios a los que tus clientes pueden pasar. Hasta cinco.",
+      "nameRequired": "Escribí el nombre del proveedor.",
+      "urlInvalid": "Escribí un enlace completo que empiece con https://.",
+      "urlWrongProvider": "Escribí un enlace de {provider}. Para otro sitio, elegí un ícono personalizado.",
+      "iconRequired": "Elegí un proveedor o agregá un ícono.",
+      "incomplete": "Completá los enlaces de socios marcados antes de guardar."
     },
     "note": {
       "placeholder": "Ejemplo: La mayoría de los proveedores entregan hasta las 10 PM. Usá el socio en el que más confiás."
@@ -108,6 +116,11 @@
     },
     "locked": {
       "subtitle": "Conectá los proveedores de entrega que tus clientes ya conocen."
-    }
+    },
+    "loadErrorHint": "No se cambió nada. Intentá de nuevo para ver la configuración actual.",
+    "readOnly": "Solo lectura. Pedile al dueño o a un gerente que cambie la configuración de entregas."
+  },
+  "partnerLinks": {
+    "description": "Mostrá las apps de entrega que ya usa tu negocio cuando la entrega interna está desactivada."
   }
 }

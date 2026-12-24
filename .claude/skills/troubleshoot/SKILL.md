@@ -35,10 +35,9 @@ docker compose logs --since 30m backend | tail -n 200
 
   Each entry has a `component`, a `status` of `ok` or `failed`, and for a
   failure a `code`. The first failed component is the cause (the database
-  is checked first). The variable must reach the backend container:
-  `deploy/docker-compose.yml` forwards it, the root `docker-compose.yml`
-  does not. On a stack started from the root file, see "Forward a variable
-  the compose file does not name" below; until then the log is your source.
+  is checked first). Both `deploy/docker-compose.yml` and the root
+  `docker-compose.yml` forward the variable from `.env`. Until it is set,
+  the log is your source.
 - `docker compose ps` shows `Restarting` when the backend exits at startup.
   Go to "The backend will not start" below.
 - The backend image has no shell. Do not try `docker compose exec backend sh`.
@@ -53,29 +52,31 @@ the value:
 
 ```bash
 docker compose config --format json \
-  | jq '.services.backend.environment | has("HEALTH_DETAIL_TOKEN")'
+  | jq '.services.backend.environment | has("PPROF_TOKEN")'
 ```
 
 If it prints `false`, add the variable in a `docker-compose.override.yml`
 next to the compose file. Compose merges that file automatically, and the
-installer never overwrites it. `deploy/docker-compose.yml` already forwards
-the variables below; the root `docker-compose.yml` (a stack run from a
-source checkout) does not, and these are the ones a self-hoster most often
-needs there:
+installer never overwrites it. The "Compose" column in
+`docs/self-hosting/configuration.md` says "no" for each variable that
+`deploy/docker-compose.yml` does not forward. One example is `PPROF_TOKEN`,
+which you set only while profiling the backend:
 
 ```yaml
 services:
   backend:
     environment:
-      HEALTH_DETAIL_TOKEN: ${HEALTH_DETAIL_TOKEN:-}
-      PAYMENT_PROVIDER_STRIPE_ENABLED: ${PAYMENT_PROVIDER_STRIPE_ENABLED:-false}
-      PAYMENT_PROVIDER_PAYPAL_ENABLED: ${PAYMENT_PROVIDER_PAYPAL_ENABLED:-false}
-      PAYMENT_PROVIDER_MERCADOPAGO_ENABLED: ${PAYMENT_PROVIDER_MERCADOPAGO_ENABLED:-false}
+      PPROF_TOKEN: ${PPROF_TOKEN:-}
 ```
 
 Then run `docker compose up -d` and repeat the check. If `.env` sets
 `COMPOSE_FILE` (an install built from source), Compose stops loading the
 override automatically: append `:docker-compose.override.yml` to that value.
+
+Both compose files forward `HEALTH_DETAIL_TOKEN` and the three
+`PAYMENT_PROVIDER_<NAME>_ENABLED` switches. If an older override sets a
+switch with a `:-false` default, remove that line: it turns the provider off
+whenever `.env` does not set the switch.
 
 With the admin MCP server (`tools/payverge-admin-mcp`):
 
@@ -158,7 +159,7 @@ returns `{error, code}`. Match either one here.
 | Symptom or code | Cause | Fix |
 |---|---|---|
 | 503 `ai_not_configured`, or the AI features are missing | No LLM provider is set | Follow "Enable the in-app AI" in `docs/agents/README.md` |
-| 503 `RUNTIME_CONTROL_DISABLED`, MCP `runtime_control_disabled` | A platform launch control is off. The `control` field names it. | A platform admin checks `GET /api/v1/admin/runtime-controls` and changes it as `docs/runbooks/runtime-launch-controls.md` describes. Confirm with the operator why it was turned off first. |
+| 503 `RUNTIME_CONTROL_DISABLED`, MCP `runtime_control_disabled` | A platform launch control is off. The backend log line of the request names it. | A platform admin checks `GET /api/v1/admin/runtime-controls` and changes it as `docs/runbooks/runtime-launch-controls.md` describes. Confirm with the operator why it was turned off first. |
 | `conflict` on a menu write | Someone edited the menu in the dashboard at the same time | Re-read with `payverge_get_menu` and retry |
 | `rate_limited`, or 429 for every visitor | All requests share one client address, because the backend does not trust the proxy | Make `TRUSTED_PROXIES` cover the address the proxy connects from. `CLIENT_IP_DEBUG=1` on the backend logs what it sees. Remove it afterwards. |
 
@@ -175,8 +176,8 @@ returns `{error, code}`. Match either one here.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A payment provider is missing for guests in production | Production keeps each provider closed until `PAYMENT_PROVIDER_<NAME>_ENABLED=true` | Set the variable in `.env`, then `docker compose up -d`. `deploy/docker-compose.yml` forwards all three switches; the root `docker-compose.yml` does not, so on that stack add them as in "Forward a variable the compose file does not name" in section 1. `payverge_payment_plugin_status` shows what the owner still has to configure. |
-| Provider webhooks get `503 Secure webhook verification unavailable for this payment provider` | The same switch is off, or the provider is not a supported first-party provider | As above. For a new provider, see `.claude/skills/add-payment-integration/SKILL.md`. |
+| A payment provider is missing for guests in production | Production keeps Stripe and PayPal closed until `PAYMENT_PROVIDER_<NAME>_ENABLED=true`. MercadoPago is on unless its switch is set to something other than `true` | Set the variable in `.env`, then `docker compose up -d`. Both compose files forward all three switches. If that changes nothing, look for a `docker-compose.override.yml` that sets the same switch. `payverge_payment_plugin_status` shows what the owner still has to configure. |
+| Provider webhooks get `503 Secure webhook verification unavailable for this payment provider` | The provider is not a supported first-party provider. The switch above does not cause this: webhooks of a switched-off provider are still accepted | For a new provider, see `.claude/skills/add-payment-integration/SKILL.md`. |
 | Payments marked paid at the provider stay open in Payverge | Webhooks failed | `payverge_list_failed_webhooks` shows the failed events and their errors. Fix the cause (often the webhook secret or URL), then resend the event from the provider's dashboard or wait for its automatic retry. A failed event is processed again on redelivery. Use `payverge_ack_failed_webhook`, with a `reason`, only for events that need no action. Admin writes preview first (`dry_run`). |
 | Invoices are not issued | Fiscal jobs are stuck or failing | `payverge_fiscal_summary`, `payverge_list_fiscal_jobs`, then `payverge_requeue_fiscal_job` after fixing the cause. Check that the `fiscal_enabled` launch control is on. |
 | One restaurant misbehaves | Its own configuration | `payverge_inspect_business` (admin), or `payverge_get_setup_status` (owner) |

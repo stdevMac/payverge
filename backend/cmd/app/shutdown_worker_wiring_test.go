@@ -37,3 +37,29 @@ func TestShutdownStopsBackgroundWorkers(t *testing.T) {
 		}
 	}
 }
+
+// Every long-lived SSE loop must end when shutdown starts, or http.Server.
+// Shutdown waits for it until the deadline.
+func TestShutdownClosesSSEStreams(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	if !strings.Contains(string(src), "srv.RegisterOnShutdown(events.CloseStreams)") {
+		t.Error("main.go does not end SSE streams on shutdown")
+	}
+	for file, call := range map[string]string{
+		"../../internal/events/sse_handler.go":              "StreamsClosing()",
+		"../../internal/server/guest_table_events.go":       "events.StreamsClosing()",
+		"../../internal/server/ai_waiter_stream_handler.go": "events.StreamsClosing()",
+		"../../internal/handlers/splitting.go":              "events.StreamsClosing()",
+	} {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if !strings.Contains(string(body), call) {
+			t.Errorf("%s holds a stream open during shutdown", file)
+		}
+	}
+}

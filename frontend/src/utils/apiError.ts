@@ -242,6 +242,14 @@ export function isApiNetworkError(err: unknown): boolean {
 }
 
 /**
+ * True for a change made while the device was offline: it never left the device.
+ * Other network errors may have reached the server.
+ */
+export function isOfflineError(err: unknown): boolean {
+  return (err as { offline?: unknown } | null | undefined)?.offline === true;
+}
+
+/**
  * Product-safe backend error string for `apiErrorDetail(err) || fallback` call
  * sites (admin surfaces, API wrappers). Gin validator dumps and overlong
  * strings return undefined so the caller fallback wins — same policy as

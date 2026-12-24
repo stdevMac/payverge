@@ -1,8 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { prepareGuestPage } from "./helpers/guest-page";
+import { seededTableCode } from "./helpers/journeys";
 
-const BASE = "http://localhost:3000";
-const TABLE_CODE = "AI-T01";
-const OUT_DIR = "/tmp/payverge-screenshots";
+// Table 1 of the seeded AI venue.
+const TABLE_CODE =
+  process.env.PLAYWRIGHT_AI_TABLE_CODE || seededTableCode("ai-pro", 1);
 const MOBILE = { width: 390, height: 844 };
 
 // Seed the menu cart via localStorage before navigating, so the FAB cart pill
@@ -21,11 +23,12 @@ const seededCart = JSON.stringify({
   tableCode: TABLE_CODE,
 });
 
-test("menu — FAB cart vs last content at scroll bottom", async ({ page }) => {
+test("menu — FAB cart vs last content at scroll bottom", async ({ page }, testInfo) => {
+  await prepareGuestPage(page);
   await page.setViewportSize(MOBILE);
 
   // Pre-seed localStorage on the same origin before the menu page hydrates.
-  await page.goto(`${BASE}/t/${TABLE_CODE}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/t/${TABLE_CODE}`, { waitUntil: "domcontentloaded" });
   await page.evaluate(
     ([key, value]) => {
       localStorage.setItem(key, value);
@@ -33,10 +36,11 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }) => {
     [`payverge_cart_${TABLE_CODE}`, seededCart],
   );
 
-  await page.goto(`${BASE}/t/${TABLE_CODE}/menu`, {
+  const response = await page.goto(`/t/${TABLE_CODE}/menu`, {
     waitUntil: "networkidle",
     timeout: 30000,
   });
+  expect(response?.status()).toBe(200);
   await page.waitForTimeout(1500);
 
   // Scroll to the absolute bottom
@@ -44,12 +48,14 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }) => {
   await page.waitForTimeout(500);
 
   await page.screenshot({
-    path: `${OUT_DIR}/scroll-bottom-menu-with-fab.png`,
+    path: testInfo.outputPath("scroll-bottom-menu-with-fab.png"),
     fullPage: false,
   });
 
   const measurements = await page.evaluate(() => {
-    const nav = document.querySelector(".fixed.bottom-0") as HTMLElement | null;
+    const nav = document.querySelector<HTMLElement>(
+      '[data-testid="persistent-guest-nav"]',
+    );
     const fab = Array.from(
       document.querySelectorAll("button.fixed.left-1\\/2"),
     )[0] as HTMLElement | undefined;
@@ -109,16 +115,16 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }) => {
     };
   });
 
-  console.log("\n=== menu with FAB ===");
-  console.log(JSON.stringify(measurements, null, 2));
+  console.warn("\n=== menu with FAB ===");
+  console.warn(JSON.stringify(measurements, null, 2));
   if (measurements.fab) {
-    console.log(
+    console.warn(
       measurements.fabCoversContent
         ? `❌ FAB OVERLAPS last content`
         : `✅ Last content clears FAB by ${measurements.contentClearsFab}px`,
     );
   } else {
-    console.log("⚠️  FAB not rendered — cart did not seed correctly");
+    console.warn("⚠️  FAB not rendered — cart did not seed correctly");
   }
 
   expect(measurements.nav).not.toBeNull();

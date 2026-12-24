@@ -20,6 +20,7 @@ function isGuestPublicPath(pathname: string): boolean {
     pathname.startsWith("/t/") ||
     pathname.startsWith("/b/") ||
     pathname.startsWith("/scan") ||
+    pathname.startsWith("/guest/") ||
     pathname.startsWith("/delivery") ||
     pathname.startsWith("/reservations")
   );

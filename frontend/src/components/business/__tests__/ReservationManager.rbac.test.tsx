@@ -9,7 +9,7 @@
  * Owners (staffData=null) keep manager-equivalent access.
  */
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -537,5 +537,55 @@ describe("ReservationManager RBAC", () => {
     expect(
       screen.queryByTestId("reservations-disabled-placeholder"),
     ).not.toBeInTheDocument();
+  });
+
+  describe("failed loads", () => {
+    const NS = "businessDashboard.reservations.loadError";
+    const listFails = () =>
+      mockReservationAPI.getReservations.mockImplementation(() =>
+        Promise.reject(new Error("down")),
+      );
+    const listWorks = () =>
+      mockReservationAPI.getReservations.mockImplementation(() =>
+        Promise.resolve({ reservations: mockReservations }),
+      );
+    afterEach(listWorks);
+
+    it("shows an error with a retry, not an empty book, and flags unseen requests", async () => {
+      mockReservations = [buildReservation()];
+      listFails();
+      renderWithRole("host");
+
+      const panel = await screen.findByTestId("reservations-load-error");
+      expect(screen.getByText(`${NS}.requests`)).toBeInTheDocument();
+      expect(
+        screen.queryByText("businessDashboard.reservations.empty.todayTitle"),
+      ).toBeNull();
+
+      listWorks();
+      fireEvent.click(within(panel).getByText(`${NS}.retry`));
+      expect((await screen.findAllByText(/Jane/)).length).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(screen.queryByText(`${NS}.requests`)).toBeNull(),
+      );
+      expect(screen.queryByTestId("reservations-load-error")).toBeNull();
+    });
+
+    it("drops the old rows when another date window fails to load", async () => {
+      mockReservations = [buildReservation()];
+      renderWithRole("server");
+      await screen.findAllByText(/Jane/);
+
+      listFails();
+      const dateSelect = Array.from(document.querySelectorAll("select")).find(
+        (el) => el.querySelector('option[value="upcoming"]'),
+      )!;
+      fireEvent.change(dateSelect, { target: { value: "upcoming" } });
+
+      expect(
+        await screen.findByTestId("reservations-load-error"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Jane/)).toBeNull();
+    });
   });
 });

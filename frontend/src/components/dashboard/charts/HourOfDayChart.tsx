@@ -55,7 +55,8 @@ export function HourOfDayChart({ hours, formatValue = (n) => String(n), height =
   };
   return (
     <div style={{ height }} role="img" aria-label={ariaLabel}>
-      <Bar data={data} options={options as any} />
+      {/* The wrapper is the named image; react-chartjs-2 would add a second, unnamed one. */}
+      <Bar role="presentation" data={data} options={options as any} />
     </div>
   );
 }

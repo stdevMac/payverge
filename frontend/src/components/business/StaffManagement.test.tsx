@@ -6,6 +6,9 @@ import StaffManagement from "./StaffManagement";
 import * as StaffAPI from "../../api/staff";
 import { positionsApi } from "@/api/positions";
 
+let mockAuth: Record<string, unknown> = { isStaffUser: false };
+let mockPermissions: string[] = [];
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,
@@ -18,18 +21,29 @@ jest.mock("../../api/staff", () => ({
   inviteStaff: jest.fn(),
   removeStaff: jest.fn(),
   resendInvitation: jest.fn(),
+  createStaffSignInLink: jest.fn(),
 }));
 jest.mock("@/api/positions", () => ({ positionsApi: { list: jest.fn() } }));
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({ hasAccess: true, loading: false }),
 }));
 jest.mock("@/providers/HybridAuthProvider", () => ({
-  useAuth: () => ({ isStaffUser: false }),
+  useAuth: () => mockAuth,
 }));
 // Heavy communication children have their own coverage — stub them out.
-jest.mock("./chat/TeamChatPanel", () => ({ __esModule: true, default: () => null }));
+jest.mock("./chat/TeamChatPanel", () => ({
+  __esModule: true,
+  default: ({ canModerate }: { canModerate: boolean }) => (
+    <div data-testid="team-chat" data-moderate={String(canModerate)} />
+  ),
+}));
 jest.mock("./chat/AnnouncementComposer", () => ({ __esModule: true, default: () => null }));
-jest.mock("./engagement/EngagementPanel", () => ({ __esModule: true, default: () => null }));
+jest.mock("./engagement/EngagementPanel", () => ({
+  __esModule: true,
+  default: ({ allowedTabs }: { allowedTabs: string[] }) => (
+    <div data-testid="engagement">{allowedTabs.join(",")}</div>
+  ),
+}));
 // Live floor (who's on tonight) self-fetches; stub to keep this suite focused.
 jest.mock("./schedule/LiveFloorBoard", () => ({
   __esModule: true,
@@ -37,8 +51,8 @@ jest.mock("./schedule/LiveFloorBoard", () => ({
 }));
 jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => ({
-    permissions: [],
-    rolePermissions: [],
+    permissions: mockPermissions,
+    rolePermissions: mockPermissions,
   }),
 }));
 
@@ -56,6 +70,8 @@ function renderTeam(props: Partial<React.ComponentProps<typeof StaffManagement>>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAuth = { isStaffUser: false };
+  mockPermissions = [];
   mockedPositions.list.mockResolvedValue([]);
 });
 
@@ -86,7 +102,7 @@ describe("StaffManagement loading", () => {
   // L5-21: Comunicación must not blank behind TeamSkeleton while staffQuery loads.
   it("does not gate the communication sub-tab on staffQuery loading (L5-21)", async () => {
     mockedStaff.getBusinessStaff.mockReturnValue(new Promise(() => {}));
-    renderTeam({ subTab: "communication", canManageCommunication: true });
+    renderTeam({ subTab: "communication" });
     // People-shaped skeleton must not replace chat while staff is still loading.
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     // Header stays mounted (shell S-9 + chat path). getTranslation stub echoes keys.
@@ -192,5 +208,148 @@ describe("StaffManagement cold start", () => {
         name: /businessDashboard\.dashboard\.staffManagement\.buttons\.inviteStaff/,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("StaffManagement sign-in link", () => {
+  it("creates the link only after confirmation and shows it for sharing", async () => {
+    mockedStaff.getBusinessStaff.mockResolvedValue({
+      staff: [
+        {
+          id: 7,
+          name: "Dana",
+          email: "dana@x.com",
+          role: "server",
+          business_id: 42,
+          is_active: true,
+          created_at: "2026-07-01T00:00:00Z",
+          updated_at: "",
+        },
+      ],
+      pending_invitations: [],
+    });
+    const create = StaffAPI.createStaffSignInLink as jest.Mock;
+    create.mockResolvedValue({
+      staff_id: 7,
+      sign_in_url: "https://pos.example/staff/login#staff_sign_in=1.t",
+      expires_at: "2026-07-01T00:10:00Z",
+      expires_in_minutes: 10,
+    });
+    renderTeam();
+
+    fireEvent.click(await screen.findByRole("button", { name: /signInLinkNamed/ }));
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /signInLink\.confirmButton/ }),
+    );
+    await waitFor(() => expect(create).toHaveBeenCalledWith("42", 7));
+    expect(
+      await screen.findByDisplayValue(
+        "https://pos.example/staff/login#staff_sign_in=1.t",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("StaffManagement controls follow the backend permission map", () => {
+  const member = (id: number, name: string, role: string) => ({
+    id,
+    name,
+    role,
+    email: `${name}@x.com`,
+    business_id: 42,
+    is_active: true,
+    created_at: "2026-07-01T00:00:00Z",
+    updated_at: "",
+  });
+  const signInAs = (role: string, permissions: string[]) => {
+    mockAuth = { isStaffUser: true, staffData: { id: 1, role } };
+    mockPermissions = permissions;
+  };
+
+  beforeEach(() => {
+    mockedStaff.getBusinessStaff.mockResolvedValue({
+      staff: [member(7, "Dana", "server"), member(8, "Mara", "manager")],
+      pending_invitations: [
+        {
+          id: 3,
+          email: "cook@x.com",
+          name: "Cook",
+          role: "kitchen",
+          business_id: 42,
+          expires_at: "2126-04-15T02:00:00Z",
+          created_at: "2026-04-10T00:00:00Z",
+          status: "pending",
+        },
+      ],
+    });
+  });
+
+  it("gives a server who may only read staff no actions", async () => {
+    signInAs("server", ["staff:read"]);
+    renderTeam();
+    expect(await screen.findByText("Dana")).toBeInTheDocument();
+    for (const name of [
+      /inviteStaff/,
+      /manageStaffNamed/,
+      /removeStaffNamed/,
+      /signInLinkNamed/,
+      /setPinNamed/,
+      /invitations\.(copyLink|resendTooltip|revokeTooltip)/,
+    ]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("lets a manager act on lower roles but not on another manager", async () => {
+    signInAs("manager", [
+      "staff:read",
+      "staff:invite",
+      "staff:role",
+      "staff:delete",
+    ]);
+    renderTeam();
+    expect(await screen.findByText("Dana")).toBeInTheDocument();
+    for (const name of [
+      /manageStaffNamed/,
+      /removeStaffNamed/,
+      /signInLinkNamed/,
+      /setPinNamed/,
+    ]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+    }
+    expect(
+      screen.getByRole("button", { name: /inviteStaff/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the owner's controls on everyone", async () => {
+    renderTeam();
+    expect(await screen.findByText("Dana")).toBeInTheDocument();
+    for (const name of [/manageStaffNamed/, /removeStaffNamed/, /setPinNamed/]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(2);
+    }
+  });
+
+  it("shows only messages to staff without communication permissions", async () => {
+    signInAs("server", ["staff:read", "chat:read", "chat:send"]);
+    renderTeam({ subTab: "communication" });
+    expect(await screen.findByTestId("team-chat")).toHaveAttribute(
+      "data-moderate",
+      "false",
+    );
+    expect(screen.queryByText(/communication\.announcements/)).toBeNull();
+    expect(screen.queryByText(/communication\.engagement/)).toBeNull();
+  });
+
+  it("opens only the engagement composers the viewer may use", async () => {
+    signInAs("server", ["staff:read", "chat:moderate", "poll:manage"]);
+    renderTeam({ subTab: "communication" });
+    expect(await screen.findByTestId("team-chat")).toHaveAttribute(
+      "data-moderate",
+      "true",
+    );
+    fireEvent.click(screen.getByText(/communication\.engagement/));
+    expect(await screen.findByTestId("engagement")).toHaveTextContent(/^polls$/);
   });
 });

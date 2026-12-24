@@ -9,6 +9,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/agents"
 	"github.com/stdevmac/payverge/backend/internal/agents/ops_tools"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -134,6 +135,43 @@ func TestOpsReadOnlyStateSetupStatusRejectsMissingInjectedDatabase(t *testing.T)
 
 	_, err := (&ops_tools.SetupStatusTool{}).Run(context.Background(), nil, agents.ToolEnv{BusinessID: biz.ID})
 	require.ErrorContains(t, err, "missing business context")
+}
+
+func TestOpsSetupStatusPaymentNeedsAWayForGuestsToPay(t *testing.T) {
+	db := setupOpsNavigationDB(t)
+	gormDB := db.GetGorm()
+	biz := &database.Business{BusinessId: "setup-payment", Name: "Report Cafe", OwnerAddress: "0x"}
+	require.NoError(t, gormDB.Create(biz).Error)
+
+	enable := func(name, category string) *database.BusinessPlugin {
+		plugin := &database.Plugin{Name: name, DisplayName: name, Category: category, IsActive: true}
+		require.NoError(t, gormDB.Create(plugin).Error)
+		enabled := &database.BusinessPlugin{BusinessID: biz.ID, PluginID: plugin.ID, IsEnabled: true}
+		require.NoError(t, gormDB.Create(enabled).Error)
+		return enabled
+	}
+	paymentDone := func() any {
+		result, err := (&ops_tools.SetupStatusTool{}).Run(context.Background(), nil, agents.ToolEnv{
+			BusinessID: biz.ID, DB: db,
+		})
+		require.NoError(t, err)
+		return result.Data["steps"].(map[string]any)["payment"].(map[string]any)["done"]
+	}
+
+	enable("daily_email_report", database.PluginCategoryAnalytics)
+	enable("telegram", database.PluginCategoryIntegration)
+	assert.Equal(t, false, paymentDone(), "reports and Telegram do not let guests pay")
+
+	crypto := enable(services.PluginNameUSDCPayment, database.PluginCategoryPayment)
+	assert.Equal(t, false, paymentDone(), "USDC needs a payout wallet")
+	require.NoError(t, gormDB.Model(biz).Update("settlement_addr", "0x1").Error)
+	assert.Equal(t, true, paymentDone(), "USDC with a payout wallet")
+
+	require.NoError(t, gormDB.Delete(crypto).Error)
+	require.NoError(t, gormDB.Model(biz).Update("settlement_addr", "").Error)
+	assert.Equal(t, false, paymentDone())
+	enable("stripe", database.PluginCategoryPayment)
+	assert.Equal(t, true, paymentDone(), "Stripe counts on its own")
 }
 
 func setupOpsNavigationDB(t *testing.T) *database.DB {

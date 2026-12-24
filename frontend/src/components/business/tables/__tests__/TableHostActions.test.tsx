@@ -191,10 +191,80 @@ describe("TableHostActions", () => {
     await waitFor(() => {
       expect(mockSeatTable).toHaveBeenCalledWith(9, 2, {
         party_size: undefined,
-        reservation_id: undefined,
+        walk_in: true,
       });
     });
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  const bookedIn = (minutes: number): TableRowData => ({
+    ...available,
+    status: "reserved",
+    next_reservation: {
+      id: 55,
+      customer_name: "Lucía",
+      party_size: 4,
+      reservation_time: new Date(Date.now() + minutes * 60_000).toISOString(),
+      status: "confirmed",
+    },
+  });
+
+  it("seats a walk-in on a table that is only booked for later", async () => {
+    render(
+      <TableHostActions
+        businessId={9}
+        table={bookedIn(5 * 60)}
+        targets={[]}
+        onChanged={jest.fn()}
+        nextReservationTime="Dec 22, 21:00"
+        tString={(key, params) => (params ? `${key} ${JSON.stringify(params)}` : key)}
+      />,
+    );
+    fireEvent.click(screen.getByText("hostActions.seat"));
+    // The upcoming booking is named, with its time, before the table is taken.
+    expect(screen.getByRole("note")).toHaveTextContent("Lucía");
+    expect(screen.getByRole("note")).toHaveTextContent("Dec 22, 21:00");
+    fireEvent.change(screen.getByLabelText("hostActions.seatModal.coversLabel"), {
+      target: { value: "3" },
+    });
+    fireEvent.click(screen.getByText("hostActions.seatConfirm"));
+
+    await waitFor(() =>
+      expect(mockSeatTable).toHaveBeenCalledWith(9, 2, {
+        party_size: 3,
+        walk_in: true,
+      }),
+    );
+  });
+
+  it("checks in a booking that is due, or seats a walk-in when the host chooses to", async () => {
+    render(
+      <TableHostActions
+        businessId={9}
+        table={bookedIn(10)}
+        targets={[]}
+        onChanged={jest.fn()}
+        tString={tString}
+      />,
+    );
+    fireEvent.click(screen.getByText("hostActions.seat"));
+    fireEvent.click(screen.getByText("hostActions.seatConfirm"));
+    await waitFor(() =>
+      expect(mockSeatTable).toHaveBeenCalledWith(9, 2, { reservation_id: 55 }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("host-modal")).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByText("hostActions.seat"));
+    fireEvent.click(screen.getByText("hostActions.seatModal.useWalkIn"));
+    fireEvent.click(screen.getByText("hostActions.seatConfirm"));
+    await waitFor(() =>
+      expect(mockSeatTable).toHaveBeenLastCalledWith(9, 2, {
+        party_size: undefined,
+        walk_in: true,
+      }),
+    );
   });
 
   it("hits Liberar on an unpaid check so kitchen_tickets_live can surface", async () => {

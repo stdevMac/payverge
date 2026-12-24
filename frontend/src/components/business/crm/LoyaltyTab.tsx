@@ -25,6 +25,8 @@ import { CRMLoyaltySkeleton } from "./CRMLoyaltySkeleton";
 
 interface LoyaltyTabProps {
   businessId: number;
+  /** Without crm:write the program can be seen but not changed. */
+  readOnly?: boolean;
 }
 
 // Stable structural comparison of the editable loyalty state. Wraps
@@ -100,7 +102,10 @@ function parseRateField(
   return { empty, outOfRange, invalid, effective, errorMessage };
 }
 
-export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
+export default function LoyaltyTab({
+  businessId,
+  readOnly = false,
+}: LoyaltyTabProps) {
   const { showSuccess, showError } = useToast();
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -152,6 +157,8 @@ export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
     getLoyalty(businessId)
       .then((data) => {
         if (!active) return;
+        // An older backend sends null for a venue without tiers.
+        const loadedTiers = data.tiers ?? [];
         const earn = data.program.points_per_dollar;
         // Missing/legacy rows without a redeem field fall back to 100 pts/$1.
         const redeem =
@@ -164,11 +171,11 @@ export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
         setEarnRateText(String(earn));
         setRedeemRate(redeem);
         setRedeemRateText(String(redeem));
-        setTiers(data.tiers);
+        setTiers(loadedTiers);
         const loadedInvalid =
           data.valid === false || Boolean(data.validation_error);
         setInvalidLoadedTierSignature(
-          loadedInvalid ? tierSignature(data.tiers) : null,
+          loadedInvalid ? tierSignature(loadedTiers) : null,
         );
         setPreview(null);
         setSavedSignature(
@@ -176,7 +183,7 @@ export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
             enabled: data.program.enabled,
             earnRate: earn,
             redeemRate: redeem,
-            tiers: data.tiers,
+            tiers: loadedTiers,
           }),
         );
       })
@@ -362,7 +369,14 @@ export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
   });
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    // A disabled fieldset disables every control inside it.
+    <fieldset
+      disabled={readOnly}
+      className="min-w-0 max-w-2xl space-y-6 disabled:opacity-70"
+    >
+      {readOnly && (
+        <p className="text-sm text-ink-600">{t("readOnly")}</p>
+      )}
       <div className="flex items-center gap-3">
         <Switch
           isSelected={enabled}
@@ -497,19 +511,21 @@ export default function LoyaltyTab({ businessId }: LoyaltyTabProps) {
           />
         </div>
       )}
-      <SaveBar
-        mode="button"
-        isSaving={saving}
-        dirty={dirty && !ratesInvalid}
-        onSave={() => void save()}
-        labels={{
-          save: t("saveChanges"),
-          saving: t("saving"),
-          unsaved: saveBarString("unsaved"),
-          auto: saveBarString("auto"),
-          clean: saveBarString("clean"),
-        }}
-      />
-    </div>
+      {!readOnly && (
+        <SaveBar
+          mode="button"
+          isSaving={saving}
+          dirty={dirty && !ratesInvalid}
+          onSave={() => void save()}
+          labels={{
+            save: t("saveChanges"),
+            saving: t("saving"),
+            unsaved: saveBarString("unsaved"),
+            auto: saveBarString("auto"),
+            clean: saveBarString("clean"),
+          }}
+        />
+      )}
+    </fieldset>
   );
 }

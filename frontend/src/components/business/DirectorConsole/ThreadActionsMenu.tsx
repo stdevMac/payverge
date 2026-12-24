@@ -26,6 +26,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import ConfirmationModal from "../modals/ConfirmationModal";
 
 
@@ -47,6 +48,7 @@ export interface ThreadActionsMenuProps {
 
 export default function ThreadActionsMenu(props: ThreadActionsMenuProps) {
   const [renaming, setRenaming] = React.useState(false);
+  const renameDialogRef = useDialogInitialFocus(renaming);
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const [draft, setDraft] = React.useState(props.title);
   const { locale } = useSimpleLocale();
@@ -128,6 +130,7 @@ export default function ThreadActionsMenu(props: ThreadActionsMenuProps) {
       ) : null}
 
       <Modal
+        ref={renameDialogRef}
         isOpen={renaming}
         onClose={() => setRenaming(false)}
         backdrop="opaque"

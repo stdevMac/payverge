@@ -1,11 +1,13 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 
 let mockGuestBillProps: Record<string, unknown> | null = null;
 
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => ({ tableCode: "T1" }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 jest.mock("next/dynamic", () => {
@@ -33,8 +35,16 @@ jest.mock("@nextui-org/react", () => ({
   Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   CardBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => <div>spinner</div>,
-  Button: ({ children }: { children: React.ReactNode }) => (
-    <button type="button">{children}</button>
+  Button: ({
+    children,
+    onPress,
+  }: {
+    children: React.ReactNode;
+    onPress?: () => void;
+  }) => (
+    <button type="button" onClick={onPress}>
+      {children}
+    </button>
   ),
   Image: ({ alt }: { alt: string }) => <div aria-label={alt} role="img" />,
 }));
@@ -201,6 +211,11 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
       expect(screen.getByText("bill.totalPaid")).toBeTruthy();
     }, { timeout: 3000 });
     expect(getBillByNumber).toHaveBeenCalledWith("B-77");
+
+    // Back goes to the table, not to an empty "no active bill" page.
+    fireEvent.click(screen.getByText("bill.backToTable"));
+    expect(mockPush).toHaveBeenCalledWith("/t/T1");
+    expect(screen.getByText("bill.totalPaid")).toBeTruthy();
   });
 
   it("still clears the bill when live sync reports it gone and it was not paid", async () => {

@@ -191,4 +191,75 @@ describe("DispatchConsole steal confirmation", () => {
       });
     });
   });
+
+  it("lets a small-screen operator claim from the list", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+      onchange: null,
+    })) as typeof window.matchMedia;
+    mockDeliveryApi.claimDeliveryOrder.mockResolvedValue({} as never);
+
+    render(<DispatchConsole businessId={1} />);
+    fireEvent.click(await screen.findByTestId("dispatch-claim-btn"));
+
+    await waitFor(() =>
+      expect(mockDeliveryApi.claimDeliveryOrder.mock.calls[0].slice(0, 2)).toEqual([1, 11]),
+    );
+  });
+
+  it("keeps the board when only the driver list fails", async () => {
+    mockDeliveryApi.getAvailableDrivers.mockRejectedValue({
+      response: { status: 403 },
+    });
+
+    render(<DispatchConsole businessId={1} />);
+
+    expect(await screen.findByText(/DEL-011/)).toBeInTheDocument();
+    expect(screen.queryByTestId("dispatch-load-error")).toBeNull();
+  });
+
+  it.each([true, false])(
+    "shows a read-only board without requests it may not make (large screen: %s)",
+    async (large) => {
+      window.matchMedia = ((query: string) => ({
+        matches: large && query.includes("1024"),
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      })) as unknown as typeof window.matchMedia;
+      mockDeliveryApi.getDeliveryOrder.mockResolvedValue(preparingOrder());
+
+      render(
+        <DispatchConsole businessId={1} canEdit={false} canLoadDrivers={false} />,
+      );
+      await screen.findByText(/DEL-011/);
+
+      const noWriteControls = () => {
+        expect(screen.queryByTestId("dispatch-claim-btn")).toBeNull();
+        expect(
+          screen.queryByRole("button", { name: /advance|cancel/i }),
+        ).toBeNull();
+      };
+      noWriteControls();
+
+      fireEvent.click(
+        screen.getByTestId(
+          large ? "dispatch-card-open-detail" : "order-row-open-detail",
+        ),
+      );
+      await screen.findByTestId("delivery-order-detail-phone");
+      noWriteControls();
+      expect(screen.queryByTestId("delivery-order-detail-edit")).toBeNull();
+
+      expect(mockDeliveryApi.getAvailableDrivers).not.toHaveBeenCalled();
+      const { __toastFns } = jest.requireMock("@/contexts/ToastContext");
+      expect(__toastFns.showError).not.toHaveBeenCalled();
+    },
+  );
 });

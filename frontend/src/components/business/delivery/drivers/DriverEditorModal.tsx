@@ -7,9 +7,9 @@ import {
   ModalFooter,
   Button,
   Input,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import type { DeliveryDriver, VehicleType } from "@/api/delivery";
 // VEHICLE_TYPES is the single source of truth in api/delivery.ts.
 // It mirrors backend/internal/database/delivery_models.go — VehicleType enum.
@@ -160,7 +160,7 @@ export function DriverEditorModal({
             variant="bordered"
             isDisabled={loading}
           />
-          <Select
+          <LabelledSelect
             label={tString("drivers.fields.vehicleType")}
             selectedKeys={new Set([values.vehicle_type])}
             onSelectionChange={(keys) => {
@@ -175,7 +175,7 @@ export function DriverEditorModal({
                 {tString(`drivers.vehicleTypes.${v}`)}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
           <Input
             label={tString("drivers.fields.vehiclePlate")}
             placeholder={tString("drivers.fields.vehiclePlatePlaceholder")}

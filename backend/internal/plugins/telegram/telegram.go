@@ -30,6 +30,25 @@ type TelegramPlugin struct {
 // a drift in either the interface or these method signatures fails the build
 // instead of silently dropping Telegram from GetIntegrationPlugins discovery.
 var _ plugins.IntegrationPlugin = (*TelegramPlugin)(nil)
+var _ plugins.ConfigNormalizer = (*TelegramPlugin)(nil)
+
+// telegramServerOwnedConfigKeys are written only by the connect, disconnect and
+// delivery paths. A settings save carries the whole config blob, so these keys
+// are always taken from the stored config, never from the client.
+var telegramServerOwnedConfigKeys = []string{
+	"chat_id",
+	"is_connected",
+	"chat_type",
+	"chat_title",
+	"telegram_username",
+	"connected_at",
+	"last_activity",
+	"last_sent_at",
+	"last_test_sent_at",
+	"last_error",
+	"last_error_at",
+	"failure_count",
+}
 
 type telegramBotSender interface {
 	Send(c tgbotapi.Chattable) (tgbotapi.Message, error)
@@ -241,6 +260,29 @@ func (tp *TelegramPlugin) ValidateConfig(config map[string]interface{}) error {
 	}
 
 	return nil
+}
+
+// NormalizeConfig pins the chat link and delivery status to what the server
+// stored, so saving preferences can neither drop nor redirect a connected chat.
+// A plugin that is not enabled has no live link: enabling it starts
+// disconnected until the owner opens a connection link.
+func (tp *TelegramPlugin) NormalizeConfig(businessID uint, config map[string]interface{}) (map[string]interface{}, error) {
+	if config == nil {
+		config = map[string]interface{}{}
+	}
+	stored, err := database.GetBusinessPluginConfig(businessID, tp.GetName())
+	if err != nil && !errors.Is(err, database.ErrBusinessPluginNotEnabled) {
+		log.Printf("telegram: load stored config for business %d failed: %v", businessID, err)
+		return nil, errors.New("could not read the current Telegram connection, please try again")
+	}
+	for _, key := range telegramServerOwnedConfigKeys {
+		if value, ok := stored[key]; ok {
+			config[key] = value
+		} else {
+			delete(config, key)
+		}
+	}
+	return config, nil
 }
 
 func (tp *TelegramPlugin) Initialize(businessID uint, config map[string]interface{}) error {

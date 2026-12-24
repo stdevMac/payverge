@@ -91,13 +91,22 @@ const addressSchema = {
   },
 };
 
+// Same limit as the backend (MaxMenuItemPriceExclusive in menu_enum_validation.go):
+// one dish costs tens of thousands in currencies such as ARS, CLP or COP.
+const MAX_MENU_PRICE_EXCLUSIVE = 10_000_000;
+
 const menuOptionSchema = {
   type: "object",
   additionalProperties: false,
   required: ["name"],
   properties: {
     name: { type: "string", minLength: 1, maxLength: 200 },
-    price_change: { type: "number", minimum: -10000, maximum: 10000, description: "Surcharge in major units (1.5 = 1.50)." },
+    price_change: {
+      type: "number",
+      exclusiveMinimum: -MAX_MENU_PRICE_EXCLUSIVE,
+      exclusiveMaximum: MAX_MENU_PRICE_EXCLUSIVE,
+      description: "Surcharge in major units (1.5 = 1.50).",
+    },
     is_required: { type: "boolean" },
   },
 };
@@ -108,8 +117,8 @@ const menuItemProperties = {
   price: {
     type: "number",
     exclusiveMinimum: 0,
-    exclusiveMaximum: 10000,
-    description: "Price in major units of the business currency (12.5 = 12.50). Must be > 0 and < 10000.",
+    exclusiveMaximum: MAX_MENU_PRICE_EXCLUSIVE,
+    description: `Price in major units of the business currency (12.5 = 12.50). Must be > 0 and < ${MAX_MENU_PRICE_EXCLUSIVE}.`,
   },
   cogs: { type: "number", minimum: 0, description: "Cost of goods, major units." },
   image: { type: "string", maxLength: 2048, description: "Image URL." },
@@ -1025,18 +1034,18 @@ async function updateMenuCategory(args, ctx) {
   const menu = await readMenu(ctx, args.business_id);
   const category = resolveCategory(menu.categories, args);
   const path = businessPath(args.business_id, `/menu/category/${encodeURIComponent(category.id)}`);
-  const body = {
-    name: args.name ?? category.name,
-    description: args.description ?? category.description ?? "",
-    // The backend replaces the whole category, items included: resend them
-    // with their stored (not inventory-derived) availability.
-    items: (category.items ?? []).map(storedMenuItem),
-    version: menu.version,
-  };
-  const diff = [
-    { field: "name", from: category.name, to: body.name, changed: category.name !== body.name },
-    { field: "description", from: category.description ?? "", to: body.description, changed: (category.description ?? "") !== body.description },
-  ];
+  const changes = stripUndefined({ name: args.name, description: args.description });
+  // The backend replaces the whole category, items included: resend them
+  // with their stored (not inventory-derived) availability.
+  const buildBody = (target, version) => ({
+    name: target.name,
+    description: target.description ?? "",
+    ...changes,
+    items: (target.items ?? []).map(storedMenuItem),
+    version,
+  });
+  const body = buildBody(category, menu.version);
+  let diff = categoryDiff(category, body);
   const warnings = [];
   if (category.sort_order) {
     warnings.push(`The backend's category update does not carry sort_order, so this category's stored sort_order (${category.sort_order}) resets to 0. The AI waiter orders categories by sort_order.`);
@@ -1050,11 +1059,23 @@ async function updateMenuCategory(args, ctx) {
       next: "Call again with dry_run=false to apply.",
     };
   }
-  const response = await withMenuVersionRetry(ctx, args.business_id, menu.version, async (version, fresh) => {
-    const target = fresh ? resolveCategory(fresh.categories, { category_id: category.id }) : category;
-    return ctx.owner.put(path, { ...body, items: (target.items ?? []).map(storedMenuItem), version });
+  const response = await withMenuVersionRetry(ctx, args.business_id, menu.version, (version, fresh) => {
+    if (!fresh) return ctx.owner.put(path, body);
+    const current = resolveCategory(fresh.categories, { category_id: category.id });
+    const retryBody = buildBody(current, version);
+    const text = (row) => ({ name: row.name, description: row.description ?? "" });
+    assertNoFieldConflict(Object.keys(changes), text(category), text(current), retryBody);
+    diff = categoryDiff(current, retryBody);
+    return ctx.owner.put(path, retryBody);
   });
   return menuWriteResult(response, { diff, warnings, category: response?.category ? projectCategory(response.category) : undefined });
+}
+
+function categoryDiff(category, body) {
+  return [
+    { field: "name", from: category.name, to: body.name, changed: category.name !== body.name },
+    { field: "description", from: category.description ?? "", to: body.description, changed: (category.description ?? "") !== body.description },
+  ];
 }
 
 async function addMenuItem(args, ctx) {
@@ -1084,21 +1105,17 @@ async function updateMenuItem(args, ctx) {
   const menu = await readMenu(ctx, args.business_id);
   const { category, item } = resolveItem(menu.categories, args);
   const before = storedMenuItem(item);
-  const after = { ...before };
-  for (const [field, value] of Object.entries(args.changes)) {
-    after[field] = field === "options" ? value.map(toOptionPayload) : value;
-  }
-  const diff = Object.keys(args.changes).map((field) => ({
-    field,
-    from: before[field],
-    to: after[field],
-    changed: !sameValue(before[field], after[field]),
-  }));
+  const changes = { ...args.changes };
+  if (changes.options) changes.options = changes.options.map(toOptionPayload);
+  const fields = Object.keys(changes);
+  const itemDiff = (stored) =>
+    fields.map((field) => ({ field, from: stored[field], to: changes[field], changed: !sameValue(stored[field], changes[field]) }));
+  let diff = itemDiff(before);
   const path = businessPath(args.business_id, "/menu/items");
   const body = {
     category_id: category.id,
     item_id: item.id,
-    item: after,
+    item: { ...before, ...changes },
     version: menu.version,
     ...(args.confirm_sanitization ? { confirm_sanitization: true } : {}),
   };
@@ -1108,9 +1125,16 @@ async function updateMenuItem(args, ctx) {
   if (diff.every((entry) => !entry.changed)) {
     return { dry_run: false, changed: false, diff, message: "Nothing to change; no request sent." };
   }
-  const response = await withMenuVersionRetry(ctx, args.business_id, menu.version, (version) =>
-    ctx.owner.put(path, { ...body, version }),
-  );
+  const response = await withMenuVersionRetry(ctx, args.business_id, menu.version, (version, fresh) => {
+    if (!fresh) return ctx.owner.put(path, body);
+    // The backend replaces the whole item, so apply the changes to what is
+    // stored now. Resending the first read would undo the other save.
+    const current = resolveItem(fresh.categories, { item_id: item.id });
+    const stored = storedMenuItem(current.item);
+    assertNoFieldConflict(fields, before, stored, changes);
+    diff = itemDiff(stored);
+    return ctx.owner.put(path, { ...body, category_id: current.category.id, item: { ...stored, ...changes }, version });
+  });
   return menuWriteResult(response, { diff, item: response?.item ? projectMenuItem(response.item) : undefined });
 }
 
@@ -1283,9 +1307,17 @@ async function replaceMenu(args, ctx, menu, totalItems) {
       details: plan,
     });
   }
-  const response = await withMenuVersionRetry(ctx, args.business_id, menu.version, (version, fresh) =>
-    ctx.owner.post(path, { ...body, ...((fresh ?? menu).exists ? { version } : {}) }),
-  );
+  let response;
+  try {
+    response = await ctx.owner.post(path, body);
+  } catch (err) {
+    if (!isMenuVersionConflict(err)) throw err;
+    // Never retry a replace over a newer menu: it would delete content that
+    // was not in the plan the caller confirmed.
+    throw new ToolError("conflict", "The menu changed while replacing it; nothing was saved or deleted", {
+      hint: "Preview the replace again with dry_run=true, check what it deletes now, then confirm again.",
+    });
+  }
   throwIfSanitizationReview(response, "Nothing was saved and the current menu is unchanged. Fix the reported values, or rerun with confirm_sanitization=true to save without them.");
   return {
     dry_run: false,
@@ -1602,11 +1634,26 @@ async function readMenu(ctx, businessId) {
   };
 }
 
+function isMenuVersionConflict(err) {
+  return err?.status === 409 && err?.code === "MENU_VERSION_CONFLICT";
+}
+
+// Before a retry over someone else's save: refuse when that save changed one of
+// the fields this call changes, unless it already set the value we want.
+function assertNoFieldConflict(fields, before, current, wanted) {
+  const conflicts = fields.filter((field) => !sameValue(before[field], current[field]) && !sameValue(current[field], wanted[field]));
+  if (conflicts.length === 0) return;
+  throw new ToolError("conflict", `Someone else just changed ${conflicts.join(", ")}; nothing was saved`, {
+    details: conflicts.map((field) => ({ field, read: before[field], now: current[field], requested: wanted[field] })),
+    hint: "Re-read the menu with payverge_get_menu and decide which value to keep.",
+  });
+}
+
 async function withMenuVersionRetry(ctx, businessId, version, write) {
   try {
     return await write(version);
   } catch (err) {
-    if (err?.status === 409 && err?.code === "MENU_VERSION_CONFLICT") {
+    if (isMenuVersionConflict(err)) {
       // Someone saved the menu between our read and write: re-read once.
       const fresh = await readMenu(ctx, businessId);
       return write(fresh.version, fresh);
@@ -1992,7 +2039,7 @@ function classifyHttpError(status, backendCode, backendMessage = "") {
     if (backendCode === "RUNTIME_CONTROL_DISABLED") {
       return {
         code: "runtime_control_disabled",
-        hint: "A platform launch control (named in `control`, e.g. maintenance_mode, read_only_mode, payments_enabled or ai_enabled) blocks this write. A platform admin changes it through /api/v1/admin/runtime-controls; see docs/runbooks/runtime-launch-controls.md.",
+        hint: "A platform launch control (e.g. maintenance_mode, read_only_mode, payments_enabled, ai_enabled, or fiscal_enabled, which is off on a fresh install) blocks this write. A platform admin changes it through /api/v1/admin/runtime-controls; see docs/runbooks/runtime-launch-controls.md.",
       };
     }
     return { code: "service_unavailable", hint: "The backend is not ready. Check GET /api/v1/health/ready and the backend logs." };

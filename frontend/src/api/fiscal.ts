@@ -289,6 +289,21 @@ export async function resolveReceiptType(
   return response.data;
 }
 
+/**
+ * Reads an issued invoice PDF through the operator endpoint. The file is in
+ * protected storage: `pdf_path` is a storage reference, never a link.
+ */
+export async function getReceiptPdf(
+  businessID: number | string,
+  receiptID: number,
+): Promise<Blob> {
+  const response = await axiosInstance.get(
+    businessFiscalPath(businessID, `/receipts/${receiptID}/pdf`),
+    { responseType: "blob" },
+  );
+  return response.data;
+}
+
 export async function retryReceipt(
   businessID: number | string,
   receiptID: number,
@@ -421,6 +436,7 @@ export const fiscalApi = {
   resolveReceiptType,
   retryReceipt,
   resendFiscalReceipt,
+  getReceiptPdf,
   listReceiptDelivery,
   retryDeliveryTask,
   uploadFiscalCredentials,

@@ -11,7 +11,7 @@ the floor, the kitchen display, reservations and delivery. Owners get an AI
 waiter for guests, an ops assistant for the shift and a director console that
 proposes changes they preview and apply. Payments go through Stripe, PayPal,
 MercadoPago or USDC on-chain, and Argentine venues can issue ARCA (AFIP)
-fiscal receipts.
+fiscal receipts (beta).
 
 It is a Go/Gin + PostgreSQL 18 backend and a Next.js 15 frontend, shipped as
 Docker images with a one-command installer.
@@ -84,7 +84,7 @@ AI, on an install without a model key:
 | Reservations | Public booking pages, availability, confirmation emails |
 | Delivery | Delivery zones, drivers, order tracking |
 | Back office | Menu management, inventory and recipes, CRM, loyalty, analytics, accounting exports |
-| Fiscal | ARCA/AFIP electronic receipts for Argentina ([docs/fiscal/](docs/fiscal/)) |
+| Fiscal | ARCA/AFIP electronic receipts for Argentina, beta ([docs/fiscal/](docs/fiscal/)) |
 | AI | AI waiter, ops assistant, director console, menu AI ([docs/ai/](docs/ai/README.md)) |
 | Self-hosting | One-command install, runtime configuration (one image for any domain), local or S3 storage, SMTP or API email, any OpenAI-compatible LLM |
 
@@ -174,8 +174,10 @@ With the installer downloaded as above:
 bash install.sh --domain localhost --admin-email you@example.com --demo
 ```
 
-From a clone of this repository, run the copy in `deploy/` instead. Add
-`--build` to build the images from your checkout rather than pull them:
+From a clone of this repository, check out the
+[newest release](https://github.com/stdevMac/payverge/releases/latest) tag and
+run the copy in `deploy/` instead. On `main`, add `--build`: its deploy files
+can be ahead of the released images.
 
 ```sh
 ./deploy/install.sh --domain localhost --admin-email you@example.com --demo
@@ -190,7 +192,7 @@ and for alternate ports.
 | URL | What it is |
 |---|---|
 | `/dashboard` | Operator sign-in and your venues. Sign in with the admin email and the password the installer printed. |
-| `/` | Your published venue page. With several published venues it lists them; set `PRIMARY_VENUE` to pin one. Until a venue is published, `/` sends you to `/dashboard`. |
+| `/` | Your published venue page. With several published venues it lists them; set `PRIMARY_VENUE` to pin one. A new venue is published as soon as you create it; until then, `/` sends you to `/dashboard`. |
 | `/b/<slug>` | Any published venue's page. |
 | `/t/<code>` | A table's QR code target: menu, ordering, bill and payment. |
 | `/business/<id>/dashboard` | A venue's dashboard. |
@@ -201,6 +203,9 @@ and for alternate ports.
 Every setting is an environment variable. Start with
 [deploy/README.md § Configuration](deploy/README.md#configuration), then the
 topic pages in [docs/self-hosting/](docs/self-hosting/):
+[every setting](docs/self-hosting/configuration.md),
+[payments](docs/self-hosting/payments.md),
+[reverse proxies](docs/self-hosting/reverse-proxies.md),
 [admin and signups](docs/self-hosting/admin.md),
 [storage](docs/self-hosting/storage.md),
 [email](docs/self-hosting/email.md) (`EMAIL_PROVIDER` is `log`, `smtp`,
@@ -239,8 +244,20 @@ Full stack from this checkout (development mode):
 
 ```sh
 cp .env.example .env
+```
+
+Nobody can sign in yet: sign-up asks for an invite code and there is no admin.
+In `.env`, set `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 characters, not a
+common one) and `DEMO_DATA=true` for sample restaurants. Then start the stack
+and sign in at http://localhost:3000/dashboard:
+
+```sh
 docker compose --env-file .env up -d --build
 ```
+
+To sign up through the form instead, mint an invite code with
+`docker compose exec -T backend /app/server invite create`. More in
+[docs/self-hosting/admin.md](docs/self-hosting/admin.md).
 
 The frontend is on http://localhost:3000 and proxies `/api/v1` and `/media` to
 the backend on http://localhost:8080. PostgreSQL is internal to compose.
@@ -255,7 +272,9 @@ curl http://127.0.0.1:3000/api/health
 Backend (`backend/`):
 
 ```sh
-make run          # dev server on :8080
+make dev-db       # PostgreSQL in Docker on 127.0.0.1:5432, for run-dev
+make run-dev      # dev server on :8080 with development defaults, on dev-db
+make run          # the same server, configured only by your environment
 make quick-test   # -short suite, no race detector (fast loop)
 make test         # -short suite with -race, as CI runs it (no Docker)
 make test-docker  # every test, including the Testcontainers suites (needs Docker)
@@ -263,6 +282,10 @@ make lint         # golangci-lint
 make fmt          # gofmt
 make eval-offline # offline AI evaluation suites
 ```
+
+The compose stack's PostgreSQL has no host port, so `make run-dev` uses its own
+(`make dev-db`). Stop the compose backend first; both listen on port 8080.
+Export `ADMIN_EMAIL` and `ADMIN_PASSWORD` before `make run-dev` to get an account.
 
 Frontend (`frontend/`):
 

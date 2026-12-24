@@ -1,15 +1,16 @@
 /**
  * Persisted double-spend guard for in-flight USDC direct transfers.
  *
- * PaymentProcessor holds txHash/transferConfirmed/quoteToken in React state.
- * On a page refresh the modal wrapper returns null, the component unmounts,
- * and that state is lost — dropping the guest to "ready" where a second
- * writeContract would double-spend. We mirror the guard here, keyed by
- * billToken (guest public_token), so a reload can rehydrate it.
+ * PaymentProcessor holds the transfer it sent in React state. On a page
+ * refresh the component unmounts and that state is lost — dropping the guest
+ * to "ready" where a second writeContract would double-spend. We mirror the
+ * guard here, one record per bill (guest public_token), in localStorage: a
+ * second tab and a browser that was closed and reopened must see it too.
  *
- * quoteToken is bill+amount-bound with a 30-min TTL (low blast radius) and is
- * required by finalizePayment on restore, so it is stored. No amounts or
- * wallet data are persisted.
+ * quoteToken is bill+amount-bound (low blast radius) and is required by
+ * finalizePayment on restore, so it is stored. So are the amounts it was
+ * signed for: the tip choice is gone after a reload, and a report with other
+ * amounts does not match the quote. No wallet data is persisted.
  *
  * This helper is intentionally generic (not USDC-specific in its shape) so the
  * cross-chain plan can reuse it verbatim for direct USDC and cross-chain flows.
@@ -18,14 +19,13 @@
 export const CRYPTO_INFLIGHT_KEY = "payverge_crypto_inflight";
 
 /**
- * Client-side staleness bound for a persisted in-flight record. The quoteToken
- * is bill+amount-bound with a 30-minute server TTL, so a record older than this
- * carries an expired token that finalizePayment will reject. Treat such records
- * as absent and evict them so the guest cleanly falls back to a fresh quote
- * instead of looping on a server rejection. Slightly under 30 min so we never
- * rehydrate a token the server is about to (or already did) expire.
+ * Housekeeping bound only. A record holds the hash of money that may already
+ * have moved, so it must outlive the 30-minute quote: the backend settles a
+ * transfer that was mined while its quote was open however late it is
+ * reported, and hands any other one to staff. Dropping the record earlier
+ * would offer the guest a normal Pay button for a bill they already paid.
  */
-const CRYPTO_INFLIGHT_TTL_MS = 30 * 60 * 1000;
+const CRYPTO_INFLIGHT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface CryptoInflight {
   /** Guest bill capability (public_token) this in-flight transfer belongs to. */
@@ -66,9 +66,15 @@ export interface CryptoInflight {
    * for traceability/debugging on resume. Not directly compared by the backend.
    */
   sourceChainId?: number;
+  /** Bill amount the quote was issued for, in dollars, without the tip. */
+  amountPaid?: number;
+  /** Tip the quote was issued for, in dollars. */
+  tipAmount?: number;
+  /** Split share the quote was issued for. */
+  splitShareId?: number;
   /**
    * Epoch ms when the record was written. Stamped by writeCryptoInflight and
-   * used by readCryptoInflight to drop records past CRYPTO_INFLIGHT_TTL_MS.
+   * used by readCryptoInflight to drop abandoned records.
    * Optional on the input; a stored record without it is treated as expired.
    */
   savedAt?: number;
@@ -85,41 +91,102 @@ function isCryptoInflight(v: unknown): v is CryptoInflight {
   );
 }
 
-/** Read the in-flight record, but only if it belongs to `billToken`. */
-export function readCryptoInflight(billToken: string): CryptoInflight | null {
-  if (typeof window === "undefined") return null;
-  const raw = window.sessionStorage.getItem(CRYPTO_INFLIGHT_KEY);
+function storageKey(billToken: string): string {
+  return `${CRYPTO_INFLIGHT_KEY}:${billToken}`;
+}
+
+/** The stored record if it is a usable one of `billToken`. */
+function parseCryptoInflight(
+  raw: string | null,
+  billToken: string,
+): CryptoInflight | "expired" | null {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isCryptoInflight(parsed)) return null;
-    if (parsed.billToken !== billToken) return null;
-    // Evict records whose quote token has aged out of the server's 30-min TTL;
-    // a record with no savedAt cannot prove it is fresh, so it is evicted too.
-    if (
-      typeof parsed.savedAt !== "number" ||
-      Date.now() - parsed.savedAt > CRYPTO_INFLIGHT_TTL_MS
-    ) {
-      clearCryptoInflight();
-      return null;
-    }
-    return parsed;
+    if (!isCryptoInflight(parsed) || parsed.billToken !== billToken) return null;
+    return typeof parsed.savedAt === "number" &&
+      Date.now() - parsed.savedAt <= CRYPTO_INFLIGHT_MAX_AGE_MS
+      ? parsed
+      : "expired";
   } catch {
     return null;
   }
 }
 
+/**
+ * Up to 1.0.3 the record was kept in sessionStorage under the bare key. A guest
+ * who reloads across the upgrade still has a sent transfer there, so move it
+ * over. Remove this, and its use in clearCryptoInflight, after one release.
+ */
+function migrateLegacyCryptoInflight(billToken: string): CryptoInflight | null {
+  const record = parseCryptoInflight(
+    window.sessionStorage.getItem(CRYPTO_INFLIGHT_KEY),
+    billToken,
+  );
+  if (!record) return null;
+  if (record === "expired") {
+    window.sessionStorage.removeItem(CRYPTO_INFLIGHT_KEY);
+    return null;
+  }
+  writeCryptoInflight(record);
+  // A failed write keeps the old record, the only trace of the transfer.
+  if (window.localStorage.getItem(storageKey(billToken))) {
+    window.sessionStorage.removeItem(CRYPTO_INFLIGHT_KEY);
+  }
+  return record;
+}
+
+/** Read the in-flight record of `billToken`. */
+export function readCryptoInflight(billToken: string): CryptoInflight | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const record = parseCryptoInflight(
+      window.localStorage.getItem(storageKey(billToken)),
+      billToken,
+    );
+    if (record === "expired") {
+      window.localStorage.removeItem(storageKey(billToken));
+    } else if (record) {
+      return record;
+    }
+    return migrateLegacyCryptoInflight(billToken);
+  } catch {
+    return null;
+  }
+}
+
+/** Never throws: the transfer is already sent, and the caller must carry on. */
 export function writeCryptoInflight(record: CryptoInflight): void {
   if (typeof window === "undefined") return;
-  // Stamp savedAt (preserving an explicit one) so reads can enforce the TTL.
+  // Stamp savedAt (preserving an explicit one) so reads can enforce the bound.
   const stamped: CryptoInflight = {
     ...record,
     savedAt: record.savedAt ?? Date.now(),
   };
-  window.sessionStorage.setItem(CRYPTO_INFLIGHT_KEY, JSON.stringify(stamped));
+  try {
+    window.localStorage.setItem(
+      storageKey(record.billToken),
+      JSON.stringify(stamped),
+    );
+  } catch (error) {
+    console.error("Could not store the in-flight crypto payment:", error);
+  }
 }
 
-export function clearCryptoInflight(): void {
+export function clearCryptoInflight(billToken: string): void {
   if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem(CRYPTO_INFLIGHT_KEY);
+  try {
+    if (window.localStorage.getItem(storageKey(billToken))) {
+      window.localStorage.removeItem(storageKey(billToken));
+    } else if (
+      parseCryptoInflight(
+        window.sessionStorage.getItem(CRYPTO_INFLIGHT_KEY),
+        billToken,
+      )
+    ) {
+      window.sessionStorage.removeItem(CRYPTO_INFLIGHT_KEY);
+    }
+  } catch {
+    // Storage is unavailable, so there is nothing to clear.
+  }
 }

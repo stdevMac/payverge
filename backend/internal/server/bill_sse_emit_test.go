@@ -134,7 +134,7 @@ func TestAddBillItem_EmitsBillUpdatedSSE(t *testing.T) {
 
 func TestAdjustBillItem_EmitsBillUpdatedSSE(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	setupBillSSEEmitTestDB(t)
+	require.NoError(t, setupBillSSEEmitTestDB(t).AutoMigrate(&database.Order{}))
 	business := createOwnedBusiness(t, "0xSSEOwner3", "SSE Adjust Biz")
 	bill := createBillSSEOpenBill(t, business.ID, 0)
 
@@ -170,6 +170,44 @@ func TestAdjustBillItem_EmitsBillUpdatedSSE(t *testing.T) {
 
 	types := collectBusinessEventTypes(ch, 250*time.Millisecond)
 	require.Contains(t, types, "bill.updated", "AdjustBillItem must publish bill.updated")
+}
+
+// Voiding the last dish cancels its order, which has to leave open boards.
+func TestAdjustBillItem_VoidOfLastDishEmitsOrderCancelledSSE(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gormDB := setupBillSSEEmitTestDB(t)
+	require.NoError(t, gormDB.AutoMigrate(&database.Order{}, &database.PrintJob{}, &database.Menu{}, &database.Offer{},
+		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{}, &database.InventoryMovement{}))
+	business := createOwnedBusiness(t, "0xSSEOwner9", "SSE Void Biz")
+	bill := createBillSSEOpenBill(t, business.ID, 0)
+	order := createCancelTestOrder(t, business.ID, bill.ID, database.OrderStatusApproved)
+	const lineA, lineB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	orderItems, err := json.Marshal([]database.OrderItem{
+		{ID: lineA, MenuItemName: "Soup", Quantity: 1, Price: 6, Subtotal: 6},
+		{ID: lineB, MenuItemName: "Salad", Quantity: 1, Price: 5, Subtotal: 5},
+	})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(order).Update("items", string(orderItems)).Error)
+	billItems, err := json.Marshal([]database.BillItem{
+		{ID: lineA, Name: "Soup", Quantity: 1, Price: 6, Subtotal: 6, OrderID: &order.ID},
+		{ID: lineB, Name: "Salad", Quantity: 1, Price: 5, Subtotal: 5, OrderID: &order.ID},
+	})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(bill).Update("items", string(billItems)).Error)
+
+	router := newBillSSEOwnerRouter("0xSSEOwner9")
+	router.PATCH("/bills/:bill_id/items/:item_id", AdjustBillItem)
+	ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
+	defer cancel()
+	void := func(lineID string) []string {
+		w := performBusinessJSONRequest(t, router, http.MethodPatch, fmt.Sprintf("/bills/%d/items/%s", bill.ID, lineID),
+			map[string]any{"void": true, "reason": "wrong dish"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return collectBusinessEventTypes(ch, 250*time.Millisecond)
+	}
+
+	require.NotContains(t, void(lineA), "order.cancelled", "the order still has a dish")
+	require.Contains(t, void(lineB), "order.cancelled")
 }
 
 func TestRedeemAndUndoLoyalty_EmitBillUpdatedSSE(t *testing.T) {

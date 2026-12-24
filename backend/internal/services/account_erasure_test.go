@@ -198,3 +198,22 @@ func TestRunAccountErasureKeepsAccountWhenRevocationFails(t *testing.T) {
 	require.NoError(t, db.First(&sess, seed.session.ID).Error)
 	assert.True(t, sess.Revoked)
 }
+
+// `admin restore-account` can commit after a pass picked the account.
+func TestAnonymizeAccountKeepsAccountRestoredAfterSelection(t *testing.T) {
+	db := setupAccountErasureTestDB(t)
+	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+	seed := seedErasureAccount(t, db, "back@example.com", "", now.Add(-time.Hour))
+	require.NoError(t, db.Model(&database.User{}).Where("id = ?", seed.user.ID).
+		Updates(map[string]any{"deleted_at": nil, "deletion_scheduled_at": nil}).Error)
+
+	require.NoError(t, anonymizeAccount(context.Background(), db, nil, accountErasureCandidate{ID: seed.user.ID}, now))
+
+	var user database.User
+	require.NoError(t, db.First(&user, seed.user.ID).Error)
+	assert.Equal(t, "back@example.com", user.Email)
+	assert.Nil(t, user.DeletedAt)
+	var hash string
+	require.NoError(t, db.Table("user_auths").Where("user_id = ?", seed.user.ID).Pluck("password_hash", &hash).Error)
+	assert.Equal(t, "bcrypt-hash", hash)
+}

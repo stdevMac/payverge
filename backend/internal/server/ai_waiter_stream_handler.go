@@ -11,6 +11,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/aiwaiterevents"
 	"github.com/stdevmac/payverge/backend/internal/assistantcontract"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 
@@ -126,9 +127,12 @@ func HandleAIWaiterStream(c *gin.Context) {
 	defer ticker.Stop()
 
 	ctx := c.Request.Context()
+	closing := events.StreamsClosing()
 	lastBusinessCheck := time.Now()
 	for {
 		select {
+		case <-closing:
+			return
 		case <-ctx.Done():
 			return
 		case evt, open := <-ch:

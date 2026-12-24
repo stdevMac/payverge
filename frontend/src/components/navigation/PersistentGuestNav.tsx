@@ -6,12 +6,9 @@ import { Menu, Receipt, Home, User, Lock } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
-import {
-  formatConvertedGuestCurrency,
-  normalizeGuestLocale,
-} from "@/utils/guestCurrencyFormatter";
-import { useGuestConversionRate } from "@/hooks/useGuestConversionRate";
+import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import { SimpleLanguageSelector } from "../guest/SimpleLanguageSelector";
+import { guestBillAmountDue } from "../guest/guestLandingBill";
 import { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "@/contexts/CustomerAuthContext";
 import { countGuestFacingBillItems } from "@/lib/billBundleGrouping";
@@ -31,6 +28,7 @@ interface PersistentGuestNavProps {
     bill: {
       total_amount: number;
       paid_amount?: number;
+      status?: string;
     };
     items: any[];
   } | null;
@@ -49,7 +47,8 @@ interface TabProps {
   tone?: "brand" | "neutral";
   disabled?: boolean;
   onDisabledTap?: () => void;
-  ariaLabel?: string;
+  /** Read after the badge, which on its own is a bare number. */
+  badgeUnit?: string;
 }
 
 function Tab({
@@ -61,7 +60,7 @@ function Tab({
   tone = "brand",
   disabled,
   onDisabledTap,
-  ariaLabel,
+  badgeUnit,
 }: TabProps) {
   // Stable width via fixed-min basis. The badge sits above the icon as a chip
   // so the running bill total cannot reflow neighbouring tabs.
@@ -78,15 +77,19 @@ function Tab({
         : "bg-ink-900 text-white"
       : "text-ink-500 hover:bg-ink-50 hover:text-ink-900";
 
+  // The badge is painted above the icon but comes last in the DOM, so the link
+  // is announced as "Bill $21.53 3 items".
   const content = (
     <>
-      {badge && (
-        <span className="pointer-events-none absolute -top-2 inline-flex h-4 min-w-[1.25rem] items-center justify-center rounded-full bg-ink-900 px-1.5 text-[10px] font-semibold tabular-nums text-white shadow-sm">
-          {badge}
-        </span>
-      )}
       <span className="flex h-6 w-6 items-center justify-center">{icon}</span>
       <span className="leading-none">{label}</span>
+      {badge && (
+        <span className="pointer-events-none absolute -top-2 inline-flex h-4 min-w-[1.25rem] items-center justify-center rounded-full bg-ink-900 px-1.5 text-[10px] font-semibold tabular-nums text-white shadow-sm">
+          {" "}
+          {badge}
+          {badgeUnit && <span className="sr-only"> {badgeUnit}</span>}
+        </span>
+      )}
     </>
   );
 
@@ -123,7 +126,6 @@ function Tab({
     <Link
       href={href}
       className={`${baseClasses} ${stateClasses}`}
-      aria-label={ariaLabel}
       aria-current={active ? "page" : undefined}
     >
       {content}
@@ -141,23 +143,6 @@ function PersistentGuestNav({
 }: PersistentGuestNavProps) {
   const { t, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
-  const { rate: displayRate } = useGuestConversionRate(
-    defaultCurrency,
-    displayCurrency,
-  );
-  const remainderDue = currentBill?.bill
-    ? Math.max(
-        currentBill.bill.total_amount - (currentBill.bill.paid_amount ?? 0),
-        0,
-      )
-    : 0;
-  const convertedRemainder = formatConvertedGuestCurrency(
-    remainderDue,
-    defaultCurrency,
-    displayCurrency || defaultCurrency,
-    currentLanguage,
-    displayRate,
-  );
   const pathname = usePathname();
   const { customerId } = useCustomerAuth();
 
@@ -220,34 +205,18 @@ function PersistentGuestNav({
             active={!!isBillPage}
             tone="brand"
             icon={<Receipt className="h-5 w-5" strokeWidth={1.75} />}
-            ariaLabel={
-              currentBill?.bill
-                ? totalItemQuantity === 1
-                  ? t("navigation.billWithSummaryOne", {
-                      amount: convertedRemainder,
-                    })
-                  : t("navigation.billWithSummary", {
-                      count: totalItemQuantity,
-                      amount: convertedRemainder,
-                    })
-                : t("navigation.bill")
-            }
             label={
               currentBill?.bill ? (
                 <span className="font-mono normal-case tracking-normal">
                   <span className="me-1 uppercase tracking-[0.12em]">
                     {t("navigation.bill")}
-                  </span>
+                  </span>{" "}
                   {/* Show the amount still owed, not the gross total. After a
                       partial payment the gross total contradicts the bill hero
                       (which shows what's left). Money is float64 dollars from
                       JSON — never divide. */}
                   <CurrencyPrice
-                    amount={Math.max(
-                      currentBill.bill.total_amount -
-                        (currentBill.bill.paid_amount ?? 0),
-                      0,
-                    )}
+                    amount={guestBillAmountDue(currentBill.bill)}
                     fromCurrency={defaultCurrency}
                     displayCurrency={displayCurrency}
                     locale={moneyLocale}
@@ -260,6 +229,7 @@ function PersistentGuestNav({
             badge={
               hasBill && totalItemQuantity > 0 ? totalItemQuantity : undefined
             }
+            badgeUnit={t(totalItemQuantity === 1 ? "menu.item" : "menu.items")}
           />
         )}
         {customerId && (

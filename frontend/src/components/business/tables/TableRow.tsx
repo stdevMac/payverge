@@ -13,6 +13,7 @@ import { downloadTableQR, QuickQRColors } from "./qrDownload";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import {
   TIME_SHORT,
+  DATE_TIME_SHORT,
   formatBusinessTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
@@ -23,6 +24,7 @@ import {
   resolveSeatedIso,
   translationOrFallback,
 } from "./seatedAge";
+import { formatControlName } from "@/components/ui/namedControl";
 
 export type TableStatus = "available" | "occupied" | "reserved";
 
@@ -57,6 +59,13 @@ export interface TableRowData {
   last_seen: string | null;
   qr_foreground_color?: string;
   qr_background_color?: string;
+  // Saved QR style beyond the colours. Absent when the table was never
+  // customised, so the detail modal falls back to the business defaults.
+  qr_logo_url?: string;
+  qr_logo_size?: number;
+  qr_show_business_name?: boolean;
+  qr_show_table_name?: boolean;
+  qr_text_font?: string;
 }
 
 type TimeAgoTranslator = (
@@ -168,6 +177,21 @@ export default function TableRow({
   };
 
   const previewUrl = `/t/${table.table_code}`;
+  const billText = table.active_bill
+    ? formatCurrency(
+        table.active_bill.total,
+        currency,
+        undefined,
+        intlLocaleFor(locale),
+      ) +
+      (table.active_bill.physical_item_quantity > 0
+        ? ` (${formatPreparedUnits(
+            table.active_bill.physical_item_quantity,
+            tString,
+            "billItems",
+          )})`
+        : "")
+    : "";
   const openBillHref = table.active_bill
     ? `?tab=bills&billId=${table.active_bill.id}`
     : null;
@@ -183,6 +207,17 @@ export default function TableRow({
         locale,
         tz,
         TIME_SHORT,
+      )
+    : null;
+
+  // The seat dialog names the upcoming booking, which can be days away, so it
+  // needs the date as well as the clock time.
+  const nextReservationLabel = table.next_reservation
+    ? formatBusinessTime(
+        table.next_reservation.reservation_time,
+        locale,
+        tz,
+        DATE_TIME_SHORT,
       )
     : null;
 
@@ -301,23 +336,14 @@ export default function TableRow({
           <Link
             href={openBillHref}
             onClick={(e) => e.stopPropagation()}
-            aria-label={tString("openBillAria").replace("{name}", table.name)}
+            aria-label={formatControlName(
+              billText,
+              tString("openBillAria").replace("{name}", table.name),
+            )}
             title={tString("openBillTitle")}
             className="text-ink-700 tabular-nums whitespace-nowrap underline decoration-warm-300 underline-offset-2 hover:text-brand hover:decoration-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
           >
-            {formatCurrency(table.active_bill.total, currency, undefined, intlLocaleFor(locale))}
-            {table.active_bill.physical_item_quantity > 0 ? (
-              <>
-                {" "}
-                (
-                {formatPreparedUnits(
-                  table.active_bill.physical_item_quantity,
-                  tString,
-                  "billItems",
-                )}
-                )
-              </>
-            ) : null}
+            {billText}
           </Link>
         ) : table.status === "occupied" ? (
           <Link
@@ -326,9 +352,9 @@ export default function TableRow({
                rather than a status filter that may render empty. */
             href="?tab=kitchen&kitchenStatus=all"
             onClick={(e) => e.stopPropagation()}
-            aria-label={tString("inKitchenLeftoverAria").replace(
-              "{name}",
-              table.name,
+            aria-label={formatControlName(
+              tString("inKitchenLeftover"),
+              tString("inKitchenLeftoverAria").replace("{name}", table.name),
             )}
             className="text-xs text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-900 hover:decoration-amber-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
           >
@@ -352,6 +378,7 @@ export default function TableRow({
               table={table}
               targets={hostTargets}
               onChanged={onHostActionComplete}
+              nextReservationTime={nextReservationLabel}
               tString={tString}
             />
           ) : null}

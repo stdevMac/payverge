@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import DeliveryHistory from "../DeliveryHistory";
 import * as deliveryApiModule from "@/api/delivery";
 
@@ -15,9 +15,10 @@ jest.mock("@/api/delivery", () => ({
   },
 }));
 
+let mockTimezone = "UTC";
 jest.mock("../useDeliveryQueries", () => ({
   useDeliveryBusiness: () => ({
-    data: { default_currency: "USD", timezone: "UTC" },
+    data: { default_currency: "USD", timezone: mockTimezone },
     isLoading: false,
   }),
 }));
@@ -91,6 +92,7 @@ function terminalOrder() {
 describe("DeliveryHistory", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTimezone = "UTC";
     mockApi.getBusinessDeliveries.mockResolvedValue({
       deliveries: [terminalOrder() as any],
       total: 1,
@@ -140,4 +142,44 @@ describe("DeliveryHistory", () => {
     // reachable (the board's same-day filter is bypassed).
     expect(screen.getByTestId("delivery-history")).toBeInTheDocument();
   }, 10_000);
+
+  it("asks for whole business days, not device or UTC days", async () => {
+    mockTimezone = "America/Argentina/Buenos_Aires";
+    render(<DeliveryHistory businessId={1} />);
+    fireEvent.change(await screen.findByLabelText("deliverySettings.dispatch.history.from"), {
+      target: { value: "2026-07-01" },
+    });
+    fireEvent.change(screen.getByLabelText("deliverySettings.dispatch.history.to"), {
+      target: { value: "2026-07-01" },
+    });
+
+    // 21:00-24:00 local on 1 July is already 2 July in UTC.
+    await waitFor(() =>
+      expect(mockApi.getBusinessDeliveries).toHaveBeenLastCalledWith(
+        1,
+        expect.objectContaining({
+          since: "2026-07-01T03:00:00.000Z",
+          until: "2026-07-02T03:00:00.000Z",
+        }),
+      ),
+    );
+    expect(await screen.findByTestId("history-row-9")).toBeInTheDocument();
+  });
+
+  it("shows an error with retry, never an empty history, when the load fails", async () => {
+    mockApi.getBusinessDeliveries.mockRejectedValueOnce(new Error("offline"));
+    render(<DeliveryHistory businessId={1} />);
+
+    expect(await screen.findByTestId("history-load-error")).toBeInTheDocument();
+    expect(screen.queryByText("deliverySettings.dispatch.history.empty")).toBeNull();
+
+    fireEvent.click(screen.getByText("deliverySettings.dispatch.retry"));
+    expect(await screen.findByTestId("history-row-9")).toBeInTheDocument();
+  });
+
+  it("does not depend on the driver list", async () => {
+    mockApi.getAvailableDrivers.mockRejectedValue({ response: { status: 403 } });
+    render(<DeliveryHistory businessId={1} />);
+    expect(await screen.findByTestId("history-row-9")).toBeInTheDocument();
+  });
 });

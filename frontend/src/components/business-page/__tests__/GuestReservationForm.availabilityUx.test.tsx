@@ -587,4 +587,47 @@ describe("GuestReservationForm availability UX", () => {
       expect(screen.getByText("2 waitlist-only")).toBeInTheDocument();
     });
   });
+
+  describe("a failed availability lookup", () => {
+    it("offers a retry instead of saying the day is full", async () => {
+      (guestReservationAPI.getAvailability as jest.Mock).mockRejectedValueOnce(
+        new Error("offline"),
+      );
+      await renderForm();
+      await chooseTomorrow();
+
+      expect(
+        await screen.findByText("We couldn't load the available times", {}, WAIT),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("No Available Times")).toBeNull();
+      expect(screen.queryByText("0 open")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(slotButtons().length).toBe(1), WAIT);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("ignores the failure of a lookup the guest has moved on from", async () => {
+      let rejectToday: (error: Error) => void = () => {};
+      (guestReservationAPI.getAvailability as jest.Mock).mockImplementation(
+        (_url: string, date: string) =>
+          date === todayKey()
+            ? new Promise((_resolve, reject) => {
+                rejectToday = reject;
+              })
+            : Promise.resolve(
+                availabilityPayload([openSlot(isoAt(19), 2, false)]),
+              ),
+      );
+      await renderForm();
+      await chooseToday();
+      await chooseTomorrow();
+      await waitFor(() => expect(slotButtons().length).toBe(1), WAIT);
+      await act(async () => {
+        rejectToday(new Error("offline"));
+      });
+      expect(slotButtons().length).toBe(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
 });

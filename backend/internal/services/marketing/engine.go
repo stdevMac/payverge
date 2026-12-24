@@ -573,6 +573,8 @@ func (e *Engine) activeBundles(ctx context.Context, businessID uint) ([]database
 }
 
 // activeOffers loads active, in-date, in-window offers (bounded; newest first).
+// Offers that need a promo code are left out: a public post would promise a
+// discount that ordering refuses without the code.
 // Narrow projection — never selects the json:"-" Business relation. Recurring
 // weekday/minute windows are evaluated in loc (UTC when loc is nil).
 func (e *Engine) activeOffers(ctx context.Context, businessID uint, loc *time.Location) ([]database.Offer, error) {
@@ -583,10 +585,11 @@ func (e *Engine) activeOffers(ctx context.Context, businessID uint, loc *time.Lo
 	local := now.In(loc)
 	var offers []database.Offer
 	if err := e.db.GetGorm().WithContext(ctx).
-		Select("id", "name", "image", "discount_type", "discount_value", "code", "start_date", "end_date", "created_at", "applicable_to", "target_id", "weekday_mask", "start_minute", "end_minute").
+		Select("id", "name", "image", "discount_type", "discount_value", "start_date", "end_date", "created_at", "applicable_to", "target_id", "weekday_mask", "start_minute", "end_minute").
 		Where("business_id = ? AND is_active = ?", businessID, true).
 		Where("start_date IS NULL OR start_date <= ?", now).
 		Where("end_date IS NULL OR end_date >= ?", now).
+		Where("code IS NULL OR TRIM(code) = ''").
 		Order("created_at DESC").
 		Limit(5).
 		Find(&offers).Error; err != nil {

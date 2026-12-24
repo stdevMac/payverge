@@ -88,6 +88,16 @@ describe("TableRow", () => {
     }
   });
 
+  it("names the bill amount link with the amount it shows", () => {
+    renderRow(baseTable);
+    const link = screen
+      .getAllByRole("link", { name: /open bill/i })
+      .find((el) => el.textContent?.includes("$380.00"));
+    expect(link).toHaveAccessibleName(
+      expect.stringContaining(link!.textContent!.trim()),
+    );
+  });
+
   it("keeps the table name and current bill on one line", () => {
     renderRow(baseTable);
     const name = screen.getByTestId("table-name");

@@ -29,11 +29,21 @@
     "locationOccupied": "Ese lugar ya tiene una cuenta abierta. Abriéndola ahora.",
     "loadingQuote": "Actualizando total",
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
-    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Eliminalo antes de crear la cuenta."
+    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Eliminalo antes de crear la cuenta.",
+    "orderCreateFailed": "La cuenta se guardó, pero la cocina no recibió el pedido. Envialo de nuevo.",
+    "tableOccupied": "Esa mesa ya tiene una cuenta abierta. Cerrala primero o elegí otra mesa.",
+    "loadError": "No se pudo cargar el menú. Comprobá tu conexión e intentá de nuevo.",
+    "orderAlreadyHandled": "Estos artículos ya están en un pedido de cocina o la cuenta cambió. Revisá la cuenta."
   },
   "discardOrderDescription": "Tenés artículos en este pedido. Si lo cerrás ahora, se eliminarán junto con sus personalizaciones. Esta acción no se puede deshacer.",
   "validation": {
     "selectLocation": "Seleccioná una mesa o mostrador primero",
-    "addItems": "Agregá al menos un ítem"
+    "addItems": "Agregá al menos un ítem",
+    "quoteError": "Falló la cotización — ajustá los ítems e intentalo de nuevo",
+    "quoteInvalid": "La cotización está incompleta — revisá disponibilidad"
+  },
+  "unsentOrder": {
+    "subtitle": "Los artículos ya están en la cuenta. Envialos de nuevo a la cocina; el pedido nunca se crea dos veces.",
+    "leaveDescription": "La cuenta queda abierta con estos artículos, pero la cocina no los va a preparar. Después no vas a poder enviar este pedido desde la cuenta."
   }
 }

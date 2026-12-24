@@ -2,6 +2,8 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
+import toast from "react-hot-toast";
+
 import PaymentSection from "@/components/guest/PaymentSection";
 import { paymentPluginAPI } from "@/api/plugins";
 
@@ -288,5 +290,56 @@ describe("PaymentSection custom tip input", () => {
         totalPaid: 108,
       }),
     );
+  });
+
+  describe("in a currency charged without cents", () => {
+    const summary = (label: string) =>
+      Number(
+        screen
+          .getByText(label)
+          .closest("div")!
+          .querySelector('[data-testid="price"]')!.textContent,
+      );
+
+    it.each(["JPY", "COP"])("offers and charges whole %s tips", async (currency) => {
+      render(
+        <PaymentSection
+          {...baseProps}
+          amount={1234}
+          defaultCurrency={currency}
+          displayCurrency={currency}
+        />,
+      );
+      const input = await screen.findByTestId("custom-tip-input");
+      expect(input).toHaveAttribute("inputMode", "numeric");
+
+      const preset = (await screen.findByText("15%")).closest("button")!;
+      expect(within(preset).getByText("185")).toBeInTheDocument();
+      fireEvent.click(preset);
+      expect(input).toHaveValue("185");
+      await waitFor(() => expect(summary("common.total")).toBe(1419));
+
+      fireEvent.change(input, { target: { value: "50,4" } });
+      await waitFor(() => expect(summary("common.total")).toBe(1284));
+    });
+  });
+
+  it.each([
+    ["an amount the provider cannot charge", 422, { code: "amount_not_representable" }, "payment.errors.amountNotRepresentable"],
+    ["that too many guests paid at once", 429, { error: "Payment rate limit exceeded." }, "payment.errors.rateLimited"],
+  ])("explains %s", async (_name, status, data, message) => {
+    const error = jest.spyOn(toast, "error").mockReturnValue("id");
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (paymentPluginAPI.createPluginPayment as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("rejected"), {
+        isAxiosError: true,
+        response: { status, data },
+      }),
+    );
+    renderSection();
+    fireEvent.click(await screen.findByText("bill.payNow"));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(message));
+    jest.restoreAllMocks();
   });
 });

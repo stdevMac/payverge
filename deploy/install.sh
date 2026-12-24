@@ -65,6 +65,7 @@ dry_run=${PAYVERGE_DRY_RUN:-0}
 force=${PAYVERGE_FORCE:-0}
 build=${PAYVERGE_BUILD:-0}
 no_backup=${PAYVERGE_NO_BACKUP:-0}
+allow_downgrade=${PAYVERGE_ALLOW_DOWNGRADE:-0}
 require_signature=${PAYVERGE_REQUIRE_SIGNATURE:-0}
 start=1
 # probe_https records a public check that failed; main warns and exits after
@@ -145,12 +146,18 @@ Usage: install.sh [options]
   -y, --yes            no prompts; fail if a required value is missing
                                                              [PAYVERGE_YES=1]
   --dry-run            print what would happen, change nothing [PAYVERGE_DRY_RUN=1]
-  --force              rewrite an existing .env (a copy is kept; the database,
-                       JWT and plugin secrets are carried over) [PAYVERGE_FORCE=1]
+  --force              rewrite an existing .env (a copy is kept). The database,
+                       JWT, plugin and MinIO secrets, COMPOSE_PROJECT_NAME and
+                       an ADMIN_PASSWORD still in .env are carried over, and so
+                       is COMPOSE_FILE when the images are built from source;
+                       other custom settings are not      [PAYVERGE_FORCE=1]
   --build              build the images from this checkout instead of pulling
                        them (run from a clone, in place)     [PAYVERGE_BUILD=1]
   --no-backup          upgrade without taking a backup set first
                                                        [PAYVERGE_NO_BACKUP=1]
+  --allow-downgrade    install a release older than the installed one. It does
+                       not start on a database that a newer release migrated
+                       (README.md, "Upgrades")     [PAYVERGE_ALLOW_DOWNGRADE=1]
   --require-signature  verify SHA256SUMS with cosign; refuse to install if
                        cosign is missing or the signature fails
                                            [PAYVERGE_REQUIRE_SIGNATURE=1]
@@ -186,6 +193,7 @@ while [[ $# -gt 0 ]]; do
 	--force) force=1 ;;
 	--build) build=1 ;;
 	--no-backup) no_backup=1 ;;
+	--allow-downgrade) allow_downgrade=1 ;;
 	--require-signature) require_signature=1 ;;
 	--no-start) start=0 ;;
 	-h | --help)
@@ -333,24 +341,105 @@ version_ge() { # version_ge A B: A >= B (dotted numeric)
 	return 0
 }
 
-# env_get KEY FILE: last value of KEY in a dotenv file, quotes removed.
-env_get() {
+# prerelease_older A B: suffix A comes before suffix B, by the rules of
+# semver.org: rc.1 < rc.2 < rc.10, a number before a word, rc before rc.1.
+prerelease_older() {
+	local LC_ALL=C a b i number='^[0-9]+$'
+	IFS=. read -r -a a <<<"$1"
+	IFS=. read -r -a b <<<"$2"
+	for ((i = 0; i < ${#a[@]} && i < ${#b[@]}; i++)); do
+		[[ ${a[i]} != "${b[i]}" ]] || continue
+		if [[ ${a[i]} =~ $number && ${b[i]} =~ $number ]]; then
+			((10#${a[i]} < 10#${b[i]}))
+		elif [[ ${a[i]} =~ $number || ${b[i]} =~ $number ]]; then
+			[[ ${a[i]} =~ $number ]]
+		else
+			[[ ${a[i]} < ${b[i]} ]]
+		fi
+		return
+	done
+	((${#a[@]} < ${#b[@]}))
+}
+
+# version_older A B: release A comes before the installed release B (a
+# pre-release such as 1.2.0-rc.1 before 1.2.0-rc.2 and 1.2.0). False when
+# either is not a release number.
+version_older() {
+	local old=${1#v} new=${2#v} release='^[0-9]+\.[0-9]+\.[0-9]+(-.+)?$'
+	[[ $old =~ $release && $new =~ $release ]] || return 1
+	[[ $old != "$new" ]] || return 1
+	new=${new%-pg15} # the same release, under the tag keep_previous_images gave it
+	version_ge "${old%%-*}" "${new%%-*}" || return 0
+	version_ge "${new%%-*}" "${old%%-*}" && [[ $old == *-* ]] || return 1
+	[[ $new != *-* ]] || prerelease_older "${old#*-}" "${new#*-}"
+}
+
+# env_line KEY LINE: LINE of a dotenv file sets KEY, in any spelling docker
+# compose accepts: KEY=v, KEY =v, KEY: v, each also indented or after
+# "export". env_line_value is then what follows, without leading spaces.
+env_line_value=""
+env_line() {
+	local re="^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*[=:][[:space:]]*"
+	[[ $2 =~ $re ]] || return 1
+	env_line_value=${2#"${BASH_REMATCH[0]}"}
+}
+
+# env_raw KEY FILE: the last value of KEY in a dotenv file, exactly as
+# written there (quotes and comment included, a Windows line end removed).
+env_raw() {
 	local key=$1 file=$2 line value=""
 	[[ -f $file ]] || return 0
 	while IFS= read -r line || [[ -n $line ]]; do
-		case $line in
-		"$key="*) value=${line#*=} ;;
-		esac
+		! env_line "$key" "$line" || value=$env_line_value
 	done <"$file"
-	value=${value%$'\r'}
-	if [[ $value == \'*\' || $value == \"*\" ]]; then
-		value=${value:1:${#value}-2}
+	printf '%s' "${value%$'\r'}"
+}
+
+# env_get KEY FILE: last value of KEY in a dotenv file, read as docker compose
+# reads it: quotes removed, and in an unquoted value also a " # comment" and
+# spaces at the end. $VAR is not expanded.
+env_get() {
+	local raw value="" quote char
+	raw=$(env_raw "$1" "$2")
+	quote=${raw:0:1}
+	if [[ $quote == \' || $quote == \" ]]; then
+		raw=${raw:1}
+		while [[ -n $raw ]]; do
+			char=${raw:0:1}
+			[[ $char != "$quote" ]] || break
+			if [[ $char == \\ && ${raw:1:1} == "$quote" ]]; then
+				char=$quote
+				raw=${raw:1}
+			fi
+			value+=$char
+			raw=${raw:1}
+		done
+	else
+		value=${raw%%" #"*}
+		value=${value%"${value##*[![:space:]]}"}
 	fi
 	printf '%s' "$value"
 }
 
+# env_secret KEY FILE: KEY as written in FILE, for writing it back unchanged;
+# nothing when its value is empty.
+env_secret() {
+	[[ -z $(env_get "$1" "$2") ]] || env_raw "$1" "$2"
+}
+
+# has_generated_mark FILE: ADMIN_PASSWORD in FILE is one this installer made
+# and has not shown yet.
+has_generated_mark() {
+	grep -qxF -e "$GENERATED_MARK" -e "$GENERATED_MARK"$'\r' "$1" 2>/dev/null
+}
+
 env_has() { # env_has KEY FILE: KEY is set (possibly empty) in FILE
-	[[ -f $2 ]] && grep -q "^$1=" "$2"
+	local line
+	[[ -f $2 ]] || return 1
+	while IFS= read -r line || [[ -n $line ]]; do
+		! env_line "$1" "$line" || return 0
+	done <"$2"
+	return 1
 }
 
 # --- randomness --------------------------------------------------------------
@@ -693,7 +782,7 @@ write_env() {
 				if [[ -n $admin_password ]]; then
 					printf '%s\n' "$GENERATED_MARK"
 				fi
-				printf 'ADMIN_PASSWORD=%s\n' "$admin_password"
+				printf 'ADMIN_PASSWORD=%s\n' "${admin_password:-$own_password_raw}"
 				;;
 			DB_PASSWORD=) printf 'DB_PASSWORD=%s\n' "$db_password" ;;
 			JWT_SECRET_KEY=) printf 'JWT_SECRET_KEY=%s\n' "$jwt_secret" ;;
@@ -733,16 +822,28 @@ write_env() {
 	} >"$out"
 }
 
+# link_target FILE: the file that FILE stands for once symlinks are followed
+# (readlink -f is missing on older macOS).
+link_target() {
+	local file=$1 target hops=0
+	while [[ -L $file ]] && ((hops++ < 40)); do
+		target=$(readlink "$file")
+		[[ $target == /* ]] || target=$(dirname "$file")/$target
+		file=$target
+	done
+	printf '%s' "$file"
+}
+
 # set_env_key FILE KEY VALUE: replace (or append) KEY=VALUE, keeping mode 600.
 set_env_key() {
 	local file=$1 key=$2 value=$3 tmp line replaced=0
 	tmp=$(mktemp "$file.XXXXXX")
 	chmod 600 "$tmp"
 	while IFS= read -r line || [[ -n $line ]]; do
-		if [[ $line == "$key="* ]]; then
+		if env_line "$key" "$line"; then
 			[[ $replaced == 1 ]] || printf '%s=%s\n' "$key" "$value"
 			replaced=1
-		elif [[ $line == "$GENERATED_MARK" && $key == ADMIN_PASSWORD && -z $value ]]; then
+		elif [[ ${line%$'\r'} == "$GENERATED_MARK" && $key == ADMIN_PASSWORD && -z $value ]]; then
 			continue
 		else
 			printf '%s\n' "$line"
@@ -754,23 +855,87 @@ set_env_key() {
 
 # --- checks before starting ----------------------------------------------------
 
-port_in_use_by_others() { # port_in_use_by_others PORT
-	local port=$1 ours
+# listen_addr ADDR: a listener's or published port's address in one spelling:
+# no brackets or %interface, and * for every wildcard.
+listen_addr() {
+	local addr=${1%%%*} # 127.0.0.53%lo
+	addr=${addr#\[}
+	addr=${addr%\]}
+	case $addr in "" | 0.0.0.0 | ::) addr="*" ;; esac
+	printf '%s' "$addr"
+}
+
+# port_in_use_by_others [ADDR:]PORT: something other than this install's Caddy
+# listens where Caddy would. With a bind address, a listener on a different
+# specific address is not in the way. Only the sockets Caddy publishes now are
+# its own: --force may be moving it to a port another program holds.
+port_in_use_by_others() {
+	local port=${1##*:} addr="" want listeners l taken="" ours="" v6only=""
+	[[ $1 != *:* ]] || addr=${1%:*}
+	want=$(listen_addr "$addr")
+	# One local address (ADDR:PORT) per line.
 	if have ss; then
-		ss -Hltn "sport = :$port" 2>/dev/null | grep -q . || return 1
+		listeners=$(ss -Hltn "sport = :$port" 2>/dev/null | awk '{print $4}') || listeners=""
+		# ss prints a dual-stack wildcard as * (or :: in old versions) and an
+		# IPv6-only one as [::], which leaves an IPv4 address free.
+		[[ $addr != *.*.*.* ]] || v6only="[::]"
 	elif have lsof; then
-		lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 || return 1
+		listeners=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p') || listeners=""
 	else
 		return 1
 	fi
-	ours=$(docker ps -q --filter "label=com.docker.compose.project=$(project_name)" --filter "label=com.docker.compose.service=caddy" 2>/dev/null || true)
-	[[ -z $ours ]]
+	while IFS= read -r l; do
+		[[ -n $l ]] || continue
+		l=${l%:*}
+		[[ -z $v6only || $l != "$v6only" ]] || continue
+		l=$(listen_addr "$l")
+		[[ $want != "*" && $l != "*" && $l != "$want" ]] || taken="$taken$l"$'\n'
+	done <<<"$listeners"
+	[[ -n $taken ]] || return 1
+	# "0.0.0.0:443->443/tcp, [::]:443->443/tcp, 2019/tcp": the addresses on $port.
+	while IFS= read -r l; do
+		[[ -z $l ]] || ours="$ours$(listen_addr "$l")"$'\n'
+	done < <(docker ps --format '{{.Ports}}' --filter "label=com.docker.compose.project=$(project_name)" --filter "label=com.docker.compose.service=caddy" 2>/dev/null |
+		tr ',' '\n' | sed -n "s/^ *\(.*\):$port->.*\/tcp\$/\1/p")
+	while IFS= read -r l; do
+		[[ -z $l || $'\n'$ours == *$'\n'"$l"$'\n'* ]] || return 0
+	done <<<"$taken"
+	return 1
 }
 
 # behind_proxy: .env has TLS_TERMINATION=proxy (another web server on this
 # host terminates TLS and forwards plain HTTP to Caddy on HTTP_PORT).
 behind_proxy() {
 	[[ $(env_get TLS_TERMINATION "$env_file") == proxy ]]
+}
+
+# check_env_settings: refuse an existing .env this installer or the stack
+# cannot work with. Runs before the backup, the new files and the new version.
+check_env_settings() {
+	local env_domain proxy_cidrs local_http local_https
+	env_domain=$(env_get DOMAIN "$env_file")
+	[[ -n $env_domain ]] || die "$env_file has no DOMAIN; fill it in, or re-run with --force"
+	# The default PUBLIC_URL is https://DOMAIN.
+	if [[ $env_domain == */* && -z $(env_get PUBLIC_URL "$env_file") ]]; then
+		die "DOMAIN in $env_file must be a host name without a scheme or path, e.g. DOMAIN=pos.example.com (it is '$env_domain'). Nothing was changed."
+	fi
+
+	proxy_cidrs=$(env_get TRUSTED_PROXY_CIDRS "$env_file")
+	if [[ -n $proxy_cidrs ]] && ! valid_proxy_cidrs "$proxy_cidrs"; then
+		die "TRUSTED_PROXY_CIDRS in $env_file must be space-separated IPv4/IPv6 addresses or CIDRs (no commas, nothing broader than /8 for IPv4 or /16 for IPv6; use private_ranges to trust every private range, including fc00::/7), e.g. TRUSTED_PROXY_CIDRS=\"10.0.0.0/24 fd00::/64\""
+	fi
+
+	# TLS_TERMINATION=proxy: Caddy serves plain HTTP for the web server in
+	# front. Published on every interface (the compose default), that HTTP
+	# port would let clients go around the proxy and its TLS, so both ports
+	# need a bind address. 0.0.0.0:PORT is an explicit opt-in.
+	if behind_proxy; then
+		local_http=$(env_get HTTP_PORT "$env_file")
+		local_https=$(env_get HTTPS_PORT "$env_file")
+		if [[ ${local_http:-80} != *:* || ${local_https:-443} != *:* ]]; then
+			die "TLS_TERMINATION=proxy needs HTTP_PORT and HTTPS_PORT with a bind address in $env_file, e.g. HTTP_PORT=127.0.0.1:8080 and HTTPS_PORT=127.0.0.1:8443. Without one, Caddy's plain-HTTP port is published on every interface and clients can bypass your web server (README.md, \"Behind another web server\")."
+		fi
+	fi
 }
 
 # caddy_http_addr: where the web server in front reaches Caddy.
@@ -780,12 +945,34 @@ caddy_http_addr() {
 	printf 'http://%s' "$p"
 }
 
+# require_free_ports: stop before .env is written while a port is taken. The
+# flags still count then; once .env exists they are ignored, and Caddy would
+# fail to start after the backend has already created the admin.
+require_free_ports() {
+	local p
+	for p in "${http_port:-80}" "${https_port:-443}"; do
+		port_in_use_by_others "$p" || continue
+		die "port ${p##*:} is already in use on this host. .env was not written and nothing was started. Stop that service, pass other ports (--http-port 8080 --https-port 8443), or put Payverge behind it (README.md, \"Behind another web server\"), then run install.sh again."
+	done
+}
+
 network_hints() {
-	local p addrs=""
+	local p addrs="" fix
+	if [[ $dry_run == 1 && ($reinstall == 0 || $force == 1) ]]; then
+		fix="pass --http-port/--https-port"
+	else
+		# The flags are ignored from here on: .env has the settings.
+		fix="set HTTP_PORT and HTTPS_PORT in $env_file"
+		behind_proxy || fix="$fix (and PUBLIC_URL=https://$domain:PORT when HTTPS is not on 443)"
+		fix="$fix and run install.sh again"
+		if ! behind_proxy && [[ ${https_port:-443} != 443 && ${https_port##*:} != 443 && -z $(env_get PUBLIC_URL "$env_file") ]]; then
+			warn "HTTPS_PORT is $https_port but PUBLIC_URL is not set, so Payverge expects visitors at https://$domain. Unless something forwards port 443 to it, set PUBLIC_URL=https://$domain:${https_port##*:} in $env_file and run install.sh again"
+		fi
+	fi
 	# HTTP_PORT/HTTPS_PORT may carry a bind address (127.0.0.1:8080).
 	for p in "${http_port:-80}" "${https_port:-443}"; do
-		if port_in_use_by_others "${p##*:}"; then
-			warn "port ${p##*:} is already in use on this host; stop that service, pass --http-port/--https-port, or put Payverge behind it (README.md, \"Behind another web server\")"
+		if port_in_use_by_others "$p"; then
+			warn "port ${p##*:} is already in use on this host; stop that service, $fix, or put Payverge behind it (README.md, \"Behind another web server\")"
 		fi
 	done
 	if behind_proxy; then
@@ -1091,7 +1278,11 @@ main() {
 	*) install_dir=$PWD/$install_dir ;;
 	esac
 	[[ $install_dir == / ]] || install_dir=${install_dir%/}
-	env_file=$install_dir/.env
+	# .env may be a link to a file kept elsewhere: write there, or the rename
+	# in set_env_key would replace the link and leave that file behind.
+	env_file=$(link_target "$install_dir/.env")
+	[[ ! -L $install_dir/.env || $dry_run == 1 || -w $(dirname "$env_file") ]] ||
+		die "$install_dir/.env is a link to $env_file, and its directory cannot be written. Nothing was changed."
 	step "Install directory: $install_dir"
 
 	in_place=0
@@ -1105,22 +1296,28 @@ main() {
 	# An existing .env means an earlier run started the stack (see start_stack).
 	reinstall=0
 	[[ -f $env_file ]] && reinstall=1
+	if [[ $reinstall == 1 && $force != 1 ]]; then
+		check_env_settings
+	fi
 	if [[ $version_requested != 1 && -n ${previous_version#v} ]]; then
 		version=${previous_version#v}
 	fi
 
-	# Whether images are built from this checkout: --build, or an existing
-	# .env whose COMPOSE_FILE already lists docker-compose.build.yml (the
-	# same check repeated after .env is written, known here so the version
-	# pin below can tell a source install from a release install).
-	from_source=$build
-	[[ $(env_get COMPOSE_FILE "$env_file") != *docker-compose.build.yml* ]] || from_source=1
+	# Images are built from this checkout with --build, or when the existing
+	# .env's COMPOSE_FILE already lists docker-compose.build.yml. Keep that
+	# list: --force rewrites .env, and the operator may have added to it.
+	compose_files=$(env_get COMPOSE_FILE "$env_file")
+	if [[ $compose_files == *docker-compose.build.yml* ]]; then
+		build=1
+	else
+		compose_files="docker-compose.yml:docker-compose.build.yml"
+	fi
 
 	# Pin a real version. Images built here are payverge-*:local, so a source
 	# install records "local". Otherwise "latest" (a moving tag) and a
 	# leftover "local" resolve to the newest release, for a clone, a copy and
 	# a release install alike.
-	if [[ $from_source == 1 ]]; then
+	if [[ $build == 1 ]]; then
 		version=local
 	elif [[ $version == latest || $version == local ]]; then
 		if [[ $dry_run == 1 ]]; then
@@ -1145,6 +1342,15 @@ main() {
 		fi
 	fi
 
+	# Migrations only go forward, so an older release does not start on this
+	# database. Going back is a restore (README.md, "Upgrades").
+	if version_older "$version" "$previous_version"; then
+		if [[ $allow_downgrade != 1 ]]; then
+			die "this install runs ${previous_version#v} and $version is older. An older release does not start on a database that a newer one has migrated, so nothing was changed. To go back, set PAYVERGE_VERSION=$version in $env_file and restore the backup set taken before the upgrade, as README.md (\"Upgrades\") shows. If you know that $version can run on this database, run this again with --allow-downgrade."
+		fi
+		warn "going back from ${previous_version#v} to $version (--allow-downgrade): the backend stops at startup if ${previous_version#v} migrated the database"
+	fi
+
 	# Before an upgrade changes anything: a backup of the current data.
 	pre_upgrade_backup
 
@@ -1158,12 +1364,15 @@ main() {
 	fi
 
 	# Settings: reuse .env, or collect what a new one needs.
-	admin_password=""
+	# admin_password: generated, shown once and taken out of .env again.
+	# own_password_raw: an ADMIN_PASSWORD the operator put in .env, as written
+	# there (quotes included); --force keeps it.
+	admin_password="" own_password_raw=""
 	if [[ -f $env_file && $force != 1 ]]; then
 		step "Keeping the existing .env (pass --force to rewrite it)"
 		for flag_value in "$domain" "$admin_email" "$acme_email" "$demo" "$http_port" "$https_port"; do
 			if [[ -n $flag_value ]]; then
-				warn "settings flags are ignored while .env exists; edit $env_file instead"
+				warn "settings flags are ignored while .env exists; edit $env_file instead (ports: HTTP_PORT, HTTPS_PORT, and PUBLIC_URL when HTTPS is not on 443)"
 				break
 			fi
 		done
@@ -1178,11 +1387,13 @@ main() {
 				set_env_key "$env_file" BACKUP_GID "$(id -g)"
 			fi
 		fi
+		# Only the host name, for the messages and the public check.
 		domain=$(env_get DOMAIN "$env_file")
+		domain=${domain#*://}
+		domain=${domain%%/*}
 		admin_email=$(env_get ADMIN_EMAIL "$env_file")
 		http_port=$(env_get HTTP_PORT "$env_file")
 		https_port=$(env_get HTTPS_PORT "$env_file")
-		[[ -n $domain ]] || die "$env_file has no DOMAIN; fill it in, or re-run with --force"
 	else
 		# No default: pressing Enter on a server must not silently make an
 		# install only that server can reach.
@@ -1214,16 +1425,33 @@ main() {
 			die "missing $template"
 		fi
 
+		[[ $start != 1 || $dry_run == 1 ]] || require_free_ports
+
 		db_password="" jwt_secret="" plugin_secret="" minio_password=""
+		backup_env="" carried=""
 		if [[ -f $env_file ]]; then
-			# --force: keep what the data on disk depends on.
-			db_password=$(env_get DB_PASSWORD "$env_file")
-			jwt_secret=$(env_get JWT_SECRET_KEY "$env_file")
-			plugin_secret=$(env_get PLUGIN_SECRET_KEY "$env_file")
-			minio_password=$(env_get MINIO_ROOT_PASSWORD "$env_file")
-			backup_env="$env_file.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+			# --force: keep what the data on disk depends on, with its quotes:
+			# without them compose would expand a "$" or cut the value at " #".
+			db_password=$(env_secret DB_PASSWORD "$env_file")
+			jwt_secret=$(env_secret JWT_SECRET_KEY "$env_file")
+			plugin_secret=$(env_secret PLUGIN_SECRET_KEY "$env_file")
+			minio_password=$(env_secret MINIO_ROOT_PASSWORD "$env_file")
+			# A generated password still in .env was never shown: an earlier
+			# run stopped before its summary. Keep it, with its mark.
+			if has_generated_mark "$env_file"; then
+				admin_password=$(env_get ADMIN_PASSWORD "$env_file")
+			else
+				own_password_raw=$(env_raw ADMIN_PASSWORD "$env_file")
+			fi
+			[[ -z $admin_password$own_password_raw ]] || carried="ADMIN_PASSWORD, "
+			# The project name says which volumes hold the data.
+			if [[ -z ${COMPOSE_PROJECT_NAME:-} ]]; then
+				COMPOSE_PROJECT_NAME=$(env_get COMPOSE_PROJECT_NAME "$env_file")
+			fi
+			[[ -z $COMPOSE_PROJECT_NAME ]] || carried="${carried}COMPOSE_PROJECT_NAME, "
+			backup_env="$install_dir/.env.bak-$(date -u +%Y%m%dT%H%M%SZ)"
 			step "Rewriting .env (--force); the old one is kept as $(basename "$backup_env")"
-			note "DB_PASSWORD, JWT_SECRET_KEY, PLUGIN_SECRET_KEY and MINIO_ROOT_PASSWORD are carried over; copy any other custom settings back by hand"
+			note "${carried}DB_PASSWORD, JWT_SECRET_KEY, PLUGIN_SECRET_KEY and MINIO_ROOT_PASSWORD are carried over; copy any other custom settings back by hand"
 			run cp -p "$env_file" "$backup_env"
 		elif db_volume_exists; then
 			die "a database volume from an earlier install exists, but $env_file (with its password) does not. Put that .env back, or delete the old data with: docker compose -p $(project_name) down -v"
@@ -1232,7 +1460,9 @@ main() {
 		[[ -n $jwt_secret ]] || jwt_secret=$(rand_b64 48)
 		[[ -n $plugin_secret ]] || plugin_secret=$(rand_hex 32)
 		[[ -n $minio_password ]] || minio_password=$(rand_hex 24)
-		if db_volume_exists; then
+		if [[ -n $admin_password$own_password_raw ]]; then
+			: # carried over from the old .env
+		elif db_volume_exists; then
 			note "existing database: its admin account is kept (README.md, \"Admin access\", resets a password)"
 		else
 			admin_password=$(gen_admin_password)
@@ -1256,41 +1486,25 @@ main() {
 				chmod 600 "$tmp_env"
 				mv "$tmp_env" "$env_file"
 			)
+			# The new .env holds the generated password until it is shown; a
+			# copy in the kept file would outlive that.
+			if [[ -n $backup_env && -n $admin_password ]]; then
+				set_env_key "$backup_env" ADMIN_PASSWORD ""
+			fi
 		fi
 	fi
 
 	# --build: images come from this checkout (docker-compose.build.yml).
 	if [[ $build == 1 ]]; then
-		compose_files="docker-compose.yml:docker-compose.build.yml"
 		if [[ $(env_get COMPOSE_FILE "$env_file") != "$compose_files" ]]; then
 			step "Setting COMPOSE_FILE=$compose_files (images build from source)"
 			[[ $dry_run == 1 ]] || set_env_key "$env_file" COMPOSE_FILE "$compose_files"
 		fi
 	fi
-	[[ $(env_get COMPOSE_FILE "$env_file") != *docker-compose.build.yml* ]] || build=1
 
 	if [[ ! -d $install_dir/backups ]]; then
 		run mkdir -p "$install_dir/backups"
 		run chmod 700 "$install_dir/backups"
-	fi
-
-	proxy_cidrs=$(env_get TRUSTED_PROXY_CIDRS "$env_file")
-	if [[ -n $proxy_cidrs ]] && ! valid_proxy_cidrs "$proxy_cidrs"; then
-		die "TRUSTED_PROXY_CIDRS in $env_file must be space-separated IPv4/IPv6 addresses or CIDRs (no commas, nothing broader than /8 for IPv4 or /16 for IPv6; use private_ranges to trust every private range, including fc00::/7), e.g. TRUSTED_PROXY_CIDRS=\"10.0.0.0/24 fd00::/64\""
-	fi
-
-	# TLS_TERMINATION=proxy: Caddy serves plain HTTP for the web server in
-	# front. Published on every interface (the compose default), that HTTP
-	# port would let clients go around the proxy and its TLS, so both ports
-	# need a bind address. 0.0.0.0:PORT is an explicit opt-in.
-	if behind_proxy; then
-		local_http=$(env_get HTTP_PORT "$env_file")
-		local_https=$(env_get HTTPS_PORT "$env_file")
-		if [[ ${local_http:-80} != *:* || ${local_https:-443} != *:* ]]; then
-			die "TLS_TERMINATION=proxy needs HTTP_PORT and HTTPS_PORT with a bind address in $env_file, e.g. HTTP_PORT=127.0.0.1:8080 and HTTPS_PORT=127.0.0.1:8443. Without one, Caddy's plain-HTTP port is published on every interface and clients can bypass your web server (README.md, \"Behind another web server\")."
-		fi
-		http_port=$local_http
-		https_port=$local_https
 	fi
 
 	step "Network"
@@ -1299,7 +1513,7 @@ main() {
 	if [[ $start != 1 ]]; then
 		step "Not starting (--no-start)"
 		say "  Start it later with: cd $install_dir && ./install.sh"
-		if grep -qxF "$GENERATED_MARK" "$env_file" 2>/dev/null; then
+		if has_generated_mark "$env_file"; then
 			say "  That shows the generated admin password once and takes it back out of .env."
 			say "  (A plain 'docker compose up -d' works too, but the password then stays in .env as ADMIN_PASSWORD.)"
 		fi
@@ -1333,8 +1547,9 @@ main() {
 	# the backend says it set it; when it says nothing or refused, the
 	# password stays in .env so the next start retries.
 	shown_password=""
+	unconfirmed_password=0
 	password_note="unchanged"
-	if grep -qxF "$GENERATED_MARK" "$env_file" && [[ -n $(env_get ADMIN_PASSWORD "$env_file") ]]; then
+	if has_generated_mark "$env_file" && [[ -n $(env_get ADMIN_PASSWORD "$env_file") ]]; then
 		outcome=$(bootstrap_outcome)
 		remove_password=0
 		case $outcome in
@@ -1353,7 +1568,11 @@ main() {
 			warn "$admin_email already had a (non-admin) account. It is now the admin with the password below; its old password and other sign-in methods no longer work, and its sessions were signed out."
 			;;
 		*"ADMIN_PASSWORD ignored"*)
-			warn "$admin_email already had an account; its password was NOT changed. Reset it as shown in README.md (\"Admin access\")."
+			# Usually the account an earlier, unfinished run created with
+			# this very password, which nobody has seen yet.
+			warn "$admin_email already had an account; its password was NOT changed."
+			shown_password=$(env_get ADMIN_PASSWORD "$env_file")
+			unconfirmed_password=1
 			remove_password=1
 			;;
 		*)
@@ -1374,6 +1593,7 @@ main() {
 
 	public_url=$(env_get PUBLIC_URL "$env_file")
 	[[ -n $public_url ]] || public_url="https://$domain"
+	while [[ $public_url == */ ]]; do public_url=${public_url%/}; done
 
 	say ""
 	if [[ $probe_failed == 1 ]]; then
@@ -1383,10 +1603,17 @@ main() {
 	fi
 	say ""
 	say "  URL          $public_url"
+	say "  Sign in      $public_url/dashboard"
 	say "  Admin email  $admin_email"
 	if [[ -n $shown_password ]]; then
 		say "  Password     ${bold}$shown_password${reset}"
 		say ""
+		if [[ $unconfirmed_password == 1 ]]; then
+			say "  This password was generated by an earlier run that did not finish. It"
+			say "  works only if that run created the account; if it does not, set a new"
+			say "  one as shown in README.md (\"Admin access\")."
+			say ""
+		fi
 		say "  Save this password in your password manager now. It is shown only"
 		say "  once and is not stored on this server."
 	else

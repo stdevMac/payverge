@@ -7,6 +7,7 @@ import {
   BusinessOperatingException,
   BusinessOperatingHours,
 } from "@/api/business";
+import { localDateKey } from "@/lib/localDate";
 import { getDayName } from "@/components/business/operatingHoursDayName";
 import {
   useSimpleLocale,
@@ -108,6 +109,24 @@ function flattenDays(days: DayHours[]): BusinessOperatingHours[] {
     }
   }
   return out;
+}
+
+/** True when an earlier row already closes this date; the server refuses both. */
+function isRepeatedException(
+  exceptions: BusinessOperatingException[],
+  index: number,
+): boolean {
+  const date = exceptions[index].exception_date;
+  return (
+    !!date &&
+    exceptions.slice(0, index).some((row) => row.exception_date === date)
+  );
+}
+
+export function hasRepeatedExceptionDates(
+  exceptions: BusinessOperatingException[],
+): boolean {
+  return exceptions.some((_, index) => isRepeatedException(exceptions, index));
 }
 
 export default function OperatingHoursEditor({
@@ -284,12 +303,14 @@ export default function OperatingHoursEditor({
 
   const addException = useCallback(() => {
     if (!onExceptionsChange) return;
-    const today = new Date();
-    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    // Start on the first date that is not listed yet.
+    const taken = new Set(exceptions.map((row) => row.exception_date));
+    const day = new Date();
+    while (taken.has(localDateKey(day))) day.setDate(day.getDate() + 1);
     onExceptionsChange([
       ...exceptions,
       {
-        exception_date: iso,
+        exception_date: localDateKey(day),
         is_closed: true,
         label: "",
       } as BusinessOperatingException,
@@ -540,6 +561,8 @@ export default function OperatingHoursEditor({
                     onValueChange={(value) =>
                       updateException(index, { exception_date: value })
                     }
+                    isInvalid={isRepeatedException(exceptions, index)}
+                    errorMessage={t("exceptionDateRepeated")}
                     size="sm"
                     classNames={{
                       base: "w-full sm:w-44",

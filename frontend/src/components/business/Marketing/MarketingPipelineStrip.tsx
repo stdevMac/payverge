@@ -17,6 +17,8 @@ interface Props {
   readyCount: number;
   handledCount: number;
   isExample: boolean;
+  /** This install has no model, so the copy must not promise AI. */
+  aiOff?: boolean;
 }
 
 const STEP_ICONS = [Camera, MessageSquareText, Share2] as const;
@@ -32,6 +34,7 @@ export function MarketingPipelineStrip({
   readyCount,
   handledCount,
   isExample,
+  aiOff = false,
 }: Props) {
   return (
     <PremiumPanel
@@ -45,7 +48,7 @@ export function MarketingPipelineStrip({
             <IconTile icon={Sparkles} size="lg" />
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700">
-                {t("hero.eyebrow")}
+                {t(aiOff ? "hero.eyebrowNoAi" : "hero.eyebrow")}
               </p>
               <p className="text-sm leading-6 text-ink-700">
                 {isExample ? t("example.subtitle") : t("feed.subtitle")}

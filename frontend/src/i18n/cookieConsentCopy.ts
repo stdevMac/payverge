@@ -87,7 +87,7 @@ function treeFromModule(mod: CookieTreeModule): CookieTree | undefined {
 
 /** True for diner surfaces that own the 21-locale guest tier. */
 export function isGuestSurfacePath(pathname: string): boolean {
-  return /^\/(t|b|scan)(\/|$)/i.test(pathname);
+  return /^\/(t|b|scan|guest)(\/|$)/i.test(pathname);
 }
 
 function readCookie(name: string): string | null {

@@ -2,7 +2,7 @@
   "title": "Mozo IA",
   "subtitle": "Configurá tu conserje digital y monitoreá interacciones con clientes.",
   "businessPageRedirect": {
-    "description": "Para usar el Mozo IA primero tenés que activar tu Página de Negocio. ¿Ir a la configuración ahora?"
+    "description": "El Mozo IA ya está activo en el chat por QR y en la mesa. Para ofrecerlo también en tu Página de Negocio, primero tenés que activarla. ¿Ir a la configuración ahora?"
   },
   "shell": {
     "serviceOn": "Chat de clientes activo",

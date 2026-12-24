@@ -598,7 +598,7 @@ export default function BusinessHeroSection({
                   }
                   endContent={
                     primaryKind === "menu" ? (
-                      <ChevronRight className="w-5 h-5" />
+                      <ChevronRight className="w-5 h-5 rtl:rotate-180" />
                     ) : undefined
                   }
                   onPress={primaryAction}

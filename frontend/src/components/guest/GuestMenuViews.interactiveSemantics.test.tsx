@@ -138,7 +138,7 @@ describe.each(["detailed", "compact", "grid", "category-tabs"] as const)(
       const add = screen
         .queryAllByRole("button")
         .find((control) =>
-          (control.getAttribute("aria-label") || "").includes("addItemToCart"),
+          (control.getAttribute("aria-label") || "").startsWith("menu.add"),
         );
       if (add) {
         expect(add).toBeDisabled();
@@ -202,13 +202,9 @@ describe.each(["detailed", "compact", "grid", "category-tabs"] as const)(
         const name =
           control.getAttribute("aria-label") || control.textContent || "";
         return (
-          name === "menu.add" ||
-          name === "menu.addToCart" ||
-          name === "accessibility.addToOrder" ||
-          name === "accessibility.addItemToCart" ||
-          name === "accessibility.addItemToOrder" ||
-          name.includes("addItemToCart") ||
-          name.includes("addItemToOrder")
+          // Visible label first, then the dish; the compact "+" has no text.
+          /^menu\.add(ToCart)?, \S/.test(name) ||
+          name === "accessibility.addItemToOrder"
         );
       });
       expect(add).toBeDefined();

@@ -94,5 +94,6 @@
   "validation": {},
   "messages": {
     "authenticationMessage": "Por favor iniciá sesión para registrar tu negocio en Payverge."
-  }
+  },
+  "publishNotice": "Tu página pública se publica en cuanto creás el negocio. Podés desactivarla en la pestaña Escaparate de tu panel; los códigos QR de las mesas no funcionan mientras esté desactivada."
 }

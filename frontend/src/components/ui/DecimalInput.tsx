@@ -90,7 +90,10 @@ export function applyDecimalBlur(
     // For money (default places=2) keep at least one digit after decimal if
     // original had a separator; otherwise use trimmed integer when whole.
     if (raw.includes(".") || raw.includes(",")) {
-      text = usedComma ? fixed.replace(".", ",") : fixed;
+      // Finer fields (stock, unit cost) have no fixed cents: "0.35", not
+      // "0.350000".
+      const shown = places > 2 ? trimmed : fixed;
+      text = usedComma ? shown.replace(".", ",") : shown;
     } else {
       text = usedComma ? trimmed.replace(".", ",") : trimmed;
     }

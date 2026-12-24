@@ -115,28 +115,29 @@ func (s *RecurringEntriesScheduler) ProcessDue(asOf time.Time) error {
 	if err := q.Find(&due).Error; err != nil {
 		return err
 	}
-	localTodays := s.localTodayByBusiness(gdb, asOf, due)
+	locations := s.locationByBusiness(gdb, due)
 	for i := range due {
-		localToday, ok := localTodays[due[i].BusinessID]
+		loc, ok := locations[due[i].BusinessID]
 		if !ok {
-			localToday = asOfDay
+			loc = time.UTC
 		}
+		local := asOf.In(loc)
+		localToday := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 		runDay := due[i].NextRunOn
 		if time.Date(runDay.Year(), runDay.Month(), runDay.Day(), 0, 0, 0, 0, time.UTC).After(localToday) {
 			continue // not due yet in the business's local calendar
 		}
-		if err := s.generateOne(gdb, &due[i], asOfDay); err != nil {
+		if err := s.generateOne(gdb, &due[i], loc); err != nil {
 			logger.Logger.Warnf("recurring template %d: %v", due[i].ID, err)
 		}
 	}
 	return nil
 }
 
-// localTodayByBusiness resolves each candidate business's IANA timezone and
-// returns its current local calendar date (as a naive UTC-midnight time for
-// comparison). Unknown/invalid timezones fall back to UTC.
-func (s *RecurringEntriesScheduler) localTodayByBusiness(gdb *gorm.DB, asOf time.Time, due []database.RecurringEntryTemplate) map[uint]time.Time {
-	out := make(map[uint]time.Time, len(due))
+// locationByBusiness resolves each candidate business's IANA timezone.
+// Unknown/invalid timezones fall back to UTC.
+func (s *RecurringEntriesScheduler) locationByBusiness(gdb *gorm.DB, due []database.RecurringEntryTemplate) map[uint]*time.Location {
+	out := make(map[uint]*time.Location, len(due))
 	if len(due) == 0 {
 		return out
 	}
@@ -163,13 +164,12 @@ func (s *RecurringEntriesScheduler) localTodayByBusiness(gdb *gorm.DB, asOf time
 				loc = parsed
 			}
 		}
-		local := asOf.In(loc)
-		out[r.ID] = time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+		out[r.ID] = loc
 	}
 	return out
 }
 
-func (s *RecurringEntriesScheduler) generateOne(db *gorm.DB, tmpl *database.RecurringEntryTemplate, asOfDay time.Time) error {
+func (s *RecurringEntriesScheduler) generateOne(db *gorm.DB, tmpl *database.RecurringEntryTemplate, loc *time.Location) error {
 	runOn := tmpl.NextRunOn
 	// Normalize to date-only UTC.
 	runDay := time.Date(runOn.Year(), runOn.Month(), runOn.Day(), 0, 0, 0, 0, time.UTC)
@@ -190,6 +190,15 @@ func (s *RecurringEntriesScheduler) generateOne(db *gorm.DB, tmpl *database.Recu
 	ref := fmt.Sprintf("recurring:%d:%s", tmpl.ID, runDay.Format("2006-01-02"))
 	next := advanceNextRun(runDay, tmpl.Cadence, tmpl.AnchorDay)
 	now := time.Now().UTC()
+
+	// occurred_at is an instant that reports bucket in the venue's timezone while
+	// the ledger and the CSV show its UTC date, so it must fall on the run day in
+	// both. Local noon does, except at UTC+13/+14 where it is still the previous
+	// UTC day; there UTC midnight is 13:00 or 14:00 local on the run day.
+	occurredAt := time.Date(runDay.Year(), runDay.Month(), runDay.Day(), 12, 0, 0, 0, loc).UTC()
+	if occurredAt.Before(runDay) {
+		occurredAt = runDay
+	}
 
 	return db.Transaction(func(tx *gorm.DB) error {
 		// CAS on next_run_on — only one generator wins.
@@ -213,22 +222,17 @@ func (s *RecurringEntriesScheduler) generateOne(db *gorm.DB, tmpl *database.Recu
 			Category:         tmpl.Category,
 			Amount:           tmpl.AmountCents,
 			Currency:         tmpl.Currency,
-			OccurredAt:       runDay,
+			OccurredAt:       occurredAt,
 			Description:      tmpl.Description,
 			Notes:            tmpl.Notes,
 			Reference:        ref,
 			CreatedByUserID:  tmpl.CreatedByUserID,
 			CreatedByStaffID: tmpl.CreatedByStaffID,
 		}
-		if err := tx.Create(&entry).Error; err != nil {
-			// Unique ref collision = already generated; treat as success.
-			if strings.Contains(strings.ToLower(err.Error()), "unique") ||
-				strings.Contains(strings.ToLower(err.Error()), "duplicate") {
-				return nil
-			}
-			return err
-		}
-		return nil
+		// The unique reference means this day is already posted (the date was
+		// set back by an edit): keep that entry and move on. DO NOTHING, because
+		// on Postgres a unique violation would also undo the new date above.
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&entry).Error
 	})
 }
 

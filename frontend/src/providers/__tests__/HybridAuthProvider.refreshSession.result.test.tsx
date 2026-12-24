@@ -13,6 +13,7 @@ const mockGetStaffProfile = jest.fn();
 const mockSetUser = jest.fn();
 const mockClearUser = jest.fn();
 const mockReplace = jest.fn();
+let mockPathname = "/dashboard";
 const mockIsSafeRedirectUrl = jest.fn((..._args: unknown[]) => false);
 
 jest.mock("@/utils/refreshAuth", () => ({
@@ -53,7 +54,7 @@ jest.mock("@/providers/walletBridgeStore", () => ({
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
-  usePathname: () => "/dashboard",
+  usePathname: () => mockPathname,
 }));
 
 jest.mock("@/i18n/OperatorLocaleProvider", () => ({
@@ -133,6 +134,7 @@ describe("HybridAuthProvider refreshSession result", () => {
     mockGetSessionInfo.mockResolvedValue({ authenticated: false });
     mockIsSafeRedirectUrl.mockReturnValue(false);
     mockGetStaffProfile.mockReset();
+    mockPathname = "/dashboard";
     window.history.replaceState({}, "", "/dashboard");
   });
 
@@ -378,5 +380,45 @@ describe("HybridAuthProvider refreshSession result", () => {
       expect(mockReplace).toHaveBeenCalledWith("/staff/login"),
     );
     expect(mockReplace).not.toHaveBeenCalledWith("/business/99/dashboard");
+  });
+
+  it("refreshStaffData records a staff sign-in so a reload keeps the session", async () => {
+    mockPathname = "/staff/login";
+    let api: ReturnType<typeof useAuth> | null = null;
+    render(
+      <HybridAuthProvider>
+        <Probe onReady={(next) => {
+          api = next;
+        }} />
+      </HybridAuthProvider>,
+    );
+    await waitFor(() => expect(api?.isInitialized).toBe(true));
+    expect(mockGetSessionInfo).not.toHaveBeenCalled();
+
+    mockGetSessionInfo.mockResolvedValue(staffSession);
+    mockGetStaffProfile.mockResolvedValue({
+      staff: { id: 7, name: "Server", role: "server", business_id: 99 },
+      business: { name: "Cafe", business_id: "cafe" },
+    });
+    await act(async () => api!.refreshStaffData());
+
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("1");
+    expect(api!.isStaffUser).toBe(true);
+    expect(apiCache.setFingerprint).toHaveBeenCalledWith("staff:7:99");
+  });
+
+  it("asks the server on the staff home even without a session hint", async () => {
+    mockPathname = "/es/staff/home";
+    mockGetSessionInfo.mockResolvedValue(staffSession);
+    mockGetStaffProfile.mockRejectedValue(new Error("profile down"));
+    let api: ReturnType<typeof useAuth> | null = null;
+    render(
+      <HybridAuthProvider>
+        <Probe onReady={(next) => {
+          api = next;
+        }} />
+      </HybridAuthProvider>,
+    );
+    await waitFor(() => expect(api?.isStaffUser).toBe(true));
   });
 });

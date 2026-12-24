@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /**
- * Bills row Actions at laptop width: View stays on the row; Close without
- * payment and Print live in an overflow menu so long labels cannot clip.
+ * Bills row Actions at laptop width: View stays on the row; Close Bill
+ * and Print live in an overflow menu so long labels cannot clip.
  */
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -52,7 +52,7 @@ const makeBill = (overrides: Partial<Bill> = {}): Bill => ({
   tax_amount: asDollars(0),
   service_fee_amount: asDollars(0),
   total_amount: asDollars(20.5),
-  paid_amount: asDollars(0),
+  paid_amount: asDollars(20.5),
   tip_amount: asDollars(0),
   currency: "USD",
   status: "open",
@@ -68,7 +68,7 @@ const tString = (key: string) =>
     "billStatuses.open": "Open",
     "billStatuses.paid": "Paid",
     "buttons.print": "Print",
-    "buttons.closeWithoutPayment": "Close without payment",
+    "buttons.closeBill": "Close Bill",
     "buttons.moreActions": "More actions",
     "buttons.moreActionsAria": "More actions for bill {number}",
     view: "View",
@@ -131,23 +131,23 @@ describe("BillsTable actions overflow", () => {
     );
 
     expect(
-      screen.queryByRole("button", { name: /Close without payment/i }),
+      screen.queryByRole("button", { name: /Close Bill/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Print bill/i }),
     ).not.toBeInTheDocument();
-    expect(actions).not.toHaveTextContent("Close without payment");
+    expect(actions).not.toHaveTextContent("Close Bill");
     expect(actions).not.toHaveTextContent("Print");
   });
 
-  it("shows the full Close without payment and Print labels in the overflow menu", async () => {
+  it("shows the full Close Bill and Print labels in the overflow menu", async () => {
     const onCloseBill = jest.fn();
     render(<BillsTable {...baseProps} onCloseBill={onCloseBill} />);
 
     fireEvent.click(screen.getByTestId("bill-row-overflow"));
 
     const closeItem = await screen.findByRole("menuitem", {
-      name: "Close without payment",
+      name: "Close Bill",
     });
     const printItem = screen.getByRole("menuitem", { name: "Print" });
     expect(closeItem).toBeInTheDocument();
@@ -173,7 +173,20 @@ describe("BillsTable actions overflow", () => {
     );
   });
 
-  it("omits Close without payment from overflow on settled bills", async () => {
+  it("omits Close Bill while money is still owed", async () => {
+    render(
+      <BillsTable
+        {...baseProps}
+        bills={[makeBill({ paid_amount: asDollars(10) })]}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("bill-row-overflow"));
+    expect(await screen.findByRole("menuitem", { name: "Print" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Close Bill" })).toBeNull();
+  });
+
+  it("omits Close Bill from overflow on settled bills", async () => {
     render(
       <BillsTable
         {...baseProps}
@@ -185,7 +198,7 @@ describe("BillsTable actions overflow", () => {
     fireEvent.click(screen.getByTestId("bill-row-overflow"));
     expect(await screen.findByRole("menuitem", { name: "Print" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("menuitem", { name: "Close without payment" }),
+      screen.queryByRole("menuitem", { name: "Close Bill" }),
     ).not.toBeInTheDocument();
   });
 });

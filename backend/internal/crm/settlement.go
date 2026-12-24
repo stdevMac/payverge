@@ -16,6 +16,15 @@ import (
 // RecordBillSettlementVisit records the CRM visit created by a paid bill settlement.
 func (s *Service) RecordBillSettlementVisit(billID uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		// The visit row points at the bill's table. Take that lock before the
+		// bill's, as guest checkout does, or the two can deadlock.
+		var tableIDs []uint
+		if err := tx.Clauses(clause.Locking{Strength: "KEY SHARE"}).Model(&database.Table{}).
+			Where("id = (?)", tx.Model(&database.Bill{}).Select("table_id").Where("id = ?", billID)).
+			Pluck("id", &tableIDs).Error; err != nil {
+			return fmt.Errorf("lock table of CRM settlement visit: %w", err)
+		}
+
 		var bill database.Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Preload("Business").

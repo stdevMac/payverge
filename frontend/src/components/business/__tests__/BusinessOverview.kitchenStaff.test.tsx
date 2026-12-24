@@ -7,7 +7,7 @@
  */
 
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // BusinessOverview reads the menu-item count via React Query now — wrap renders.
@@ -197,13 +197,10 @@ describe("BusinessOverview — kitchen staff without the analytics summary", () 
       <BusinessOverview business={fakeBusiness} isStaffUser staffRole="kitchen" />,
     );
     const strip = await screen.findByTestId("overview-secondary-strip");
-    await waitFor(() =>
-      expect(
-        within(strip).getByText(
-          "businessDashboard.overview.roleSpecific.kitchen.stats.kitchenStatus",
-        ),
-      ).toBeInTheDocument(),
-    );
+    // Let the widget loads settle before asserting what is absent.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(analyticsApi.getDashboardSummary).not.toHaveBeenCalled();
     expect(
       within(strip).queryByText("businessDashboard.overview.activeBills"),
@@ -211,5 +208,7 @@ describe("BusinessOverview — kitchen staff without the analytics summary", () 
     expect(
       within(strip).queryByText("businessDashboard.overview.todayOrders"),
     ).not.toBeInTheDocument();
+    // Nothing measures the kitchen, so no tile may claim that it is ready.
+    expect(strip).not.toHaveTextContent(/kitchen\.stats/);
   });
 });

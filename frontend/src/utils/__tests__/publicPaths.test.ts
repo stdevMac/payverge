@@ -70,6 +70,8 @@ describe("public path matching", () => {
       "/forgot-password",
       "/reset-password",
       "/reset-password?token=abc123",
+      "/guest/reset-password",
+      "/guest/reset-password?token=abc123",
     ];
 
     for (const route of resetRoutes) {
@@ -97,6 +99,16 @@ describe("public path matching", () => {
     ]) {
       expect(matchesPublicPrefix(dead, EDGE_PUBLIC_PREFIXES)).toBe(false);
       expect(matchesPublicPrefix(dead, CLIENT_PUBLIC_PREFIXES)).toBe(false);
+    }
+  });
+
+  it("hydrates the staff home without letting AuthGate redirect it", () => {
+    for (const route of ["/staff/home", "/es/staff/home", "/es-ar/staff/home"]) {
+      expect(matchesPublicPrefix(route, CLIENT_PROTECTED_PREFIXES)).toBe(true);
+      expect(
+        matchesPublicPrefix(route, CLIENT_AUTH_RENDER_THROUGH_PREFIXES),
+      ).toBe(true);
+      expect(matchesPublicPrefix(route, CLIENT_PUBLIC_PREFIXES)).toBe(false);
     }
   });
 });

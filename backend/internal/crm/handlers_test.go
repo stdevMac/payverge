@@ -76,6 +76,10 @@ func setupCRMHandlerTestDB(t *testing.T) *gorm.DB {
 		&database.CustomerVisit{},
 		&database.CustomerAddress{},
 		&database.CustomerCommunication{},
+		&database.LoyaltyProgram{},
+		&database.LoyaltyTier{},
+		&database.Staff{},
+		&database.RBACAuditLog{},
 		&database.Bill{},
 		&database.DeliveryOrder{},
 		&session.UserSession{},
@@ -1130,4 +1134,104 @@ func hasCookiePrefix(headers []string, prefix string) bool {
 		}
 	}
 	return false
+}
+
+func TestGuestBusinessEndpointsOmitStaffNotesAndTags(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupCRMHandlerTestDB(t)
+	handler := NewHandler(NewService(db))
+	business := createCRMTestBusiness(t, db, "notes-biz", "0xNotesOwner", "Notes Biz")
+	customer := createCRMTestCustomer(t, db, "noted@example.com")
+	stranger := createCRMTestCustomer(t, db, "no-links@example.com")
+	require.NoError(t, db.Create(&database.CustomerBusiness{
+		CustomerID:    customer.ID,
+		BusinessID:    business.ID,
+		FirstVisitAt:  time.Now(),
+		LoyaltyPoints: 55,
+		Notes:         "staff-only remark",
+		Tags:          `["difficult"]`,
+		IsActive:      true,
+	}).Error)
+
+	actingAs := customer.ID
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set("customer_id", actingAs); c.Next() })
+	router.GET("/businesses", handler.GetCustomerBusinesses)
+	router.POST("/connect", handler.ConnectCustomerToBusiness)
+
+	list := httptest.NewRecorder()
+	router.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/businesses", nil))
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	var links []map[string]any
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &links))
+	require.Len(t, links, 1)
+
+	connect := httptest.NewRecorder()
+	body := strings.NewReader(fmt.Sprintf(`{"business_id":%d}`, business.ID))
+	router.ServeHTTP(connect, httptest.NewRequest(http.MethodPost, "/connect", body))
+	require.Equal(t, http.StatusOK, connect.Code, connect.Body.String())
+	var connected struct {
+		Connection map[string]any `json:"connection"`
+	}
+	require.NoError(t, json.Unmarshal(connect.Body.Bytes(), &connected))
+
+	for _, link := range []map[string]any{links[0], connected.Connection} {
+		require.EqualValues(t, 55, link["loyalty_points"])
+		require.NotContains(t, link, "notes")
+		require.NotContains(t, link, "tags")
+		require.NotContains(t, link, "customer")
+	}
+
+	actingAs = stranger.ID
+	empty := httptest.NewRecorder()
+	router.ServeHTTP(empty, httptest.NewRequest(http.MethodGet, "/businesses", nil))
+	require.JSONEq(t, `[]`, empty.Body.String())
+}
+
+// A staff member's adjustment leaves an audit row with the reason and both
+// balances. An owner has no staff row to audit, and the response says so.
+func TestAdjustCustomerLoyaltyPoints_RecordsReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupCRMHandlerTestDB(t)
+	business := createCRMTestBusiness(t, db, "biz-points", "0xPoints", "Points Biz")
+	customer := createCRMTestCustomer(t, db, "points@example.com")
+	link := &database.CustomerBusiness{CustomerID: customer.ID, BusinessID: business.ID, LoyaltyPoints: 100, IsActive: true}
+	require.NoError(t, db.Create(link).Error)
+	staff := &database.Staff{BusinessID: business.ID, Email: "mgr@example.com", Name: "Mgr", Role: database.StaffRoleManager, InvitedBy: "o", IsActive: true}
+	require.NoError(t, db.Create(staff).Error)
+
+	adjust := func(points int, asStaff bool) bool {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: business.BusinessId}, {Key: "customerBusinessId", Value: fmt.Sprint(link.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(fmt.Sprintf(`{"loyalty_points":%d,"reason":" Cold soup "}`, points)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		if asStaff {
+			c.Set("token_type", "staff")
+			c.Set("staff_id", staff.ID)
+			c.Set("staff_email", staff.Email)
+		}
+		NewHandler(NewService(db)).AdjustCustomerLoyaltyPoints(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Recorded bool `json:"reason_recorded"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		var after database.CustomerBusiness
+		require.NoError(t, db.First(&after, link.ID).Error)
+		require.Equal(t, points, after.LoyaltyPoints)
+		return resp.Recorded
+	}
+
+	require.True(t, adjust(150, true))
+	require.False(t, adjust(120, false))
+
+	var rows []database.RBACAuditLog
+	require.NoError(t, db.Find(&rows).Error)
+	require.Len(t, rows, 1)
+	require.Equal(t, database.RBACActionLoyaltyPointsAdjusted, rows[0].Action)
+	require.Equal(t, staff.ID, rows[0].StaffID)
+	require.Equal(t, business.ID, rows[0].BusinessID)
+	require.Equal(t, "mgr@example.com", rows[0].ChangedBy)
+	require.Equal(t, fmt.Sprintf("customer %d: 100 -> 150 points (+50): Cold soup", link.ID), rows[0].Reason)
 }

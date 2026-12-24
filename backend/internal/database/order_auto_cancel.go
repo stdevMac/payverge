@@ -17,9 +17,9 @@ const CancelReasonBillClosed = "bill_closed"
 // bill inside the caller's close/void transaction. This removes the
 // "unapprovable forever" class: a pending order on a closed bill could never
 // be approved (bill-not-open 409) and sat in the queue permanently. Pending
-// orders never deducted inventory and never put items on the bill, so no
-// inventory restore or bill recompute is needed — just status, history, and
-// alert resolution.
+// orders never deducted inventory, so none is restored. Lines that guest
+// checkout already put on the bill stay with it: a voided bill holds no money
+// and a closed one is a finished record.
 func cancelPendingOrdersForClosedBillTx(tx *gorm.DB, bill *Bill, actor string) error {
 	var pending []Order
 	if err := tx.Where("bill_id = ? AND status = ?", bill.ID, OrderStatusPending).Find(&pending).Error; err != nil {
@@ -68,7 +68,7 @@ func cancelPendingOrdersForClosedBillTx(tx *gorm.DB, bill *Bill, actor string) e
 		return err
 	}
 
-	return resolveOrderAlertsTx(tx, bill.BusinessID, ids, actor)
+	return resolveOrderAlertsTx(tx, bill.BusinessID, ids, actor, CancelReasonBillClosed)
 }
 
 // operationalAlertResolvedPublisher lets the operational_alerts service
@@ -89,8 +89,8 @@ func SetOperationalAlertResolvedPublisher(fn func(alert OperationalAlert)) {
 }
 
 // resolveOrderAlertsTx resolves open/claimed order operational alerts inside
-// the caller's transaction. The operational_alerts service cannot be used
-// here (it imports database — cycle), so the resolution writes the same
+// the caller's transaction; reason is recorded on each resolution event. The
+// operational_alerts service cannot be used here (it imports database — cycle), so the resolution writes the same
 // status fields + event rows the service writes, then hands the resolved
 // rows to operationalAlertResolvedPublisher so alert.resolved SSE frames go
 // out and the FE's urgent repeating alarm stops immediately.
@@ -101,7 +101,7 @@ func SetOperationalAlertResolvedPublisher(fn func(alert OperationalAlert)) {
 // this point (rare: only later steps of the close/void can fail), the FE
 // self-corrects on its next poll; the opposite failure mode (alarm ringing
 // until the next poll on every bill close) is what this fixes.
-func resolveOrderAlertsTx(tx *gorm.DB, businessID uint, orderIDs []uint, actor string) error {
+func resolveOrderAlertsTx(tx *gorm.DB, businessID uint, orderIDs []uint, actor, reason string) error {
 	if len(orderIDs) == 0 {
 		return nil
 	}
@@ -116,14 +116,20 @@ func resolveOrderAlertsTx(tx *gorm.DB, businessID uint, orderIDs []uint, actor s
 		businessID, OperationalAlertResourceTypeOrder, ids,
 		[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed},
 	).Find(&alerts).Error; err != nil {
-		return fmt.Errorf("failed to load order alerts for closed bill: %w", err)
+		return fmt.Errorf("failed to load order alerts: %w", err)
 	}
+	return resolveAlertsTx(tx, alerts, actor, reason)
+}
+
+// resolveAlertsTx resolves active alerts, records the event and tells the
+// dashboards. See resolveOrderAlertsTx for when the frames go out.
+func resolveAlertsTx(tx *gorm.DB, alerts []OperationalAlert, actor, reason string) error {
 	if len(alerts) == 0 {
 		return nil
 	}
 
 	now := time.Now()
-	metadata, _ := json.Marshal(map[string]string{"reason": CancelReasonBillClosed})
+	metadata, _ := json.Marshal(map[string]string{"reason": reason})
 
 	// Collect alert IDs and batch-resolve all alerts in one UPDATE.
 	alertIDs := make([]uint, 0, len(alerts))
@@ -138,7 +144,7 @@ func resolveOrderAlertsTx(tx *gorm.DB, businessID uint, orderIDs []uint, actor s
 			"last_event_at": now,
 			"updated_at":    now,
 		}).Error; err != nil {
-		return fmt.Errorf("failed to batch-resolve order alerts for closed bill: %w", err)
+		return fmt.Errorf("failed to batch-resolve alerts: %w", err)
 	}
 
 	// Build one event row per alert and batch-insert them in a single statement.
@@ -153,7 +159,7 @@ func resolveOrderAlertsTx(tx *gorm.DB, businessID uint, orderIDs []uint, actor s
 		})
 	}
 	if err := tx.Create(&events).Error; err != nil {
-		return fmt.Errorf("failed to batch-insert alert resolution events for closed bill: %w", err)
+		return fmt.Errorf("failed to batch-insert alert resolution events: %w", err)
 	}
 
 	if operationalAlertResolvedPublisher != nil {

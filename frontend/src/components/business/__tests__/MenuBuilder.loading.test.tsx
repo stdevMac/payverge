@@ -4,6 +4,9 @@ import { render, screen } from "@testing-library/react";
 import MenuBuilder from "../MenuBuilder";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: jest.fn(),
 }));

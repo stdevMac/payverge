@@ -43,6 +43,8 @@ func TestRateLimitWiring_BehaviorOnSharedRouter(t *testing.T) {
 	{
 		crm.POST("/register", ok)
 		crm.POST("/login", ok)
+		crm.POST("/password/reset-request", ok)
+		crm.POST("/password/reset", ok)
 	}
 
 	form := r.Group("/api/v1")
@@ -62,6 +64,8 @@ func TestRateLimitWiring_BehaviorOnSharedRouter(t *testing.T) {
 		{"auth/signin", "POST", "/api/v1/auth/signin", 3},
 		{"crm/register", "POST", "/api/v1/crm/register", 3},
 		{"crm/login", "POST", "/api/v1/crm/login", 3},
+		{"crm/password/reset-request", "POST", "/api/v1/crm/password/reset-request", 3},
+		{"crm/password/reset", "POST", "/api/v1/crm/password/reset", 3},
 		{"email/unsubscribe GET", "GET", "/api/v1/email/unsubscribe", 2},
 		{"email/unsubscribe POST", "POST", "/api/v1/email/unsubscribe", 2},
 	}
@@ -153,6 +157,8 @@ func TestRateLimitWiring_MainGoApplication(t *testing.T) {
 		`crmAuthRoutes := publicRoutes.Group("/crm")`,
 		`crmAuthRoutes.POST("/register", authLimiter`,
 		`crmAuthRoutes.POST("/login", authLimiter`,
+		`crmAuthRoutes.POST("/password/reset-request", authLimiter`,
+		`crmAuthRoutes.POST("/password/reset", authLimiter`,
 		// Public form limiter wiring.
 		`publicFormLimiter`,
 	}
@@ -175,6 +181,8 @@ func TestRateLimitWiring_MainGoApplication(t *testing.T) {
 		{`POST("/email/unsubscribe"`, "publicFormLimiter"},
 		{`crmAuthRoutes.POST("/register"`, "authLimiter"},
 		{`crmAuthRoutes.POST("/login"`, "authLimiter"},
+		{`crmAuthRoutes.POST("/password/reset-request"`, "authLimiter"},
+		{`crmAuthRoutes.POST("/password/reset"`, "authLimiter"},
 	}
 	for _, c := range checks {
 		idx := strings.Index(body, c.needle)
@@ -247,6 +255,10 @@ func TestCustomerRoutesUseTrustedOrigin(t *testing.T) {
 		"CRM register should preserve authLimiter")
 	assert.Contains(t, crmGroup, `crmAuthRoutes.POST("/login", authLimiter, crmHandler.LoginCustomer)`,
 		"CRM login should preserve authLimiter")
+	assert.Contains(t, crmGroup, `crmAuthRoutes.POST("/password/reset-request", authLimiter, crmHandler.RequestPasswordReset)`,
+		"the guest password reset request should be rate limited")
+	assert.Contains(t, crmGroup, `crmAuthRoutes.POST("/password/reset", authLimiter, crmHandler.ResetPassword)`,
+		"the guest password reset should be rate limited")
 	assert.NotContains(t, crmGroup, `crmAuthRoutes.POST("/logout"`,
 		"customer logout has one route: /customer/logout on the guarded customer session group")
 	assert.NotContains(t, body, `publicRoutes.POST("/crm/register"`,
@@ -323,10 +335,9 @@ func TestRateLimitWiring_PublicGETRoutesHaveSiblingLimiters(t *testing.T) {
 
 // TestRateLimitWiring_ManagerCorrectionsHaveOwnBucket pins issue 909: the
 // PIN-gated correction routes (void/refund, crypto-refund lifecycle) must not
-// be wired to PaymentRateLimit. That limiter keys on business_id+bill_id and
-// falls back to a single per-IP 1-per-10s bucket — and /bills/:bill_id/void has
-// no business param, so every correction at a venue drew on one token and a
-// 404 probe left the next real void with a 429 about "another payment".
+// be wired to PaymentRateLimit. That limiter sustains
+// one attempt per bill every 10 seconds and answers with payment wording, so quick
+// corrections would get a 429 about "another payment".
 func TestRateLimitWiring_ManagerCorrectionsHaveOwnBucket(t *testing.T) {
 	wd, err := os.Getwd()
 	require.NoError(t, err)
@@ -348,6 +359,26 @@ func TestRateLimitWiring_ManagerCorrectionsHaveOwnBucket(t *testing.T) {
 			managerPinLimiter,`,
 	} {
 		assert.Containsf(t, body, snippet, "correction route must stay behind managerPinLimiter: %q", snippet)
+	}
+}
+
+// TestRateLimitWiring_GuestPaymentRoutes pins which budget each guest payment
+// route draws on: a 3-second status poll and a provider redirect are not payment
+// attempts and must not share the one-per-10-seconds limiter.
+func TestRateLimitWiring_GuestPaymentRoutes(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	body := string(src)
+
+	for _, snippet := range []string{
+		`"/guest/bill/:bill_token/plugin-payment", middleware.PaymentRateLimit(),`,
+		`"/guest/bill/:bill_token/plugin-payment/:payment_id/status", middleware.PaymentStatusRateLimit(),`,
+		`paymentReturnLimiter := middleware.PaymentReturnRateLimit()`,
+		`"/paypal/return", paymentReturnLimiter,`,
+		`"/paypal/cancel", paymentReturnLimiter,`,
+		`"/mercadopago/return", paymentReturnLimiter,`,
+	} {
+		assert.Contains(t, body, snippet)
 	}
 }
 

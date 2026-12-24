@@ -16,6 +16,9 @@ let mockOperatorLocale = "en";
 const mockSimpleLocale = (code: string) => {
   mockOperatorLocale = code;
 };
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => {
   const actual = jest.requireActual("@/i18n/getTranslation");
   return {

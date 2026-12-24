@@ -30,7 +30,7 @@ The codebase lives in a monorepo with three main workspaces:
 
 | Workspace | Technology | Purpose |
 |-----------|-----------|---------|
-| `backend/` | Go 1.26 + Gin (Go 1.27.4 toolchain) | REST API, business logic, blockchain integration |
+| `backend/` | Go 1.26 + Gin (Go 1.27.5 toolchain) | REST API, business logic, blockchain integration |
 | `frontend/` | Next.js 15 + React 19 | Web application (App Router) |
 | `docs/` | Plain Markdown (no build step) | Self-hosting, AI, architecture, ADRs, runbooks, codemaps |
 | `deploy/` | Docker Compose + Caddy + shell | Self-hosting stack and `install.sh` |
@@ -41,7 +41,7 @@ The codebase lives in a monorepo with three main workspaces:
 ## 2. Technology Stack
 
 ### Backend
-- **Language**: Go 1.26 (`go 1.26.0` in backend/go.mod); repository and release toolchain pinned to Go 1.27.4
+- **Language**: Go 1.26 (`go 1.26.0` in backend/go.mod); repository and release toolchain pinned to Go 1.27.5
 - **Framework**: Gin web framework
 - **ORM**: GORM with PostgreSQL driver
 - **Migrations**: `golang-migrate/migrate/v4` (versioned SQL files in `backend/migrations/`)
@@ -72,7 +72,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Reverse Proxy**: Caddy (stock image; self-host config and edge test under `deploy/` and `scripts/ci/deploy-caddy-edge_test.sh`)
 - **Containerization**: Docker + Docker Compose
 - **CI/CD**: GitHub Actions (`.github/workflows/ci.yml`, `e2e.yml`, `acceptance.yml`, `codeql.yml`, `scorecard.yml`, `release.yml`)
-- **Node Version**: 26.13.1 for repository, CI, and release builds (package minimum remains >= 20.18.0)
+- **Node Version**: 26.14.0 for repository, CI, and release builds (package minimum remains >= 20.18.0)
 
 ---
 
@@ -181,7 +181,7 @@ allow-list. Community files (`CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`,
 | `promptfooconfig.yaml` | Referenced as `-c promptfooconfig.yaml` by those scripts |
 | `.env.example` | Canonical env template; compose reads the root `.env` |
 | `.gitignore` | — |
-| `.nvmrc` | Node version pin (26.13.1) picked up by nvm/CI |
+| `.nvmrc` | Node version pin (26.14.0) picked up by nvm/CI |
 | `summary.md` | Benchmark log written by the Backend Performance Gate |
 
 Two untracked-but-expected files also live at root, both tool-managed and
@@ -239,7 +239,9 @@ cd backend
 go mod download
 
 # Run
-make run                    # go run ./cmd/app
+make dev-db                 # PostgreSQL in Docker on 127.0.0.1:5432
+make run-dev                # go run ./cmd/app with development defaults, on dev-db
+make run                    # go run ./cmd/app, configured only by your environment
 make build                  # go build -o bin/app ./cmd/app
 
 # Test
@@ -323,7 +325,7 @@ Production self-hosting uses `deploy/docker-compose.yml` (Caddy, release images,
 - **Database**: PostgreSQL 18
 - **ORM**: GORM v2 with `gorm.io/driver/postgres`
 - **Migration Tool**: `golang-migrate/migrate/v4`
-- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline is version 0; no numbered migration yet, so the next migration is `000001`)
+- **Migration Files**: `backend/migrations/NNNNNN_*.up.sql` + `.down.sql` (numbering restarted at the open-source squash, where the genesis baseline was version 0; HEAD currently 1)
 - **Schema source of truth**: the **genesis baseline** (`backend/schema/genesis/current_schema.sql`, embedded via `schema/genesis/embed.go`) plus **versioned SQL migrations** in `backend/migrations/`. On an **empty** database, `cmd/app/main.go` bootstraps from the genesis dump (`database.BootstrapGenesisSchema`); established versioned databases apply only pending numbered migrations. A non-empty database without a usable migration ledger is treated as inconsistent and startup refuses it rather than force-baselining an unverifiable shape.
 
 **Schema ownership (important)**:
@@ -530,7 +532,7 @@ npx jest --watchman=false --runInBand
 - Public forms (email unsubscribe): 5 req/min, burst 2
 - Error logs: 30 req/min
 - Admin routes: 60 req/min, burst 20
-- Payment plugins: dedicated `PaymentRateLimit()`
+- Payment plugins: `PaymentRateLimit()` per bill, `PaymentStatusRateLimit()` per payment for the guest status poll, `PaymentReturnRateLimit()` for provider redirects; each with a per-IP ceiling
 
 ### Secrets & Environment
 - JWT secret from `JWT_SECRET_KEY` env var (fatal if missing)
@@ -580,7 +582,7 @@ npx jest --watchman=false --runInBand
 ### Common Patterns
 - **Backend handlers**: Accept `*gin.Context`, use `database.GetDBWrapper()` or `database.GetDB()`, return JSON with `c.JSON(http.StatusOK, result)`
 - **Frontend API calls**: Use the typed API modules in `src/api/`, not raw `fetch`
-- **State management**: Server state → React Query; client state → Zustand; form state → React Hook Form
+- **State management**: Server state → React Query; client state → Zustand; form state → component state (`useState`), no form library
 - **Error handling**: Backend returns structured errors; frontend uses `react-hot-toast` for notifications
 - **RBAC checks**: Frontend should mirror backend permission checks to hide UI elements, but never rely solely on frontend checks
 

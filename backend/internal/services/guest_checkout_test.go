@@ -10,6 +10,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -24,7 +25,7 @@ func setupGuestCheckoutTest(t testing.TB) (*GuestCheckoutService, database.Table
 		&database.Business{}, &database.Table{}, &database.Bill{},
 		&database.Order{}, &database.Menu{}, &database.Offer{}, &database.Bundle{},
 		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{},
-		&database.DeliveryOrder{}, &database.BillHistoryEvent{}, &database.BusinessOperatingHours{},
+		&database.DeliveryOrder{}, &database.BillHistoryEvent{}, &database.BusinessOperatingHours{}, &database.BusinessOperatingException{},
 	))
 	require.NoError(t, db.Exec(`CREATE TABLE bill_items (
 		id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '',
@@ -416,6 +417,51 @@ func TestGuestCheckoutApprovalDoesNotBillItemsTwice(t *testing.T) {
 	var itemCount int64
 	require.NoError(t, service.db.Model(&database.BillItem{}).Where("bill_id = ?", bill.ID).Count(&itemCount).Error)
 	assert.EqualValues(t, 1, itemCount)
+}
+
+// The rows in bill_items do not have the link between a bundle and its
+// components. A guest order used to write the bill's snapshot from them, so a
+// later void of the bundle left its components on the check.
+func TestGuestCheckoutKeepsBundleLinksOfStaffBill(t *testing.T) {
+	for _, textIDs := range []bool{false, true} {
+		t.Run(fmt.Sprintf("snapshot_with_1.0.3_ids=%t", textIDs), func(t *testing.T) {
+			service, table := setupGuestCheckoutTest(t)
+			bundleID := uint(10)
+			lines := make([]database.BillItem, 0, 4)
+			for _, id := range []string{"a", "b"} {
+				parent := uuid.NewString()
+				lines = append(lines,
+					database.BillItem{ID: parent, Name: "Combo " + id, Price: 15, Quantity: 1, Subtotal: 15, ItemType: OrderItemTypeBundle, BundleID: &bundleID, BundleOccurrenceID: parent},
+					database.BillItem{ID: uuid.NewString(), MenuItemID: "burger", Name: "Burger " + id, Price: 9.99, Quantity: 1, ItemType: OrderItemTypeBundleItem, ParentBundleID: &bundleID, BundleOccurrenceID: parent},
+				)
+			}
+			bill := database.Bill{BusinessID: table.BusinessID, TableID: table.ID, BillNumber: "STAFF-1", Status: database.BillStatusOpen, Subtotal: 3000, TotalAmount: 3300}
+			require.NoError(t, database.CreateBillTx(service.db, &bill, lines))
+			bundleRowID := lines[0].ID
+			if textIDs {
+				var snapshot []database.BillItem
+				require.NoError(t, json.Unmarshal([]byte(bill.Items), &snapshot))
+				for i := range snapshot {
+					snapshot[i].ID = fmt.Sprintf("item-%d", i)
+				}
+				raw, err := json.Marshal(snapshot)
+				require.NoError(t, err)
+				require.NoError(t, service.db.Model(&bill).Update("items", string(raw)).Error)
+			}
+
+			result, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "after-staff-bundle"))
+			require.NoError(t, err)
+			require.Equal(t, bill.ID, result.Bill.ID)
+
+			_, items, err := database.AdjustBillItem(bill.ID, bundleRowID, "staff", nil, true, "changed mind")
+			require.NoError(t, err)
+			names := make([]string, 0, len(items))
+			for _, item := range items {
+				names = append(names, item.Name)
+			}
+			assert.ElementsMatch(t, []string{"Combo b", "Burger b", "Burger"}, names)
+		})
+	}
 }
 
 func TestGuestCheckoutRollsBackBillWhenOrderInsertFails(t *testing.T) {
@@ -941,4 +987,62 @@ func TestQuoteForTable_ZeroBeefBlocksAllBeefDishesAndNocheDeParrilla(t *testing.
 		assert.True(t, quote.Orderability[item.id].Orderable, item.id)
 		assert.Equal(t, OrderabilityAvailable, quote.Orderability[item.id].State, item.id)
 	}
+}
+
+func TestGuestCheckoutOnPartlyPaidBill(t *testing.T) {
+	service, table := setupGuestCheckoutTest(t)
+	require.NoError(t, service.db.AutoMigrate(&database.AlternativePayment{}, &database.BillSplitShare{}))
+	first, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "partial-1"))
+	require.NoError(t, err)
+	require.NoError(t, service.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
+		Updates(map[string]any{"status": database.BillStatusPartial, "paid_amount": 500}).Error)
+
+	second, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "partial-2"))
+	require.NoError(t, err)
+	require.Equal(t, first.Bill.ID, second.Bill.ID)
+	require.Equal(t, database.BillStatusPartial, second.Bill.Status)
+	require.EqualValues(t, 500, second.Bill.PaidAmount)
+	require.EqualValues(t, 2*first.Bill.TotalAmount, second.Bill.TotalAmount)
+
+	require.NoError(t, service.db.Create(&database.AlternativePayment{
+		BillID: first.Bill.ID, ParticipantAddr: "guest", Amount: second.Bill.TotalAmount - 500,
+		PaymentMethod: database.PaymentMethodCash, Status: database.AltPaymentStatusPending,
+		CreatedAt: time.Now().UTC(), // SQLite compares timestamps as text
+	}).Error)
+	_, err = service.Checkout(context.Background(), checkoutInput(table.TableCode, "partial-3"))
+	var validation *OrderValidationError
+	require.ErrorAs(t, err, &validation)
+	require.Equal(t, OrderErrCodeBillPaymentInProgress, validation.Code)
+}
+
+// The tax was lowered after guests paid most of the bill, so one more dish still
+// costs less than what is collected. The bill is paid, and staff can approve the
+// order on it.
+func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
+	service, table := setupGuestCheckoutTest(t)
+	require.NoError(t, service.db.AutoMigrate(&database.AlternativePayment{}, &database.BillSplitShare{}))
+	setTax := func(rate float64) {
+		require.NoError(t, service.db.Model(&database.Business{}).Where("id = ?", table.BusinessID).Update("tax_rate", rate).Error)
+	}
+	setTax(150)
+	first, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "covered-1"))
+	require.NoError(t, err)
+	require.NoError(t, service.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
+		Updates(map[string]any{"status": database.BillStatusPartial, "paid_amount": 2400}).Error)
+	setTax(0)
+	calls := 0
+	database.SetBillPaidInTxHook(func(*gorm.DB, *database.Bill, *uint, *uint) error { calls++; return nil })
+	t.Cleanup(func() { database.SetBillPaidInTxHook(nil) })
+
+	second, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "covered-2"))
+	require.NoError(t, err)
+	require.Equal(t, first.Bill.ID, second.Bill.ID)
+	require.Equal(t, database.BillStatusPaid, second.Bill.Status)
+	require.EqualValues(t, 1998, second.Bill.TotalAmount)
+	require.NotNil(t, second.Bill.ClosedAt)
+	require.NotNil(t, second.Bill.SettledAt)
+	require.Equal(t, 1, calls)
+
+	require.NoError(t, database.UpdateOrderStatus(second.Order.ID, database.OrderStatusApproved, "staff", ""))
+	require.Equal(t, 1, calls)
 }

@@ -102,6 +102,9 @@ const fallbackCopy = {
   guests: "Guests",
   date: "Date",
   availableTimes: "Available Times",
+  availabilityErrorTitle: "We couldn't load the available times",
+  availabilityErrorDesc: "There may still be tables. Please try again.",
+  availabilityRetry: "Try again",
   noTimesTitle: "No Available Times",
   noTimesDesc:
     "This date is fully booked or outside business hours. Please try another date.",
@@ -369,6 +372,8 @@ export default function GuestReservationForm({
     ReservationAvailabilitySlotDto[]
   >([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  // A failed lookup is not a full restaurant: it gets its own message + retry.
+  const [availabilityFailed, setAvailabilityFailed] = useState(false);
   const [emailError, setEmailError] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const availabilityRequestSeq = useRef(0);
@@ -527,6 +532,7 @@ export default function GuestReservationForm({
 
     const seq = ++availabilityRequestSeq.current;
     setLoadingSlots(true);
+    setAvailabilityFailed(false);
     try {
       const data = await guestReservationAPI.getAvailability(
         customUrl,
@@ -558,6 +564,7 @@ export default function GuestReservationForm({
       setAvailability(null);
       setAvailableSlots([]);
       setSelectedTime("");
+      setAvailabilityFailed(true);
     } finally {
       if (seq === availabilityRequestSeq.current) {
         setLoadingSlots(false);
@@ -858,14 +865,11 @@ export default function GuestReservationForm({
               <div className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8">
                 <div className="space-y-6">
                   <div>
-                    <label
-                      id="guest-reservation-party-size-label"
-                      className="text-sm font-medium text-gray-700 mb-2 block"
-                    >
+                    <label className="text-sm font-medium text-gray-700 mb-2 block">
                       {reservationT("partySize")}
                     </label>
                     <Select
-                      aria-labelledby="guest-reservation-party-size-label"
+                      aria-label={reservationT("partySize")}
                       selectedKeys={new Set([partySize.toString()])}
                       onChange={(event) => {
                         const value = (event.target as HTMLSelectElement).value;
@@ -995,7 +999,7 @@ export default function GuestReservationForm({
                   <h4 className="text-sm font-semibold uppercase tracking-[0.2em] text-gray-500 mb-3">
                     {reservationT("availableTimes")}
                   </h4>
-                  {selectedDate ? (
+                  {availabilityFailed && !loadingSlots ? null : selectedDate ? (
                     <div
                       className="rounded-2xl border border-gray-200 bg-gray-50 p-4"
                       aria-busy={loadingSlots}
@@ -1052,6 +1056,29 @@ export default function GuestReservationForm({
                     >
                       <Spinner size="sm" />
                     </div>
+                  ) : availabilityFailed ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-amber-200 bg-amber-50 py-8 text-center"
+                    >
+                      <AlertCircle
+                        className="mx-auto mb-2 h-8 w-8 text-amber-600"
+                        aria-hidden="true"
+                      />
+                      <p className="mb-1 text-sm font-semibold text-amber-900">
+                        {reservationT("availabilityErrorTitle")}
+                      </p>
+                      <p className="mb-3 text-xs text-amber-800">
+                        {reservationT("availabilityErrorDesc")}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="bordered"
+                        onPress={() => void loadAvailability()}
+                      >
+                        {reservationT("availabilityRetry")}
+                      </Button>
+                    </div>
                   ) : availableSlots.length > 0 ? (
                     <div className="space-y-6">
                       {Object.entries(groupedSlots).map(([period, slots]) => (
@@ -1068,7 +1095,7 @@ export default function GuestReservationForm({
                                       ? reservationT("periodLate")
                                       : period}
                             </h4>
-                            <span className="text-xs text-gray-400">
+                            <span className="text-xs text-gray-500">
                               {reservationT("slotsCount", {
                                 count: slots.length,
                               })}
@@ -1320,7 +1347,7 @@ export default function GuestReservationForm({
                     : undefined
                 }
                 className="bg-brand text-white font-semibold tracking-wide px-8 hover:bg-brand-dark"
-                endContent={<ArrowRight className="w-5 h-5" />}
+                endContent={<ArrowRight className="w-5 h-5 rtl:rotate-180" />}
               >
                 {isWaitlistSelection
                   ? reservationT("joinWaitlistBtn")

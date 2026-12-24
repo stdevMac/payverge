@@ -6,14 +6,14 @@ import { nextui } from "@nextui-org/react";
 // resolve to these hex values, so changing a shade here cascades to every
 // `text-warm-*`, `text-ink-*`, `text-gray-*`, `bg-*`, and `border-*` use
 // across the app. Keep 50–300 as backgrounds/borders and 400–950 as text.
-// Contrast on cream (#faf9f6): 400=3.9:1 (AA-large), 500=5.6:1 (AA),
-// 600=7.9:1 (AAA), 700+=10:1.
+// Contrast on cream (#faf9f6): 400=4.9:1 (AA), 500=5.6:1 (AA),
+// 600=7.9:1 (AAA), 700+=10:1. On dark (ink-900) surfaces use 300 or lighter.
 const neutralScale = {
   50:  '#faf9f6',
   100: '#f3f1ec',
   200: '#e4e0d8',
   300: '#cfc9bd',
-  400: '#857d6e',
+  400: '#746c5e',
   500: '#6b6358',
   600: '#544d44',
   700: '#403b34',
@@ -21,6 +21,13 @@ const neutralScale = {
   900: '#1c1917',
   950: '#1c1917',
 } as const;
+
+// NextUI's stock 400/500 greys fail WCAG AA as text (descriptions, table
+// headers, placeholders, tab titles): 2.6:1 on white and 4.4:1 on default-100.
+// These keep the same cool hue and the 400 < 500 < 600 order, and reach 4.5:1
+// on white, cream, default-100 and warm-100; 500 also on the default-300 of a
+// hovered select option.
+const mutedText = { 400: '#6b6b74', 500: '#585861' } as const;
 
 const config: Config = {
   content: [
@@ -39,6 +46,7 @@ const config: Config = {
         inter: ['var(--font-inter)', 'DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         poppins: ['var(--font-poppins)', 'DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         title: ['var(--font-title)', 'DM Serif Display', 'Georgia', 'serif'],
+        serif: ['var(--font-title)', 'DM Serif Display', 'Georgia', 'serif'],
       },
       backgroundImage: {
         "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
@@ -125,6 +133,19 @@ const config: Config = {
       themes: {
         light: {
           colors: {
+            default: mutedText,
+            foreground: mutedText,
+            // Stock danger (#f31260) is 4.1:1 on white; 600 is the text of
+            // flat danger buttons and chips.
+            danger: {
+              DEFAULT: '#d00f52',
+              500: '#d00f52',
+              600: '#a80c43',
+            },
+            // 700 is the text of flat success and warning buttons and chips, on
+            // their own 20% tint.
+            success: { 700: '#0c6f37' },
+            warning: { 700: '#875a14' },
             primary: {
               DEFAULT: '#1a6b6a',
               foreground: '#ffffff',
@@ -134,7 +155,8 @@ const config: Config = {
               300: '#84bcbb',
               400: '#4f9e9d',
               500: '#2a8b8a',
-              600: '#1a6b6a',
+              // Text of flat primary buttons and chips, on a 20% primary tint.
+              600: '#17605f',
               700: '#145554',
               800: '#0f4342',
               900: '#0a3231',

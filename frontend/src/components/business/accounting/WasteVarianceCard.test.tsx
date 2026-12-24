@@ -219,7 +219,7 @@ describe("WasteVarianceCard", () => {
 
     const row = screen.getByTestId("wv-row-3");
     const varianceCell = row.querySelectorAll("td")[3];
-    expect(varianceCell?.className).toContain("text-emerald-600");
+    expect(varianceCell?.className).toContain("text-emerald-700");
     expect(varianceCell?.textContent).toContain("-1.50");
   });
 

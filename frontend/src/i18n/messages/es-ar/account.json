@@ -15,11 +15,11 @@
     "errorMessage": "No pudimos cargar tus negocios. Actualizá la página o volvé a intentarlo en un momento."
   },
   "privacy": {
-    "deleteDescription": "Desactiva tu cuenta e inicia un período de revisión de 30 días. Puede ser necesario conservar algunos registros tributarios, fiscales, de facturación, fraude, seguridad o legales.",
+    "deleteDescription": "Desactiva tu cuenta ahora y borra tus datos personales automáticamente a los 30 días. Los negocios de tu propiedad no se cierran, y puede ser necesario conservar algunos registros tributarios, fiscales, de facturación, fraude, seguridad o legales.",
     "sectionDescription": "Descargá una copia de los datos de tu cuenta Payverge o solicitá su eliminación.",
     "exportSuccess": "Tu exportación fue descargada. El archivo es válido por 24 horas — volvé a exportar si necesitás datos más recientes.",
     "exportError": "No pudimos preparar tu exportación. Intentá de nuevo o contactá a soporte si el problema persiste.",
-    "modalIntro": "Esto desactiva tu cuenta y fija una fecha de revisión de eliminación dentro de 30 días. La eliminación final se revisa porque puede ser necesario conservar algunos registros. Escribí el valor de abajo para confirmar.",
+    "modalIntro": "Esto desactiva tu cuenta y cierra tu sesión ahora. A los 30 días, tu nombre, correo, billetera y datos de acceso se borran automáticamente y no se pueden recuperar. Hasta entonces, el administrador de este servidor puede restaurar la cuenta. Los negocios de tu propiedad siguen abiertos: cerralos antes si ya no los necesitás. Escribí el valor de abajo para confirmar.",
     "modalConfirmLabel": "Escribí tu correo electrónico para confirmar",
     "modalError": "La eliminación falló. Asegurate de que la confirmación coincida e intentá de nuevo."
   }

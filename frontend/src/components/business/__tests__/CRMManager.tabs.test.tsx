@@ -21,6 +21,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => I18N_STUB[key] ?? key,
 }));
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({}),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     access: null,

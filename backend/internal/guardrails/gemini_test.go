@@ -110,6 +110,9 @@ func TestGeminiClassifier_StrictFailsClosed(t *testing.T) {
 	if v2.Category != CategoryOffTopic {
 		t.Fatalf("strict fail-closed category = %q, want %q", v2.Category, CategoryOffTopic)
 	}
+	if !v2.Failed || v.Failed {
+		t.Fatalf("Failed must mark only the strict fail-closed block: strict=%+v open=%+v", v2, v)
+	}
 }
 
 // TestGeminiClassifier_StrictUnconfiguredFailsClosed locks the other fail-open
@@ -120,7 +123,7 @@ func TestGeminiClassifier_StrictUnconfiguredFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("strict Classify must not surface err: %v", err)
 	}
-	if v.Allowed || v.Category != CategoryOffTopic {
+	if v.Allowed || !v.Failed || v.Category != CategoryOffTopic {
 		t.Fatalf("strict + unconfigured must fail closed off_topic, got %+v", v)
 	}
 

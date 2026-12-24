@@ -7,9 +7,14 @@
 import React from "react";
 import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import PaymentHistory from "./PaymentHistory";
-import { getPaymentHistoryPage } from "@/api/payments";
+import toast from "react-hot-toast";
+import { exportPayments, getPaymentHistoryPage } from "@/api/payments";
 import { DATE_RANGE_DEBOUNCE_MS } from "./paymentHistoryDateCommit";
 
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
 jest.mock("@/api/payments", () => ({
   __esModule: true,
   getPaymentHistoryPage: jest.fn(),
@@ -106,5 +111,53 @@ describe("PaymentHistory L6-9 reversed custom range DOM (D1)", () => {
       return q?.startDate === "2026-08-10" && q?.endDate === "2026-08-01";
     });
     expect(inverted).toHaveLength(0);
+  });
+
+  const exportButton = () =>
+    screen.getByRole("button", { name: /paymentHistory\.export/ });
+
+  it("keeps the previous period and blocks export until a custom date is set", async () => {
+    render(<PaymentHistory businessId="48" currency="USD" period="week" />);
+    await waitFor(() => expect(mockPage).toHaveBeenCalled());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("payment-history-custom-toggle"));
+      await new Promise((r) => setTimeout(r, DATE_RANGE_DEBOUNCE_MS + 80));
+    });
+    for (const [, query] of mockPage.mock.calls) {
+      expect(query).toMatchObject({ period: "week" });
+    }
+    expect(exportButton()).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("payment-history-start-date"), {
+        target: { value: "2026-08-01" },
+      });
+      await new Promise((r) => setTimeout(r, DATE_RANGE_DEBOUNCE_MS + 80));
+    });
+    expect(exportButton()).toBeEnabled();
+    expect(mockPage.mock.lastCall[1]).toMatchObject({ startDate: "2026-08-01" });
+    expect(mockPage.mock.lastCall[1].period).toBeUndefined();
+  });
+
+  it("reports a failed export and locks the button while it runs", async () => {
+    let fail: (err: Error) => void = () => {};
+    (exportPayments as jest.Mock).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const consoleError = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    render(<PaymentHistory businessId="48" currency="USD" period="month" />);
+    await waitFor(() => expect(mockPage).toHaveBeenCalled());
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(exportButton()).toBeDisabled());
+    fireEvent.click(exportButton());
+    expect(exportPayments).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error("down")));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(exportButton()).toBeEnabled();
+    consoleError.mockRestore();
   });
 });

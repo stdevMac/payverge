@@ -9,8 +9,11 @@ import (
 )
 
 // RemainingDueOnTable is the leftover-remaining predicate shared by
-// GetSummary.collection_gap and GET unpaid-bills: non-void bills with
-// total_amount > paid_amount. Callers add the time window:
+// GetSummary.collection_gap and GET unpaid-bills: bills with
+// total_amount > paid_amount that are neither void nor settled, as in
+// database.BillRemainingCents: a refund on a settled bill is not a debt. The
+// first conditions must stay as in idx_bills_outstanding_as_of. Callers add the
+// time window:
 //
 //	collection_gap: RemainingDueInRange — created_at in [start, end)
 //	unpaid-bills:   RemainingDueInRange for the page, plus RemainingDueCarriedOver
@@ -22,6 +25,9 @@ func RemainingDueOnTable(q *gorm.DB, businessID uint, prefix string) *gorm.DB {
 	return q.Where(
 		p+"business_id = ? AND "+p+"status <> ? AND "+p+"total_amount > "+p+"paid_amount",
 		businessID, database.BillStatusVoided,
+	).Where(
+		p+"status <> ? AND ("+p+"status <> ? OR "+p+"settled_at IS NULL)",
+		database.BillStatusPaid, database.BillStatusClosed,
 	)
 }
 

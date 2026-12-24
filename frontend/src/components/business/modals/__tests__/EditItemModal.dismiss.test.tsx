@@ -58,8 +58,6 @@ function modalProps(
     setItemImages: jest.fn(),
     itemAvailable: true,
     setItemAvailable: jest.fn(),
-    itemSortOrder: 0,
-    setItemSortOrder: jest.fn(),
     businessId: 1,
     itemOptions: [] as MenuItemOption[],
     newOptionName: "",

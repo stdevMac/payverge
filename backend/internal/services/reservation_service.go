@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -849,6 +850,18 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 		}
 		reservation.ReservationTime = parsedTime.In(ctx.location).UTC()
 	}
+	// A reminder already sent was for the old date. Re-arm it when the booking
+	// moves beyond the reminder window; inside the window the guest was
+	// reminded moments ago and gets the change email instead.
+	if reservation.ReminderSent && !reservation.ReservationTime.Equal(originalTime) {
+		leadHours := ctx.settings.ReminderHoursBefore
+		if leadHours <= 0 {
+			leadHours = 24
+		}
+		if reservation.ReservationTime.After(s.currentTimeUTC().Add(time.Duration(leadHours) * time.Hour)) {
+			reservation.ReminderSent = false
+		}
+	}
 
 	// The dashboard resends every field on edit, so compare effective values
 	// instead of trusting which pointers are set: an "edit phone number"
@@ -859,6 +872,11 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 	tableChanged := (originalTableID == nil) != (reservation.TableID == nil) ||
 		(originalTableID != nil && reservation.TableID != nil && *originalTableID != *reservation.TableID)
 	availabilityChanged := timingChanged || tableChanged || reservation.PartySize != originalPartySize
+	// A booking that keeps its table and time already holds the slot. A later
+	// settings change such as a longer service buffer must not make it clash
+	// with its neighbours when only the party size is edited.
+	keepsHeldSlot := reservation.TableID != nil && !timingChanged && !tableChanged &&
+		reservationStatusHoldsCapacity(prior.Status)
 	// Position is assigned inside the write transaction, under the business
 	// lock. Computing it here races with another update and hands out duplicates.
 	needsWaitlistPosition := false
@@ -867,6 +885,8 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 		var candidateTables []database.Table
 		if timingChanged {
 			candidateTables, err = s.validateReservationRequest(ctx, reservation.TableID, reservation.ID, reservation.ReservationTime.In(ctx.location), reservation.Duration, reservation.PartySize, false)
+		} else if keepsHeldSlot {
+			err = s.validateHeldSlotPartySize(ctx, reservation)
 		} else {
 			candidateTables, err = s.validateReservationCapacity(ctx, reservation.TableID, reservation.ID, reservation.ReservationTime.In(ctx.location), reservation.Duration, reservation.PartySize)
 		}
@@ -907,10 +927,14 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 			return nil, nil, fmt.Errorf("unsupported reservation transition")
 		}
 		transitionInput := ReservationTransitionInput{
-			TableID:                    reservation.TableID,
 			Notes:                      reservation.Notes,
 			Reason:                     stringValue(input.CancellationReason),
 			AllowOccupiedTableOverride: input.AllowOccupiedTableOverride,
+		}
+		// Naming the table re-validates it as a new claim, which a booking that
+		// keeps the slot it already holds does not need.
+		if !keepsHeldSlot {
+			transitionInput.TableID = reservation.TableID
 		}
 		updated, err := s.transitionReservation(ctx, reservation, normalized, transitionInput, actor)
 		if err != nil {
@@ -1116,6 +1140,11 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 	now := s.currentTimeUTC()
 	oldStatus := reservation.Status
 	shouldEnsureBill := false
+	switch normalized {
+	case "complete", "cancel", "no_show":
+		// These release the slot, so there is no table to claim or validate.
+		input.TableID = nil
+	}
 
 	availableCandidates := func() ([]database.Table, error) {
 		candidateTables, err := s.validateReservationCapacity(
@@ -1672,6 +1701,31 @@ func (s *ReservationService) validateReservationCapacity(ctx *reservationAvailab
 	return capacity.availableTables, nil
 }
 
+// validateHeldSlotPartySize checks a new party size for a booking that keeps
+// its table and time: party limits, the table's seats and the covers limit. It
+// leaves out the buffered overlap check, which only applies to new claims.
+func (s *ReservationService) validateHeldSlotPartySize(ctx *reservationAvailabilityContext, reservation *database.TableReservation) error {
+	if reservation.PartySize < ctx.settings.MinPartySize || reservation.PartySize > ctx.settings.MaxPartySize {
+		return fmt.Errorf("party size must be between %d and %d", ctx.settings.MinPartySize, ctx.settings.MaxPartySize)
+	}
+	held := slices.IndexFunc(ctx.tables, func(table database.Table) bool {
+		return table.ID == *reservation.TableID && table.IsActive
+	})
+	if held < 0 {
+		return fmt.Errorf("selected table is not available")
+	}
+	if tableSeatCapacity(ctx.tables[held]) < reservation.PartySize {
+		return fmt.Errorf("selected table is too small for this party")
+	}
+	// With a table assigned this only checks covers; the write repeats it under
+	// the business lock.
+	err := s.recheckSlotCapacityTx(s.db, ctx, reservation.ReservationTime, reservation.Duration, reservation.PartySize, reservation.TableID, reservation.ID)
+	if errors.Is(err, database.ErrReservationSlotUnavailable) {
+		return fmt.Errorf("%s", humanizeReservationReason("covers_limit"))
+	}
+	return err
+}
+
 func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabilityContext, reservationTime time.Time, duration int, enforceMinAdvance bool) error {
 	reservationTime = reservationTime.In(ctx.location)
 	now := s.currentTimeUTC().In(ctx.location)
@@ -1698,15 +1752,32 @@ func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabil
 	if err != nil {
 		return err
 	}
+	if !isClosed && s.reservationFitsAnyPeriod(ctx, periods, reservationTime, duration) {
+		return nil
+	}
+	// A slot after midnight belongs to the previous day's window when that one
+	// runs past midnight (22:00-02:00). Availability offers those slots under
+	// the previous date, so they must be bookable whatever today's hours are.
+	previous, previousClosed, err := s.getOperatingPeriods(ctx, reservationTime.AddDate(0, 0, -1))
+	if err != nil {
+		return err
+	}
+	if !previousClosed && s.reservationFitsAnyPeriod(ctx, previous, reservationTime, duration) {
+		return nil
+	}
 	if isClosed || len(periods) == 0 {
 		return fmt.Errorf("business is closed for the selected date")
 	}
+	return fmt.Errorf("reservation must fall within business operating hours")
+}
+
+func (s *ReservationService) reservationFitsAnyPeriod(ctx *reservationAvailabilityContext, periods []operatingPeriod, reservationTime time.Time, duration int) bool {
 	for _, period := range periods {
 		if !reservationTime.Before(period.start) && reservationFitsOperatingWindow(reservationTime, duration, ctx.settings.ServiceBufferMinutes, period.serviceEnd) {
-			return nil
+			return true
 		}
 	}
-	return fmt.Errorf("reservation must fall within business operating hours")
+	return false
 }
 
 // reservationFitsOperatingWindow is the single source of truth for whether a

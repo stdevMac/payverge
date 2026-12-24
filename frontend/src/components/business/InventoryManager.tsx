@@ -4,9 +4,11 @@ import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { useSubTab } from "@/lib/subTabs";
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Autocomplete, AutocompleteItem, AutocompleteSection, Button, Chip, Input, Pagination, Select, SelectItem, Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@nextui-org/react";
+import { Autocomplete, AutocompleteItem, AutocompleteSection, Button, Chip, Input, Select, SelectItem, Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import { NamedSwitch } from "@/components/ui/NamedSwitch";
 import { NamedSelect } from "@/components/ui/NamedSelect";
+import { formatControlName } from "@/components/ui/namedControl";
 import {
   AlertTriangle,
   Ban,
@@ -74,10 +76,15 @@ import {
 } from "./inventory/inventoryEightySix";
 import { useInventoryMovements } from "./inventory/useInventoryMovements";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useAuth } from "@/providers/HybridAuthProvider";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
 import SegmentedTabs from "./shared/SegmentedTabs";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import { btnGhostIcon, btnPrimaryNextUI, touchIconBtn } from "@/components/ui/buttonStyles";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
+
+const INVENTORY_SUBS = ["items", "recipes", "activity", "settings"] as const;
 
 interface InventoryManagerProps {
   businessId: number;
@@ -148,11 +155,11 @@ function statusTone(
 }
 
 type InventoryEmptyPanelProps = {
-  actionLabel: string;
+  actionLabel?: string;
   body: string;
   hint?: string;
   icon: LucideIcon;
-  onAction: () => void;
+  onAction?: () => void;
   title: string;
   variant: "firstRun" | "filtered";
 };
@@ -202,6 +209,7 @@ function InventoryEmptyPanel({
               {hint}
             </p>
           ) : null}
+          {onAction ? (
           <Button
             className="mt-6"
             color={isFirstRun ? "primary" : "default"}
@@ -217,6 +225,7 @@ function InventoryEmptyPanel({
           >
             {actionLabel}
           </Button>
+          ) : null}
         </div>
 
       </div>
@@ -235,6 +244,18 @@ export default function InventoryManager({
     loading: accessLoading,
   } = useBusinessAccess(businessId);
 
+  // Mirrors the permission each backend route asks for. Owners always pass.
+  const { isStaffUser } = useAuth();
+  const { permissions, isLoading: permissionsLoading } =
+    useStaffPermissionsContext();
+  const can = (permission: string) =>
+    !isStaffUser || hasPerm(permissions, permission);
+  const canWrite = can("inventory:write");
+  const canAdjust = can("inventory:adjust");
+  const canUseRecipes = can("inventory:recipes");
+  const canEightySix = can("menu:items");
+  const waitingForPermissions = isStaffUser && permissionsLoading;
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -250,13 +271,13 @@ export default function InventoryManager({
   // Set when Save would clear the LAST row of an existing recipe (which deletes
   // the recipe entirely, silently untracking the dish). Confirmed before firing.
   const [pendingRecipeClear, setPendingRecipeClear] = useState(false);
-  const INVENTORY_SUBS = ["items", "recipes", "activity", "settings"] as const;
   const { sub, unknownSub, setSub } = useSubTab(
     "inventory",
     INVENTORY_SUBS,
     "items",
   );
-  const activeTab = sub ?? "items";
+  const activeTab =
+    !sub || (sub === "recipes" && !canUseRecipes) ? "items" : sub;
   const setActiveTab = (key: string) => {
     if ((INVENTORY_SUBS as readonly string[]).includes(key)) {
       setSub(key as (typeof INVENTORY_SUBS)[number]);
@@ -506,7 +527,11 @@ export default function InventoryManager({
         ] = await Promise.all([
           inventoryApi.getSettings(businessId),
           inventoryApi.listItems(businessId),
-          inventoryApi.listRecipes(businessId),
+          // Reading recipes needs its own permission. Asking without it would
+          // fail the whole load and hide the stock this role may see.
+          canUseRecipes
+            ? inventoryApi.listRecipes(businessId)
+            : Promise.resolve([] as InventoryRecipe[]),
           inventoryApi.getSummary(businessId),
           getMenu(businessId).catch(() => ({
             categories: [],
@@ -559,14 +584,20 @@ export default function InventoryManager({
         setRefreshing(false);
       }
     },
-    [businessId, t],
+    [businessId, canUseRecipes, t],
   );
 
   useEffect(() => {
-    if (!accessLoading && hasAccess && !isSuspended) {
+    if (!waitingForPermissions && !accessLoading && hasAccess && !isSuspended) {
       void loadInventory();
     }
-  }, [loadInventory, accessLoading, hasAccess, isSuspended]);
+  }, [
+    loadInventory,
+    waitingForPermissions,
+    accessLoading,
+    hasAccess,
+    isSuspended,
+  ]);
 
   // Refresh ONLY the derived summary (low/out-of-stock details, menu statuses,
   // the stat cards) after a stock-affecting change, instead of re-running all
@@ -1008,6 +1039,11 @@ export default function InventoryManager({
       // Drop the row locally and refresh the derived summary (its recipe links
       // are gone, which can change menu-item availability).
       setItems((current) => current.filter((it) => it.id !== itemId));
+      // The server dropped the recipe links too. A leftover link would send the
+      // deleted ingredient back with the next recipe save, which is refused.
+      setRecipes((current) =>
+        current.filter((recipe) => recipe.inventory_item_id !== itemId),
+      );
       await refreshSummary();
     } catch (err) {
       console.error("Failed to delete inventory item:", err);
@@ -1109,12 +1145,14 @@ export default function InventoryManager({
         subtitle: t("header.subtitle"),
         /* Stat cards inside the content are display-only. Status filtering
            lives on the toolbar chips so the two cannot disagree. */
-        status: {
-          label: settings?.inventory_enabled
-            ? t("shell.activeMode")
-            : t("shell.pausedMode"),
-          tone: settings?.inventory_enabled ? "positive" : "neutral",
-        },
+        status: settings
+          ? {
+              label: settings.inventory_enabled
+                ? t("shell.activeMode")
+                : t("shell.pausedMode"),
+              tone: settings.inventory_enabled ? "positive" : "neutral",
+            }
+          : undefined,
         actions: (
           <button
             type="button"
@@ -1132,7 +1170,7 @@ export default function InventoryManager({
       }}
     >
 
-      {error && (
+      {error && settings && (
         <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <span>{error}</span>
           <button
@@ -1146,7 +1184,30 @@ export default function InventoryManager({
         </div>
       )}
 
-      {!settings?.inventory_enabled ? (
+      {!settings ? (
+        // Nothing loaded: say so. "Turn inventory on" would be a guess.
+        <div role="alert" data-testid="inventory-load-failed">
+          <InventoryEmptyPanel
+            icon={AlertTriangle}
+            title={t("errors.loadData")}
+            body={
+              error && error !== t("errors.loadData")
+                ? error
+                : t("errors.loadHint")
+            }
+            actionLabel={t("movements.retry")}
+            onAction={() => void loadInventory()}
+            variant="filtered"
+          />
+        </div>
+      ) : !settings.inventory_enabled && !canWrite ? (
+        <InventoryEmptyPanel
+          icon={Boxes}
+          title={t("emptyStates.inventoryOffTitle")}
+          body={t("emptyStates.inventoryOffBody")}
+          variant="filtered"
+        />
+      ) : !settings.inventory_enabled ? (
         <InventoryToggle
           businessId={businessId}
           enabled={settings?.inventory_enabled ?? false}
@@ -1249,7 +1310,9 @@ export default function InventoryManager({
               <SegmentedTabs
                 tabs={[
                   { key: "items", label: t("tabs.items"), icon: Boxes },
-                  { key: "recipes", label: t("tabs.recipes"), icon: PackagePlus },
+                  ...(canUseRecipes
+                    ? [{ key: "recipes", label: t("tabs.recipes"), icon: PackagePlus }]
+                    : []),
                   { key: "activity", label: t("tabs.activity"), icon: RefreshCw },
                   { key: "settings", label: t("tabs.settings"), icon: SlidersHorizontal },
                 ]}
@@ -1393,6 +1456,7 @@ export default function InventoryManager({
                         >
                           {t("reorder.button")}
                         </Button>
+                        {canWrite ? (
                         <Button
                           radius="full"
                           className={btnPrimaryNextUI}
@@ -1402,6 +1466,7 @@ export default function InventoryManager({
                         >
                           {t("itemForm.addTitle")}
                         </Button>
+                        ) : null}
                       </div>
                     </div>
 
@@ -1428,7 +1493,7 @@ export default function InventoryManager({
                         body={t("emptyStates.firstRunBody")}
                         hint={t("emptyStates.firstRunParHint")}
                         actionLabel={t("emptyStates.addFirstItem")}
-                        onAction={openItemModalForCreate}
+                        onAction={canWrite ? openItemModalForCreate : undefined}
                         variant="firstRun"
                       />
                     ) : filtered.visibleItems.length === 0 ? (
@@ -1614,7 +1679,7 @@ export default function InventoryManager({
                                   </TableCell>
                                   <TableCell>
                                     <div className="flex items-center justify-end gap-1">
-                                      {needsReceive ? (
+                                      {needsReceive && canAdjust ? (
                                         <Button
                                           size="sm"
                                           variant="flat"
@@ -1629,7 +1694,7 @@ export default function InventoryManager({
                                           {t("items.receiveStock")}
                                         </Button>
                                       ) : null}
-                                      {showEightySix ? (
+                                      {showEightySix && canEightySix ? (
                                         <Button
                                           size="sm"
                                           variant="flat"
@@ -1637,7 +1702,12 @@ export default function InventoryManager({
                                           startContent={
                                             <Ban className="h-3.5 w-3.5" />
                                           }
-                                          aria-label={t("items.eightySixDishes")}
+                                          aria-label={formatControlName(
+                                            tWith("items.eightySixDishesCount", {
+                                              count: sellableMapped.length,
+                                            }),
+                                            t("items.eightySixDishes"),
+                                          )}
                                           onPress={() => requestEightySix(item)}
                                           data-testid={`inventory-86-${item.id}`}
                                         >
@@ -1646,7 +1716,7 @@ export default function InventoryManager({
                                           })}
                                         </Button>
                                       ) : null}
-                                      {!needsReceive ? (
+                                      {!needsReceive && canAdjust ? (
                                         <Button
                                           size="sm"
                                           variant="light"
@@ -1658,6 +1728,8 @@ export default function InventoryManager({
                                           <SlidersHorizontal className="h-4 w-4" />
                                         </Button>
                                       ) : null}
+                                      {canWrite ? (
+                                      <>
                                       <Button
                                         size="sm"
                                         variant="light"
@@ -1686,6 +1758,8 @@ export default function InventoryManager({
                                       >
                                         <Trash2 className="h-4 w-4" />
                                       </Button>
+                                      </>
+                                      ) : null}
                                     </div>
                                   </TableCell>
                                 </TableRow>
@@ -2230,7 +2304,7 @@ export default function InventoryManager({
                     <InventoryToggle
                       businessId={businessId}
                       enabled={settings?.inventory_enabled ?? false}
-                      isLocked={!hasAccess || isSuspended}
+                      isLocked={!hasAccess || isSuspended || !canWrite}
                       variant="button"
                       onError={(message) => setError(message)}
                       onStatusChange={handleInventoryStatusChange}
@@ -2263,6 +2337,7 @@ export default function InventoryManager({
                           name={t("settings.autoDeduct.title")}
                           labelId={`${settingsA11yId}-auto-deduct-label`}
                           descriptionId={`${settingsA11yId}-auto-deduct-desc`}
+                          isDisabled={!canWrite}
                           isSelected={
                             settings?.auto_deduct_on_order_approval ?? true
                           }
@@ -2292,6 +2367,7 @@ export default function InventoryManager({
                           name={t("settings.lowStockWarnings.title")}
                           labelId={`${settingsA11yId}-low-stock-label`}
                           descriptionId={`${settingsA11yId}-low-stock-desc`}
+                          isDisabled={!canWrite}
                           isSelected={
                             settings?.low_stock_warnings_enabled ?? true
                           }
@@ -2314,6 +2390,7 @@ export default function InventoryManager({
                           }
                           label={t("settings.availabilitySyncMode")}
                           labelPlacement="outside"
+                          isDisabled={!canWrite}
                           selectedKeys={[
                             settings?.availability_sync_mode ?? "warn",
                           ]}
@@ -2358,6 +2435,7 @@ export default function InventoryManager({
                   {/* Auto-save surface: switches persist on toggle. dirty is
                       never the saving spinner (Finding 65) — leave false so
                       the passive autosave chip is the only signal. */}
+                  {canWrite ? (
                   <SaveBar
                     mode="auto"
                     isSaving={savingSettings}
@@ -2371,6 +2449,7 @@ export default function InventoryManager({
                       clean: saveBarString("clean"),
                     }}
                   />
+                  ) : null}
                 </div>
               )}
               </DashboardTabTransition>
@@ -2388,6 +2467,7 @@ export default function InventoryManager({
         categories={filtered.categories}
         onSaved={handleItemSaved}
         onError={(message) => setError(message)}
+        canAdjust={canAdjust}
         t={t}
       />
 
@@ -2415,7 +2495,9 @@ export default function InventoryManager({
         isOpen={detailItem !== null}
         item={detailItem}
         businessId={businessId}
-        usedBy={detailUsedBy}
+        usedBy={canUseRecipes ? detailUsedBy : null}
+        canAdjust={canAdjust}
+        canEdit={canWrite}
         formatValue={fmtCurrency}
         formatQty={(qty, unit) => formatUnit(qty, unit, locale)}
         statusLabel={inventoryStatusLabel}

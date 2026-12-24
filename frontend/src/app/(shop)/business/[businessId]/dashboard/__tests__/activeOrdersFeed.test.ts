@@ -1,0 +1,100 @@
+/** @jest-environment node */
+import { axiosInstance } from "@/api/tools/instance";
+import type { Order } from "@/api/orders";
+import { fetchActiveOrdersFeed, mergeActiveOrders } from "../activeOrdersFeed";
+
+jest.mock("@/api/tools/instance", () => ({
+  axiosInstance: { get: jest.fn() },
+}));
+
+const get = axiosInstance.get as jest.Mock;
+
+const order = (id: number, status: Order["status"], billId = id): Order =>
+  ({
+    id,
+    status,
+    bill_id: billId,
+    business_id: 8,
+    order_number: `O${id}`,
+    items: "[]",
+    currency: "USD",
+    total_amount: 0,
+    created_at: "",
+    updated_at: "",
+  }) as unknown as Order;
+
+/** Answers per requested status list; a missing entry fails the request. */
+const serve = (byStatus: Record<string, Order[]>) =>
+  get.mockImplementation((url: string) => {
+    const status = new URL(url, "http://x").searchParams.get("status") ?? "";
+    const orders = byStatus[status];
+    if (!orders) return Promise.reject(new Error(`down: ${status}`));
+    return Promise.resolve({
+      data: {
+        orders,
+        total: orders.length,
+        page: 1,
+        page_size: 100,
+        total_pages: 1,
+      },
+    });
+  });
+
+const LIVE = "pending,approved,in_kitchen,ready";
+const TERMINAL = "cancelled,delivered";
+
+describe("dashboard active orders feed", () => {
+  beforeEach(() => get.mockReset());
+
+  it("keeps every known order when all requests fail", async () => {
+    serve({});
+    const feed = await fetchActiveOrdersFeed(8);
+    expect(feed).toMatchObject({ capped: false, liveLoaded: false });
+    expect(feed.failure?.error).toEqual(new Error("down: ready"));
+
+    const known = { 1: [order(1, "pending")], 2: [order(2, "in_kitchen")] };
+    expect(mergeActiveOrders(known, feed)).toEqual(known);
+  });
+
+  it("keeps only the orders of the status that failed", async () => {
+    serve({
+      pending: [order(1, "pending")],
+      approved: [order(4, "approved")],
+      ready: [],
+      [TERMINAL]: [],
+    });
+    const feed = await fetchActiveOrdersFeed(8);
+    expect(feed.failure?.statuses).toEqual(["in_kitchen"]);
+    expect(feed.capped).toBe(false);
+
+    const merged = mergeActiveOrders(
+      {
+        2: [order(2, "in_kitchen")],
+        3: [order(3, "ready")],
+        4: [order(4, "in_kitchen")],
+      },
+      feed,
+    );
+    // 2 is unknown now and stays, 3 is really gone, 4 moved on.
+    expect(merged).toEqual({
+      1: [order(1, "pending")],
+      2: [order(2, "in_kitchen")],
+      4: [order(4, "approved")],
+    });
+  });
+
+  it("does not let failed history discard the live queue", async () => {
+    serve({ [LIVE]: [order(1, "pending")] });
+    const feed = await fetchActiveOrdersFeed(8);
+    expect(feed.items.map(({ id }) => id)).toEqual([1]);
+    expect(feed.liveLoaded).toBe(true);
+    expect(feed.failure?.statuses).toEqual(["cancelled", "delivered"]);
+  });
+
+  it("replaces the orders when everything loads", async () => {
+    serve({ [LIVE]: [], [TERMINAL]: [] });
+    const feed = await fetchActiveOrdersFeed(8);
+    expect(feed.failure).toBeUndefined();
+    expect(mergeActiveOrders({ 1: [order(1, "pending")] }, feed)).toEqual({});
+  });
+});

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/server"
 )
 
@@ -173,12 +174,12 @@ func (h *TimeclockHandler) LiveFloor(c *gin.Context) {
 	// status is still computed relative to the real now.
 	dayRef := now
 	if q := strings.TrimSpace(c.Query("date")); q != "" {
-		if parsed, perr := time.ParseInLocation("2006-01-02", q, loc); perr == nil {
+		if parsed, perr := reporting.ParseDay(q, loc); perr == nil {
 			dayRef = parsed
 		}
 	}
-	dayStart := time.Date(dayRef.Year(), dayRef.Month(), dayRef.Day(), 0, 0, 0, 0, loc)
-	dayEnd := dayStart.Add(24 * time.Hour)
+	dayStart := reporting.DayStart(dayRef, loc)
+	dayEnd := reporting.AddDays(dayStart, 1)
 
 	// Only this venue-week's published roster can create late/no-show rows.
 	// Leftover published=true shifts from another week's schedule were

@@ -113,8 +113,21 @@ const crossChainQueryClient = new QueryClient({
       staleTime: 60_000,
       refetchOnWindowFocus: false,
     },
+    // As in createAppQueryClient: never hold a mutation until reconnect.
+    mutations: { networkMode: "always" },
   },
 });
+
+type WalletConnectError = "no_wallet" | "rejected" | "failed";
+
+function classifyConnectError(error: unknown): WalletConnectError {
+  const { name, code } = (error ?? {}) as { name?: string; code?: number };
+  if (name === "ProviderNotFoundError" || name === "ConnectorNotFoundError") {
+    return "no_wallet";
+  }
+  if (name === "UserRejectedRequestError" || code === 4001) return "rejected";
+  return "failed";
+}
 
 // Context for cross-chain wallet state
 interface CrossChainWalletContextType {
@@ -124,6 +137,8 @@ interface CrossChainWalletContextType {
   isConnecting: boolean;
   walletClient: WalletClient | undefined;
   connectInjected: () => void;
+  /** Why the last connection attempt failed; null while one is running. */
+  connectError: WalletConnectError | null;
   connectWalletConnect: () => void;
   disconnect: () => void;
   switchChain: (chainId: number) => Promise<void>;
@@ -149,6 +164,9 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const { connect, connectors, isPending } = useConnect();
+  const [connectError, setConnectError] = useState<WalletConnectError | null>(
+    null,
+  );
   const { disconnect: wagmiDisconnect } = useDisconnect();
   const { switchChainAsync } = useSwitchChain();
   const { data: walletClient } = useWalletClient();
@@ -186,9 +204,15 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
 
   const connectInjected = useCallback(() => {
     const injectedConnector = connectors.find((c) => c.id === "injected");
-    if (injectedConnector) {
-      connect({ connector: injectedConnector });
+    setConnectError(null);
+    if (!injectedConnector) {
+      setConnectError("no_wallet");
+      return;
     }
+    connect(
+      { connector: injectedConnector },
+      { onError: (error) => setConnectError(classifyConnectError(error)) },
+    );
   }, [connectors, connect]);
 
   const connectWalletConnect = useCallback(() => {
@@ -311,6 +335,7 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
     isConnecting: isPending,
     walletClient,
     connectInjected,
+    connectError,
     connectWalletConnect,
     disconnect,
     switchChain,

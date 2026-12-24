@@ -104,7 +104,7 @@ jest.mock("@/api/business", () => ({
 
 import Kitchen from "@/components/business/Kitchen";
 import type { Order } from "@/api/orders";
-import { updateMenuItem } from "@/api/business";
+import { getMenu, updateMenuItem } from "@/api/business";
 
 const mockUpdateMenuItem = updateMenuItem as jest.MockedFunction<
   typeof updateMenuItem
@@ -132,7 +132,7 @@ const order = {
   updated_at: new Date().toISOString(),
 } as Order;
 
-it("marks a ticket line item 86 via the menu-item update API", async () => {
+async function confirm86() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -162,6 +162,12 @@ it("marks a ticket line item 86 via the menu-item update API", async () => {
       name: /kitchenManager.eightySix.confirmLabel/,
     }),
   );
+}
+
+beforeEach(() => mockUpdateMenuItem.mockClear());
+
+it("marks a ticket line item 86 via the menu-item update API", async () => {
+  await confirm86();
   await waitFor(() => expect(mockUpdateMenuItem).toHaveBeenCalled());
   const call = mockUpdateMenuItem.mock.calls[0] as unknown[];
   const [businessId, , , updatedItem, version, categoryId, itemId] = call;
@@ -170,4 +176,38 @@ it("marks a ticket line item 86 via the menu-item update API", async () => {
   expect(version).toBe(3);
   expect(categoryId).toBe("c1");
   expect(itemId).toBe("m1");
+});
+
+it("repeats a refused 86 on the fresh menu, keeping the other person's edit", async () => {
+  mockUpdateMenuItem.mockRejectedValueOnce(
+    Object.assign(new Error("version conflict"), { status: 409 }),
+  );
+  const getMenuMock = getMenu as jest.Mock;
+  const stale = await getMenuMock();
+  getMenuMock.mockResolvedValueOnce(stale).mockResolvedValueOnce({
+    version: 5,
+    categories: [
+      { id: "c0", name: "New", items: [] },
+      {
+        id: "c1",
+        name: "Mains",
+        items: [
+          {
+            id: "m1",
+            name: "Soup",
+            description: "",
+            price: 14,
+            is_available: true,
+          },
+        ],
+      },
+    ],
+  });
+  await confirm86();
+  await waitFor(() => expect(mockUpdateMenuItem).toHaveBeenCalledTimes(2));
+  const [, categoryIndex, , item, version] = mockUpdateMenuItem.mock
+    .calls[1] as unknown[];
+  expect(version).toBe(5);
+  expect(categoryIndex).toBe(1);
+  expect(item).toMatchObject({ price: 14, is_available: false });
 });

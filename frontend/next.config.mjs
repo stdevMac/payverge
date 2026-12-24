@@ -3,8 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import aliasRedirects from "./src/config/routeAliasRedirects.cjs";
+import policyHeaders from "./src/config/permissionsPolicyHeaders.cjs";
 
 const { routeAliasRedirects } = aliasRedirects;
+const { permissionsPolicyHeaders } = policyHeaders;
 
 const imageOrigins = JSON.parse(
   readFileSync(new URL("./src/config/imageOrigins.json", import.meta.url), "utf8"),
@@ -111,10 +113,6 @@ const nextConfig = {
             key: "Referrer-Policy",
             value: "strict-origin-when-cross-origin",
           },
-          {
-            key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
-          },
           // HTTP Strict Transport Security — also set in Caddy, but this
           // belt-and-suspenders covers non-Caddy paths (local prod, preview
           // deploys hitting Next directly). 1-year max-age + includeSubDomains.
@@ -133,6 +131,7 @@ const nextConfig = {
           },
         ],
       },
+      ...permissionsPolicyHeaders(),
     ];
   },
   images: {
@@ -159,7 +158,7 @@ const nextConfig = {
     // See docs/self-hosting/frontend-config.md.
     remotePatterns: imageOrigins,
   },
-  webpack: (config, { isServer, webpack }) => {
+  webpack: (config, { isServer }) => {
     // @sentry/node (pulled in by @sentry/nextjs on the server) depends on
     // @prisma/instrumentation → @opentelemetry/instrumentation, whose
     // auto-instrumentation uses a dynamic require() that webpack cannot
@@ -177,36 +176,17 @@ const nextConfig = {
       config.externals = config.externals || [];
       config.externals.push("pino-pretty", "lokijs", "encoding");
     } else {
-      // Drop Next's hard-coded legacy polyfill chunk on the client. Next 14
-      // bundles polyfill-module unconditionally (~11 KiB of Array.at/flat/
-      // flatMap/Object.fromEntries/Object.hasOwn/String.trim* shims) by
-      // adding it as a webpack entry, so a plain alias doesn't catch it.
-      // Our supported floor is iOS 14 + evergreen Chrome/Firefox/Safari/
-      // Edge 90+, all of which ship these natively. Strip the polyfill
-      // file from every entry that references it.
+      // Drop the legacy polyfills entry: that chunk is loaded with `nomodule`,
+      // so none of the supported browsers would run it. Next's small
+      // polyfill-module (Array.at, Object.hasOwn) stays in the main chunk:
+      // Safari only has those natively from 15.4.
       const originalEntry = config.entry;
       config.entry = async () => {
         const entries =
           typeof originalEntry === "function" ? await originalEntry() : originalEntry;
-        // Drop the dedicated polyfills entry — that chunk is loaded with
-        // `nomodule` so modern browsers skip it, but we don't ship to any
-        // non-module browser anyway.
         delete entries["polyfills"];
         return entries;
       };
-
-      // Next 14 also imports polyfill-module.js into the main client chunk
-      // (visible in PageSpeed as ~11 KiB of Array.at/flat/flatMap/Object.
-      // fromEntries/Object.hasOwn/String.trim* shims sitting inside the
-      // shared 2117-*.js bundle). Replace it with an empty module so the
-      // shims don't ride along on the LCP critical path.
-      config.plugins = config.plugins || [];
-      config.plugins.push(
-        new webpack.NormalModuleReplacementPlugin(
-          /[\\/]next[\\/]dist[\\/](esm[\\/])?build[\\/]polyfills[\\/]polyfill-(module|nomodule)\.js$/,
-          path.resolve(__dirname, "src/empty-polyfill.js"),
-        ),
-      );
 
       // PageSpeed flagged framer-motion (~20 KiB) and @nextui-org/theme
       // duplicated across 3+ chunks because each dynamic-imported homepage

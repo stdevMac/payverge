@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AssistantRichText } from "../AssistantRichText";
 import { AssistantSources } from "../AssistantSources";
 import {
@@ -15,6 +15,13 @@ const sourceLabels = {
   sourceOrigin: (origin: string) => `Origin: ${origin}`,
   externalSource: (hostname: string) => `External: ${hostname}`,
 };
+
+// The markdown code is a lazy chunk; load it so the first render has it.
+beforeAll(async () => {
+  render(<AssistantRichText content="**ready**" />);
+  await screen.findByText("ready", { selector: "strong" });
+  cleanup();
+});
 
 describe("assistant rendering security", () => {
   it("renders registered internal, normal HTTPS, and verified source destinations", () => {

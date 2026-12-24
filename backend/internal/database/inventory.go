@@ -309,14 +309,17 @@ func applyInventoryMovementTx(
 	return nil
 }
 
-func validateInventoryItemValues(item *InventoryItem) error {
+// validateInventoryItemValues checks the editable numbers. allowNegativeStock is
+// set when the caller leaves the on-hand quantity as stored: orders in warn mode
+// can push it below zero, and the item must stay editable.
+func validateInventoryItemValues(item *InventoryItem, allowNegativeStock bool) error {
 	item.CurrentQuantity = QuantizeInventoryQuantity(item.CurrentQuantity)
 	item.ReorderThreshold = QuantizeInventoryQuantity(item.ReorderThreshold)
 	item.CostPerUnit = QuantizeInventoryQuantity(item.CostPerUnit)
 	if math.IsNaN(item.CurrentQuantity) || math.IsInf(item.CurrentQuantity, 0) {
 		return fmt.Errorf("current quantity must be a valid number")
 	}
-	if item.CurrentQuantity < 0 {
+	if item.CurrentQuantity < 0 && !allowNegativeStock {
 		return fmt.Errorf("current quantity cannot be negative")
 	}
 	if math.IsNaN(item.ReorderThreshold) || math.IsInf(item.ReorderThreshold, 0) {
@@ -334,6 +337,21 @@ func validateInventoryItemValues(item *InventoryItem) error {
 	return nil
 }
 
+// releaseInactiveSKUTx blanks the SKU on deleted (inactive) items so an item in
+// use can take it. The unique index on (business_id, sku) covers inactive rows,
+// and the operator cannot see or edit those.
+func releaseInactiveSKUTx(tx *gorm.DB, businessID uint, sku string, exceptID uint) error {
+	if sku == "" {
+		return nil
+	}
+	if err := tx.Model(&InventoryItem{}).
+		Where("business_id = ? AND sku = ? AND is_active = ? AND id <> ?", businessID, sku, false, exceptID).
+		Update("sku", "").Error; err != nil {
+		return fmt.Errorf("failed to release inventory SKU: %w", err)
+	}
+	return nil
+}
+
 func CreateInventoryItem(item *InventoryItem, actor string) error {
 	item.Name = strings.TrimSpace(item.Name)
 	item.Unit = strings.TrimSpace(item.Unit)
@@ -343,10 +361,13 @@ func CreateInventoryItem(item *InventoryItem, actor string) error {
 	if item.Unit == "" {
 		item.Unit = "unit"
 	}
-	if err := validateInventoryItemValues(item); err != nil {
+	if err := validateInventoryItemValues(item, false); err != nil {
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := releaseInactiveSKUTx(tx, item.BusinessID, item.SKU, 0); err != nil {
+			return err
+		}
 		initialQuantity := item.CurrentQuantity
 		item.CurrentQuantity = 0
 		if err := tx.Create(item).Error; err != nil {
@@ -374,7 +395,8 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 	if item.Unit == "" {
 		item.Unit = "unit"
 	}
-	if err := validateInventoryItemValues(item); err != nil {
+	quantityUnchanged := item.CurrentQuantity == previous.CurrentQuantity
+	if err := validateInventoryItemValues(item, quantityUnchanged); err != nil {
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -390,8 +412,17 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 			return fmt.Errorf("failed to lock inventory item: %w", err)
 		}
 
+		if item.SKU != previous.SKU {
+			if err := releaseInactiveSKUTx(tx, item.BusinessID, item.SKU, item.ID); err != nil {
+				return err
+			}
+		}
+
 		// The operator's intended change, relative to the value they saw.
-		quantityDelta := item.CurrentQuantity - previous.CurrentQuantity
+		quantityDelta := 0.0
+		if !quantityUnchanged {
+			quantityDelta = item.CurrentQuantity - previous.CurrentQuantity
+		}
 
 		// Persist the non-quantity edits while keeping the live quantity, so Save
 		// cannot overwrite a concurrent change; the delta is applied below.
@@ -401,7 +432,7 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 		}
 
 		if quantityDelta != 0 {
-			if locked.CurrentQuantity+quantityDelta < 0 {
+			if quantityDelta < 0 && locked.CurrentQuantity+quantityDelta < 0 {
 				return fmt.Errorf("quantity change would reduce %s below zero", locked.Name)
 			}
 			// applyInventoryMovementTx sets item.CurrentQuantity to
@@ -662,7 +693,9 @@ func applyLockedInventoryMovementTx(
 	}
 
 	delta := computeDelta(item.CurrentQuantity)
-	if item.CurrentQuantity+delta < 0 {
+	// Receiving stock is always allowed, even when an oversold item stays below
+	// zero afterwards; only a removal may not go below zero.
+	if delta < 0 && item.CurrentQuantity+delta < 0 {
 		return nil, nil, fmt.Errorf("quantity change would reduce %s below zero", item.Name)
 	}
 

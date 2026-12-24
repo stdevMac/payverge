@@ -45,7 +45,7 @@
     "notFound": "The requested resource was not found.",
     "conflict": "This action conflicts with a newer change. Please refresh and try again.",
     "default": "An unexpected error occurred. Please try again.",
-    "rangeTooLarge": "This range is too large to export. Choose a period of 31 days or less."
+    "rangeTooLarge": "This range is too large to export. Choose a shorter period."
   },
   "metric": {
     "empty": "—",

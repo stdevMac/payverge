@@ -8,6 +8,7 @@ package display
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -83,6 +84,26 @@ func HumanTaxCondition(slug string) string {
 	}
 }
 
+// DeclaredTaxCondition is the customer condition ARCA receives for a document.
+// Its table allows responsable inscripto and monotributo on class A only, so a
+// class B document to a customer who declared one of them without a CUIT/CUIL
+// goes out as consumidor final: no tax id backs the declared condition. Used both
+// to submit and to print, so the document matches what was declared.
+func DeclaredTaxCondition(receiptType, taxCondition string, hasCUIT bool) string {
+	switch strings.ToLower(strings.TrimSpace(receiptType)) {
+	case "factura_b", "nota_de_credito_b", "nota_credito_b":
+	default:
+		return taxCondition
+	}
+	switch strings.ToLower(strings.TrimSpace(taxCondition)) {
+	case "responsable_inscripto", "monotributo":
+		if !hasCUIT {
+			return "consumidor_final"
+		}
+	}
+	return taxCondition
+}
+
 // VATRateForReceiptType returns the IVA rate that applies to a receipt type.
 // factura_c / nota de crédito C are exento (0); all others use the standard 21%.
 func VATRateForReceiptType(receiptType string) float64 {
@@ -100,6 +121,50 @@ func VATRateForReceiptType(receiptType string) float64 {
 func IsTransparencyLegendType(receiptType string) bool {
 	rt := strings.ToLower(strings.TrimSpace(receiptType))
 	return rt == "factura_b" || rt == "nota_de_credito_b" || rt == "nota_credito_b"
+}
+
+// MonotributoCreditLegend is the text a class A document issued to a
+// monotributista must carry (RG 1415 art. 15 inc. a, as replaced by RG
+// 5003/2021 art. 20).
+const MonotributoCreditLegend = "El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal para Pequeños Contribuyentes de la Ley Nº 27.618"
+
+// RequiresMonotributoCreditLegend reports whether MonotributoCreditLegend
+// applies: a class A invoice or credit note whose recipient is monotributo.
+func RequiresMonotributoCreditLegend(receiptType, customerTaxCondition string) bool {
+	switch strings.ToLower(strings.TrimSpace(receiptType)) {
+	case "factura_a", "nota_de_credito_a", "nota_credito_a":
+		return strings.EqualFold(strings.TrimSpace(customerTaxCondition), "monotributo")
+	default:
+		return false
+	}
+}
+
+// IssuedPointOfSale reads the point of sale a receipt was authorized on from its
+// ARCA provider receipt id ("<type>-<pointOfSale>-<number>"). The fiscal settings
+// hold the CURRENT point of sale, which can change after issuance. ok is false
+// when the id is absent, has another provider's format, or names a different
+// receipt number; callers then fall back to the settings.
+func IssuedPointOfSale(providerReceiptID, receiptNumber string) (pos int, ok bool) {
+	parts := strings.Split(strings.TrimSpace(providerReceiptID), "-")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	if _, err := strconv.ParseInt(parts[0], 10, 64); err != nil {
+		return 0, false
+	}
+	pos, err := strconv.Atoi(parts[1])
+	if err != nil || pos <= 0 {
+		return 0, false
+	}
+	idNumber, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	number, err := strconv.ParseInt(strings.TrimSpace(receiptNumber), 10, 64)
+	if err != nil || number != idNumber {
+		return 0, false
+	}
+	return pos, true
 }
 
 // FormatARS formats int64 cents as Argentine pesos for DISPLAY only:

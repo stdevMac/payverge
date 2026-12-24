@@ -37,6 +37,12 @@ var accessLogRedactedQueryKeys = map[string]struct{}{
 	"public_token":  {},
 	"invite_code":   {},
 	"client_secret": {},
+	// MercadoPago return: any id of a checkout of the bill is answered with the
+	// bill's guest token (startedPluginCheckout in internal/handlers).
+	"tracker_id":    {},
+	"payment_id":    {},
+	"collection_id": {},
+	"preference_id": {},
 }
 
 // accessLogFullPathKey is the gin context key under which the matched route

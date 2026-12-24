@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import * as api from "@/api/print";
 
@@ -77,7 +77,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "printers.jobs.next": "Next",
       "printers.jobs.pageRange": "Showing {from}–{to} of {total}",
       "printers.jobs.pageOf": "Page {page} of {pages}",
-      "printers.loadError": "Could not load: {error}",
+      "printers.jobs.loadError": "Could not load jobs: {error}",
+      "printers.actionError": "Printer action failed: {error}",
       "printers.status.failed": "Failed",
       "printers.status.queued": "Queued",
       "printers.status.printed": "Printed",
@@ -253,6 +254,32 @@ describe("RecentPrintJobs", () => {
     );
     await waitFor(() => expect(api.rerouteJob).toHaveBeenCalledWith(42, 44));
     expect(mockToastSuccess).toHaveBeenCalledWith("Printer assigned");
+  });
+
+  it("offers to send a kitchen ticket that failed without a printer, not a receipt", async () => {
+    const failed = {
+      business_id: 42,
+      printer_id: null,
+      status: "failed_permanent",
+      payload_html: null,
+      language: "en",
+      created_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      printed_at: null,
+    };
+    (api.fetchJobs as jest.Mock).mockResolvedValue({
+      items: [
+        { ...failed, id: 51, kind: "kitchen", source_type: "order", source_id: 9 },
+        { ...failed, id: 52, kind: "receipt", source_type: "bill", source_id: 9 },
+      ],
+      total: 2,
+    });
+    (api.rerouteJob as jest.Mock).mockResolvedValueOnce({ id: 51, status: "routed" });
+
+    render(<RecentPrintJobs businessId={42} printers={printers} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /assign printer/i }),
+    );
+    await waitFor(() => expect(api.rerouteJob).toHaveBeenCalledWith(42, 51));
   });
 
   it("offers reprint only for the terminally failed receipt", async () => {
@@ -453,6 +480,129 @@ describe("RecentPrintJobs", () => {
       ).not.toBeInTheDocument();
     } finally {
       window.localStorage.removeItem("payverge_print_station:42");
+    }
+  });
+
+  const pendingJob = (kind: string, overrides = {}) => ({
+    id: 60,
+    business_id: 42,
+    printer_id: null,
+    kind,
+    source_type: "order",
+    source_id: 9,
+    status: "pending",
+    payload_html: null,
+    language: "en",
+    created_at: new Date().toISOString(),
+    printed_at: null,
+    ...overrides,
+  });
+  const [kitchenPrinter, billPrinter] = printers;
+  const barPrinter = { ...kitchenPrinter, id: 3, role: "bar" };
+
+  it.each([
+    ["kitchen", kitchenPrinter, true],
+    ["kitchen", barPrinter, true],
+    ["void", kitchenPrinter, true],
+    ["kitchen", billPrinter, false],
+    ["receipt", kitchenPrinter, false],
+    ["receipt", billPrinter, true],
+  ])(
+    "offers to assign a %s job only when a printer takes it",
+    async (kind, printer, assignable) => {
+      (api.fetchJobs as jest.Mock).mockResolvedValue({
+        items: [pendingJob(kind)],
+        total: 1,
+      });
+      render(<RecentPrintJobs businessId={42} printers={[printer]} />);
+      expect(
+        await screen.findByRole("button", {
+          name: assignable ? "Assign printer" : "Add printer",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", {
+          name: assignable ? "Add printer" : "Assign printer",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows only the actions the staff permissions allow", async () => {
+    (api.fetchJobs as jest.Mock).mockResolvedValue({
+      items: [
+        pendingJob("kitchen"),
+        pendingJob("receipt", { id: 61, printer_id: 2, status: "printed" }),
+      ],
+      total: 2,
+    });
+    const { rerender } = render(
+      <RecentPrintJobs
+        businessId={42}
+        printers={printers}
+        permissions={["printers:read"]}
+      />,
+    );
+    await screen.findByText("Printed", { selector: "li *" });
+    for (const name of [/cancel job/i, /reprint/i, /assign printer/i]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+
+    rerender(
+      <RecentPrintJobs
+        businessId={42}
+        printers={printers}
+        permissions={["printers:read", "orders:kitchen"]}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /assign printer/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /reprint/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reports a failed cancel as an action failure, not a load failure", async () => {
+    (api.fetchJobs as jest.Mock).mockResolvedValue({
+      items: [pendingJob("receipt", { printer_id: 2, status: "routed" })],
+      total: 1,
+    });
+    (api.cancelJob as jest.Mock).mockRejectedValueOnce(new Error("HTTP 409"));
+    render(<RecentPrintJobs businessId={42} printers={printers} />);
+    fireEvent.click(await screen.findByRole("button", { name: /cancel job/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^cancel job$/i }),
+    );
+    expect(
+      await screen.findByText("Printer action failed: HTTP 409"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument();
+  });
+
+  it("refreshes the queue by itself while it is visible", async () => {
+    jest.useFakeTimers();
+    try {
+      (api.fetchJobs as jest.Mock)
+        .mockResolvedValueOnce({
+          items: [pendingJob("receipt", { printer_id: 2, status: "routed" })],
+          total: 1,
+        })
+        .mockResolvedValue({
+          items: [pendingJob("receipt", { printer_id: 2, status: "printed" })],
+          total: 1,
+        });
+      render(<RecentPrintJobs businessId={42} printers={printers} />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("job-status-60")).toHaveTextContent("Queued");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByTestId("job-status-60")).toHaveTextContent("Printed");
+    } finally {
+      jest.useRealTimers();
     }
   });
 });

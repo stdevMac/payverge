@@ -138,6 +138,13 @@ export interface Business {
     close_time: string;
     is_closed?: boolean;
   }[];
+  /** Special dates from yesterday on (guest /t/{code}); they replace the weekly hours. */
+  operating_exceptions?: {
+    exception_date: string; // YYYY-MM-DD
+    open_time?: string | null;
+    close_time?: string | null;
+    is_closed: boolean;
+  }[];
   created_at: string;
   updated_at: string;
   /** ISO timestamp set when the operator finishes onboarding. Null while incomplete. */
@@ -186,6 +193,10 @@ export interface UpdateBusinessRequest {
   address?: BusinessAddress;
   settlement_address?: string;
   tipping_address?: string;
+  // A blank logo or wallet means "unchanged"; these flags empty the field.
+  clear_logo?: boolean;
+  clear_settlement_address?: boolean;
+  clear_tipping_address?: boolean;
   tax_rate?: number;
   service_fee_rate?: number;
   tax_inclusive?: boolean;
@@ -399,6 +410,7 @@ export interface MenuSanitizeDecision {
   reason:
     | "canonical_value"
     | "alias_normalized"
+    | "name_shortened"
     | "unknown_enum_value"
     | "price_out_of_range"
     | string;
@@ -563,7 +575,9 @@ export const addMenuCategory = async (
 export const updateMenuCategory = async (
   businessId: number,
   categoryIndex: number,
-  category: MenuCategory,
+  // Omit `items` to change only the category itself: the server then keeps the
+  // stored dishes. Sent items replace the stored ones.
+  category: Omit<MenuCategory, "items"> & { items?: MenuItem[] },
   version?: number,
   categoryId?: string,
   confirmSanitization = false,
@@ -833,10 +847,12 @@ export const getBusinessTables = async (
 export const getTablesWithStatus = async (
   businessId: number,
   includeInactive = false,
+  signal?: AbortSignal,
 ): Promise<{ tables: TableWithStatus[] }> => {
   const query = includeInactive ? "?include_inactive=true" : "";
   const response = await axiosInstance.get<{ tables: TableWithStatus[] }>(
     `/inside/businesses/${businessId}/tables/status${query}`,
+    signal ? { signal } : undefined,
   );
   const tables = (response.data?.tables ?? []).map((row) => ({
     ...row,
@@ -1147,6 +1163,10 @@ export interface GenerateMenuImageRequest {
   currency?: string;
 }
 
+// The server works on an image for up to 60s and finishes (and counts it) even
+// when the browser gives up, so the shared 30s default would lose the photo.
+const IMAGE_REQUEST_CONFIG = { timeout: 90_000 } as const;
+
 // Generate AI composition/promotional image
 export const generateMenuImage = async (
   businessId: number,
@@ -1155,6 +1175,7 @@ export const generateMenuImage = async (
   const response = await axiosInstance.post<{ url: string; credit?: string }>(
     `/inside/businesses/${businessId}/generate-menu-image`,
     data,
+    IMAGE_REQUEST_CONFIG,
   );
   return response.data;
 };
@@ -1204,6 +1225,8 @@ export interface MenuExtractionJob {
   business_id: number;
   status: "pending" | "uploading" | "processing" | "completed" | "failed";
   error_message?: string;
+  /** Set on a failed job the server is going to retry by itself. */
+  next_attempt_at?: string | null;
   extracted_menu?: string; // JSON string
   image_count: number;
   created_at: string;
@@ -1381,6 +1404,7 @@ export const regenerateMenuItemImage = async (
         ? { dietary_tags: dietaryTags }
         : {}),
     },
+    IMAGE_REQUEST_CONFIG,
   );
   return response.data;
 };
@@ -1404,6 +1428,7 @@ export const enhanceMenuItemImage = async (
         ? { dietary_tags: dietaryTags }
         : {}),
     },
+    IMAGE_REQUEST_CONFIG,
   );
   return response.data;
 };

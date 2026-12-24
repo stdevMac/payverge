@@ -55,6 +55,13 @@ const (
 	// expired quote right before it expired would otherwise match a fresh quote
 	// that reused the amount within the quote's block-time skew window.
 	CryptoQuoteAmountReuseCooldown = 10 * time.Minute
+	// CryptoQuoteLateTransferGrace is how far past a quote's expiry a transfer
+	// may be mined and still settle it, however late it is reported: a guest
+	// who approved the wallet prompt in the last seconds of the quote, plus
+	// chain clock drift. It must stay below CryptoQuoteAmountReuseCooldown
+	// minus the handler's block-time skew, so one transfer can never fall in
+	// the window of two quotes that shared an exact amount.
+	CryptoQuoteLateTransferGrace = 2 * time.Minute
 	// cryptoQuoteInsertAttempts bounds retries when a concurrent issuer took
 	// the same exact amount between our read and our insert. Each failed
 	// attempt implies another issuer succeeded, so with the random start
@@ -329,24 +336,40 @@ func FindPaymentTxHashHolder(txHash string) (*PaymentTxHashHolder, error) {
 	return &rows[0], nil
 }
 
+// AcceptsTransferMinedAt reports whether a transfer mined at the given time was
+// sent while the quote was open. The time of the report does not matter: the
+// transfer is irreversible, so a guest who comes back after the quote lapsed
+// has still paid it.
+func (q *CryptoPaymentQuote) AcceptsTransferMinedAt(minedAt time.Time) bool {
+	return q != nil && !minedAt.IsZero() && q.ExpiresAt.After(minedAt.UTC().Add(-CryptoQuoteLateTransferGrace))
+}
+
 // consumeCryptoPaymentQuoteTx flips an active, unexpired quote to consumed
-// inside the settlement transaction. The conditional UPDATE is the single-use
+// inside the settlement transaction. transferMinedAt, when known, is the
+// verified transfer's block time and replaces the clock in the expiry check
+// (see AcceptsTransferMinedAt), which also admits a quote already swept to
+// expired. Without it only a live quote can be consumed. The conditional UPDATE is the single-use
 // guarantee: of two settlements racing on one quote, exactly one sees a row
 // affected; the other gets ErrCryptoQuoteUnavailable and its whole
 // transaction (payment insert included) rolls back.
-func consumeCryptoPaymentQuoteTx(tx *gorm.DB, quoteID uint, billID uint, exactMicrounits int64, txHash string, paymentID uint, now time.Time) error {
+func consumeCryptoPaymentQuoteTx(tx *gorm.DB, quoteID uint, billID uint, exactMicrounits int64, txHash string, paymentID uint, now time.Time, transferMinedAt *time.Time) error {
 	nowUTC := now.UTC()
-	res := tx.Model(&CryptoPaymentQuote{}).
-		Where("id = ? AND bill_id = ? AND exact_microunits = ? AND status = ? AND expires_at > ?",
-			quoteID, billID, exactMicrounits, CryptoPaymentQuoteStatusActive, nowUTC).
-		Updates(map[string]any{
-			"status":           CryptoPaymentQuoteStatusConsumed,
-			"consumed_at":      nowUTC,
-			"consumed_tx_hash": txHash,
-			"payment_id":       paymentID,
-			"client_key":       nil, // only live quotes keep the client key
-			"updated_at":       nowUTC,
-		})
+	query := tx.Model(&CryptoPaymentQuote{}).
+		Where("id = ? AND bill_id = ? AND exact_microunits = ?", quoteID, billID, exactMicrounits)
+	if transferMinedAt != nil && !transferMinedAt.IsZero() {
+		query = query.Where("status IN ?", []CryptoPaymentQuoteStatus{CryptoPaymentQuoteStatusActive, CryptoPaymentQuoteStatusExpired}).
+			Where("expires_at > ?", transferMinedAt.UTC().Add(-CryptoQuoteLateTransferGrace))
+	} else {
+		query = query.Where("status = ?", CryptoPaymentQuoteStatusActive).Where("expires_at > ?", nowUTC)
+	}
+	res := query.Updates(map[string]any{
+		"status":           CryptoPaymentQuoteStatusConsumed,
+		"consumed_at":      nowUTC,
+		"consumed_tx_hash": txHash,
+		"payment_id":       paymentID,
+		"client_key":       nil, // only live quotes keep the client key
+		"updated_at":       nowUTC,
+	})
 	if res.Error != nil {
 		return fmt.Errorf("consume crypto quote: %w", res.Error)
 	}

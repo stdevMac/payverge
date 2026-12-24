@@ -3,6 +3,8 @@
  * platforms and must not appear in the delivery partner picker, while the
  * full catalog keeps them for reservation booking links.
  */
+import fs from "fs";
+import path from "path";
 import {
   DELIVERY_PROVIDER_CATALOG,
   PROVIDER_CATALOG,
@@ -33,5 +35,29 @@ describe("#829 provider catalog kinds", () => {
     for (const provider of PROVIDER_CATALOG) {
       expect(["delivery", "reservation"]).toContain(provider.kind);
     }
+  });
+});
+
+describe("provider hosts ↔ external_partner_catalog.go", () => {
+  it("lists the same domains per provider as the backend", () => {
+    const source = fs.readFileSync(
+      path.join(
+        __dirname,
+        "../../../backend/internal/server/external_partner_catalog.go",
+      ),
+      "utf8",
+    );
+    const block = source
+      .split("externalPartnerAllowedHosts = map[string][]string{")[1]
+      .split("\n}")[0];
+    const backend = Object.fromEntries(
+      [...block.matchAll(/"(\w+)":\s*\{([^}]*)\}/g)].map(([, key, hosts]) => [
+        key,
+        [...hosts.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+      ]),
+    );
+    expect(
+      Object.fromEntries(PROVIDER_CATALOG.map((p) => [p.key, p.hosts])),
+    ).toEqual(backend);
   });
 });

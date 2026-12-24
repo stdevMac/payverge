@@ -98,7 +98,9 @@ func newStripeContractWebhookDriver(t *testing.T) providerContractWebhookDriver 
 				if request.URL.Host != "api.stripe.com" || request.URL.Path != "/v1/checkout/sessions/"+paymentID {
 					return nil, fmt.Errorf("unexpected Stripe reconciliation request %s", request.URL.String())
 				}
-				return providerContractHTTPResponse(http.StatusOK, `{"payment_status":"paid","status":"complete"}`), nil
+				return providerContractHTTPResponse(http.StatusOK, fmt.Sprintf(
+					`{"id":%q,"payment_status":"paid","status":"complete","payment_intent":{"id":%q},"amount_total":1000,"currency":"usd","metadata":{"bill_id":"%d"}}`,
+					paymentID, paymentID, billID)), nil
 			})
 			t.Cleanup(func() { http.DefaultTransport = originalTransport })
 			plugins.GlobalRegistry.RegisterPlugin(stripe.NewStripePlugin(services.NewPluginService(database.GetDBWrapper())))
@@ -383,7 +385,7 @@ func verifyProviderContractBehavior(t *testing.T, testCase paymentcontract.CaseS
 		if got.Code != http.StatusOK {
 			return fmt.Errorf("refund status = %d", got.Code)
 		}
-		return assertBill(bill.ID, database.BillStatusOpen, 0)
+		return assertBill(bill.ID, database.BillStatusPaid, 0)
 	case "lifecycle/reversal":
 		if got := send("completed", "evt-reverse-capture", "pay-reverse", driver.businessID, bill.ID, 1000, "USD", 1000); got.Code != http.StatusOK {
 			return fmt.Errorf("capture status = %d", got.Code)
@@ -391,7 +393,7 @@ func verifyProviderContractBehavior(t *testing.T, testCase paymentcontract.CaseS
 		if got := send("reversal", "evt-reverse", "pay-reverse", driver.businessID, bill.ID, 1000, "USD", -1); got.Code != http.StatusOK {
 			return fmt.Errorf("reversal status = %d", got.Code)
 		}
-		return assertBill(bill.ID, database.BillStatusOpen, 0)
+		return assertBill(bill.ID, database.BillStatusPaid, 0)
 	case "lifecycle/dispute":
 		if got := send("completed", "evt-dispute-capture", "pay-dispute", driver.businessID, bill.ID, 1000, "USD", 1000); got.Code != http.StatusOK {
 			return fmt.Errorf("capture status = %d", got.Code)

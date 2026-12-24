@@ -11,9 +11,9 @@ import {
   ModalHeader,
   Radio,
   RadioGroup,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 
 import { createPrinter } from "@/api/print";
 import {
@@ -85,13 +85,14 @@ export default function AddPrinterWizard({
             isRequired
           />
           {/* L3-33: kitchen/bar roles must be creatable here — not only via edit. */}
-          <Select
+          <LabelledSelect
             label={t("wizard.roleLabel")}
             selectedKeys={[role]}
             onSelectionChange={(keys) => {
               const next = Array.from(keys)[0];
               if (next != null) setRole(String(next));
             }}
+            description={role === "bar" ? t("wizard.roleBarHint") : undefined}
             data-testid="add-printer-role"
           >
             {[
@@ -103,7 +104,7 @@ export default function AddPrinterWizard({
                 {opt.label}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
           <RadioGroup
             label={t("wizard.transportLabel")}
             value={transport}
@@ -114,7 +115,7 @@ export default function AddPrinterWizard({
               {t("wizard.transportCloudprnt")}
             </Radio>
           </RadioGroup>
-          <Select
+          <LabelledSelect
             label={t("wizard.paperWidthLabel")}
             selectedKeys={[paperWidth]}
             onSelectionChange={(keys) =>
@@ -123,7 +124,7 @@ export default function AddPrinterWizard({
           >
             <SelectItem key="80">{t("wizard.paper80")}</SelectItem>
             <SelectItem key="58">{t("wizard.paper58")}</SelectItem>
-          </Select>
+          </LabelledSelect>
           {error && (
             <div role="alert" className="text-danger text-sm">
               {error}

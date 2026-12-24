@@ -3,7 +3,6 @@ import path from "path";
 
 const DIR = __dirname;
 const REQUIRED: Record<string, string[]> = {
-  "accessibility.addItemToCart": ["{name}"],
   "accessibility.addItemToOrder": ["{name}"],
   "accessibility.addNamedBundle": ["{name}"],
   "accessibility.decreaseItemQuantity": ["{name}"],
@@ -19,8 +18,6 @@ const REQUIRED: Record<string, string[]> = {
   "menu.clearCartConfirmAria": [],
   "menu.bundles.added": ["{name}"],
   "menu.bundles.addedShort": [],
-  "navigation.billWithSummary": ["{count}", "{amount}"],
-  "navigation.billWithSummaryOne": ["{amount}"],
   "bill.paidAnnouncement": [],
   "orders.readyAnnouncement": [],
   "deliveryTracking.courierPickedUpAnnouncement": [],

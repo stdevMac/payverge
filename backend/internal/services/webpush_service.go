@@ -26,7 +26,7 @@ type WebPushService struct {
 }
 
 // NewWebPushService creates a WebPushService. If vapidPub or vapidPriv are
-// empty, SendPush is a no-op (web push not configured).
+// empty, every send is a no-op (web push not configured).
 func NewWebPushService(db *gorm.DB, vapidPub, vapidPriv, vapidSubj string) *WebPushService {
 	return &WebPushService{
 		db: db, vapidPub: vapidPub, vapidPriv: vapidPriv, vapidSubj: vapidSubj,
@@ -35,19 +35,64 @@ func NewWebPushService(db *gorm.DB, vapidPub, vapidPriv, vapidSubj string) *WebP
 	}
 }
 
-// SendPush delivers a push notification to all subscribed endpoints for the
-// given user. Endpoints that respond with 410 Gone are automatically pruned.
-func (s *WebPushService) SendPush(userID uint, title, body, url string) error {
-	if s.vapidPub == "" || s.vapidPriv == "" {
+// StaffPush is one localized push addressed to a staff member. UserID is the
+// account behind the staff row (0 = none).
+type StaffPush struct {
+	StaffID uint
+	UserID  uint
+	Title   string
+	Body    string
+}
+
+// SendStaffPushes delivers each push to the devices the staff member enabled in
+// the staff app (staff principal, scoped to this business) and to those of the
+// linked account. Subscriptions are loaded in one query for the whole batch,
+// and a device registered both ways is sent each push once.
+func (s *WebPushService) SendStaffPushes(businessID uint, pushes []StaffPush, url string) error {
+	if s.vapidPub == "" || s.vapidPriv == "" || len(pushes) == 0 {
 		return nil
 	}
 
+	staffIDs := make([]uint, 0, len(pushes))
+	userIDs := make([]uint, 0, len(pushes))
+	for _, p := range pushes {
+		staffIDs = append(staffIDs, p.StaffID)
+		if p.UserID != 0 {
+			userIDs = append(userIDs, p.UserID)
+		}
+	}
+
+	query := s.db.Where("business_id = ? AND principal_type = ? AND principal_id IN ?",
+		businessID, database.PushPrincipalStaff, staffIDs)
+	if len(userIDs) > 0 {
+		query = query.Or("user_id IN ?", userIDs)
+	}
 	var subs []database.PushSubscription
-	if err := s.db.Where("user_id = ?", userID).Find(&subs).Error; err != nil {
+	if err := query.Find(&subs).Error; err != nil {
 		return err
 	}
 
-	return s.deliverToSubscriptions(subs, title, body, url)
+	for _, p := range pushes {
+		seen := make(map[string]struct{})
+		var targets []database.PushSubscription
+		for _, sub := range subs {
+			asStaff := sub.PrincipalType == database.PushPrincipalStaff &&
+				sub.PrincipalID == p.StaffID && sub.BusinessID == businessID
+			asUser := p.UserID != 0 && sub.UserID == p.UserID
+			if !asStaff && !asUser {
+				continue
+			}
+			if _, dup := seen[sub.Endpoint]; dup {
+				continue
+			}
+			seen[sub.Endpoint] = struct{}{}
+			targets = append(targets, sub)
+		}
+		if err := s.deliverToSubscriptions(targets, p.Title, p.Body, url); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SendLocalizedPushToBusiness delivers a push notification to all staff

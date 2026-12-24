@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/auth"
 	"github.com/stdevmac/payverge/backend/internal/database"
 
 	"golang.org/x/crypto/bcrypt"
@@ -88,6 +89,8 @@ var (
 	ErrCustomerNameRequired       = errors.New("name is required")
 	ErrInvalidCustomerCredentials = errors.New("invalid email or password")
 	ErrWalletLinkedElsewhere      = errors.New("wallet address is already linked to another account")
+	ErrCustomerPasswordTooLong    = fmt.Errorf("password must be at most %d bytes long", auth.PasswordMaxBytes)
+	ErrCustomerResetTokenInvalid  = errors.New("invalid or expired reset token")
 )
 
 // Customer Authentication
@@ -100,6 +103,9 @@ func (s *Service) RegisterCustomer(email, password, name string) (*database.Cust
 	name = normalizeCustomerName(name)
 	if name == "" {
 		return nil, ErrCustomerNameRequired
+	}
+	if len(password) > auth.PasswordMaxBytes {
+		return nil, ErrCustomerPasswordTooLong
 	}
 
 	// Hash password outside the transaction (CPU-bound, no DB dependency).
@@ -167,7 +173,9 @@ func (s *Service) AuthenticateCustomer(email, password string) (*database.Custom
 	// Update last login
 	now := time.Now()
 	customer.LastLoginAt = &now
-	s.db.Omit(clause.Associations).Save(&customer)
+	// Only this column: saving the whole row could put back the password hash or
+	// reset token that a concurrent password reset just replaced.
+	s.db.Model(&database.Customer{}).Where("id = ?", customer.ID).Update("last_login_at", now)
 
 	return &customer, nil
 }
@@ -300,16 +308,17 @@ func customerSegmentPredicate(businessID uint, segment string, now time.Time) (s
 
 	// avgSpend over the same (business, active) scope, as a scalar subquery,
 	// matching GetSegments' VIP band.
-	const avgSubquery = "(SELECT COALESCE(AVG(total_spent), 0) FROM customer_businesses " +
-		"WHERE business_id = ? AND is_active = ?)"
+	const avgSubquery = "(SELECT COALESCE(AVG(scope.total_spent), 0) FROM customer_businesses AS scope " +
+		"WHERE scope.business_id = ? AND scope.is_active = ?)"
 
 	// Reusable band fragments (no leading AND). Parameter order below must match
-	// the placeholders in each returned clause.
-	lapsedFrag := "((last_visit_at IS NOT NULL AND last_visit_at <= ?) " +
-		"OR (last_visit_at IS NULL AND first_visit_at <= ?))"
-	atRiskFrag := "(last_visit_at IS NOT NULL AND last_visit_at <= ?)"
-	vipFrag := "(visit_count >= 5 AND total_spent > " + avgSubquery + ")"
-	newFrag := "(first_visit_at > ?)"
+	// the placeholders in each returned clause. Columns are qualified because a
+	// search joins customers, which has a last_visit_at of its own.
+	lapsedFrag := "((customer_businesses.last_visit_at IS NOT NULL AND customer_businesses.last_visit_at <= ?) " +
+		"OR (customer_businesses.last_visit_at IS NULL AND customer_businesses.first_visit_at <= ?))"
+	atRiskFrag := "(customer_businesses.last_visit_at IS NOT NULL AND customer_businesses.last_visit_at <= ?)"
+	vipFrag := "(customer_businesses.visit_count >= 5 AND customer_businesses.total_spent > " + avgSubquery + ")"
+	newFrag := "(customer_businesses.first_visit_at > ?)"
 
 	switch seg {
 	case "lapsed":
@@ -395,9 +404,20 @@ func (s *Service) GetBusinessCustomersSorted(businessID uint, page, pageSize int
 
 // GetBusinessCustomersSegment retrieves a page narrowed to one behavioral
 // segment (lapsed/vip/new/at-risk), using the SAME predicate as GetSegments so
-// the count on the Segments card and the drilled-in list agree (fix 7).
-func (s *Service) GetBusinessCustomersSegment(businessID uint, page, pageSize int, segment string) ([]database.CustomerBusiness, int64, error) {
-	return s.queryBusinessCustomers(businessID, page, pageSize, businessCustomersQuery{segment: segment})
+// the count on the Segments card and the drilled-in list agree (fix 7). `search`
+// narrows further inside the segment.
+func (s *Service) GetBusinessCustomersSegment(businessID uint, page, pageSize int, segment, search string) ([]database.CustomerBusiness, int64, error) {
+	return s.queryBusinessCustomers(businessID, page, pageSize, businessCustomersQuery{segment: segment, search: search})
+}
+
+// scopedBusinessCustomers is the customer set selected by the business, search,
+// tier and segment. The list and the summary cards both start from it.
+func (s *Service) scopedBusinessCustomers(businessID uint, opts businessCustomersQuery) *gorm.DB {
+	q := applyBusinessCustomerFilters(s.db.Model(&database.CustomerBusiness{}), businessID, opts.search, opts.tier)
+	if where, args, ok := customerSegmentPredicate(businessID, opts.segment, time.Now()); ok {
+		q = q.Where(where, args...)
+	}
+	return q
 }
 
 // queryBusinessCustomers is the single read path behind the list variants: it
@@ -411,10 +431,7 @@ func (s *Service) queryBusinessCustomers(businessID uint, page, pageSize int, op
 	orderClause, needsCustomerJoin := resolveCustomerOrderClause(opts.sortBy, opts.sortDir)
 
 	build := func() *gorm.DB {
-		q := applyBusinessCustomerFilters(s.db.Model(&database.CustomerBusiness{}), businessID, opts.search, opts.tier)
-		if where, args, ok := customerSegmentPredicate(businessID, opts.segment, time.Now()); ok {
-			q = q.Where(where, args...)
-		}
+		q := s.scopedBusinessCustomers(businessID, opts)
 		// The name sort orders by customers.name; ensure the join exists even
 		// when no search JOINed it. A no-op when search already joined customers.
 		if needsCustomerJoin && opts.search == "" {
@@ -446,19 +463,35 @@ func (s *Service) queryBusinessCustomers(businessID uint, page, pageSize int, op
 
 // GetBusinessCustomerSummary computes the CRM dashboard card aggregates over the
 // entire (filtered) customer base in a single SQL pass — no row hydration.
-// `topTier` defaults to "Gold" (the headline tier counted by TopTierCount).
 // `search` and `tier` match the list filters so card totals stay aligned with
 // the customer table when the operator searches or toggles a tier chip (L5-2).
-// `topTier` remains independent of the list `tier` filter so the Gold count
-// label still means "Gold" even when filtering to Bronze (then TopTierCount=0).
+// `topTier` is the tier counted by TopTierCount. Empty means the highest tier of
+// the venue's own ladder ("Gold" when it has none). It is independent of `tier`,
+// so filtering to a lower tier leaves TopTierCount at 0.
 func (s *Service) GetBusinessCustomerSummary(businessID uint, search, tier, topTier string) (BusinessCustomerSummary, error) {
+	return s.summarizeBusinessCustomers(businessID, topTier, businessCustomersQuery{search: search, tier: tier})
+}
+
+// GetBusinessCustomerSegmentSummary is GetBusinessCustomerSummary for the set
+// listed by GetBusinessCustomersSegment.
+func (s *Service) GetBusinessCustomerSegmentSummary(businessID uint, segment, search string) (BusinessCustomerSummary, error) {
+	return s.summarizeBusinessCustomers(businessID, "", businessCustomersQuery{segment: segment, search: search})
+}
+
+func (s *Service) summarizeBusinessCustomers(businessID uint, topTier string, opts businessCustomersQuery) (BusinessCustomerSummary, error) {
+	topTierSQL, topTierArgs := "?", []interface{}{topTier}
 	if topTier == "" {
-		topTier = "Gold"
+		// Resolved inside the aggregate, so the page still costs one round trip.
+		topTierSQL = "COALESCE((SELECT loyalty_tiers.name FROM loyalty_tiers " +
+			"JOIN loyalty_programs ON loyalty_programs.id = loyalty_tiers.loyalty_program_id " +
+			"WHERE loyalty_programs.business_id = ? " +
+			"ORDER BY loyalty_tiers.min_lifetime_spent_cents DESC, loyalty_tiers.sort_order DESC LIMIT 1), 'Gold')"
+		topTierArgs = []interface{}{businessID}
 	}
 	monthAgo := time.Now().Add(-30 * 24 * time.Hour)
 
 	var summary BusinessCustomerSummary
-	query := applyBusinessCustomerFilters(s.db.Model(&database.CustomerBusiness{}), businessID, search, tier)
+	query := s.scopedBusinessCustomers(businessID, opts)
 
 	row := struct {
 		Total    int64
@@ -471,8 +504,8 @@ func (s *Service) GetBusinessCustomerSummary(businessID uint, search, tier, topT
 		"COUNT(*) AS total, "+
 			"COUNT(CASE WHEN customer_businesses.last_visit_at IS NOT NULL AND customer_businesses.last_visit_at >= ? THEN 1 END) AS active, "+
 			"COALESCE(AVG(customer_businesses.total_spent), 0) AS avg_spend, "+
-			"COUNT(CASE WHEN customer_businesses.loyalty_tier = ? THEN 1 END) AS top_tier",
-		monthAgo, topTier,
+			"COUNT(CASE WHEN customer_businesses.loyalty_tier = "+topTierSQL+" THEN 1 END) AS top_tier",
+		append([]interface{}{monthAgo}, topTierArgs...)...,
 	).Scan(&row).Error; err != nil {
 		return summary, err
 	}
@@ -533,13 +566,37 @@ func (s *Service) UpdateCustomerBusinessAllergies(customerBusinessID uint, aller
 // AdjustCustomerBusinessLoyaltyPoints sets an absolute loyalty point balance for
 // service-recovery comps and operator corrections. Negative values are rejected;
 // the caller must already have verified business ownership.
-func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int) error {
+//
+// audit names the staff member who made the change; the entry is written with the
+// balance in one transaction. It is nil for an owner: rbac_audit_logs.staff_id is
+// a NOT NULL reference to staff, so there is no row to record an owner against.
+func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int, reason string, audit *database.RBACAuditLog) error {
 	if points < 0 {
 		return errors.New("loyalty points cannot be negative")
 	}
-	return s.db.Model(&database.CustomerBusiness{}).
-		Where("id = ?", customerBusinessID).
-		Update("loyalty_points", points).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var row database.CustomerBusiness
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id", "business_id", "loyalty_points").
+			First(&row, customerBusinessID).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&database.CustomerBusiness{}).
+			Where("id = ?", customerBusinessID).
+			Update("loyalty_points", points).Error; err != nil {
+			return err
+		}
+		if audit == nil {
+			return nil
+		}
+		audit.BusinessID = row.BusinessID
+		audit.Action = database.RBACActionLoyaltyPointsAdjusted
+		audit.Reason = fmt.Sprintf("customer %d: %d -> %d points (%+d)", customerBusinessID, row.LoyaltyPoints, points, points-row.LoyaltyPoints)
+		if reason = strings.TrimSpace(reason); reason != "" {
+			audit.Reason += ": " + reason
+		}
+		return tx.Create(audit).Error
+	})
 }
 
 // UpdateCustomerProfile updates customer profile information
@@ -712,7 +769,8 @@ func (s *Service) loadLoyaltyProgramForSettlement(db *gorm.DB, businessID uint) 
 // links lose marketing opt-ins and free-text PII. Visit feedback and
 // communication error text that can echo an address are blanked. Terminal
 // delivery orders (delivered, cancelled, failed) are anonymized and detached;
-// in-flight orders are left unchanged so an active delivery can finish.
+// in-flight orders are left unchanged so an active delivery can finish, and
+// ScrubDeletedCustomerDeliveries erases them once it has.
 // Returns gorm.ErrRecordNotFound when no customers row matches customerID.
 func (s *Service) DeleteCustomerAccount(customerID uint) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
@@ -775,57 +833,11 @@ func (s *Service) DeleteCustomerAccount(customerID uint) error {
 		// history rows (driver GPS fixes, notes) can be scrubbed too.
 		var terminalOrderIDs []uint
 		if err := tx.Model(&database.DeliveryOrder{}).
-			Where("customer_id = ? AND status IN ?", customerID, []database.DeliveryStatus{
-				database.DeliveryStatusDelivered,
-				database.DeliveryStatusCancelled,
-				database.DeliveryStatusFailed,
-			}).
+			Where("customer_id = ? AND status IN ?", customerID, terminalDeliveryStatuses).
 			Pluck("id", &terminalOrderIDs).Error; err != nil {
 			return err
 		}
-		if len(terminalOrderIDs) == 0 {
-			return nil
-		}
-
-		if err := tx.Model(&database.DeliveryOrder{}).
-			Where("id IN ?", terminalOrderIDs).
-			Updates(map[string]interface{}{
-				// Precise drop-off and last driver fix locate the customer's
-				// home as well as the street address does.
-				"dropoff_latitude":           nil,
-				"dropoff_longitude":          nil,
-				"dropoff_timestamp":          nil,
-				"current_latitude":           nil,
-				"current_longitude":          nil,
-				"current_timestamp":          nil,
-				"customer_name":              "Deleted customer",
-				"customer_phone":             "",
-				"customer_email":             nil,
-				"delivery_street":            nil,
-				"delivery_apartment":         nil,
-				"delivery_city":              nil,
-				"delivery_state":             nil,
-				"delivery_postal_code":       nil,
-				"delivery_country":           nil,
-				"delivery_formatted_address": nil,
-				"delivery_instructions":      nil,
-				"customer_id":                nil,
-			}).Error; err != nil {
-			return err
-		}
-
-		if err := tx.Model(&database.DeliveryStatusHistory{}).
-			Where("delivery_order_id IN ?", terminalOrderIDs).
-			Updates(map[string]interface{}{
-				"latitude":  nil,
-				"longitude": nil,
-				"timestamp": nil,
-				"notes":     "",
-			}).Error; err != nil {
-			return err
-		}
-
-		return nil
+		return scrubDeliveryOrders(tx, terminalOrderIDs)
 	})
 }
 

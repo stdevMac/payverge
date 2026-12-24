@@ -46,11 +46,13 @@ import dashboardTimesheets from "./dashboardTimesheets.json";
 import deliverySettings from "./deliverySettings.json";
 import deliveryToggle from "./deliveryToggle.json";
 import directorConsole from "./directorConsole.json";
+import managerPin from "./managerPin.json";
 import marketingDashboard from "./marketingDashboard.json";
 import fiscal from "./fiscal.json";
 import forgotPassword from "./forgotPassword.json";
 import googleBusinessSearch from "./googleBusinessSearch.json";
 import imageUpload from "./imageUpload.json";
+import itemCustomizer from "./itemCustomizer.json";
 import kitchenOrdersToggle from "./kitchenOrdersToggle.json";
 import legal from "./legal.json";
 import navigation from "./navigation.json";
@@ -111,11 +113,13 @@ const esArOverrides: Record<string, Record<string, unknown>> = {
   deliverySettings,
   deliveryToggle,
   directorConsole,
+  managerPin,
   marketingDashboard,
   fiscal,
   forgotPassword,
   googleBusinessSearch,
   imageUpload,
+  itemCustomizer,
   kitchenOrdersToggle,
   legal,
   navigation,

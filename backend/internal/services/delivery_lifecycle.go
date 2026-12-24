@@ -91,17 +91,19 @@ func (s *DeliveryService) DeliveryByOrderID(businessID, orderID uint) (*database
 // COD: kitchen starts now (order → approved, delivery → preparing).
 // All delivery writes are one transaction; notifications fire after commit.
 //
-// Reconcile branch: if delivery is already preparing AND the linked order is
-// still pending (wedge from a prior failed-approval seam), this call heals the
-// seam by running ApproveDeliveryLinkedOrder and returning success — no delivery
-// write happens (it is already correct). confirmed + pending is not reconciled
-// here: confirmed means payment is still outstanding so approval would be wrong.
+// Reconcile branch: if delivery is already preparing (wedge from a prior
+// failed-approval seam) or assigned (a driver was assigned before acceptance)
+// AND the linked order is still pending, this call heals the seam by running
+// ApproveDeliveryLinkedOrder and returning success — no delivery write happens
+// (it is already correct). confirmed + pending is not reconciled here:
+// confirmed means payment is still outstanding so approval would be wrong.
 func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor string, mode database.DeliveryPaymentMode) (*AcceptDeliveryResult, error) {
 	if !mode.IsValid() {
 		return nil, fmt.Errorf("invalid delivery payment mode %q: %w", mode, ErrDeliveryInvalidState)
 	}
 	var delivery database.DeliveryOrder
 	var reconcileOnly bool
+	awaitPayment := mode == database.DeliveryPaymentOnline
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("business_id = ? AND order_id = ?", businessID, orderID).
@@ -112,9 +114,9 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 			return err
 		}
 
-		// Reconcile branch: preparing delivery + pending order = prior failed-approval.
+		// Reconcile branch: preparing/assigned delivery + pending order.
 		// Re-run the approval outside the tx (idempotent) and return success.
-		if delivery.Status == database.DeliveryStatusPreparing {
+		if delivery.Status == database.DeliveryStatusPreparing || delivery.Status == database.DeliveryStatusAssigned {
 			var linkedOrder database.Order
 			if delivery.OrderID != nil {
 				if err := tx.Select("status").First(&linkedOrder, *delivery.OrderID).Error; err == nil &&
@@ -123,7 +125,7 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 					return nil // delivery row is already correct — no write needed
 				}
 			}
-			// preparing + non-pending order (already approved or terminal) — no-op
+			// preparing/assigned + non-pending order (already approved or terminal) — no-op
 			reconcileOnly = false
 			return fmt.Errorf("delivery is %s, only pending orders can be accepted: %w", delivery.Status, ErrDeliveryInvalidState)
 		}
@@ -132,7 +134,16 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 			return fmt.Errorf("delivery is %s, only pending orders can be accepted: %w", delivery.Status, ErrDeliveryInvalidState)
 		}
 		now := time.Now().UTC()
-		if mode == database.DeliveryPaymentOnline {
+		if awaitPayment {
+			// A free order (100% offer, no fee) has nothing to pay, and no
+			// payment endpoint accepts a zero amount: start the kitchen now.
+			var bill database.Bill
+			if err := tx.Select("id", "status", "paid_amount", "total_amount").First(&bill, delivery.BillID).Error; err != nil {
+				return err
+			}
+			awaitPayment = bill.Status != database.BillStatusPaid && bill.PaidAmount < bill.TotalAmount
+		}
+		if awaitPayment {
 			expires := now.Add(deliveryPaymentWindow)
 			delivery.Status = database.DeliveryStatusConfirmed
 			delivery.PaymentExpiresAt = &expires
@@ -144,14 +155,18 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 				Notes: "Accepted — awaiting guest payment", ChangedBy: actor,
 			}).Error
 		}
-		// COD: kitchen starts now.
+		// COD, or nothing left to pay: kitchen starts now.
+		note := "Accepted — cash on delivery, kitchen started"
+		if mode == database.DeliveryPaymentOnline {
+			note = "Accepted — nothing to pay, kitchen started"
+		}
 		delivery.Status = database.DeliveryStatusPreparing
 		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
 			return err
 		}
 		return tx.Create(&database.DeliveryStatusHistory{
 			DeliveryOrderID: delivery.ID, Status: database.DeliveryStatusPreparing,
-			Notes: "Accepted — cash on delivery, kitchen started", ChangedBy: actor,
+			Notes: note, ChangedBy: actor,
 		}).Error
 	})
 	if err != nil {
@@ -159,7 +174,7 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 	}
 
 	if reconcileOnly {
-		// Delivery is already preparing; only the order-approval leg needs to run.
+		// Delivery is already past acceptance; only the order-approval leg needs to run.
 		if delivery.OrderID != nil {
 			if approveErr := database.ApproveDeliveryLinkedOrder(*delivery.OrderID, actor); approveErr != nil {
 				log.Printf("delivery accept reconcile: order approval failed (business=%d order=%d): %v", businessID, orderID, approveErr)
@@ -172,7 +187,7 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 		// operator/guest toasts.
 		s.emitDeliveryUpdated(&delivery)
 		// DEL-SM-8: the reconcile branch must never trust the caller's mode —
-		// the delivery is already preparing, so no online-payment window can be
+		// the delivery is already past acceptance, so no online-payment window can be
 		// issued here (a pay-link email would have no expiry behind it). Accept
 		// semantics are derived from state instead: COD copy when the bill is
 		// still unpaid; NO acceptance email when the bill is already settled
@@ -186,9 +201,9 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 				(bill.TotalAmount > 0 && bill.PaidAmount >= bill.TotalAmount)
 		}
 		if !billSettled {
-			// The delivery was already preparing (prior accept committed the delivery tx
-			// but the order-approval leg failed). The guest never received the acceptance
-			// email during the failed attempt, so we send it now that the seam is healed.
+			// The order was never approved (the approval leg of a prior accept failed, or
+			// a driver was assigned first), so the guest never received the acceptance
+			// email. Send it now that the seam is healed.
 			s.notifyDeliveryAccepted(&delivery, effectiveMode)
 		}
 		return &AcceptDeliveryResult{
@@ -198,7 +213,7 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 		}, nil
 	}
 
-	if mode == database.DeliveryPaymentCashOnDelivery {
+	if !awaitPayment {
 		// Order approval has its own transaction (inventory + history); a
 		// failure here leaves delivery=preparing with order=pending, which
 		// the operator sees and can retry — never silent.
@@ -211,10 +226,14 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 		}
 	}
 	s.emitDeliveryUpdated(&delivery)
-	s.notifyDeliveryAccepted(&delivery, mode)
+	if awaitPayment {
+		s.notifyDeliveryAccepted(&delivery, database.DeliveryPaymentOnline)
+	} else {
+		s.notifyDeliveryAccepted(&delivery, database.DeliveryPaymentCashOnDelivery)
+	}
 	return &AcceptDeliveryResult{
 		Delivery:        &delivery,
-		AwaitingPayment: mode == database.DeliveryPaymentOnline,
+		AwaitingPayment: awaitPayment,
 		PaymentMode:     mode,
 	}, nil
 }
@@ -338,12 +357,24 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		return nil
 	}
 
+	// Raised first, so that settling the bill below adds the amount to this
+	// alert instead of raising a second one.
+	if haveBill && bill.PaidAmount > 0 {
+		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
+	}
 	// Propagate to order + bill outside the delivery tx (each is itself
 	// transactional and idempotent).
 	if delivery.OrderID != nil {
 		if err := database.CancelDeliveryLinkedOrder(*delivery.OrderID, actor, reason); err != nil &&
 			!isOrderAlreadyTerminalErr(err) {
 			log.Printf("delivery cancel: order cancel failed (delivery=%d order=%d): %v", deliveryID, *delivery.OrderID, err)
+		}
+	}
+	// Cancelling the order settles its bill, but a failed delivery's order can
+	// already be delivered.
+	if haveBill {
+		if err := database.SettleBillAfterCancel(bill.ID); err != nil {
+			log.Printf("delivery cancel: bill settle failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
 		}
 	}
 	// Bill decision uses the snapshot taken under the bill lock: an unpaid open
@@ -363,9 +394,6 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		if closeErr != nil && !errors.Is(closeErr, database.ErrBillNotOpen) {
 			log.Printf("delivery cancel: bill close failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, closeErr)
 		}
-	}
-	if haveBill && bill.PaidAmount > 0 {
-		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
 	}
 
 	s.emitDeliveryCancelled(&delivery)
@@ -424,7 +452,8 @@ func isOrderAlreadyTerminalErr(err error) bool {
 }
 
 // notifyDeliveryAccepted sends the guest a localized email after staff accept.
-// Prepay: includes the payment link and countdown. COD: confirms kitchen has started.
+// Prepay: includes the payment link and countdown. COD: confirms kitchen has
+// started, and names the cash to pay when there is any.
 func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrder, mode database.DeliveryPaymentMode) {
 	if delivery.CustomerEmail == "" {
 		return
@@ -440,15 +469,21 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 		title, body = localizedAcceptedPayMessage(delivery.DeliveryNumber, payURL, int(deliveryPaymentWindow.Minutes()), locale)
 	} else {
 		total := "—"
+		nothingDue := false
 		var bill database.Bill
 		if s.db != nil {
-			if dbErr := s.db.Select("total_amount").First(&bill, delivery.BillID).Error; dbErr == nil {
+			if dbErr := s.db.Select("total_amount", "paid_amount").First(&bill, delivery.BillID).Error; dbErr == nil {
 				// DEL-GT-5: format in the business currency with its real minor
 				// units — never a hardcoded "$"/2-decimals (JPY has no cents).
 				total = formatDeliveryMoney(bill.TotalAmount, businessGuestCurrency(business))
+				nothingDue = bill.PaidAmount >= bill.TotalAmount
 			}
 		}
-		title, body = localizedAcceptedCODMessage(delivery.DeliveryNumber, total, locale)
+		if nothingDue {
+			title, body = localizedAcceptedNothingDueMessage(delivery.DeliveryNumber, locale)
+		} else {
+			title, body = localizedAcceptedCODMessage(delivery.DeliveryNumber, total, locale)
+		}
 	}
 	s.sendDeliveryNotificationToEmail(deliveryCustomerMailOrigin(delivery, ""), delivery.CustomerEmail, delivery.CustomerName, title, body, locale)
 }

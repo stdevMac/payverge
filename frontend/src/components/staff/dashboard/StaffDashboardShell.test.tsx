@@ -11,6 +11,12 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 let mockSearchParams: URLSearchParams | null = null;
+const mockShowError = jest.fn();
+let mockPush = {
+  isSupported: false,
+  isSubscribed: false,
+  subscribe: jest.fn(),
+};
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn() }),
@@ -69,11 +75,7 @@ jest.mock("@/hooks/useSSEEvents", () => ({
 }));
 
 jest.mock("@/hooks/usePushSubscription", () => ({
-  usePushSubscription: () => ({
-    isSupported: false,
-    isSubscribed: false,
-    subscribe: jest.fn(),
-  }),
+  usePushSubscription: () => mockPush,
 }));
 
 jest.mock("@/utils/intlLocale", () => ({
@@ -81,7 +83,7 @@ jest.mock("@/utils/intlLocale", () => ({
 }));
 
 jest.mock("@/contexts/ToastContext", () => ({
-  useToast: () => ({ showSuccess: jest.fn(), showError: jest.fn() }),
+  useToast: () => ({ showSuccess: jest.fn(), showError: mockShowError }),
 }));
 
 jest.mock("@/api/coverage", () => ({
@@ -135,7 +137,12 @@ jest.mock("./MyScheduleView", () => ({
 
 jest.mock("./CoverageBoard", () => ({
   __esModule: true,
-  default: () => <div data-testid="coverage-view">Coverage</div>,
+  default: ({ error, onRetry }: { error: boolean; onRetry: () => void }) => (
+    <div data-testid="coverage-view" data-error={String(error)}>
+      Coverage
+      <button onClick={onRetry}>retry coverage</button>
+    </div>
+  ),
 }));
 
 // The Today tab renders StaffTodayHome (which composes TodayCard); stub it so
@@ -300,5 +307,62 @@ describe("StaffDashboardShell deep-link resolution", () => {
     expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(
       mockClearStaffSession.mock.invocationCallOrder[0],
     );
+  });
+});
+
+describe("StaffDashboardShell failures", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSearchParams = null;
+    localStorage.clear();
+  });
+  afterEach(() => {
+    mockPush = { isSupported: false, isSubscribed: false, subscribe: jest.fn() };
+    Reflect.deleteProperty(window, "Notification");
+  });
+
+  it.each([
+    ["default", "staffNotifications.push.error"],
+    ["denied", "staffNotifications.push.denied"],
+  ])(
+    "explains a failed alerts opt-in (permission %s)",
+    async (permission, message) => {
+      Object.defineProperty(window, "Notification", {
+        configurable: true,
+        value: { permission },
+      });
+      mockPush = {
+        isSupported: true,
+        isSubscribed: false,
+        subscribe: jest.fn().mockRejectedValue(new Error("no")),
+      };
+      wrap(<StaffDashboardShell />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "staffNotifications.push.enable" }),
+      );
+      await waitFor(() => expect(mockShowError).toHaveBeenCalledWith(message));
+    },
+  );
+
+  it("tells the coverage board a list failed and refetches only that one", async () => {
+    const { coverageApi } = jest.requireMock("@/api/coverage");
+    coverageApi.listOpen.mockRejectedValueOnce(new Error("offline"));
+    mockSearchParams = new URLSearchParams({ tab: "coverage" });
+    wrap(<StaffDashboardShell />);
+    await waitFor(() =>
+      expect(screen.getByTestId("coverage-view")).toHaveAttribute(
+        "data-error",
+        "true",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "retry coverage" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("coverage-view")).toHaveAttribute(
+        "data-error",
+        "false",
+      ),
+    );
+    expect(coverageApi.listOpen).toHaveBeenCalledTimes(2);
+    expect(coverageApi.listMine).toHaveBeenCalledTimes(1);
   });
 });

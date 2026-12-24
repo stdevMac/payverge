@@ -6,13 +6,22 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
-func TestEnqueueParams_Validate_RejectsUnrenderableKinds(t *testing.T) {
-	base := EnqueueParams{BusinessID: 1, SourceType: "bill", SourceID: 5}
+func TestEnqueueParams_Validate_OrderChangeKinds(t *testing.T) {
+	orderID := uint(9)
 	for _, k := range []database.PrintJobKind{database.PrintJobKindVoid, database.PrintJobKindModify} {
-		p := base
-		p.Kind = k
-		if err := p.Validate(); err == nil {
-			t.Fatalf("kind %q must be rejected at enqueue (no formatter exists)", k)
+		valid := EnqueueParams{BusinessID: 1, Kind: k, SourceType: SourceTypeBillEvent, SourceID: 5, OrderID: &orderID}
+		if err := valid.Validate(); err != nil {
+			t.Fatalf("kind %q must be queuable: %v", k, err)
+		}
+		noOrder := valid
+		noOrder.OrderID = nil
+		if err := noOrder.Validate(); err == nil {
+			t.Fatalf("kind %q must require an order_id", k)
+		}
+		zero := uint(0)
+		noOrder.OrderID = &zero
+		if err := noOrder.Validate(); err == nil {
+			t.Fatalf("kind %q must reject order_id 0", k)
 		}
 	}
 }
@@ -34,11 +43,14 @@ func TestEnqueueParams_Validate_AllowsRenderableKinds(t *testing.T) {
 }
 
 func TestEnqueueParams_Validate_RejectsKindSourceMismatch(t *testing.T) {
+	orderID := uint(9)
 	for _, p := range []EnqueueParams{
 		{BusinessID: 1, Kind: database.PrintJobKindBill, SourceType: "order", SourceID: 5},
 		{BusinessID: 1, Kind: database.PrintJobKindReceipt, SourceType: "order", SourceID: 5},
 		{BusinessID: 1, Kind: database.PrintJobKindKitchen, SourceType: "bill", SourceID: 5},
 		{BusinessID: 1, Kind: database.PrintJobKindBar, SourceType: "bill", SourceID: 5},
+		{BusinessID: 1, Kind: database.PrintJobKindVoid, SourceType: "order", SourceID: 5, OrderID: &orderID},
+		{BusinessID: 1, Kind: database.PrintJobKindModify, SourceType: "bill", SourceID: 5, OrderID: &orderID},
 	} {
 		if err := p.Validate(); err == nil {
 			t.Fatalf("kind %q must reject source_type %q", p.Kind, p.SourceType)

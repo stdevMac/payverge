@@ -39,15 +39,15 @@ func TestClampPageViewStrings_BoundsAttackerControlledFields(t *testing.T) {
 	clampPageViewStrings(pv)
 
 	assert.LessOrEqual(t, len(pv.SessionID), 100)
-	assert.LessOrEqual(t, len(pv.Page), 1024)
-	assert.LessOrEqual(t, len(pv.Referrer), 1024)
+	assert.LessOrEqual(t, len(pv.Page), 500)
+	assert.LessOrEqual(t, len(pv.Referrer), 500)
 	assert.LessOrEqual(t, len(pv.UserAgent), 512)
 	assert.LessOrEqual(t, len(pv.Country), 100)
-	assert.LessOrEqual(t, len(pv.City), 200)
+	assert.LessOrEqual(t, len(pv.City), 100)
 	assert.LessOrEqual(t, len(pv.DeviceType), 50)
-	assert.LessOrEqual(t, len(pv.Browser), 100)
-	assert.LessOrEqual(t, len(pv.OS), 100)
-	assert.LessOrEqual(t, len(pv.Locale), 32)
+	assert.LessOrEqual(t, len(pv.Browser), 50)
+	assert.LessOrEqual(t, len(pv.OS), 50)
+	assert.LessOrEqual(t, len(pv.Locale), 10)
 
 	// A normal-sized page view is left untouched.
 	normal := &models.PageView{SessionID: "sess-123", Page: "/menu", Locale: "es-AR"}
@@ -65,7 +65,7 @@ func TestClampInteractionStrings_BoundsFields(t *testing.T) {
 	}
 	clampInteractionStrings(in)
 	assert.LessOrEqual(t, len(in.SessionID), 100)
-	assert.LessOrEqual(t, len(in.Page), 1024)
+	assert.LessOrEqual(t, len(in.Page), 500)
 	assert.LessOrEqual(t, len(in.EventType), 100)
 	assert.LessOrEqual(t, len(in.EventCategory), 100)
 	assert.LessOrEqual(t, len(in.EventLabel), 255)

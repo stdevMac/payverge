@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
 import toast from "react-hot-toast";
+import CloseBillModal from "@/components/business/modals/CloseBillModal";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { localDateKey } from "@/lib/localDate";
 import {
@@ -15,6 +16,7 @@ import { getBusiness } from "@/api/business";
 import { getBill, type BillWithItemsResponse } from "@/api/bills";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { sumDollars } from "@/types/money";
+import { surfaceBackendError } from "@/utils/localizedError";
 import { getNetwork } from "@/config/network";
 import { payerMethodKey, isWalletAddress } from "@/lib/payerLabel";
 import {
@@ -156,6 +158,7 @@ export default function PaymentHistory({
 
   // Task 8: open BillDetailsModal from a payment row (reachability only).
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [detailsBill, setDetailsBill] = useState<BillWithItemsResponse | null>(
     null,
   );
@@ -277,6 +280,7 @@ export default function PaymentHistory({
   // --- Data ---------------------------------------------------------------
   const [payments, setPayments] = useState<Payment[]>([]);
   const [total, setTotal] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -292,7 +296,9 @@ export default function PaymentHistory({
       status: statusFilter,
       method: method,
     };
-    if (customActive) {
+    // Custom with no date yet still lists the previous period; sending neither
+    // would make the API fall back to its own default window.
+    if (customActive && (dateRange.start || dateRange.end)) {
       base.startDate = dateRange.start || undefined;
       base.endDate = dateRange.end || undefined;
     } else {
@@ -398,7 +404,20 @@ export default function PaymentHistory({
     return `${address.slice(0, 6)}...${address.slice(-4)}`;
   };
 
+  // Custom needs at least one committed date, in order, before it can export.
+  const customRangeIncomplete =
+    customActive &&
+    ((!dateRange.start && !dateRange.end) ||
+      !!customRangeClientError(
+        customActive,
+        dateRange.start,
+        dateRange.end,
+        "reversed",
+      ));
+
   const handleExportPayments = async () => {
+    if (exporting || customRangeIncomplete) return;
+    setExporting(true);
     try {
       const blob = await exportPayments(
         parseInt(businessId, 10),
@@ -416,6 +435,11 @@ export default function PaymentHistory({
       document.body.removeChild(a);
     } catch (err) {
       console.error("Failed to export payments:", err);
+      toast.error(
+        surfaceBackendError(err, locale as Locale, tString("exportFailed")),
+      );
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -455,7 +479,14 @@ export default function PaymentHistory({
   );
 
   const statusLabel = (status: string): string => {
-    const known = ["confirmed", "pending", "failed", "refunded", "reversed"];
+    const known = [
+      "confirmed",
+      "pending",
+      "failed",
+      "refund_pending",
+      "refunded",
+      "reversed",
+    ];
     return known.includes(status) ? tString(`statusOptions.${status}`) : status;
   };
 
@@ -496,6 +527,8 @@ export default function PaymentHistory({
           size="sm"
           radius="full"
           onPress={handleExportPayments}
+          isLoading={exporting}
+          isDisabled={exporting || customRangeIncomplete}
           startContent={<Download className="w-4 h-4" />}
           className="font-medium text-ink-600"
         >
@@ -769,7 +802,12 @@ export default function PaymentHistory({
             compact
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            aria-label={tString("title")}
+            tabIndex={0}
+            className="overflow-x-auto"
+          >
             <table className={tableRoot}>
               <thead>
                 <tr>
@@ -928,10 +966,7 @@ export default function PaymentHistory({
           setDetailsBill(null);
         }}
         bill={detailsBill}
-        onCloseBill={() => {
-          setDetailsOpen(false);
-          setDetailsBill(null);
-        }}
+        onCloseBill={() => setConfirmClose(true)}
         onBillUpdated={() => {
           void refreshDetailsBill();
           void fetchPage();
@@ -942,6 +977,17 @@ export default function PaymentHistory({
         businessTimezone={_businessTimezone ?? null}
         country={businessCountry}
         mode="operator"
+      />
+      <CloseBillModal
+        bill={confirmClose && detailsBill ? detailsBill.bill : null}
+        onDismiss={() => setConfirmClose(false)}
+        onClosed={() => {
+          setConfirmClose(false);
+          setDetailsOpen(false);
+          setDetailsBill(null);
+          void fetchPage();
+        }}
+        tString={billTString}
       />
     </div>
   );

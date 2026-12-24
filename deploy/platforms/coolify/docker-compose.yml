@@ -55,7 +55,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: postgres:18.7-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     environment:
       POSTGRES_DB: payverge
@@ -158,7 +158,9 @@ services:
       postgres:
         condition: service_healthy
     # The image's HEALTHCHECK (/app/healthcheck) is inherited.
-    stop_grace_period: 30s
+    # Longer than the backend's own budget: 30s for open requests, 10s for
+    # background workers, 2s for error reports, plus scheduler stops.
+    stop_grace_period: 60s
     logging: *default-logging
 
   frontend:

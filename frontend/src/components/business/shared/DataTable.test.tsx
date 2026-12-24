@@ -287,4 +287,13 @@ describe("DataTable", () => {
     expect(scroller).not.toBeNull();
     expect(within(scroller as HTMLElement).getByRole("table")).toBeInTheDocument();
   });
+
+  it("takes keyboard focus only when no row can", () => {
+    const { unmount } = renderWithLocale(<DataTable {...baseProps} />);
+    expect(screen.getByRole("region")).toHaveAttribute("tabindex", "0");
+    unmount();
+
+    renderWithLocale(<DataTable {...baseProps} onRowClick={jest.fn()} />);
+    expect(screen.queryByRole("region")).toBeNull();
+  });
 });

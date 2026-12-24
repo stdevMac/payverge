@@ -27,8 +27,8 @@ jest.mock("../../../i18n/GuestTranslationProvider", () => ({
         "navigation.menu": "Menu",
         "navigation.bill": "Bill",
         "navigation.billLockedHint": "Add an item to start your bill",
-        "navigation.billWithSummary": "Bill, {count} items, {amount} due",
-        "navigation.billWithSummaryOne": "Bill, 1 item, {amount} due",
+        "menu.item": "item",
+        "menu.items": "items",
         "navigation.profile": "Profile",
       };
       const raw = table[key] ?? key;
@@ -47,12 +47,10 @@ jest.mock("../../guest/SimpleLanguageSelector", () => ({
 }));
 
 jest.mock("../../common/CurrencyConverter", () => ({
-  CurrencyPrice: () => <span>price</span>,
+  CurrencyPrice: ({ amount }: { amount: number }) => <span>${amount}</span>,
 }));
 
 jest.mock("@/utils/guestCurrencyFormatter", () => ({
-  formatGuestCurrency: (amount: number) => `$${amount}`,
-  formatConvertedGuestCurrency: (amount: number) => `$${amount}`,
   normalizeGuestLocale: () => "en",
 }));
 
@@ -107,7 +105,8 @@ describe("PersistentGuestNav", () => {
     expect(billLink).toHaveAttribute("href", "/t/TBL1/bill");
   });
 
-  it("names an active-bill destination with Bill plus count and amount (#421)", () => {
+  // The name is the visible text (WCAG 2.5.3) with a unit after the badge.
+  it("names an active-bill destination with Bill plus amount and count (#421)", () => {
     render(
       <PersistentGuestNav
         tableCode="TBL1"
@@ -119,7 +118,7 @@ describe("PersistentGuestNav", () => {
       />,
     );
     const billLink = screen.getByRole("link", {
-      name: /bill.*1 item.*\$21\.53/i,
+      name: "Bill $21.53 1 item",
     });
     expect(billLink).toHaveAttribute("href", "/t/TBL1/bill");
     expect(billLink).not.toHaveAttribute("aria-current");

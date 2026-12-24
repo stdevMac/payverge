@@ -113,5 +113,3 @@ Include its line for the new locale in your summary.
   the English prompt body for any locale without a reviewed prompt (see
   `docs/ai/ai-waiter.md`). Tell the operator that the waiter will answer in
   the guest's language but cannot take chat orders in it yet.
-- Older notes in `docs/language-support-playbook.md` predate the registry.
-  Where it disagrees with `locales/LANGUAGES.md`, the latter wins.

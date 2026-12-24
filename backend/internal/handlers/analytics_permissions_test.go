@@ -887,8 +887,14 @@ func TestAnalyticsRoutes_ExportSalesDataRangeLimitReturnsClientError(t *testing.
 	handler := NewAnalyticsHandler(database.GetDBWrapper())
 	router.GET("/inside/businesses/:id/reports/export", server.RoleBasedAccessMiddleware("reports:export"), handler.ExportSalesData)
 
-	w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/inside/businesses/%d/reports/export?period=year&format=csv", business.ID), nil)
-	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+	// Every preset the Revenue panel offers must export, whatever today is.
+	for _, period := range []string{"week", "month", "quarter", "year"} {
+		w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/inside/businesses/%d/reports/export?period=%s&format=csv", business.ID, period), nil)
+		assert.Equal(t, http.StatusOK, w.Code, "%s: %s", period, w.Body.String())
+	}
+
+	w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/inside/businesses/%d/reports/export?start=2024-01-01&end=2025-06-30&format=csv", business.ID), nil)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "recognized payment export range is too large")
 }
 

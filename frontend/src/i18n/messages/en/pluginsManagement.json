@@ -35,6 +35,7 @@
         "comingSoon": "Coming Soon"
     },
     "actions": {
+        "retry": "Retry",
         "activate": "Activate",
         "deactivate": "Deactivate",
         "edit": "Edit",
@@ -50,6 +51,7 @@
         "grid": "Grid view"
     },
     "noPluginsFound": "No plugins found",
+    "loadError": "Could not load plugins.",
     "noDescription": "No description available.",
     "createModal": {
         "title": "Create New Plugin"

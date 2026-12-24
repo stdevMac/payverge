@@ -11,12 +11,30 @@ import {
 import type { ReceiptRow } from "@/api/fiscal";
 import { useReceipts } from "@/hooks/accounting/useAccountingQueries";
 import { listReceiptDelivery } from "@/api/fiscal";
+import toast from "react-hot-toast";
 import InvoicesTab from "./InvoicesTab";
 
+const mockRetryReceipt = jest.fn();
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useReceipts: jest.fn(),
   useResendReceipt: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
   useCreditNote: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  useRetryReceipt: jest.fn(() => ({ mutate: mockRetryReceipt, isPending: false })),
+}));
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
+
+const mockDownloadPdf = jest.fn();
+const mockPrintPdf = jest.fn();
+jest.mock("../fiscal/useReceiptPdf", () => ({
+  useReceiptPdf: () => ({
+    download: (...args: unknown[]) => mockDownloadPdf(...args),
+    print: (...args: unknown[]) => mockPrintPdf(...args),
+    busy: false,
+  }),
 }));
 
 jest.mock("@/components/admin/primitives", () => ({
@@ -739,4 +757,87 @@ describe("InvoicesTab", () => {
     expect(screen.getByTestId("invoices-retry")).toBeInTheDocument();
   });
 
+
+  describe("row actions", () => {
+    async function choose(action: string) {
+      fireEvent.click(await screen.findByTestId("invoice-actions-1"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+    }
+
+    it("retries a retryable failure and says so", async () => {
+      mockPage([
+        receipt({
+          id: 1,
+          status: "failed_retryable",
+          needs_attention: true,
+          delivery: [],
+        }),
+      ]);
+      await renderTab();
+      await choose("invoices.menu.retry");
+      expect(mockRetryReceipt).toHaveBeenCalledWith(1, expect.any(Object));
+
+      const { onSuccess, onError } = mockRetryReceipt.mock.calls[0][1];
+      onSuccess();
+      expect(toast.success).toHaveBeenCalledWith("invoices.feedback.retryQueued");
+      onError({
+        response: { status: 400, data: { error: "receipt cannot be retried" } },
+      });
+      expect(toast.error).toHaveBeenCalledWith("receipt cannot be retried");
+    });
+
+    it("offers no Retry for a permanent failure without failed deliveries", async () => {
+      mockPage([
+        receipt({
+          id: 1,
+          status: "failed_permanent",
+          needs_attention: true,
+          delivery: [],
+        }),
+      ]);
+      await renderTab();
+      fireEvent.click(await screen.findByTestId("invoice-actions-1"));
+      await screen.findByRole("menuitem", { name: "invoices.menu.view" });
+      expect(
+        screen.queryByRole("menuitem", { name: "invoices.menu.retry" }),
+      ).toBeNull();
+    });
+
+    it("downloads and prints through the PDF helper, never the storage path", async () => {
+      const open = jest.spyOn(window, "open").mockImplementation(() => null);
+      mockPage([receipt({ id: 1, pdf_path: "s3://protected/receipt-1.pdf" })]);
+      await renderTab();
+      await choose("invoices.menu.downloadPdf");
+      await choose("invoices.menu.print");
+      expect(mockDownloadPdf).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1 }),
+      );
+      expect(mockPrintPdf).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1 }),
+      );
+      expect(open).not.toHaveBeenCalled();
+      open.mockRestore();
+    });
+
+    it("gates issue, re-send and retry on their own grants", async () => {
+      mockPage([receipt({ id: 1 })]);
+      await renderTab({
+        canWrite: false,
+        canIssue: true,
+        canResend: false,
+        canRetry: true,
+        canManageSensitive: false,
+      });
+      expect(screen.getByTestId("invoices-issue-open")).toBeInTheDocument();
+      fireEvent.click(await screen.findByTestId("invoice-actions-1"));
+      // The default row has a failed email delivery.
+      await screen.findByRole("menuitem", { name: "invoices.menu.retry" });
+      expect(
+        screen.queryByRole("menuitem", { name: "invoices.menu.resend" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("menuitem", { name: "invoices.menu.creditNote" }),
+      ).toBeNull();
+    });
+  });
 });

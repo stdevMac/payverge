@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@nextui-org/react";
 import { Menu, X, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { titleFont } from "@/config";
 import { ADMIN_NAV_GROUPS, findAdminNavItem } from "@/config/adminNav";
 import SimpleLanguageSwitcherLazy from "@/components/SimpleLanguageSwitcherLazy";
@@ -12,6 +12,19 @@ import SimpleLanguageSwitcherLazy from "@/components/SimpleLanguageSwitcherLazy"
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMobileOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
   const current = findAdminNavItem(pathname ?? "");
 
   const nav = (
@@ -63,9 +76,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           Payverge Admin
         </Link>
         <Button
+          ref={toggleRef}
           isIconOnly
           variant="light"
           aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
+          aria-controls="admin-sidebar"
           onPress={() => setMobileOpen((open) => !open)}
         >
           {mobileOpen ? <X size={20} /> : <Menu size={20} />}
@@ -83,8 +99,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div className="mx-auto flex w-full max-w-[1600px]">
         {/* Sidebar */}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 border-r border-warm-200 bg-white px-4 py-6 transition-transform lg:static lg:translate-x-0 ${
-            mobileOpen ? "translate-x-0" : "-translate-x-full"
+          id="admin-sidebar"
+          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 border-r border-warm-200 bg-white px-4 py-6 transition-[transform,visibility] lg:visible lg:static lg:translate-x-0 ${
+            mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"
           }`}
         >
           <div className="mb-8 hidden lg:block">

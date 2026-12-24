@@ -597,16 +597,18 @@ func TestUpdateBillPaymentStatus_DoublePaidSplitShare_ReversesSecondCapture(t *t
 	refreshed, _, err := database.GetBillByID(bill.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1000), refreshed.PaidAmount, "only share1's single payment should remain applied")
+	assert.Equal(t, database.BillStatusPartial, refreshed.Status, "the bill that the undone payment settled takes payments again")
 
 	// share2 must still be owed (unpaid), not silently paid down by the surplus.
 	var share2 database.BillSplitShare
 	require.NoError(t, database.GetDB().Where("bill_id = ? AND guest_session_id = ?", bill.ID, "guest-B").First(&share2).Error)
 	assert.NotEqual(t, database.BillSplitShareStatusSettled, share2.Status, "the other guest's share must remain owed")
 
-	// The double-paid tracker was flipped to failed.
+	// The tracker stays pending until the capture is refunded, so the
+	// reconciliation sweep can finish the refund.
 	var tracker2 database.AlternativePayment
 	require.NoError(t, database.GetDB().Where("bill_id = ? AND participant_addr = ?", bill.ID, "pay2").First(&tracker2).Error)
-	assert.Equal(t, database.AltPaymentStatusFailed, tracker2.Status)
+	assert.Equal(t, database.AltPaymentStatusPending, tracker2.Status)
 }
 
 // TestHasPendingPluginTrackerForSplitShare (H3 intent guard): the pre-check

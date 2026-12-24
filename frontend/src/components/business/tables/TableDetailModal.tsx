@@ -49,13 +49,7 @@ interface TableModalQRDefaults {
 }
 
 interface TableDetailModalProps {
-  table: TableRowData & {
-    qr_logo_url?: string;
-    qr_logo_size?: number;
-    qr_show_business_name?: boolean;
-    qr_show_table_name?: boolean;
-    qr_text_font?: string;
-  };
+  table: TableRowData;
   open: boolean;
   onClose: () => void;
   businessId: number;

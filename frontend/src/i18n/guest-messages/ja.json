@@ -12,7 +12,6 @@
     "openItem": "{name}を開く",
     "previousImage": "前の画像",
     "removeItem": "カートから商品を削除",
-    "addItemToCart": "{name}をカートに追加",
     "addItemToOrder": "{name}を注文に追加",
     "addNamedBundle": "{name}セットを追加",
     "decreaseItemQuantity": "{name}の数量を減らす",
@@ -723,7 +722,10 @@
         "viewReservation": "予約を表示",
         "invalidEmail": "有効なメールアドレスを入力してください。",
         "invalidPhone": "有効な電話番号を入力してください。",
-        "fillAllFields": "続行する前に、必須項目をすべて入力してください。"
+        "fillAllFields": "続行する前に、必須項目をすべて入力してください。",
+        "availabilityErrorTitle": "予約可能な時間を読み込めませんでした",
+        "availabilityErrorDesc": "まだ空席がある可能性があります。もう一度お試しください。",
+        "availabilityRetry": "再試行"
       }
     },
     "infoTab": "情報",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "メールアドレスは必須です。",
       "emailInvalid": "有効なメールアドレスを入力してください。",
-      "passwordRequired": "パスワードは必須です。"
+      "passwordRequired": "パスワードは必須です。",
+      "passwordTooLong": "パスワードが長すぎます。短いものにしてください。"
     },
     "login": {
       "title": "おかえりなさい",
@@ -912,7 +915,8 @@
       "register": "作成する",
       "cancel": "キャンセル",
       "errorOccurred": "エラーが発生しました",
-      "joinRewards": "のリワードプログラムに参加"
+      "joinRewards": "のリワードプログラムに参加",
+      "forgotPassword": "パスワードをお忘れですか？"
     },
     "register": {
       "title": "アカウントを作成",
@@ -933,6 +937,28 @@
       "cancel": "キャンセル",
       "errorOccurred": "エラーが発生しました",
       "joinRewards": "のリワードプログラムに参加"
+    },
+    "forgot": {
+      "title": "パスワードの再設定",
+      "subtitle": "メールアドレスを入力すると、新しいパスワードを設定するためのリンクをお送りします。",
+      "button": "リンクを送信",
+      "backToLogin": "サインインに戻る",
+      "sent": "このメールアドレスのアカウントがある場合、リンクをお送りします。リンクは1回のみ有効で、1時間で期限が切れます。",
+      "emailOff": "このサーバーはメールを送信できないため、リンクは届きません。申請は可能ですが、リンクをお渡しできるのはサーバーの管理者に限られます。レストランにお尋ねください。",
+      "sentEmailOff": "このサーバーはメールを送信できないため、リンクは送信されていません。サーバーの管理者からリンクを受け取れるか、レストランにお尋ねください。",
+      "registerHint": "すでにアカウントをお持ちですか？またはレストランが登録しましたか？メールでパスワードを設定できます。"
+    },
+    "reset": {
+      "title": "新しいパスワードの設定",
+      "subtitle": "ゲストアカウントの新しいパスワードを決めてください。",
+      "newPassword": "新しいパスワード",
+      "button": "新しいパスワードを保存",
+      "invalidTitle": "このリンクは使用できません",
+      "invalidBody": "リンクは1回のみ有効で、1時間で期限が切れます。レストランのページでサインイン画面を開き、新しいリンクを申請してください。",
+      "doneTitle": "パスワードを保存しました",
+      "doneBody": "すべての端末からサインアウトしました。レストランのページに戻り、新しいパスワードでサインインしてください。",
+      "home": "ホームページへ",
+      "signOutPartial": "新しいパスワードは保存されましたが、一部の端末でサインインが続いている可能性があります。もう一度サインインし、心当たりのない操作があればレストランにご連絡ください。"
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "変更を保存できませんでした。もう一度お試しください。",
     "updateSuccess": "プロフィールを更新しました",
     "visits": "来店回数",
-    "wallet": "ウォレット"
+    "wallet": "ウォレット",
+    "signOut": "サインアウト"
   },
   "deliveryTracking": {
     "autoRefreshActive": "自動更新中…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "{quantity}個をカートに追加 - {price}",
     "addToCartWithQuantity": "{quantity}個をカートに追加",
     "added": "追加済み",
-    "additionalApprovalWarning": "商品を請求書に追加しましたが、承認依頼の送信に失敗しました。スタッフにお知らせください。",
+    "additionalApprovalWarning": "追加の商品が受け付けられたか確認できませんでした。再度注文する前にスタッフにご確認ください。",
     "additionalItemsSubmitted": "追加商品がキッチンに送信され、承認をお待ちしています。請求書で更新をご確認ください。",
     "allItems": "すべての商品",
     "allergenInformation": "アレルゲン情報",
@@ -1212,7 +1239,7 @@
       "badge": "オファー"
     },
     "optionsAndAddons": "オプション・追加",
-    "orderApprovalWarning": "注文を送信しましたが、承認依頼の送信に失敗しました。スタッフにお知らせください。",
+    "orderApprovalWarning": "ご注文が受け付けられたか確認できませんでした。再度注文する前にスタッフにご確認ください。",
     "orderInstructions": "商品をカートに追加し、カートアイコンをクリックして注文を送信します。注文はスタッフに送られます。",
     "orderPlaced": "注文を送信しました！",
     "orderPlacedDescription": "ご注文はキッチンに送信されました",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "ご注文",
     "orderErrorBillClosed": "注文は送信されませんでした — この伝票はすでに締め切られています。スタッフにお問い合わせください。",
+    "orderErrorPaymentInProgress": "注文は送信されませんでした — この伝票は現在お支払い手続き中です。数分後にもう一度お試しいただくか、スタッフにお問い合わせください。",
     "orderErrorItemUnavailable": "{name}は現在ご利用いただけません。カートから削除してもう一度お試しください。",
     "orderErrorItemUnavailableGeneric": "カート内の商品がご利用いただけなくなりました。カートを確認してもう一度お試しください。",
     "orderErrorOptionNotFound": "選択したアドオンの一部がご利用いただけなくなりました。削除してもう一度お試しください。",
@@ -1346,9 +1374,7 @@
     "profile": "プロフィール",
     "settings": "設定",
     "table": "テーブル",
-    "viewDetails": "詳細を見る",
-    "billWithSummary": "会計、{count}点、未払い {amount}",
-    "billWithSummaryOne": "会計、1点、未払い {amount}"
+    "viewDetails": "詳細を見る"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "レジでお支払い"
     },
     "errors": {
+      "amountNotRepresentable": "この通貨には小数の単位がないため、この金額はオンラインでお支払いいただけません。チップを整数にするか、スタッフにお支払いください。",
+      "rateLimited": "現在、お支払いの操作が集中しています。10秒ほど待ってから、もう一度お試しください。",
+      "onlineCheckoutInProgress": "同じテーブルの方がオンラインでお支払い中です。5分ほど待ってからもう一度お試しいただくか、スタッフにお尋ねください。",
       "generic": "問題が発生しました。もう一度お試しください。",
       "awaitingConfirmations": "お支払いがネットワークで確認中です。しばらくお待ちください。",
       "paymentFailed": "支払いを完了できませんでした。もう一度お試しください。",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "接続済みウォレット",
     "network": "ネットワーク",
     "exactUsdcAmount": "正確なUSDC金額",
-    "exactUsdcHint": "この金額の末尾の桁で、送金がこの会計に紐づけられます。"
+    "exactUsdcHint": "この金額の末尾の桁で、送金がこの会計に紐づけられます。",
+    "transferUnconfirmedTitle": "送金はまだ確認できていません",
+    "transferUnconfirmedBody": "送金は送信済みですが、ネットワーク上でまだ確認できていません。再度お支払いにならないでください。しばらくしてからもう一度確認するか、トランザクションハッシュをスタッフにお見せください。",
+    "checkAgain": "もう一度確認",
+    "checkingTransfer": "ネットワーク上で送金を確認しています。数分かかる場合があります。再度お支払いにならないでください。",
+    "transferNeedsStaffTitle": "この画面をスタッフにお見せください",
+    "transferNeedsStaffBody": "この送金をお会計に自動で反映できませんでした。下のトランザクションハッシュをスタッフにお見せください。再度お支払いにならないでください。",
+    "noBrowserWallet": "このブラウザにウォレットが見つかりません。ウォレットアプリ内のブラウザでこのページを開くか、別のお支払い方法をお選びください。",
+    "walletConnectRejected": "ウォレットの接続が拒否されました。準備ができたらもう一度お試しください。",
+    "walletConnectFailed": "ウォレットに接続できませんでした。もう一度お試しください。"
   },
   "paymentStatus": {
     "cancelledBody": "{method} でのお支払いがキャンセルされました。",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "このレシートをメールで送る",
     "emailPlaceholder": "you@example.com",
     "emailSent": "レシートを送信しました。受信トレイをご確認ください。",
+    "emailNotOnBill": "このメールアドレスはこのお会計に登録されていません。領収書をダウンロードするか、スタッフにお尋ねください。",
+    "emailLimit": "領収書メールの送信上限に達しました。領収書をダウンロードするか、後でもう一度お試しください。",
     "emailFailed": "レシートを送信できませんでした。もう一度お試しください。",
     "emailInvalid": "有効なメールアドレスを入力してください。"
   },

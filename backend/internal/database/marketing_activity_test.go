@@ -378,7 +378,7 @@ func TestListMarketingActivities_HandledFromUsesLifecycleTimestampAndTotal(t *te
 		{BusinessID: 1, SuggestionID: "effective-transition", Status: "posted", CreatedAt: createdOld, UpdatedAt: recent, PostedAt: &old},
 		{BusinessID: 1, SuggestionID: "old-post", Status: "posted", CreatedAt: now, UpdatedAt: old, PostedAt: &old},
 		{BusinessID: 1, SuggestionID: "old-dismiss", Status: "dismissed", CreatedAt: now, UpdatedAt: old, DismissedAt: &old},
-		{BusinessID: 1, SuggestionID: "pending", Status: "pending", CreatedAt: now, UpdatedAt: recent},
+		{BusinessID: 1, SuggestionID: "in-review", Status: "ready", CreatedAt: now, UpdatedAt: recent},
 		{BusinessID: 2, SuggestionID: "other-business", Status: "posted", CreatedAt: createdOld, UpdatedAt: recent, PostedAt: &recent},
 	}
 	require.NoError(t, d.GetGorm().Create(&rows).Error)

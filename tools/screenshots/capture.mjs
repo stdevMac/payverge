@@ -210,7 +210,7 @@ try {
 
   await g.goto(`${BASE}/t/${TABLE}/menu`);
   await settle(g, 3500);
-  const adds = g.locator('button[aria-label^="Add "][aria-label$=" to cart"]:visible');
+  const adds = g.locator('button:is([aria-label^="Add, "], [aria-label^="Add to Cart, "]):visible');
   const n = Math.min(await adds.count(), 3);
   if (!n) throw new Error('No quick-add buttons on the guest menu.');
   for (let i = 0; i < n; i++) {

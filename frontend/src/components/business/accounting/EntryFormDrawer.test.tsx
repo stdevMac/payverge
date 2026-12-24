@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ManualLedgerEntry } from "@/api/accounting";
+import { accountingApi } from "@/api/accounting";
 import { useCreateEntry } from "@/hooks/accounting/useAccountingQueries";
 import { expenseCategories, incomeCategories } from "./categories";
 import EntryFormDrawer from "./EntryFormDrawer";
@@ -295,6 +296,17 @@ describe("EntryFormDrawer", () => {
     );
   });
 
+  it("keeps the picked date in venues far east of UTC", () => {
+    renderDrawer({ businessTimezone: "Pacific/Auckland" });
+    fillValidForm();
+    fireEvent.change(getFieldInput("entryForm.occurredAt"), {
+      target: { value: "2026-12-31" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    // 13:00 on 31 December in Auckland; noon UTC is already 1 January there.
+    expect(mockMutate.mock.calls[0][0].occurred_at).toBe("2026-12-31T00:00:00Z");
+  });
+
   it("prefills via initial (duplicate) but uses today's date", () => {
     renderDrawer({
       initial: entry({
@@ -367,5 +379,75 @@ describe("EntryFormDrawer", () => {
   it("does not render when closed", () => {
     renderDrawer({ open: false });
     expect(screen.queryByTestId("entry-form-drawer")).not.toBeInTheDocument();
+  });
+
+  describe("recurring template", () => {
+    const createTemplate = accountingApi.createRecurringTemplate as jest.Mock;
+
+    async function saveEntryAsRecurring(day: string, cadence = "weekly") {
+      fillValidForm();
+      fireEvent.change(getFieldInput("entryForm.occurredAt"), {
+        target: { value: day },
+      });
+      fireEvent.click(screen.getByTestId("make-recurring-toggle"));
+      if (cadence === "weekly") {
+        fireEvent.click(
+          screen.getByRole("button", { name: /entryForm\.recurringCadence/ }),
+        );
+        fireEvent.click(
+          screen.getByRole("option", { name: "entryForm.cadenceWeekly" }),
+        );
+      }
+      // The open listbox may still hide the footer from the accessibility tree.
+      fireEvent.click(
+        screen.getByRole("button", { name: "entryForm.submit", hidden: true }),
+      );
+      await act(async () => {
+        mockMutate.mock.calls[0][1].onSuccess();
+      });
+    }
+
+    // 2026-03-18 is a Wednesday: its day of month (18) is not a weekday.
+    it.each([
+      ["2026-03-18", 3, "2026-03-25"],
+      ["2026-03-15", 0, "2026-03-22"],
+    ])("anchors a weekly template from %s on its weekday", async (day, anchor, next) => {
+      const onClose = jest.fn();
+      renderDrawer({ onClose });
+      await saveEntryAsRecurring(day);
+      expect(createTemplate).toHaveBeenCalledWith(
+        "42",
+        expect.objectContaining({
+          cadence: "weekly",
+          anchor_day: anchor,
+          next_run_on: next,
+        }),
+      );
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it("keeps the drawer open when the template is rejected and retries only it", async () => {
+      createTemplate.mockRejectedValueOnce(new Error("template refused"));
+      const onClose = jest.fn();
+      const onSuccess = jest.fn();
+      renderDrawer({ onClose, onSuccess });
+      await saveEntryAsRecurring("2026-03-18", "monthly");
+
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(
+        screen.getByTestId("entry-saved-template-failed"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent("template refused");
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "entryForm.retryRecurring" }),
+        );
+      });
+      expect(mockMutate).toHaveBeenCalledTimes(1);
+      expect(createTemplate).toHaveBeenCalledTimes(2);
+      expect(onClose).toHaveBeenCalled();
+    });
   });
 });

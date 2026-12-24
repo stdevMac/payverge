@@ -24,9 +24,10 @@ import (
 //     follow-up if exports start exceeding ~5MB.
 //
 //   POST /api/v1/inside/account/delete — soft-delete. Sets `deleted_at` +
-//     `deletion_scheduled_at = now() + 30d`. Final deletion requires reviewed
-//     handling because tax, fiscal, billing, fraud, security, or legal records
-//     may need to remain.
+//     `deletion_scheduled_at = now() + 30d`. The erasure janitor
+//     (services.RunAccountErasure) then anonymizes the account without any
+//     review; owned businesses and their tax, fiscal, billing, fraud, security
+//     and legal records remain. `admin restore-account` undoes it until then.
 
 // accountExportBusiness is the minimal business shape we expose in an export.
 type accountExportBusiness struct {

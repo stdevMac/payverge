@@ -6,9 +6,15 @@
 **PostgreSQL 18** (postgres:18-alpine). Internal to compose, not host-exposed. GORM v2 + `lib/pq` driver.
 
 ## Migrations
-Schema = genesis baseline (`backend/schema/genesis/current_schema.sql`, version 0) + numbered pairs in `backend/migrations/` (`NNNNNN_name.up.sql` + `.down.sql`).
+Schema = genesis baseline (`backend/schema/genesis/current_schema.sql`, regenerated at the newest migration) + numbered pairs in `backend/migrations/` (`NNNNNN_name.up.sql` + `.down.sql`).
 
-**0 migrations** currently: the open-source release squashed history into the baseline (version 0), and the next schema change is `000001`. Verify with `ls backend/migrations`.
+**1 migration** currently (HEAD `000001`; releases 1.0.0 to 1.0.3 are at version 0, the open-source squash). Verify with `ls backend/migrations`.
+
+| Migration | Change |
+|---|---|
+| `000001_marketing_activity_handoff_statuses` | `marketing_activities.status` CHECK also allows `ready` and `approved` |
+
+Status-like columns: `internal/database/status_constraints_test.go` compares the Go constants with the baseline's CHECK lists and varchar lengths, because SQLite enforces neither.
 
 ### Migration Failure Semantics
 - Main `database.RunMigrations` failure aborts startup.
@@ -28,7 +34,7 @@ customer_business.go     — customer ↔ business link
 delivery_models.go + _migration.go
 director_console.go      — director threads
 director_tool_calls.go   — director tool invocations
-marketing_activity.go    — posted history + exact creative snapshots
+marketing_activity.go    — review handoff + posted history + exact creative snapshots
 marketing_settings.go    — validated creative profile in business JSON settings
 error_logs.go            — backend error capture
 hospitality.go           — tables, reservations

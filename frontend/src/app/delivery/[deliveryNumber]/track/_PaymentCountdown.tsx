@@ -60,7 +60,7 @@ export function PaymentCountdown({ expiresAt, onExpired }: PaymentCountdownProps
 
   return (
     <span
-      className={`inline font-mono font-semibold tabular-nums ${isUrgent ? "text-rose-600" : "text-amber-600"}`}
+      className={`inline font-mono font-semibold tabular-nums ${isUrgent ? "text-rose-600" : "text-amber-800"}`}
       data-testid="payment-countdown"
     >
       {label}

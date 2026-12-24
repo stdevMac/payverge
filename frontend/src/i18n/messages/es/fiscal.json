@@ -1,5 +1,5 @@
 {
-  "serviceUnavailable": "La facturación electrónica está desactivada en el servidor en este momento, así que no se envió nada a la autoridad fiscal. Pide a tu contacto de Payverge que la vuelva a activar.",
+  "serviceUnavailable": "La facturación electrónica está desactivada en este servidor, así que no se guardó ni se envió nada a la autoridad fiscal. El administrador del servidor puede activarla con el control \"fiscal_enabled\". Si ya está activado, el modo de mantenimiento o de solo lectura está bloqueando los cambios.",
   "dashboard": {
     "title": "Facturas",
     "description": "Facturas oficiales y documentos fiscales para cuentas pagadas.",
@@ -217,7 +217,8 @@
       "status": "Estado",
       "error": "Error",
       "actions": "Acciones"
-    }
+    },
+    "pdfFailed": "No se pudo descargar el PDF de la factura. Inténtalo de nuevo."
   },
   "common": {
     "notSet": "No configurado",

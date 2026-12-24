@@ -1,6 +1,7 @@
 import {
   getApiErrorCode,
   getApiErrorMessage,
+  getApiErrorStatus,
   isApiNetworkError,
 } from "@/utils/apiError";
 
@@ -16,16 +17,22 @@ export interface GuestPaymentErrorPresentation {
   preserveCart: true;
 }
 
+const RATE_LIMITED = "rate_limited";
+
 export function guestPaymentErrorInfo(err: unknown): GuestPaymentErrorInfo {
   return {
-    code: getApiErrorCode(err),
+    // Rate limiters answer 429 without a code.
+    code:
+      getApiErrorCode(err) ??
+      (getApiErrorStatus(err) === 429 ? RATE_LIMITED : undefined),
     message: getApiErrorMessage(err),
     isNetwork: isApiNetworkError(err),
   };
 }
 
 const CODE_TO_KEY: Record<string, string> = {
-  amount_not_representable: "payment.errors.generic",
+  [RATE_LIMITED]: "payment.errors.rateLimited",
+  amount_not_representable: "payment.errors.amountNotRepresentable",
   awaiting_confirmations: "payment.errors.awaitingConfirmations",
   verification_unavailable: "payment.errors.verificationUnavailable",
   payment_failed: "payment.errors.paymentFailed",
@@ -44,6 +51,8 @@ const CODE_TO_KEY: Record<string, string> = {
   // The transfer is already recorded as a payment (it paid another bill, or
   // this bill under another quote); staff get a tx_hash_conflict alert.
   crypto_tx_already_recorded: "payment.errors.cryptoTransferNotForQuote",
+  // A real transfer the backend will not apply by itself; staff were alerted.
+  crypto_transfer_review: "paymentProcessor.transferNeedsStaffBody",
   crypto_quote_used: "payment.errors.cryptoQuoteUsed",
   crypto_quote_limit: "payment.errors.generic",
   quote_invalid: "payment.errors.generic",
@@ -56,6 +65,8 @@ const CODE_TO_KEY: Record<string, string> = {
   settlement_wallet_changed: "payment.errors.billNotPayable",
   // A repeat cashier request while staff already hold one for the balance.
   payment_request_pending: "bill.cashierRequestSentNote",
+  // Another guest has an online checkout open; nobody was notified.
+  online_checkout_in_progress: "payment.errors.onlineCheckoutInProgress",
   idempotency_conflict: "payment.errors.idempotencyConflict",
   // Legacy generic conflict still used by some handlers
   CONFLICT: "payment.errors.billNotPayable",

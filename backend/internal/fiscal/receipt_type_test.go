@@ -28,6 +28,12 @@ func TestResolveReceiptType(t *testing.T) {
 		// it falls through to factura_b, a valid issuable invoice.
 		{"RI customer with DNI → factura_b (D-1)", "responsable_inscripto", "responsable_inscripto", "DNI", "12345678", "factura_b"},
 		{"RI customer no doc → factura_b", "responsable_inscripto", "responsable_inscripto", "", "", "factura_b"},
+		// RG 5003/2021 art. 20: monotributo customers are class A.
+		{"monotributo customer with CUIT → factura_a", "responsable_inscripto", "monotributo", "CUIT", "20111111112", "factura_a"},
+		{"monotributo customer with DNI → factura_b", "responsable_inscripto", "monotributo", "DNI", "12345678", "factura_b"},
+		{"monotributo customer no doc → factura_b", "responsable_inscripto", "monotributo", "", "", "factura_b"},
+		{"exento customer with CUIT → factura_b", "responsable_inscripto", "exento", "CUIT", "20111111112", "factura_b"},
+		{"monotributo to monotributo → factura_c", "monotributo", "monotributo", "CUIT", "20111111112", "factura_c"},
 		{"consumidor final → factura_b", "responsable_inscripto", "consumidor_final", "DNI", "12345678", "factura_b"},
 		{"no customer identity → factura_b", "responsable_inscripto", "", "", "", "factura_b"},
 	}

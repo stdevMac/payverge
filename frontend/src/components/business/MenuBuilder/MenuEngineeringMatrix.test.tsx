@@ -424,3 +424,44 @@ describe("MenuEngineeringMatrix", () => {
   });
 
 });
+
+describe("MenuEngineeringMatrix load failures", () => {
+  const base = {
+    report: null,
+    loading: false,
+    period: "week" as const,
+    onPeriodChange: jest.fn(),
+    currency: "USD",
+    formatMoney,
+  };
+
+  it("shows the failure with a retry instead of the empty state", () => {
+    const onRetry = jest.fn();
+    render(
+      <MenuEngineeringMatrix
+        {...base}
+        labels={makeLabels()}
+        loadError={{ message: "Could not load", retryLabel: "Retry", onRetry }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load");
+    expect(
+      screen.queryByText("No dish data yet for this period"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no retry when access was refused", () => {
+    render(
+      <MenuEngineeringMatrix
+        {...base}
+        labels={makeLabels()}
+        loadError={{ message: "No access" }}
+      />,
+    );
+    expect(
+      within(screen.getByTestId("menu-engineering-error")).queryByRole("button"),
+    ).not.toBeInTheDocument();
+  });
+});

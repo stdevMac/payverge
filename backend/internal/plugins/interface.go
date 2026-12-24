@@ -93,6 +93,19 @@ type PaymentReturnCapturer interface {
 	CapturePaymentReturn(businessID uint, billID uint, paymentID string) (*WebhookResponse, error)
 }
 
+// PaymentReconciler resolves a stored tracker id (Stripe checkout session,
+// PayPal order, MercadoPago tracker/order/payment) to the provider's current
+// view of the money, normalized exactly like a webhook: PaymentID is the
+// capture the webhooks and refunds use, never the checkout id, and Amount and
+// Currency are the provider's. "completed" requires a captured payment;
+// PaymentStatusApproved means the buyer approved but nothing was captured yet.
+type PaymentReconciler interface {
+	ReconcilePayment(businessID uint, billID uint, trackerID string) (*WebhookResponse, error)
+}
+
+// PaymentStatusApproved is a buyer-approved, not yet captured payment.
+const PaymentStatusApproved = "approved"
+
 // ConfigNormalizer lets plugins inject server-owned config values and encrypt
 // secrets before the config is persisted.
 type ConfigNormalizer interface {

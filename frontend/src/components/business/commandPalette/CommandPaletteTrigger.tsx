@@ -81,11 +81,13 @@ export default function CommandPaletteTrigger({
         <span className={`truncate ${labelClass}`}>{label}</span>
       </span>
       <kbd
-        className={`ml-1 items-center gap-0.5 rounded-md border border-warm-300 bg-warm-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500 ${kbdClass}`}
+        className={`before:content-[attr(data-shortcut)] ml-1 items-center gap-0.5 rounded-md border border-warm-300 bg-warm-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500 ${kbdClass}`}
         aria-hidden="true"
-      >
-        {ready ? (isMac ? "⌘" : "Ctrl") : "⌘"}K
-      </kbd>
+        // Drawn by CSS, so the visible label of the button stays "Search" and
+        // matches its accessible name (WCAG 2.5.3); aria-keyshortcuts carries
+        // the shortcut for assistive tech.
+        data-shortcut={`${!ready || isMac ? "⌘" : "Ctrl"}K`}
+      />
     </button>
   );
 }

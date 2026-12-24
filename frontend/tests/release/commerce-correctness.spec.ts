@@ -20,6 +20,10 @@ import {
   type APIRequestContext,
   type APIResponse,
 } from "@playwright/test";
+import {
+  openVenueAllDay,
+  registerVerifiedOwner,
+} from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://127.0.0.1:8080/api/v1";
@@ -203,21 +207,15 @@ test.describe("Commerce correctness release acceptance", () => {
     let token = "";
 
     try {
-      const registration = await api.post(`${API_BASE}/auth/register`, {
-        data: {
-          email,
-          password,
-          name: "Commerce Release Owner",
-        },
+      token = await registerVerifiedOwner(api, {
+        email,
+        password,
+        name: "Commerce Release Owner",
       });
-      await expectResponse(registration, 201);
-      const registrationBody = await registration.json();
-      token = String(registrationBody.token ?? "");
-      expect(token, "registration bearer token").toBeTruthy();
       const authHeaders = { Authorization: `Bearer ${token}` };
 
-      const responseDate = registration.headers().date;
-      const serverNow = new Date(responseDate || Date.now());
+      const health = await api.get(`${API_BASE}/health/live`);
+      const serverNow = new Date(health.headers().date || Date.now());
       expect(Number.isNaN(serverNow.getTime()), "server Date header").toBe(
         false,
       );
@@ -242,6 +240,7 @@ test.describe("Commerce correctness release acceptance", () => {
       await expectResponse(businessResponse, 201);
       businessId = Number((await businessResponse.json()).id);
       expect(businessId, "created business id").toBeGreaterThan(0);
+      await openVenueAllDay(api, businessId, token);
 
       const kitchenResponse = await api.post(
         `${API_BASE}/inside/businesses/${businessId}/toggle-kitchen-orders`,

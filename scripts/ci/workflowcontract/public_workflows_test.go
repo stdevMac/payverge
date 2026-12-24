@@ -29,12 +29,15 @@ var publicWorkflows = []string{"acceptance.yml", "ci.yml", "codeql.yml", "e2e.ym
 // writePermissionAllowList is every job that may hold a write scope, and the
 // scopes it may hold. Top-level permissions are always contents: read.
 var writePermissionAllowList = map[string][]string{
-	"codeql.yml/analyze":         {"security-events"},
-	"scorecard.yml/analysis":     {"id-token", "security-events"},
-	"release.yml/release-please": {"contents", "issues", "pull-requests"},
-	"release.yml/build":          {"packages"},
-	"release.yml/publish":        {"id-token", "packages"},
-	"release.yml/assets":         {"contents", "id-token"},
+	"acceptance.yml/scheduled-alert": {"issues"},
+	"ci.yml/scheduled-alert":         {"issues"},
+	"e2e.yml/scheduled-alert":        {"issues"},
+	"codeql.yml/analyze":             {"security-events"},
+	"scorecard.yml/analysis":         {"id-token", "security-events"},
+	"release.yml/release-please":     {"contents", "issues", "pull-requests"},
+	"release.yml/build":              {"packages"},
+	"release.yml/publish":            {"id-token", "packages"},
+	"release.yml/assets":             {"contents", "id-token"},
 }
 
 // timeoutCeiling raises the 60-minute job ceiling for the few jobs that wait
@@ -331,6 +334,41 @@ func TestCIRunsOnPullRequestsAndMain(t *testing.T) {
 	}
 }
 
+// TestScheduledRunsReportFailures: a red nightly or weekly run must open an
+// issue, whichever job failed, and pull requests must never reach the job that
+// holds the issues scope.
+func TestScheduledRunsReportFailures(t *testing.T) {
+	for _, name := range []string{"acceptance.yml", "ci.yml", "e2e.yml"} {
+		wf := loadPublicWorkflow(t, name)
+		if _, ok := wf.On["schedule"]; !ok {
+			t.Errorf("%s has no schedule", name)
+		}
+		alert := requirePublicJob(t, name, wf, "scheduled-alert")
+		if alert.If != "${{ !cancelled() && github.event_name == 'schedule' }}" {
+			t.Errorf("%s scheduled-alert.if = %q, want every uncancelled scheduled run and nothing else", name, alert.If)
+		}
+		want := []string{"ci-ok"} // aggregates every other ci.yml job
+		if name != "ci.yml" {
+			want = nil
+			for _, job := range sortedKeys(wf.Jobs) {
+				if job != "scheduled-alert" {
+					want = append(want, job)
+				}
+			}
+		}
+		needs := slices.Clone([]string(alert.Needs))
+		sort.Strings(needs)
+		if !slices.Equal(needs, want) {
+			t.Errorf("%s scheduled-alert.needs = %v, want %v", name, needs, want)
+		}
+		last := alert.Steps[len(alert.Steps)-1]
+		if last.Env["RESULTS"] != "${{ join(needs.*.result, ' ') }}" {
+			t.Errorf("%s scheduled-alert must read every needed result, got RESULTS=%q", name, last.Env["RESULTS"])
+		}
+		requireContainsAll(t, name+" scheduled-alert", last.Run, "bash scripts/ci/scheduled-run-alert.sh")
+	}
+}
+
 // TestCIOKAggregatesEveryJob keeps ci-ok the single required status check:
 // it must depend on every other job and fail unless all of them succeeded.
 func TestCIOKAggregatesEveryJob(t *testing.T) {
@@ -341,7 +379,8 @@ func TestCIOKAggregatesEveryJob(t *testing.T) {
 	}
 	var others []string
 	for name := range wf.Jobs {
-		if name != "ci-ok" {
+		// scheduled-alert runs after ci-ok, on the nightly run only.
+		if name != "ci-ok" && name != "scheduled-alert" {
 			others = append(others, name)
 		}
 	}
@@ -801,6 +840,8 @@ func TestE2EWorkflowRunsChromiumJourneysOnLabelAndNightly(t *testing.T) {
 	requireContainsAll(t, "e2e.yml journeys", run,
 		"cp .github/e2e/ci.env.fixture .env",
 		"bash scripts/ci/rotate-ci-secrets.sh .env",
+		// Without it the backend refuses USDC and the signed quote goes unproven.
+		"node scripts/ci/stub-base-rpc.mjs",
 		"docker compose --env-file .env up -d --build",
 		"bash scripts/ci/wait-for-stack.sh",
 	)
@@ -1289,9 +1330,15 @@ func TestCIImagesBuildLikeTheRelease(t *testing.T) {
 	}
 	cmd = exec.Command("bash", "scripts/ci/image-build-args.sh", "backend", "0.0.0-ci")
 	cmd.Dir = repoPath()
-	if out, err := cmd.Output(); err != nil || len(out) != 0 {
-		t.Errorf("scripts/ci/image-build-args.sh backend = %q, %v; the backend image takes no build arguments", out, err)
+	if out, err := cmd.Output(); err != nil || string(out) != "VERSION=0.0.0-ci\n" {
+		t.Errorf("scripts/ci/image-build-args.sh backend = %q, %v; want only VERSION", out, err)
 	}
+	// The ldflag path must keep naming a real variable: the linker ignores an
+	// unknown one without an error.
+	requireContainsAll(t, "backend/Dockerfile", readRepoFile(t, "backend", "Dockerfile"),
+		"ARG VERSION=dev", "/internal/health.Version=$VERSION")
+	requireContainsAll(t, "health.go", readRepoFile(t, "backend", "internal", "health", "health.go"),
+		`var Version = "dev"`)
 }
 
 // The Render Blueprint is applied as-is, so it must name images release.yml

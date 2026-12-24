@@ -41,6 +41,9 @@ func setupOrderTestDB(t testing.TB) {
 		&Order{},
 		&DeliveryOrder{},
 		&DeliveryStatusHistory{},
+		&PrintJob{},
+		&OperationalAlert{},
+		&OperationalAlertEvent{},
 	))
 
 	// Manually create bill_items table (sqlite-compatible)

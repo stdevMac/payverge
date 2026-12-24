@@ -157,10 +157,8 @@ When neither an OpenRouter key nor a valid `LLM_BASE_URL` is set, startup logs
 why, does not build the provider and leaves the AI services unset. Each
 surface then degrades as described in
 [README.md § What happens with no model configured](README.md#what-happens-with-no-model-configured).
-`GET /api/v1/instance` reports `features.ai: false`. The frontend does not
-read that flag yet, so AI entry points stay visible and degrade as that table
-describes when used. Hiding them is planned work; see
-[README.md § Known gaps](README.md#known-gaps-honest-list).
+`GET /api/v1/instance` reports `features.ai: false`. The frontend
+reads that flag and hides the AI entry points.
 
 ## Adding another provider
 

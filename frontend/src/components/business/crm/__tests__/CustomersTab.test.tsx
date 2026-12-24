@@ -544,3 +544,125 @@ describe("CRM list chrome, loyalty rules, and row actions", () => {
     expect(toastMock.success).toHaveBeenCalledWith("Loyalty points updated");
   });
 });
+
+describe("CustomersTab failures, tiers and segments", () => {
+  const { getLoyalty } = jest.requireMock("@/api/loyalty");
+  const page = (customers: unknown[], summary = SUMMARY) => ({
+    customers,
+    total: customers.length,
+    total_pages: 1,
+    summary,
+  });
+
+  it("shows an error with retry, not an empty base, when customers fail to load", async () => {
+    getCustomersMock.mockRejectedValueOnce(new Error("offline"));
+    render(<CustomersTab businessId={1} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load customers. Please try again.",
+    );
+    expect(screen.queryByText("No customers yet")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "businessDashboard.crm.retry" }),
+    );
+    expect(await screen.findByText("AI Guest 16")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not leave old rows under a filter that failed to load", async () => {
+    render(<CustomersTab businessId={1} />);
+    expect(await screen.findByText("AI Guest 8")).toBeInTheDocument();
+    getCustomersMock.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Gold" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("AI Guest 8")).not.toBeInTheDocument();
+    // The filters stay so the operator can change them.
+    expect(screen.getByPlaceholderText("Search customers")).toBeInTheDocument();
+  });
+
+  it("keeps the segment chip when no customer is in the segment", async () => {
+    getCustomersMock.mockResolvedValue(
+      page([], { ...SUMMARY, total_customers: 0 }),
+    );
+    const onClearSegment = jest.fn();
+    render(
+      <CustomersTab
+        businessId={1}
+        initialSegment="vip"
+        onClearSegment={onClearSegment}
+      />,
+    );
+    expect(
+      await screen.findByText("businessDashboard.crm.segments.vip.title"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No customers yet")).not.toBeInTheDocument();
+  });
+
+  it("filters by the venue's own tiers", async () => {
+    getLoyalty.mockResolvedValueOnce({
+      program: null,
+      tiers: [
+        { name: "Legend", min_lifetime_spent: 900, sort_order: 1 },
+        { name: "Regular", min_lifetime_spent: 0, sort_order: 0 },
+      ],
+    });
+    render(<CustomersTab businessId={1} />);
+    const chips = await screen.findByRole("group", {
+      name: "Filter by loyalty tier",
+    });
+    await waitFor(() =>
+      expect(
+        within(chips)
+          .getAllByRole("button")
+          .map((chip) => chip.textContent),
+      ).toEqual(["All", "Regular", "Legend"]),
+    );
+    fireEvent.click(within(chips).getByRole("button", { name: "Legend" }));
+    await waitFor(() =>
+      expect(getCustomersMock).toHaveBeenLastCalledWith(
+        1,
+        1,
+        20,
+        "",
+        "Legend",
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("ignores a slow details answer for a guest who is no longer open", async () => {
+    const answers: Record<number, (value: unknown) => void> = {};
+    getCustomerDetailsMock.mockImplementation(
+      (_b: number, id: number) =>
+        new Promise((resolve) => {
+          answers[id] = resolve;
+        }),
+    );
+    const details = (c: typeof GOLD, email: string) => ({
+      customer: { ...c, customer: { name: c.name, email } },
+    });
+    render(<CustomersTab businessId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI Guest 16" }));
+    fireEvent.click(await screen.findByText("businessDashboard.crm.close"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "AI Guest 8", hidden: true }),
+    );
+    answers[SILVER.id](details(SILVER, "fresh-8@x.test"));
+    expect(await screen.findByText("fresh-8@x.test")).toBeInTheDocument();
+
+    answers[GOLD.id](details(GOLD, "fresh-16@x.test"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("fresh-16@x.test")).not.toBeInTheDocument();
+    expect(screen.getByText("fresh-8@x.test")).toBeInTheDocument();
+  });
+
+  it("asks for a reason only when it can be recorded", async () => {
+    render(<CustomersTab businessId={1} showPointsReason={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI Guest 16" }));
+    fireEvent.click(await screen.findByTestId("crm-adjust-points"));
+    expect(await screen.findByTestId("crm-points-input")).toBeInTheDocument();
+    expect(
+      screen.queryByText("businessDashboard.crm.adjustPointsReason"),
+    ).not.toBeInTheDocument();
+  });
+});

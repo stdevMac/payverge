@@ -39,6 +39,18 @@ func TestRespondGuestOrderValidationError_PlainErrorUsesSafeEnvelope(t *testing.
 	assert.NotContains(t, body, assert.AnError.Error())
 }
 
+func TestRespondGuestOrderValidationError_PaymentInProgressConflict(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+
+	respondGuestOrderValidationError(c, services.NewOrderValidationError(
+		services.OrderErrCodeBillPaymentInProgress, "being paid"))
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), `"code":"bill_payment_in_progress"`)
+}
+
 func TestRespondGuestOrderValidationError_BusinessClosedConflict(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

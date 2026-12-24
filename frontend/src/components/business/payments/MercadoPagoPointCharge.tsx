@@ -8,11 +8,11 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   Spinner,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { useQuery } from "@tanstack/react-query";
 import { CreditCard, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -160,18 +160,19 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
     Boolean(selectedTerminal) &&
     (selectedTerminal?.operating_mode ?? "").toUpperCase() !== "PDV";
 
-  // Prefill amount + restore last terminal when the modal opens.
-  useEffect(() => {
-    if (!isOpen) return;
-    setAmount(remaining > 0 ? remaining.toFixed(2) : "");
-    setOrderId(null);
-    setPhase("form");
-    setCharging(false);
-    setCancelling(false);
-    setForceCancelled(false);
-    const stored = readStoredTerminalId(businessIdStr);
-    setSelectedTerminalId(stored);
-  }, [isOpen, remaining, businessIdStr]);
+  // Prefill amount + restore last terminal when staff open the modal. A charge
+  // still live on the terminal is resumed instead, and a balance change while
+  // the modal is open never drops the order being tracked.
+  const handleOpen = () => {
+    if (phase !== "polling") {
+      setAmount(remaining > 0 ? remaining.toFixed(2) : "");
+      setOrderId(null);
+      setPhase("form");
+      setForceCancelled(false);
+      setSelectedTerminalId(readStoredTerminalId(businessIdStr));
+    }
+    onOpen();
+  };
 
   // When terminals load, keep a stored selection if still present; else first.
   useEffect(() => {
@@ -344,7 +345,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
           compact ? "" : ""
         }`}
         startContent={<CreditCard className="h-4 w-4" />}
-        onPress={onOpen}
+        onPress={handleOpen}
         data-testid="mp-point-charge-open"
       >
         {t("chargeButton")}
@@ -368,7 +369,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                 ) : terminals.length === 0 ? (
                   <p className="text-sm text-ink-600">{t("noTerminals")}</p>
                 ) : (
-                  <Select
+                  <LabelledSelect
                     label={t("terminalLabel")}
                     placeholder={t("terminalPlaceholder")}
                     selectedKeys={
@@ -402,7 +403,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                           : ""}
                       </SelectItem>
                     ))}
-                  </Select>
+                  </LabelledSelect>
                 )}
 
                 {needsPdv ? (

@@ -46,6 +46,8 @@ interface PaymentStatusCheckerProps {
     splitShareId?: number;
   }) => void;
   onTimeout?: () => void;
+  /** The server reported the payment as failed or cancelled. */
+  onNotPaid?: () => void;
 }
 
 type PaymentStatus =
@@ -66,6 +68,7 @@ export default function PaymentStatusChecker({
   fallbackTipAmount = 0,
   onPaymentConfirmed,
   onTimeout,
+  onNotPaid,
 }: PaymentStatusCheckerProps) {
   // Footer actions sit where the cookie banner is pinned on a phone; a tap
   // on the banner would also count as a click outside and close the modal.
@@ -165,6 +168,7 @@ export default function PaymentStatusChecker({
           case "failed":
           case "error":
           case "declined":
+            onNotPaid?.();
             setStatus("failed");
             setError(
               response.metadata?.error_message ||
@@ -174,6 +178,7 @@ export default function PaymentStatusChecker({
 
           case "cancelled":
           case "canceled":
+            onNotPaid?.();
             setStatus("cancelled");
             break;
 
@@ -188,10 +193,10 @@ export default function PaymentStatusChecker({
         }
       } catch (error) {
         console.error("Error checking payment status:", error);
-        if (checkCount > 5) {
-          setStatus("failed");
-          setError(t("paymentStatus.verifyError"));
-        }
+        // Not reaching the status endpoint (429, 5xx, offline) says nothing
+        // about the money: only the server may report a failed payment. Keep
+        // polling; the 5-minute window ends in "timed_out", not in "failed".
+        setStatus((prev) => (prev === "checking" ? "pending" : prev));
       } finally {
         if (isManual) {
           setIsManualRefresh(false);
@@ -202,14 +207,22 @@ export default function PaymentStatusChecker({
       billToken,
       paymentId,
       paymentMethod,
-      checkCount,
       fallbackTotalPaid,
       fallbackTipAmount,
       onPaymentConfirmed,
-      t,
+      onNotPaid,
       tr,
     ],
   );
+
+  // Read through refs so that a re-render (new callback identities) does not
+  // restart the poll below and send extra requests.
+  const checkPaymentStatusRef = useRef(checkPaymentStatus);
+  const onTimeoutRef = useRef(onTimeout);
+  useEffect(() => {
+    checkPaymentStatusRef.current = checkPaymentStatus;
+    onTimeoutRef.current = onTimeout;
+  });
 
   // Reset the start time whenever a new polling session begins
   useEffect(() => {
@@ -224,11 +237,10 @@ export default function PaymentStatusChecker({
   //    at which point we flip to "timed_out";
   //  - backstop (timed_out): every 15s so a late confirmation still resolves.
   // Terminal states (completed/failed/cancelled) stop polling entirely.
+  const foreground = status === "checking" || status === "pending";
+  const backstop = status === "timed_out";
   useEffect(() => {
     if (!isOpen || !paymentId) return;
-
-    const foreground = status === "checking" || status === "pending";
-    const backstop = status === "timed_out";
     if (!foreground && !backstop) return;
 
     const cadence = backstop ? BACKSTOP_POLL_MS : 3000;
@@ -236,18 +248,18 @@ export default function PaymentStatusChecker({
       if (foreground && Date.now() - startTimeRef.current >= MAX_POLL_DURATION_MS) {
         clearInterval(interval);
         setStatus("timed_out");
-        onTimeout?.();
+        onTimeoutRef.current?.();
         return;
       }
       setCheckCount((prev) => prev + 1);
-      void checkPaymentStatus();
+      void checkPaymentStatusRef.current();
     }, cadence);
 
     // Initial check
-    void checkPaymentStatus();
+    void checkPaymentStatusRef.current();
 
     return () => clearInterval(interval);
-  }, [isOpen, paymentId, status, checkPaymentStatus, onTimeout]);
+  }, [isOpen, paymentId, foreground, backstop]);
 
   const getStatusIcon = () => {
     switch (status) {
@@ -344,7 +356,7 @@ export default function PaymentStatusChecker({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={status === "completed" ? onClose : undefined}
+      onClose={status === "checking" ? undefined : onClose}
       isDismissable={status !== "checking"}
       hideCloseButton={status === "checking"}
       size="lg"
@@ -407,6 +419,12 @@ export default function PaymentStatusChecker({
 
                 {status === "cancelled" && (
                   <Button color="warning" onPress={onClose}>
+                    {(t("paymentStatus.close") as string) || "Close"}
+                  </Button>
+                )}
+
+                {status === "pending" && (
+                  <Button variant="flat" onPress={onClose}>
                     {(t("paymentStatus.close") as string) || "Close"}
                   </Button>
                 )}

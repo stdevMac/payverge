@@ -224,7 +224,9 @@ upgrade. Say this plainly before you start.
 
 2. Go back to the previous version: set `PAYVERGE_VERSION` in `.env` back
    to the release you recorded in step 1 (image-based install), or
-   `git checkout <previous tag>` (source checkout).
+   `git checkout <previous tag>` (source checkout). Do not use
+   `install.sh --version <older>` here: it refuses a downgrade, and
+   `--allow-downgrade` does not make the database fit.
    If the upgrade crossed PostgreSQL 15 to 18, do not restore into 18:
    follow the rollback in "Crossing PostgreSQL 15 to 18" instead.
 3. Restore the database from the backup taken in step 2. Ask the operator

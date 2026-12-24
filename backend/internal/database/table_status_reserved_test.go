@@ -13,6 +13,8 @@ import (
 )
 
 func TestReservationHoldCutoffIsUTC(t *testing.T) {
+	setupHostStandTableStatusDB(t)
+	require.NoError(t, db.AutoMigrate(&ReservationSettings{}))
 	loc := time.FixedZone("UTC+4", 4*3600)
 	now := time.Date(2026, 8, 20, 7, 32, 0, 0, loc)
 	cutoff := reservationHoldCutoff(^uint(0), now)

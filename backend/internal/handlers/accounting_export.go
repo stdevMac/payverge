@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/csv"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,7 +19,7 @@ import (
 
 const exportCSVBatchSize = 500
 
-// ExportEntriesCSV streams manual ledger entries as CSV using FindInBatches
+// ExportEntriesCSV streams manual ledger entries as CSV in keyset pages
 // so memory stays O(batch) regardless of result size.
 // GET /api/v1/inside/businesses/:id/accounting/entries/export.csv
 func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
@@ -77,9 +78,9 @@ func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
 	}
 	writer.Flush()
 
-	var batch []database.ManualLedgerEntry
-	err := query.Order("occurred_at DESC, id DESC").
-		FindInBatches(&batch, exportCSVBatchSize, func(tx *gorm.DB, _ int) error {
+	err := forEachExportPage(query, "occurred_at",
+		func(e *database.ManualLedgerEntry) (time.Time, uint) { return e.OccurredAt, e.ID },
+		func(batch []database.ManualLedgerEntry) error {
 			for i := range batch {
 				e := &batch[i]
 				statusLabel := "active"
@@ -105,6 +106,7 @@ func (h *AccountingHandler) ExportEntriesCSV(c *gin.Context) {
 		})
 	if err != nil {
 		// Headers already sent; cannot switch to JSON error response.
+		log.Printf("[accounting] entries export incomplete business_id=%d: %v", businessID, err)
 		return
 	}
 	writer.Flush()
@@ -135,6 +137,9 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 		value := database.PayrollRunStatus(raw)
 		status = &value
 	}
+	// Payroll periods are compared by the venue calendar days of the bounds.
+	loc := resolveBusinessLocation(business)
+	start, end = start.In(loc), end.In(loc)
 	query = applyPayrollExportFilters(query, &start, &end, status)
 
 	filename := fmt.Sprintf("payroll-runs-%s-%s.csv", startStr, endStr)
@@ -146,9 +151,9 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 	}
 	writer.Flush()
 
-	var batch []database.PayrollRun
-	err := query.Order("period_start DESC, id DESC").
-		FindInBatches(&batch, exportCSVBatchSize, func(tx *gorm.DB, _ int) error {
+	err := forEachExportPage(query, "period_start",
+		func(r *database.PayrollRun) (time.Time, uint) { return r.PeriodStart, r.ID },
+		func(batch []database.PayrollRun) error {
 			counts := payrollPayeeCounts(h.db.GetGorm(), batch)
 			for i := range batch {
 				run := &batch[i]
@@ -170,9 +175,36 @@ func (h *AccountingHandler) ExportPayrollRunsCSV(c *gin.Context) {
 			return writer.Error()
 		})
 	if err != nil {
+		log.Printf("[accounting] payroll export incomplete business_id=%d: %v", businessID, err)
 		return
 	}
 	writer.Flush()
+}
+
+// forEachExportPage reads query newest first by (sortColumn, id) and hands it to
+// write in pages of exportCSVBatchSize. Pages are keyset-paged on that same pair:
+// gorm's FindInBatches pages on "id > last id", which repeats and drops rows under
+// any other order.
+func forEachExportPage[T any](query *gorm.DB, sortColumn string, key func(*T) (time.Time, uint), write func([]T) error) error {
+	base := query.Session(&gorm.Session{})
+	page := base
+	var batch []T // reused across pages
+	for {
+		if err := page.Order(sortColumn + " DESC, id DESC").Limit(exportCSVBatchSize).Find(&batch).Error; err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := write(batch); err != nil {
+			return err
+		}
+		if len(batch) < exportCSVBatchSize {
+			return nil
+		}
+		lastSort, lastID := key(&batch[len(batch)-1])
+		page = base.Where("("+sortColumn+", id) < (?, ?)", lastSort, lastID)
+	}
 }
 
 // entriesCSVHeaders returns localized column headers for the entries export
@@ -269,7 +301,8 @@ func payrollPayeeCounts(db *gorm.DB, runs []database.PayrollRun) map[uint]int {
 }
 
 // applyPayrollExportFilters mirrors accounting.applyPayrollRunsFilters so export
-// windows match the list endpoint (paid → paid_at; draft/void → period_*).
+// windows match the list endpoint (paid → paid_at; draft/void → period_*, by the calendar
+// days the bounds name in their own location).
 func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, status *database.PayrollRunStatus) *gorm.DB {
 	if status != nil {
 		query = query.Where("status = ?", *status)
@@ -283,10 +316,10 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 			}
 		default:
 			if startDate != nil {
-				query = query.Where("period_end >= ?", startDate.UTC())
+				query = query.Where("period_end >= ?", database.PayrollWindowStartDay(*startDate))
 			}
 			if endDate != nil {
-				query = query.Where("period_start < ?", endDate.UTC())
+				query = query.Where("period_start < ?", database.PayrollWindowEndDay(*endDate))
 			}
 		}
 		return query
@@ -304,8 +337,8 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 			startDate.UTC(),
 			endDate.UTC(),
 			periodStatuses,
-			startDate.UTC(),
-			endDate.UTC(),
+			database.PayrollWindowStartDay(*startDate),
+			database.PayrollWindowEndDay(*endDate),
 		)
 	case startDate != nil:
 		query = query.Where(
@@ -313,7 +346,7 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 			database.PayrollRunStatusPaid,
 			startDate.UTC(),
 			periodStatuses,
-			startDate.UTC(),
+			database.PayrollWindowStartDay(*startDate),
 		)
 	case endDate != nil:
 		query = query.Where(
@@ -321,7 +354,7 @@ func applyPayrollExportFilters(query *gorm.DB, startDate, endDate *time.Time, st
 			database.PayrollRunStatusPaid,
 			endDate.UTC(),
 			periodStatuses,
-			endDate.UTC(),
+			database.PayrollWindowEndDay(*endDate),
 		)
 	}
 	return query

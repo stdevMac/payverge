@@ -5,8 +5,10 @@ import OrderDetailDrawer from "../OrderDetailDrawer";
 import * as deliveryApiModule from "@/api/delivery";
 
 jest.mock("@/api/delivery", () => ({
+  ...jest.requireActual("@/api/delivery"),
   deliveryApi: {
     getDeliveryOrder: jest.fn(),
+    patchDeliveryOrder: jest.fn(),
   },
 }));
 
@@ -25,6 +27,8 @@ jest.mock("@nextui-org/react", () => ({
       {children}
     </button>
   ),
+  Input: ({ label }: any) => <input aria-label={label} />,
+  Textarea: ({ label }: any) => <textarea aria-label={label} />,
   Chip: ({ children }: any) => <span>{children}</span>,
   Spinner: () => <div data-testid="spinner" />,
   Drawer: ({ isOpen, children }: any) =>
@@ -145,6 +149,38 @@ describe("OrderDetailDrawer", () => {
     expect(screen.getByTestId("delivery-order-detail-cancel")).toBeInTheDocument();
   });
 
+  it.each([
+    ["pending", false],
+    ["confirmed", false],
+    ["preparing", true],
+    ["ready", true],
+  ])("offers driver assignment for %s: %s", async (status, offered) => {
+    mockApi.getDeliveryOrder.mockResolvedValue({
+      ...detailOrder,
+      status,
+    } as any);
+    render(
+      <OrderDetailDrawer
+        businessId={1}
+        orderId={42}
+        isOpen
+        onClose={jest.fn()}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={tString}
+      />,
+    );
+    await screen.findByText("Dana Guest");
+    expect(screen.queryAllByTestId("driver-assignment")).toHaveLength(
+      offered ? 1 : 0,
+    );
+    expect(
+      screen.queryAllByText("dispatch.card.awaitingAcceptance"),
+    ).toHaveLength(status === "pending" ? 1 : 0);
+  });
+
   it("does not fetch when closed", () => {
     render(
       <OrderDetailDrawer
@@ -190,5 +226,80 @@ describe("OrderDetailDrawer", () => {
       fireEvent.click(screen.getByTestId("delivery-order-detail-advance"));
     });
     expect(onAdvance).toHaveBeenCalledWith(42, "ready");
+  });
+
+  it("shows the live claim and lets the operator claim or release it", async () => {
+    const onClaim = jest.fn();
+    const onRelease = jest.fn();
+    const props = {
+      businessId: 1,
+      orderId: 42,
+      isOpen: true,
+      onClose: jest.fn(),
+      drivers: [],
+      onAdvance: jest.fn(),
+      onAssignDriver: jest.fn(),
+      onCancel: jest.fn(),
+      onClaim,
+      onRelease,
+      myStaffId: 7,
+      tString,
+    };
+    const { rerender } = render(<OrderDetailDrawer {...props} />);
+
+    fireEvent.click(await screen.findByTestId("dispatch-claim-btn"));
+    expect(onClaim.mock.calls[0][0].id).toBe(42);
+
+    await act(async () => {
+      rerender(
+        <OrderDetailDrawer
+          {...props}
+          liveClaim={{
+            id: 42,
+            claimed_by_staff_id: 7,
+            claimed_by_name: "Me",
+            claimed_at: new Date().toISOString(),
+          }}
+        />,
+      );
+    });
+    fireEvent.click(screen.getByTestId("dispatch-release-btn"));
+    expect(onRelease.mock.calls[0][0].id).toBe(42);
+  });
+
+  it.each([
+    [
+      "a missing claim",
+      { response: { status: 409, data: { code: "claim_forbidden" } } },
+      "dispatch.claim.needClaim",
+    ],
+    ["any other failure", new Error("offline"), "dispatch.detail.saveError"],
+  ])("keeps the edit open and explains %s", async (_name, failure, message) => {
+    mockApi.patchDeliveryOrder.mockRejectedValue(failure);
+    render(
+      <OrderDetailDrawer
+        businessId={1}
+        orderId={42}
+        isOpen
+        onClose={jest.fn()}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={tString}
+      />,
+    );
+    fireEvent.click(await screen.findByText("dispatch.detail.edit"));
+    await act(async () => {
+      fireEvent.click(screen.getByText("dispatch.detail.saveEdit"));
+    });
+
+    expect(
+      screen.getByTestId("delivery-order-detail-save-error"),
+    ).toHaveTextContent(message);
+    // The loaded order and the form are still there.
+    expect(screen.getByText("Dana Guest")).toBeInTheDocument();
+    expect(screen.getByText("dispatch.detail.saveEdit")).toBeInTheDocument();
+    expect(screen.queryByText("dispatch.detail.loadError")).toBeNull();
   });
 });

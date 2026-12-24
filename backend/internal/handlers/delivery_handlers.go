@@ -317,7 +317,8 @@ func (h *DeliveryHandler) GetDeliveryOrder(c *gin.Context) {
 
 // GetBusinessDeliveries retrieves paginated deliveries for a business.
 // Query params: limit (default 100, max 500), offset (default 0),
-// status (optional filter), since (optional ISO timestamp; updated_at filter).
+// status (optional filter), since / until (optional RFC3339 timestamps on
+// updated_at; until is exclusive).
 func (h *DeliveryHandler) GetBusinessDeliveries(c *gin.Context) {
 	businessID, ok := deliveryBusinessIDFromRoute(c)
 	if !ok {
@@ -371,6 +372,15 @@ func (h *DeliveryHandler) GetBusinessDeliveries(c *gin.Context) {
 			return
 		}
 		params.Since = &t
+	}
+
+	if untilStr := c.Query("until"); untilStr != "" {
+		t, err := time.Parse(time.RFC3339, untilStr)
+		if err != nil {
+			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "Invalid until parameter; expected RFC3339 timestamp")
+			return
+		}
+		params.Until = &t
 	}
 
 	// Lazy idle-TTL sweep: abandoned claims return to the pool so the list
@@ -705,7 +715,7 @@ func (h *DeliveryHandler) ClaimDeliveryOrder(c *gin.Context) {
 		notifyStaff(database.GetDBWrapper(), businessID, []uint{*prevStaffID}, "claim.stolen",
 			services.PushKeyClaimStolen,
 			services.PushArgs{StealerName: actor.Name, Resource: resource},
-			fmt.Sprintf("/business/%d/delivery", businessID),
+			fmt.Sprintf("/business/%d/dashboard?tab=delivery&sub=dispatch", businessID),
 		)
 	}
 
@@ -1389,10 +1399,11 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		paymentMode = h.deliveryService.EffectiveDeliveryPaymentMode(deliveryOrder.BusinessID)
 	}
 
-	// awaitingPayment: the guest must pay online and the bill is not yet paid.
+	// awaitingPayment: the guest must pay online and the bill still has an
+	// amount to pay (a free order has none).
 	awaitingPayment := deliveryOrder.Status == database.DeliveryStatusConfirmed &&
 		paymentMode == string(database.DeliveryPaymentOnline) &&
-		billLoaded && bill.Status != database.BillStatusPaid
+		billLoaded && bill.Status != database.BillStatusPaid && bill.PaidAmount < bill.TotalAmount
 
 	// Return limited information for public tracking
 	driverInfo := gin.H{

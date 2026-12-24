@@ -54,6 +54,7 @@
         "description": "Envía promociones y comunicaciones dirigidas"
       }
     },
-    "button": "Activar CRM"
+    "button": "Activar CRM",
+    "noPermission": "Pide a la persona propietaria o a un gerente con acceso a la configuración que active el CRM."
   }
 }

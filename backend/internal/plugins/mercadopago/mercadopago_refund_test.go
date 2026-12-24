@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -50,6 +51,15 @@ func TestCreateBillPaymentUsesPayvergeTrackerMetadata(t *testing.T) {
 	require.True(t, ok, "MercadoPago preference must carry Payverge metadata")
 	require.Equal(t, response.PaymentID, metadata["payverge_tracker_id"])
 	require.Equal(t, float64(7), metadata["split_share_id"])
+
+	backURLs, ok := preferenceBody["back_urls"].(map[string]interface{})
+	require.True(t, ok)
+	for _, key := range []string{"success", "pending"} {
+		returnURL, err := url.Parse(backURLs[key].(string))
+		require.NoError(t, err)
+		require.Equal(t, "99", returnURL.Query().Get("bill_id"))
+		require.Equal(t, response.PaymentID, returnURL.Query().Get("tracker_id"), "the return route needs proof of this checkout")
+	}
 }
 
 func TestHandleWebhookCarriesPayvergeTrackerMetadata(t *testing.T) {

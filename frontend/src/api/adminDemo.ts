@@ -88,28 +88,41 @@ interface VerifyResponse {
   verification: AdminDemoVerification;
 }
 
+// Creating or resetting the restaurants can take longer than the shared 30s
+// client timeout. The server allows a demo write five minutes.
+const DEMO_WRITE_TIMEOUT_MS = 5 * 60 * 1000;
+
 export async function getAdminDemo(): Promise<AdminDemoSummary> {
   const response = await axiosInstance.get<AdminDemoSummary>("/admin/demo", {
     _useCache: false,
+    timeout: DEMO_WRITE_TIMEOUT_MS,
   });
   return response.data;
 }
 
 export async function ensureAdminDemo(): Promise<AdminDemoSummary> {
-  const response =
-    await axiosInstance.post<AdminDemoSummary>("/admin/demo/ensure");
+  const response = await axiosInstance.post<AdminDemoSummary>(
+    "/admin/demo/ensure",
+    undefined,
+    { timeout: DEMO_WRITE_TIMEOUT_MS },
+  );
   return response.data;
 }
 
 export async function resetAdminDemo(): Promise<AdminDemoSummary> {
-  const response =
-    await axiosInstance.post<AdminDemoSummary>("/admin/demo/reset");
+  const response = await axiosInstance.post<AdminDemoSummary>(
+    "/admin/demo/reset",
+    undefined,
+    { timeout: DEMO_WRITE_TIMEOUT_MS },
+  );
   return response.data;
 }
 
 export async function appendAdminDemoDay(): Promise<AdminDemoSummary> {
   const response = await axiosInstance.post<AdminDemoSummary>(
     "/admin/demo/append-day",
+    undefined,
+    { timeout: DEMO_WRITE_TIMEOUT_MS },
   );
   return response.data;
 }

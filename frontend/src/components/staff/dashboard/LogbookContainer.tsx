@@ -6,6 +6,8 @@ import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvide
 import { logbookApi, type ShiftNoteCategory } from "@/api/logbook";
 import { queryKeys } from "@/api/queryKeys";
 import { localDateKey } from "@/lib/localDate";
+import { useToast } from "@/contexts/ToastContext";
+import StaffLoadError from "./StaffLoadError";
 import LogbookView, { type LogbookLabels } from "./LogbookView";
 
 // Data container for the staff "More → Logbook" surface. Mounts only when the
@@ -20,6 +22,7 @@ const CATS: ShiftNoteCategory[] = ["sales", "guests", "staffing", "maintenance",
 export default function LogbookContainer({ businessId }: { businessId: string }) {
   const { locale } = useSimpleLocale();
   const qc = useQueryClient();
+  const toast = useToast();
   const today = useMemo(() => localDateKey(), []);
 
   const t = useCallback(
@@ -50,7 +53,7 @@ export default function LogbookContainer({ businessId }: { businessId: string })
     [t],
   );
 
-  const { data, isLoading } = useQuery({
+  const listQuery = useQuery({
     queryKey: queryKeys.logbook.list(businessId, today),
     queryFn: () => logbookApi.list(businessId, today),
   });
@@ -58,16 +61,28 @@ export default function LogbookContainer({ businessId }: { businessId: string })
   const create = useMutation({
     mutationFn: (input: { category: ShiftNoteCategory; content: string }) =>
       logbookApi.create(businessId, { ...input, date: today }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.logbook.list(businessId, today) }),
+    onSuccess: () => {
+      toast.showSuccess(t("saved"));
+      void qc.invalidateQueries({ queryKey: queryKeys.logbook.list(businessId, today) });
+    },
+    onError: () => toast.showError(t("saveError")),
   });
 
   return (
     <LogbookView
-      notes={data ?? []}
+      notes={listQuery.data ?? []}
       labels={labels}
-      loading={isLoading}
+      loading={listQuery.isLoading}
+      loadError={
+        listQuery.isError && !listQuery.data ? (
+          <StaffLoadError
+            onRetry={() => void listQuery.refetch()}
+            retrying={listQuery.isFetching}
+          />
+        ) : null
+      }
       submitting={create.isPending}
-      onSubmit={(input) => create.mutate(input)}
+      onSubmit={(input) => create.mutateAsync(input)}
     />
   );
 }

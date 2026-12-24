@@ -756,17 +756,22 @@ func HandleAIWaiter(c *gin.Context) {
 		}
 	}
 
+	// Most turns are answered from the menu snapshot and never reach a model.
+	needsModel := lastUserMsg != "" && waiterNeedsModel(requestedLanguage, lastUserMsg, menuSnapshot)
+
 	// Guardrails on the inbound guest message. The classifier's strict flag
 	// (resolveGuardrailStrict) decides the failure mode: fail-closed in production,
 	// fail-open in dev. Classify never returns an error — strict mode encodes a
 	// classifier failure as Allowed=false, so the block below covers both modes.
+	// A failure (as opposed to a verdict) only blocks turns that would reach the
+	// model: an outage must not take the deterministic answers down with it.
 	if lastUserMsg != "" {
 		gctx, gcancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		verdict, gerr := aiWaiterClassifier.Classify(gctx, guardrails.ClassifyRequest{
 			Surface: guardrails.SurfaceAIWaiter, BusinessID: uint(businessID), Locale: requestedLanguage, Text: lastUserMsg,
 		})
 		gcancel()
-		if gerr == nil && !verdict.Allowed {
+		if gerr == nil && !verdict.Allowed && (needsModel || !verdict.Failed) {
 			telemetryEvent.Outcome = "blocked"
 			msg := services.WaiterOffTopicRedirect(requestedLanguage)
 			if verdict.Category == "abuse" {
@@ -791,7 +796,7 @@ func HandleAIWaiter(c *gin.Context) {
 
 	orderingBrowseOnly := req.Mode == "ordering" && !menuSnapshot.OrderingOpen
 	visitFacts := waiterVisitFactsFromContext(business, resvSettings, serverBillContext)
-	if lastUserMsg != "" && !waiterNeedsModel(requestedLanguage, lastUserMsg, menuSnapshot) {
+	if lastUserMsg != "" && !needsModel {
 		finalized := finalizeWaiterForHandler(WaiterFinalizeInput{
 			ResponseID:         responseID,
 			Locale:             requestedLanguage,
@@ -1278,13 +1283,9 @@ func waiterVisitFactsFromContext(business *database.Business, resv *database.Res
 	if business == nil {
 		return facts
 	}
-	hours, err := database.GetBusinessOperatingHours(business.ID)
-	if err == nil {
-		open, closeTime, closed, known := services.BuildWaiterHoursFacts(hours, business.Timezone, time.Now())
-		facts.HoursKnown = known
-		facts.TodayClosed = closed
-		facts.TodayOpen = open
-		facts.TodayClose = closeTime
+	if err := facts.SetOpeningHours(database.GetDB(), business, time.Now()); err != nil {
+		// HoursKnown stays false, so the assistant defers to staff.
+		log.Printf("WARNING: failed to read opening hours for business %d: %v", business.ID, err)
 	}
 	if resv != nil && resv.Enabled && database.IsBusinessOperational(business) {
 		facts.Reservations = true

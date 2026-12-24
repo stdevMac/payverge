@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useId } from "react";
+import Link from "next/link";
 import toast from "react-hot-toast";
 import {
   Input,
@@ -16,7 +17,10 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import ExternalPartnerLinksEditor from "./ExternalPartnerLinksEditor";
+import ExternalPartnerLinksEditor, {
+  arePartnerLinksComplete,
+  MAX_PARTNER_LINKS,
+} from "./ExternalPartnerLinksEditor";
 import { parseIntegerInput } from "./reservationSettingsParsers";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
@@ -25,6 +29,10 @@ import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
 interface ReservationSettingsProps {
   businessId: number;
+  /** The weekly hours are loaded and no day is open, so nobody can book. */
+  openingHoursMissing?: boolean;
+  /** Set when this user may edit the opening hours. */
+  openingHoursHref?: string;
 }
 
 const reservationSettingsSectionTitleClass =
@@ -50,6 +58,8 @@ const RESERVATION_SETTINGS_FALLBACKS: Readonly<Record<string, string>> = {
 
 export default function ReservationSettings({
   businessId,
+  openingHoursMissing = false,
+  openingHoursHref,
 }: ReservationSettingsProps) {
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
@@ -59,6 +69,7 @@ export default function ReservationSettings({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showLinkErrors, setShowLinkErrors] = useState(false);
   // Serialized baseline of the last loaded/saved settings; drives the dirty
   // flag so the Save bar mirrors DeliverySettings (audit L6 #19).
   const [baseline, setBaseline] = useState<string | null>(null);
@@ -139,6 +150,18 @@ export default function ReservationSettings({
       toast.error(tFallback("partySizeRangeError"));
       return;
     }
+    if ((settings.external_partner_links ?? []).length > MAX_PARTNER_LINKS) {
+      toast.error(
+        t("partnerLinks.maxReached").replace("{max}", String(MAX_PARTNER_LINKS)),
+      );
+      return;
+    }
+    if (!arePartnerLinksComplete(settings.external_partner_links ?? [])) {
+      setShowLinkErrors(true);
+      toast.error(t("partnerLinks.incomplete"));
+      return;
+    }
+    setShowLinkErrors(false);
 
     setSaving(true);
     try {
@@ -163,12 +186,9 @@ export default function ReservationSettings({
   const handlePartnerLinksChange = (
     links: ReservationSettingsType["external_partner_links"],
   ) => {
-    if (!settings) return;
-
-    setSettings({
-      ...settings,
-      external_partner_links: links,
-    });
+    setSettings((current) =>
+      current ? { ...current, external_partner_links: links } : current,
+    );
   };
 
   if (loadError && !settings) {
@@ -213,6 +233,23 @@ export default function ReservationSettings({
         </div>
       </div>
       <div className="space-y-8 p-5 sm:p-6">
+        {openingHoursMissing ? (
+          <div
+            data-testid="reservation-hours-hint"
+            className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-900"
+          >
+            <p>{t("openingHoursMissing")}</p>
+            {openingHoursHref ? (
+              <Link
+                href={openingHoursHref}
+                className="mt-1 inline-block font-semibold underline underline-offset-2"
+              >
+                {t("openingHoursLink")}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Capacity Settings */}
         <div>
           <h4 className={reservationSettingsSectionTitleClass}>
@@ -690,6 +727,7 @@ export default function ReservationSettings({
           businessId={businessId}
           links={settings.external_partner_links || []}
           onChange={handlePartnerLinksChange}
+          showErrors={showLinkErrors}
           labels={{
             title:
               t("partnerLinks.title") || "External Partner Links",
@@ -720,6 +758,10 @@ export default function ReservationSettings({
               t("partnerLinks.maxReached") || "Maximum {max} providers",
             uploadError: t("partnerLinks.uploadError"),
             imageOnlyError: t("partnerLinks.imageOnlyError"),
+            nameRequired: t("partnerLinks.nameRequired"),
+            urlInvalid: t("partnerLinks.urlInvalid"),
+            urlWrongProvider: t("partnerLinks.urlWrongProvider"),
+            iconRequired: t("partnerLinks.iconRequired"),
           }}
         />
         <p className="-mt-4 text-xs leading-5 text-ink-600">

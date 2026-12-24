@@ -70,4 +70,24 @@ describe("SpaceScanReview", () => {
     expect(accepted).toHaveLength(1);
     expect(accepted[0].name).toBe("B");
   });
+
+  it("leaves only the editor when the draft cannot be replaced", () => {
+    const onApply = jest.fn();
+    const onOpenEditor = jest.fn();
+    render(
+      <SpaceScanReview
+        layout={{ schema_version: 1, tables: [] }}
+        t={t}
+        onApply={onApply}
+        onOpenEditor={onOpenEditor}
+        applyDisabled
+      />,
+    );
+
+    expect(screen.getByTestId("space-scan-review-apply")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("space-scan-review-apply"));
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("space-scan-review-editor"));
+    expect(onOpenEditor).toHaveBeenCalled();
+  });
 });

@@ -54,9 +54,30 @@ place that computes a bill's totals:
   children of a bundle count as zero because the price sits on the bundle.
 - `PercentageCents` applies a tax or service-fee rate. The rate is kept to a
   thousandth of a percent, so 8.875% stays 8.875%, and the result is rounded
-  half-up once, on the final cent.
-- `BillTotalsCents(subtotal, taxRate, serviceFeeRate)` returns tax, fee and
-  gross total.
+  half-up once: on the final cent, or on the final whole unit in the currencies
+  below.
+- `BillTotalsCents(subtotal, taxRate, serviceFeeRate, currency)` returns tax,
+  fee and gross total. The total is the plain sum of the rows.
+
+**Whole-unit currencies.** Payment providers take no fractions of JPY, KRW, CLP,
+PYG, VND and the other zero-decimal currencies, and Mercado Pago takes none of
+COP (`ChargesWholeUnits` in
+[wholeunit.go](../../backend/internal/money/wholeunit.go)). When the venue's
+`default_currency` is one of them, tax, service fee and percentage discounts are
+each rounded half-up to a whole unit, a loyalty redemption is rounded down (the
+points it does not use stay with the guest), and a delivery tip is rounded to
+the nearest unit. Totals are therefore whole as long as menu prices, fixed
+discounts and delivery fees are. Other currencies are not affected.
+
+A bill opened before this rule can still owe a fraction. It is repriced like any
+other bill when its items change. If a guest pays it in full online first,
+`RoundOpenBillToWholeUnits`
+([bill_whole_unit.go](../../backend/internal/database/bill_whole_unit.go))
+rounds its stored tax and service fee at checkout, records a history event and
+publishes `bill.updated`. The bill stays as it is when payments, pending requests
+and held split shares already cover its old total, so confirming them still
+settles it. Paying a split share never rounds the bill, and paid, closed and
+voided bills are never changed.
 
 ## Splitting
 
@@ -104,8 +125,12 @@ arrives, never when the browser returns.
    - **Refunded**, fully or partly: `ReversePluginPayment` or
      `PartialReversePluginPayment`
      ([payment_reversal.go](../../backend/internal/database/payment_reversal.go)).
-     Both are idempotent and skip a payment the operator is already refunding
-     from the dashboard, so the books are never reduced twice.
+     Both are idempotent. While an operator is refunding the payment from the
+     dashboard the webhook answers `503`, so the provider sends it again: by
+     then that refund is booked and the event changes nothing, or it failed and
+     the event is booked. The books are never reduced twice. A bill that was
+     paid stays paid with the lower paid amount, whoever sends the money back
+     ([bill_settle.go](../../backend/internal/database/bill_settle.go)).
    - **Disputed**: an operator alert only. The money stays settled until the
      provider decides.
 
@@ -129,6 +154,32 @@ the bill is closed, the guest has been charged for something the bill cannot
 absorb. `autoRefundUnsettleablePluginCapture` refunds it through the provider
 and raises an operator alert. If that refund fails, the webhook answers
 non-2xx so the provider retries, and a louder alert asks for manual action.
+A later "paid" event for a capture that was refunded this way is acknowledged
+and never credited, even if the bill was reopened.
+
+**A database error never undoes a payment.** When the payment is on the bill but
+its split share could not be marked as paid, the payment stays, the webhook
+answers non-2xx, and the redelivery (or the reconciliation of open checkouts)
+settles the share.
+
+**A share paid twice is refunded, even after a failure.** The second payment is
+taken off the bill and refunded. Until the refund succeeded its checkout stays
+pending with the reason in `resolution_reason`, so a redelivery or the
+reconciliation sends the same full refund again. A payment the provider reversed
+has no such reason and is never refunded this way. If the provider refuses, it is
+asked whether the money already went back before staff are asked to refund by
+hand. While the second payment could not be taken off, no receipt is printed and
+no payment is announced.
+
+**A card refund is claimed first.** Refunding from the dashboard sets the payment
+to `refund_pending`, calls the provider, then books the refund. If the process
+stops or the database fails in between, the claim can be taken over after 5
+minutes. The idempotency key and the amount are the same as in the first attempt,
+but providers do not remember a key forever, so the takeover first asks the
+provider ([plugin_refund_pending.go](../../backend/internal/handlers/plugin_refund_pending.go)):
+already refunded means only the books are finished; not refunded means the same
+request is sent again; any other answer refunds nothing and raises an alert.
+Cash and manual refunds are one database transaction and have no such state.
 
 ### Minor units at the provider boundary
 
@@ -163,7 +214,9 @@ switch. Payverge never holds a private key.
 - **A business opts in.** Guest crypto routes answer `422 plugin_unavailable`
   until the owner enables the `usdc_payment` plugin and sets a settlement
   wallet ([payments.go](../../backend/internal/handlers/payments.go),
-  `requireGuestCryptoPlugin`).
+  `requireGuestCryptoPlugin`). To remove a wallet, the owner's update
+  (`PUT /inside/businesses/:id`) must carry `clear_settlement_address` or
+  `clear_tipping_address`; a blank address means "unchanged".
 
 - **Quote, then pay.** The guest asks for a quote
   (`POST /guest/bill/:bill_token/crypto-quote`), sends USDC from their own

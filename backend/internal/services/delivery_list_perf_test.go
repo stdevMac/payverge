@@ -512,3 +512,73 @@ func BenchmarkGetBusinessDeliveriesMoneyGeoHydrateSQLite(b *testing.B) {
 		}
 	}
 }
+
+func TestGetBusinessDeliveriesUntilBoundsRowsAndTotal(t *testing.T) {
+	db := setupDeliveryPerfTestDB(t, nil)
+	businessID := seedDeliveryListData(t, db, 4)
+	var rows []database.DeliveryOrder
+	require.NoError(t, db.Where("business_id = ?", businessID).Order("id").Find(&rows).Error)
+	end := time.Date(2026, 7, 2, 3, 0, 0, 0, time.UTC) // midnight in Buenos Aires
+	for i, at := range []time.Time{
+		end.Add(-48 * time.Hour), end.Add(-time.Minute), end, end.Add(time.Hour),
+	} {
+		require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", rows[i].ID).UpdateColumn("updated_at", at).Error)
+	}
+	since := end.Add(-24 * time.Hour)
+
+	result, err := NewDeliveryService(db, nil).GetBusinessDeliveries(businessID, DeliveryListParams{
+		Limit: 20, Since: &since, Until: &end,
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Deliveries, 1)
+	require.Equal(t, rows[1].ID, result.Deliveries[0].ID)
+	require.EqualValues(t, 1, result.Total, "total must count the same window as the rows")
+	require.False(t, result.HasMore)
+}
+
+func BenchmarkGetBusinessDeliveriesHistoryWindowSQLite(b *testing.B) {
+	db := setupDeliveryPerfTestDB(b, logger.Default.LogMode(logger.Silent))
+	businessID := seedDeliveryListData(b, db, 500)
+	service := NewDeliveryService(db, nil)
+	since := time.Now().Add(-7 * 24 * time.Hour)
+	until := time.Now().Add(24 * time.Hour)
+	params := DeliveryListParams{Limit: 100, Since: &since, Until: &until}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		result, err := service.GetBusinessDeliveries(businessID, params)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(result.Deliveries) != 100 {
+			b.Fatalf("expected 100 deliveries, got %d", len(result.Deliveries))
+		}
+	}
+}
+
+func BenchmarkGetAvailableDriversSQLite(b *testing.B) {
+	db := setupDeliveryPerfTestDB(b, logger.Default.LogMode(logger.Silent))
+	require.NoError(b, db.AutoMigrate(&database.DeliveryDriver{}))
+	drivers := make([]database.DeliveryDriver, 40)
+	for i := range drivers {
+		drivers[i] = database.DeliveryDriver{
+			BusinessID: 1, Name: "Driver", Phone: "555-0100", Email: "driver@example.com",
+			VehicleType: database.VehicleTypeCar, IsAvailable: true, IsActive: true,
+		}
+	}
+	require.NoError(b, db.Create(&drivers).Error)
+	service := NewDeliveryService(db, nil)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rows, err := service.GetAvailableDrivers(1)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(rows) != len(drivers) {
+			b.Fatalf("expected %d drivers, got %d", len(drivers), len(rows))
+		}
+	}
+}

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 
 import PaymentStatusChecker from "@/components/payment/PaymentStatusChecker";
 import { paymentPluginAPI } from "@/api/plugins";
@@ -20,11 +20,21 @@ jest.mock("@/i18n/GuestTranslationProvider", () => ({
 jest.mock("@nextui-org/react", () => ({
   Modal: ({
     isOpen,
+    onClose,
     children,
   }: {
     isOpen: boolean;
+    onClose?: () => void;
     children: React.ReactNode;
-  }) => (isOpen ? <div>{children}</div> : null),
+  }) =>
+    isOpen ? (
+      <div>
+        {onClose ? (
+          <button type="button" data-testid="modal-close" onClick={onClose} />
+        ) : null}
+        {children}
+      </div>
+    ) : null,
   ModalContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -38,8 +48,16 @@ jest.mock("@nextui-org/react", () => ({
   CardBody: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
-  Button: ({ children }: { children: React.ReactNode }) => (
-    <button type="button">{children}</button>
+  Button: ({
+    children,
+    onPress,
+  }: {
+    children: React.ReactNode;
+    onPress?: () => void;
+  }) => (
+    <button type="button" onClick={onPress}>
+      {children}
+    </button>
   ),
   Spinner: () => <div>spinner</div>,
 }));
@@ -242,4 +260,114 @@ describe("PaymentStatusChecker", () => {
       });
     });
   });
+});
+
+describe("PaymentStatusChecker when the status endpoint is unreachable or slow", () => {
+  const getStatus = paymentPluginAPI.getPluginPaymentStatus as jest.Mock;
+  const checker = (props: Partial<React.ComponentProps<typeof PaymentStatusChecker>> = {}) => (
+    <PaymentStatusChecker
+      isOpen={true}
+      onClose={jest.fn()}
+      billToken="B42-opaque"
+      paymentId="pay_1"
+      paymentMethod="stripe"
+      fallbackTotalPaid={20}
+      onPaymentConfirmed={jest.fn()}
+      {...props}
+    />
+  );
+  const flush = async (ms = 0) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it("never reports a failed payment because of 429s, and confirms it later", async () => {
+    const onPaymentConfirmed = jest.fn();
+    getStatus.mockRejectedValue(
+      Object.assign(new Error("Too many requests"), { status: 429 }),
+    );
+    const { queryByText } = render(checker({ onPaymentConfirmed }));
+    await flush();
+    for (let i = 0; i < 8; i += 1) {
+      await flush(3000);
+      expect(queryByText("payment.paymentError")).toBeNull();
+    }
+
+    getStatus.mockResolvedValue({ status: "paid", metadata: { total_amount: 20 } });
+    await flush(3000);
+    expect(onPaymentConfirmed).toHaveBeenCalledTimes(1);
+    expect(queryByText("payment.paymentSuccess")).not.toBeNull();
+  });
+
+  it("asks once per 3 seconds, also when the parent re-renders", async () => {
+    getStatus.mockResolvedValue({ status: "pending", metadata: null });
+    const { rerender } = render(checker());
+    await flush();
+    const afterOpen = getStatus.mock.calls.length;
+    expect(afterOpen).toBe(1);
+
+    for (let i = 0; i < 5; i += 1) {
+      rerender(checker({ onClose: jest.fn(), onPaymentConfirmed: jest.fn(), onTimeout: jest.fn() }));
+      await flush();
+    }
+    expect(getStatus).toHaveBeenCalledTimes(afterOpen);
+
+    await flush(3000);
+    expect(getStatus).toHaveBeenCalledTimes(afterOpen + 1);
+  });
+
+  it("lets the guest leave while the payment is still pending", async () => {
+    const onClose = jest.fn();
+    getStatus.mockResolvedValue({ status: "pending", metadata: null });
+    const { getByTestId, getByText } = render(checker({ onClose }));
+    await flush();
+
+    fireEvent.click(getByTestId("modal-close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(getByText("paymentStatus.close"));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+it.each([
+  ["failed", 1],
+  ["cancelled", 1],
+  ["pending", 0],
+])("reports a %s payment as not paid %i times", async (status, calls) => {
+  const onNotPaid = jest.fn();
+  (paymentPluginAPI.getPluginPaymentStatus as jest.Mock).mockResolvedValue({
+    status,
+    metadata: null,
+  });
+  const { unmount } = render(
+    <PaymentStatusChecker
+      isOpen={true}
+      onClose={jest.fn()}
+      billToken="B42-opaque"
+      paymentId="pay_123"
+      paymentMethod="paypal"
+      onPaymentConfirmed={jest.fn()}
+      onNotPaid={onNotPaid}
+    />,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(paymentPluginAPI.getPluginPaymentStatus).toHaveBeenCalled();
+  expect(onNotPaid).toHaveBeenCalledTimes(calls);
+  unmount();
 });

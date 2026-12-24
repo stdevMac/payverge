@@ -9,6 +9,7 @@ import { positionsApi } from "@/api/positions";
 import { queryKeys } from "@/api/queryKeys";
 import { getTranslation, useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { useToast } from "@/contexts/ToastContext";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 import { AudienceSelect } from "./AudienceSelect";
@@ -90,10 +91,11 @@ export default function PollComposer({ businessId }: { businessId: string }) {
   const closeMutation = useMutation({
     mutationFn: (pollId: number) => pollsApi.close(businessId, pollId),
     onSuccess: (_data, pollId) => {
+      toast.showSuccess(t("closed"));
       void qc.invalidateQueries({ queryKey: listKey });
       void qc.invalidateQueries({ queryKey: queryKeys.engagement.pollResults(businessId, pollId) });
     },
-    onError: () => toast.showError(t("saveError")),
+    onError: () => toast.showError(t("closeError")),
   });
 
   const validOptionCount = options.filter((o) => o.trim() !== "").length;
@@ -199,6 +201,14 @@ export default function PollComposer({ businessId }: { businessId: string }) {
         <div role="status" aria-label={t("empty")} className="flex justify-center py-8">
           <Spinner aria-hidden="true" />
         </div>
+      ) : listQuery.isError && !listQuery.data ? (
+        <PanelFailure
+          title={t("loadError")}
+          message={t("loadErrorHint")}
+          retryLabel={t("retry")}
+          onRetry={() => void listQuery.refetch()}
+          isRetrying={listQuery.isFetching}
+        />
       ) : polls.length === 0 ? (
         <EmptyState icon={BarChart3} title={t("empty")} subtitle={t("emptyHint")} />
       ) : (
@@ -280,7 +290,23 @@ function PollResultsRow({
     refetchInterval: poll.status === "open" ? 15 * 1000 : false,
   });
 
-  if (resultsQuery.isLoading || !resultsQuery.data) {
+  if (resultsQuery.isError && !resultsQuery.data) {
+    return (
+      <p role="alert" className="mt-2 text-xs text-rose-700">
+        {t("resultsError")}{" "}
+        <button
+          type="button"
+          onClick={() => void resultsQuery.refetch()}
+          disabled={resultsQuery.isFetching}
+          className="font-semibold underline disabled:opacity-50"
+        >
+          {t("retry")}
+        </button>
+      </p>
+    );
+  }
+
+  if (!resultsQuery.data) {
     return (
       <p className="mt-2 text-xs text-ink-400">{t("resultsLoading")}</p>
     );

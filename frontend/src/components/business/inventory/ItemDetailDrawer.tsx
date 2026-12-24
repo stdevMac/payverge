@@ -23,7 +23,8 @@ interface ItemDetailDrawerProps {
   isOpen: boolean;
   item: InventoryItem | null;
   businessId: number;
-  usedBy: InventoryMenuItemStatus[];
+  /** null when the recipe links are not available to this role. */
+  usedBy: InventoryMenuItemStatus[] | null;
   formatValue: (amount: number) => string;
   formatQty: (qty: number, unit: string) => string;
   statusLabel: (status: string) => string;
@@ -33,6 +34,10 @@ interface ItemDetailDrawerProps {
   onAdjust: (item: InventoryItem) => void;
   onEdit: (item: InventoryItem) => void;
   onDelete: (item: InventoryItem) => void;
+  /** inventory:adjust */
+  canAdjust?: boolean;
+  /** inventory:write: edit and delete. */
+  canEdit?: boolean;
   t: (key: string) => string;
 }
 
@@ -50,6 +55,8 @@ export default function ItemDetailDrawer({
   onAdjust,
   onEdit,
   onDelete,
+  canAdjust = true,
+  canEdit = true,
   t,
 }: ItemDetailDrawerProps) {
   // Per-item movement history is fetched server-side (scoped to this item) with
@@ -59,9 +66,24 @@ export default function ItemDetailDrawer({
     movements,
     total,
     loading: movementsLoading,
+    error: movementsError,
     hasMore,
     loadMore,
+    reload: reloadMovements,
   } = useItemMovementHistory(businessId, isOpen && item ? item.id : null);
+  const movementsErrorNotice = movementsError ? (
+    <div
+      role="alert"
+      data-testid="item-movements-error"
+      className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+    >
+      <span>{t("movements.loadError")}</span>
+      <Button size="sm" variant="flat" onPress={reloadMovements}>
+        {t("movements.retry")}
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <Drawer
       isOpen={isOpen}
@@ -121,6 +143,7 @@ export default function ItemDetailDrawer({
                 </div>
 
                 {/* Used by */}
+                {usedBy ? (
                 <div>
                   <h4 className="mb-2 text-sm font-semibold text-ink-950">{t("detail.usedBy")}</h4>
                   {usedBy.length === 0 ? (
@@ -142,6 +165,7 @@ export default function ItemDetailDrawer({
                     </div>
                   )}
                 </div>
+                ) : null}
 
                 {/* Recent movements — server-scoped to this item, load-more */}
                 <div>
@@ -164,6 +188,8 @@ export default function ItemDetailDrawer({
                         />
                       ))}
                     </div>
+                  ) : movements.length === 0 && movementsErrorNotice ? (
+                    movementsErrorNotice
                   ) : movements.length === 0 ? (
                     <p className="rounded-2xl border border-dashed border-warm-200 bg-warm-50/60 px-3 py-3 text-sm text-ink-500">
                       {t("detail.noMovements")}
@@ -190,7 +216,8 @@ export default function ItemDetailDrawer({
                           </Chip>
                         </div>
                       ))}
-                      {hasMore && (
+                      {movementsErrorNotice}
+                      {hasMore && !movementsError && (
                         <Button
                           size="sm"
                           variant="flat"
@@ -207,7 +234,9 @@ export default function ItemDetailDrawer({
                 </div>
               </DrawerBody>
 
+              {canAdjust || canEdit ? (
               <DrawerFooter className="justify-between border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
+                {canAdjust ? (
                 <Button
                   startContent={<SlidersHorizontal className="h-4 w-4" />}
                   onPress={() => onAdjust(item)}
@@ -215,6 +244,8 @@ export default function ItemDetailDrawer({
                 >
                   {t("detail.adjust")}
                 </Button>
+                ) : null}
+                {canEdit ? (
                 <div className="flex gap-2">
                   <Button
                     variant="flat"
@@ -233,7 +264,9 @@ export default function ItemDetailDrawer({
                     {t("detail.delete")}
                   </Button>
                 </div>
+                ) : null}
               </DrawerFooter>
+              ) : null}
             </>
           ) : (
             <DrawerBody />

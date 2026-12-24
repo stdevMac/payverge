@@ -5,6 +5,7 @@ import { isOwnMediaUrl, isRelativeOwnMediaUrl } from "@/lib/media/ownMedia";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
 import { parseMediaOrigins } from "@/lib/security/csp";
 import { parseBannerImages } from "@/utils/businessDataParsers";
+import { nameInitial } from "@/lib/nameInitial";
 
 /** Bytes the OG card will inline. Larger bodies are dropped, not buffered. */
 const MAX_OG_IMAGE_BYTES = 5_000_000;
@@ -54,7 +55,7 @@ export function buildOgCardModel(input: {
     : null;
   return {
     name,
-    initial: (name[0] || "P").toUpperCase(),
+    initial: nameInitial(name),
     description,
     rating:
       googleRating && googleRating.ratingValue > 0

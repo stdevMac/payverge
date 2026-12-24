@@ -12,7 +12,6 @@
     "openItem": "Ouvrir {name}",
     "previousImage": "Image précédente",
     "removeItem": "Retirer l'article du panier",
-    "addItemToCart": "Ajouter {name} au panier",
     "addItemToOrder": "Ajouter {name} à la commande",
     "addNamedBundle": "Ajouter le menu {name}",
     "decreaseItemQuantity": "Diminuer la quantité de {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Voir la réservation",
         "invalidEmail": "Veuillez saisir une adresse e-mail valide.",
         "invalidPhone": "Veuillez saisir un numéro de téléphone valide.",
-        "fillAllFields": "Veuillez remplir tous les champs obligatoires avant de continuer."
+        "fillAllFields": "Veuillez remplir tous les champs obligatoires avant de continuer.",
+        "availabilityErrorTitle": "Impossible de charger les horaires disponibles",
+        "availabilityErrorDesc": "Il reste peut-être des tables. Veuillez réessayer.",
+        "availabilityRetry": "Réessayer"
       }
     },
     "infoTab": "Infos",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "L'e-mail est obligatoire.",
       "emailInvalid": "Saisissez une adresse e-mail valide.",
-      "passwordRequired": "Le mot de passe est obligatoire."
+      "passwordRequired": "Le mot de passe est obligatoire.",
+      "passwordTooLong": "Ce mot de passe est trop long. Choisissez-en un plus court."
     },
     "login": {
       "title": "Bon retour",
@@ -912,7 +915,8 @@
       "register": "En créer un",
       "cancel": "Annuler",
       "errorOccurred": "Une erreur s'est produite",
-      "joinRewards": "Rejoignez le programme de fidélité de"
+      "joinRewards": "Rejoignez le programme de fidélité de",
+      "forgotPassword": "Mot de passe oublié ?"
     },
     "register": {
       "title": "Créer votre compte",
@@ -933,6 +937,28 @@
       "cancel": "Annuler",
       "errorOccurred": "Une erreur s'est produite",
       "joinRewards": "Rejoignez le programme de fidélité de"
+    },
+    "forgot": {
+      "title": "Réinitialiser votre mot de passe",
+      "subtitle": "Entrez votre e-mail et nous vous enverrons un lien pour choisir un nouveau mot de passe.",
+      "button": "Envoyer le lien",
+      "backToLogin": "Retour à la connexion",
+      "sent": "Si un compte existe pour cet e-mail, un lien est en route. Il ne fonctionne qu'une fois et expire dans une heure.",
+      "emailOff": "Ce serveur ne peut pas envoyer d'e-mails : vous ne recevrez donc pas de lien. Vous pouvez quand même en demander un, mais seule la personne qui gère le serveur pourra peut-être vous le transmettre : adressez-vous au restaurant.",
+      "sentEmailOff": "Ce serveur ne peut pas envoyer d'e-mails : aucun lien n'a été envoyé. Demandez au restaurant si la personne qui gère son serveur peut vous en fournir un.",
+      "registerHint": "Vous avez déjà un compte ici, ou le restaurant vous a ajouté ? Définissez un mot de passe par e-mail."
+    },
+    "reset": {
+      "title": "Choisir un nouveau mot de passe",
+      "subtitle": "Choisissez un nouveau mot de passe pour votre compte client.",
+      "newPassword": "Nouveau mot de passe",
+      "button": "Enregistrer le mot de passe",
+      "invalidTitle": "Ce lien ne fonctionne plus",
+      "invalidBody": "Les liens ne fonctionnent qu'une fois et expirent au bout d'une heure. Ouvrez la connexion sur la page du restaurant et demandez un nouveau lien.",
+      "doneTitle": "Mot de passe enregistré",
+      "doneBody": "Vous avez été déconnecté de tous vos appareils. Retournez sur la page du restaurant et connectez-vous avec votre nouveau mot de passe.",
+      "home": "Aller à la page d'accueil",
+      "signOutPartial": "Votre nouveau mot de passe est enregistré, mais certains appareils peuvent être encore connectés. Reconnectez-vous et contactez le restaurant si vous remarquez une activité inconnue."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Impossible d'enregistrer les modifications. Veuillez réessayer.",
     "updateSuccess": "Profil mis à jour",
     "visits": "Visites",
-    "wallet": "Portefeuille"
+    "wallet": "Portefeuille",
+    "signOut": "Se déconnecter"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Actualisation automatique…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Ajouter {quantity} au panier - {price}",
     "addToCartWithQuantity": "Ajouter {quantity} au panier",
     "added": "Ajouté",
-    "additionalApprovalWarning": "Articles ajoutés à l'addition, mais l'envoi pour approbation a échoué. Veuillez informer le personnel.",
+    "additionalApprovalWarning": "Nous n'avons pas pu confirmer la réception des articles supplémentaires. Vérifiez auprès du personnel avant de commander à nouveau.",
     "additionalItemsSubmitted": "Articles supplémentaires envoyés à la cuisine pour approbation. Vérifiez votre facture pour les mises à jour.",
     "allItems": "Tous les articles",
     "allergenInformation": "Informations sur les allergènes",
@@ -1212,7 +1239,7 @@
       "badge": "Offre"
     },
     "optionsAndAddons": "Options & extras",
-    "orderApprovalWarning": "Commande passée, mais l'envoi pour approbation a échoué. Veuillez informer le personnel.",
+    "orderApprovalWarning": "Nous n'avons pas pu confirmer la réception de votre commande. Vérifiez auprès du personnel avant de commander à nouveau.",
     "orderInstructions": "Ajoutez des articles à votre panier, puis cliquez sur l'icône du panier pour passer votre commande. Elle sera envoyée au personnel pour approbation.",
     "orderPlaced": "Commande passée !",
     "orderPlacedDescription": "Votre commande a été envoyée à la cuisine",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Votre commande",
     "orderErrorBillClosed": "Votre commande n'a pas été passée — cette note n'est plus ouverte. Veuillez demander de l'aide au personnel.",
+    "orderErrorPaymentInProgress": "Votre commande n'a pas été passée — cette note est en cours de paiement. Réessayez dans quelques minutes ou demandez au personnel.",
     "orderErrorItemUnavailable": "{name} n'est plus disponible. Retirez-le de votre panier et réessayez.",
     "orderErrorItemUnavailableGeneric": "Un article de votre panier n'est plus disponible. Veuillez vérifier votre panier et réessayer.",
     "orderErrorOptionNotFound": "L'une des options sélectionnées n'est plus disponible. Veuillez la retirer et réessayer.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Paramètres",
     "table": "Table",
-    "viewDetails": "Voir les détails",
-    "billWithSummary": "Addition, {count} articles, {amount} dû",
-    "billWithSummaryOne": "Addition, 1 article, {amount} dû"
+    "viewDetails": "Voir les détails"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Payer à la caisse"
     },
     "errors": {
+      "amountNotRepresentable": "Ce montant ne peut pas être payé en ligne, car cette devise n'a pas de centimes. Choisissez un pourboire sans décimales ou demandez au personnel d'encaisser le paiement.",
+      "rateLimited": "Trop de tentatives de paiement en ce moment. Veuillez patienter environ 10 secondes, puis réessayer.",
+      "onlineCheckoutInProgress": "Une personne à votre table est en train de payer en ligne. Réessayez dans environ 5 minutes ou demandez au personnel.",
       "generic": "Une erreur s'est produite. Veuillez réessayer.",
       "awaitingConfirmations": "Votre paiement est en cours de confirmation sur le réseau. Veuillez patienter un instant.",
       "paymentFailed": "Le paiement n'a pas pu être effectué. Veuillez réessayer.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Portefeuille connecté",
     "network": "Réseau",
     "exactUsdcAmount": "Montant exact en USDC",
-    "exactUsdcHint": "Les derniers chiffres de ce montant relient votre transfert à cette addition."
+    "exactUsdcHint": "Les derniers chiffres de ce montant relient votre transfert à cette addition.",
+    "transferUnconfirmedTitle": "Transfert pas encore confirmé",
+    "transferUnconfirmedBody": "Vous avez envoyé ce transfert, mais nous n'avons pas encore pu le confirmer sur le réseau. Ne payez pas une deuxième fois. Vérifiez à nouveau dans un instant ou montrez le hash de transaction au personnel.",
+    "checkAgain": "Vérifier à nouveau",
+    "checkingTransfer": "Vérification de votre transfert sur le réseau. Cela peut prendre quelques minutes. Ne payez pas une deuxième fois.",
+    "transferNeedsStaffTitle": "Montrez ceci au personnel",
+    "transferNeedsStaffBody": "Nous n'avons pas pu ajouter ce transfert à l'addition automatiquement. Montrez au personnel le hash de transaction ci-dessous. Ne payez pas une deuxième fois.",
+    "noBrowserWallet": "Aucun portefeuille n'a été trouvé dans ce navigateur. Ouvrez cette page dans le navigateur de votre application de portefeuille ou choisissez un autre moyen de paiement.",
+    "walletConnectRejected": "La connexion au portefeuille a été refusée. Réessayez quand vous êtes prêt.",
+    "walletConnectFailed": "Impossible de se connecter à votre portefeuille. Veuillez réessayer."
   },
   "paymentStatus": {
     "cancelledBody": "Votre paiement {method} a été annulé.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "M'envoyer ce reçu par e-mail",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Reçu envoyé. Vérifiez votre boîte de réception.",
+    "emailNotOnBill": "Cette adresse e-mail n'est pas associée à cette addition. Téléchargez le reçu ou demandez au personnel.",
+    "emailLimit": "La limite d'envoi de reçus par e-mail est atteinte. Téléchargez le reçu ou réessayez plus tard.",
     "emailFailed": "Impossible d'envoyer le reçu. Veuillez réessayer.",
     "emailInvalid": "Saisissez une adresse e-mail valide."
   },

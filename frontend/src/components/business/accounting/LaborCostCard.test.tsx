@@ -64,10 +64,10 @@ describe("LaborCostCard", () => {
     renderCard();
     const labor = screen.getByTestId("labor-pct");
     expect(labor.textContent).toBe("33%");
-    expect(labor.className).toContain("text-amber-600"); // 0.33 is >0.30, <=0.35
+    expect(labor.className).toContain("text-amber-700"); // 0.33 is >0.30, <=0.35
     const prime = screen.getByTestId("prime-pct");
     expect(prime.textContent).toBe("62%");
-    expect(prime.className).toContain("text-amber-600"); // 0.62 is >0.60, <=0.65
+    expect(prime.className).toContain("text-amber-700"); // 0.62 is >0.60, <=0.65
   });
 
   it("colors a healthy labor % emerald and a high one rose", () => {
@@ -81,8 +81,8 @@ describe("LaborCostCard", () => {
         labels={makeLabels()}
       />,
     );
-    expect(screen.getByTestId("labor-pct").className).toContain("text-emerald-600");
-    expect(screen.getByTestId("prime-pct").className).toContain("text-emerald-600");
+    expect(screen.getByTestId("labor-pct").className).toContain("text-emerald-700");
+    expect(screen.getByTestId("prime-pct").className).toContain("text-emerald-700");
 
     rerender(
       <LaborCostCard

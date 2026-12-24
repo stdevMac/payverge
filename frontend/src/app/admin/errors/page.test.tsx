@@ -85,3 +85,15 @@ describe("ErrorLogsPage — selection UX", () => {
     expect(selectedRows.length).toBe(0);
   });
 });
+
+describe("ErrorLogsPage — failed load", () => {
+  it("says the load failed instead of 'No error logs', and retries", async () => {
+    mockGetErrors.mockRejectedValueOnce(new Error("offline"));
+    render(<ErrorLogsPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load/);
+    expect(screen.queryByText("No error logs found.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("err 1")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

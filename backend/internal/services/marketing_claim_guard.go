@@ -61,7 +61,8 @@ type MarketingClaimViolation struct {
 }
 
 // BuildMarketingClaimFacts assembles a validation snapshot from business data.
-// Only active offers are included. Callers supply menu prices when available.
+// Only active offers that need no promo code are included, so a caption cannot
+// promise everyone a discount that ordering refuses without the code. Callers supply menu prices when available.
 func BuildMarketingClaimFacts(
 	phone string,
 	addr database.BusinessAddress,
@@ -86,7 +87,7 @@ func BuildMarketingClaimFacts(
 			IsClosed:  h.IsClosed,
 		})
 	}
-	for _, o := range offers {
+	for _, o := range AutoApplyOffers(offers) {
 		if !o.IsActive {
 			continue
 		}

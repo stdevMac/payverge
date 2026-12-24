@@ -62,7 +62,7 @@ func BuildWaiterRuntimeContext(
 	}
 
 	displayCategories := categories
-	displayOffers := offers
+	displayOffers := AutoApplyOffers(offers)
 	displayBundles := bundles
 	projection := ProjectOrderability(
 		business,

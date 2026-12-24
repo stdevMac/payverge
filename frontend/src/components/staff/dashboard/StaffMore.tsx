@@ -365,7 +365,7 @@ function MenuGroup({
 }) {
   return (
     <div className="space-y-2">
-      <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+      <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
         {label}
       </h3>
       <ul className="space-y-2">{children}</ul>

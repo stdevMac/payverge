@@ -14,8 +14,11 @@ package database
 // server/manager_pin.go (which already wrote one before the handler ran).
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +43,15 @@ var ErrBillCannotBeVoided = errors.New("bill has payments or is already closed; 
 // refund a payment that is already reversed/refunded, never confirmed, or
 // belongs to a different bill.
 var ErrPaymentNotRefundable = errors.New("payment is not in a refundable state")
+
+// ErrPaymentRefundInProgress is returned while a refund_pending payment may
+// still be in the hands of the request that claimed it.
+var ErrPaymentRefundInProgress = fmt.Errorf("%w: a refund is already in progress", ErrPaymentNotRefundable)
+
+// PaymentRefundStaleAfter is how long a refund may stay in refund_pending. It is
+// well past the payment plugins' HTTP timeouts, so an older claim belongs to a
+// refund that was interrupted: the process stopped or the ledger write failed.
+const PaymentRefundStaleAfter = 5 * time.Minute
 
 // ErrBillVoidLiveKitchenTickets is returned when VoidBill is called while expo
 // still owes this check food (approved / in_kitchen / ready). Voiding would
@@ -102,6 +114,63 @@ func RestorePaymentRefundPending(paymentID uint) error {
 	return nil
 }
 
+// TakeOverStalePaymentRefund claims a refund that was interrupted, so exactly
+// one caller can finish it. It says nothing about the provider: the money may or
+// may not have gone back, and the caller must find out before refunding.
+func TakeOverStalePaymentRefund(billID, paymentID uint) (*Payment, error) {
+	now := time.Now()
+	res := db.Model(&Payment{}).
+		Where("id = ? AND bill_id = ? AND status = ? AND updated_at < ?",
+			paymentID, billID, PaymentStatusRefundPending, now.Add(-PaymentRefundStaleAfter)).
+		Update("updated_at", now)
+	if res.Error != nil {
+		return nil, fmt.Errorf("failed to take over payment refund: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrPaymentRefundInProgress
+	}
+	var payment Payment
+	if err := db.First(&payment, paymentID).Error; err != nil {
+		return nil, fmt.Errorf("failed to load payment: %w", err)
+	}
+	return &payment, nil
+}
+
+// ReleaseStalePaymentRefund puts the payment of an interrupted refund back to
+// confirmed, so that a provider notice about it can be booked. It reports false
+// while the refund may still be running.
+func ReleaseStalePaymentRefund(paymentID uint) (bool, error) {
+	now := time.Now()
+	res := db.Model(&Payment{}).
+		Where("id = ? AND status = ? AND updated_at < ?",
+			paymentID, PaymentStatusRefundPending, now.Add(-PaymentRefundStaleAfter)).
+		Updates(map[string]interface{}{"status": PaymentStatusConfirmed, "updated_at": now})
+	if res.Error != nil {
+		return false, fmt.Errorf("failed to release payment refund: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
+// ListUnreportedInterruptedRefunds returns payments that have been in
+// refund_pending since before cutoff and have had no refund-review alert since.
+func ListUnreportedInterruptedRefunds(ctx context.Context, cutoff time.Time, limit int) ([]Payment, error) {
+	var payments []Payment
+	err := db.WithContext(ctx).
+		Select("id", "bill_id", "tx_hash", "payment_method", "updated_at").
+		Where("status = ? AND updated_at < ?", PaymentStatusRefundPending, cutoff).
+		Where(`NOT EXISTS (SELECT 1 FROM operational_alerts a
+			WHERE a.alert_type = ? AND a.resource_type = ? AND a.resource_id = payments.id
+			  AND a.last_event_at >= payments.updated_at)`,
+			OperationalAlertTypePaymentRefundReview, OperationalAlertResourceTypePayment).
+		Order("updated_at ASC").
+		Limit(limit).
+		Find(&payments).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list interrupted refunds: %w", err)
+	}
+	return payments, nil
+}
+
 // VoidBill marks an unpaid bill as voided and appends a history event. It
 // refuses to operate on bills with confirmed payments — those must go through
 // RefundBillPayment first (one call per payment row).
@@ -159,18 +228,10 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 			return fmt.Errorf("failed to mark bill voided: %w", err)
 		}
 
-		// Return any loyalty points the guest spent on this bill. The bill is
-		// unpaid (VoidBill refuses bills with captured money), so the redemption
-		// never converted to a payment — the points must come back. Idempotent in
-		// practice: a re-void is blocked by the status guard above, and an
-		// already-undone redemption has LoyaltyPointsRedeemed == 0.
-		if bill.LoyaltyPointsRedeemed > 0 && bill.LoyaltyRedeemedByCustomerID != nil {
-			if err := tx.Model(&CustomerBusiness{}).
-				Where("customer_id = ? AND business_id = ? AND is_active = ?",
-					*bill.LoyaltyRedeemedByCustomerID, bill.BusinessID, true).
-				Update("loyalty_points", gorm.Expr("loyalty_points + ?", bill.LoyaltyPointsRedeemed)).Error; err != nil {
-				return fmt.Errorf("failed to restore loyalty points on void: %w", err)
-			}
+		// The bill is unpaid (VoidBill refuses bills with captured money), so any
+		// points the guest redeemed on it come back.
+		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
+			return err
 		}
 
 		// B-7: voiding the bill orphans its pending orders the same way a
@@ -205,34 +266,6 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		return nil
 	})
 	return result, err
-}
-
-// refundedBillStatusUpdates returns the lifecycle columns for a bill whose paid
-// amount drops to newPaid after a refund. A closed, paid or voided bill stays terminal
-// (status and closed_at untouched) so a refund never re-occupies the table; an
-// open or partial bill recomputes open/partial/paid from newPaid.
-func refundedBillStatusUpdates(bill *Bill, newPaid int64) map[string]interface{} {
-	if bill == nil || bill.Status == BillStatusClosed || bill.Status == BillStatusPaid || bill.Status == BillStatusVoided {
-		return map[string]interface{}{}
-	}
-
-	newStatus := BillStatusOpen
-	if newPaid > billPaymentAmountTolerance {
-		if newPaid >= bill.TotalAmount-billPaymentAmountTolerance {
-			newStatus = BillStatusPaid
-		} else {
-			newStatus = BillStatusPartial
-		}
-	}
-
-	updates := map[string]interface{}{
-		"status": newStatus,
-	}
-	if newStatus == BillStatusOpen || newStatus == BillStatusPartial {
-		updates["closed_at"] = nil
-		updates["closed_by_staff_id"] = nil
-	}
-	return updates
 }
 
 // RefundBillPayment marks a single confirmed payment as refunded and subtracts
@@ -298,22 +331,16 @@ func RefundBillPayment(billID, paymentID uint, actor, reason string) (*Bill, *Pa
 			newTip = 0
 		}
 
-		statusUpdates := refundedBillStatusUpdates(&bill, newPaid)
-		newStatus := bill.Status
-		if updated, ok := billStatusUpdate(statusUpdates["status"]); ok {
-			newStatus = updated
+		billUpdates, newStatus, err := settleBillTx(tx, &bill, newPaid, changeRefund)
+		if err != nil {
+			return err
 		}
 
 		now := time.Now()
-		billUpdates := map[string]interface{}{
-			"paid_amount": newPaid,
-			"tip_amount":  newTip,
-			"updated_at":  now,
-		}
-		for key, value := range statusUpdates {
-			billUpdates[key] = value
-		}
-		if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+		billUpdates["paid_amount"] = newPaid
+		billUpdates["tip_amount"] = newTip
+		billUpdates["updated_at"] = now
+		if err := saveSettledBillTx(tx, &bill, billUpdates, newStatus); err != nil {
 			return fmt.Errorf("failed to update bill after refund: %w", err)
 		}
 
@@ -435,6 +462,11 @@ func RefundBillAlternativePayment(billID, alternativePaymentID uint, actor, reas
 		if payment.Status != AltPaymentStatusConfirmed {
 			return ErrPaymentNotRefundable
 		}
+		// Provider checkouts keep a tracker row here next to their Payment. Only
+		// the Payment can be refunded: it is what reaches the provider.
+		if !slices.Contains(billManagedAlternativePaymentMethodStrings, string(payment.PaymentMethod)) {
+			return ErrPaymentNotRefundable
+		}
 
 		var splitShareForRefund *BillSplitShare
 		var linkedSplitShare BillSplitShare
@@ -469,22 +501,16 @@ func RefundBillAlternativePayment(billID, alternativePaymentID uint, actor, reas
 			newTip = 0
 		}
 
-		statusUpdates := refundedBillStatusUpdates(&bill, newPaid)
-		newStatus := bill.Status
-		if updated, ok := billStatusUpdate(statusUpdates["status"]); ok {
-			newStatus = updated
+		billUpdates, newStatus, err := settleBillTx(tx, &bill, newPaid, changeRefund)
+		if err != nil {
+			return err
 		}
 
 		now := time.Now()
-		billUpdates := map[string]interface{}{
-			"paid_amount": newPaid,
-			"tip_amount":  newTip,
-			"updated_at":  now,
-		}
-		for key, value := range statusUpdates {
-			billUpdates[key] = value
-		}
-		if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+		billUpdates["paid_amount"] = newPaid
+		billUpdates["tip_amount"] = newTip
+		billUpdates["updated_at"] = now
+		if err := saveSettledBillTx(tx, &bill, billUpdates, newStatus); err != nil {
 			return fmt.Errorf("failed to update bill after alternative refund: %w", err)
 		}
 
@@ -575,18 +601,46 @@ func RefundBillAlternativePayment(billID, alternativePaymentID uint, actor, reas
 	return resultBill, resultPayment, err
 }
 
-// ListCompVoidAuditForBill returns the audit-log rows the manager-PIN
-// middleware persisted for a given bill. Sorted newest-first so the UI can
-// drop them straight into a feed.
+// ListCompVoidAuditForBill returns the void and refund audit rows of one bill,
+// newest first. target_id holds the ID of whatever target_type names, so each
+// type is matched by its own IDs: a refund is filed under its payment, and a
+// payment can share its number with an unrelated bill, even at another venue.
+//
+// bill_item rows are left out. The route that writes them covers quantity
+// changes as well as voids and files both as "void"; the bill history tells
+// them apart.
 func ListCompVoidAuditForBill(billID uint, limit int) ([]CompVoidAudit, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	billIDStr := fmt.Sprintf("%d", billID)
+
+	// Literal ID lists, not subqueries: Postgres can then use the
+	// (target_type, target_id) index for every branch of the OR.
+	targets := db.Where("target_type = ? AND target_id = ?", "bill", strconv.FormatUint(uint64(billID), 10))
+	for _, source := range []struct {
+		targetType string
+		model      any
+	}{
+		{"payment", &Payment{}},
+		{"alternative_payment", &AlternativePayment{}},
+	} {
+		var ids []uint
+		if err := db.Model(source.model).Where("bill_id = ?", billID).Pluck("id", &ids).Error; err != nil {
+			return nil, fmt.Errorf("failed to list %s IDs for bill audit log: %w", source.targetType, err)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		targetIDs := make([]string, len(ids))
+		for i, id := range ids {
+			targetIDs[i] = strconv.FormatUint(uint64(id), 10)
+		}
+		targets = targets.Or("target_type = ? AND target_id IN ?", source.targetType, targetIDs)
+	}
 
 	var rows []CompVoidAudit
 	if err := db.
-		Where("target_type IN ? AND target_id = ?", []string{"bill", "bill_item", "payment"}, billIDStr).
+		Where(targets).
 		Order("created_at DESC, id DESC").
 		Limit(limit).
 		Find(&rows).Error; err != nil {

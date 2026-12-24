@@ -255,7 +255,8 @@ describe("alternativePaymentsAPI", () => {
   });
 
   it("markAlternativePayment keeps success false envelope behavior on errors", async () => {
-    (axiosInstance.post as jest.Mock).mockRejectedValue(new Error("boom"));
+    const error = new Error("boom");
+    (axiosInstance.post as jest.Mock).mockRejectedValue(error);
 
     const result = await markAlternativePayment({
       billId: "9",
@@ -266,6 +267,8 @@ describe("alternativePaymentsAPI", () => {
     });
 
     expect(result.success).toBe(false);
+    // Callers translate the original error; `message` is English.
+    expect(result.error).toBe(error);
   });
 
   // D1 / L2-1: production markAlternativePayment (not a pure helper) must mint

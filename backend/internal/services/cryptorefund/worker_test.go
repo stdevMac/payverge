@@ -10,9 +10,9 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/blockchain"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -30,9 +30,7 @@ func (m *mockOutbound) MinConfirmations() uint64 { return 3 }
 
 func setupWorkerDB(t *testing.T) {
 	t.Helper()
-	dsn := fmt.Sprintf("file:cr_worker_%s?mode=memory&cache=shared", t.Name())
-	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	require.NoError(t, err)
+	gormDB := testdb.OpenSQLite(t, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
@@ -346,7 +344,9 @@ func TestWorker_AlreadyFullyCreditedFiscalReceiptDoesNotBlockLedgerReconciliatio
 	require.EqualValues(t, 1, auditCount, "confirmed refund replay must not duplicate the skip audit")
 }
 
-func TestWorker_PartiallyCreditedFiscalReceiptBlocksLedgerUntilReconciled(t *testing.T) {
+// The operator had credited part of the invoice. The USDC is gone, so the refund
+// must reach the books, and only the rest of the invoice is credited.
+func TestWorker_PartiallyCreditedFiscalReceiptCreditsTheRest(t *testing.T) {
 	setupWorkerDB(t)
 	db := database.GetDB()
 	biz := &database.Business{Name: "Partially Credited W", SettlementAddr: "0x1111111111111111111111111111111111111111"}
@@ -380,16 +380,13 @@ func TestWorker_PartiallyCreditedFiscalReceiptBlocksLedgerUntilReconciled(t *tes
 		Confirmations: 3, TxHash: "0xc04bf7844793a9bf3ebec875c5a1226b53a1995e229a9e4018d7536c3e5c5026", ChainID: 84532, Token: "USDC",
 	}}, nil, Config{MainnetEnabled: true, WorkerID: "fiscal-partial-credit-test"})
 
-	err = w.ProcessOneForTest(context.Background(), *row)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "credit note would exceed")
+	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
 	var reloadedPayment database.Payment
 	require.NoError(t, db.First(&reloadedPayment, pay.ID).Error)
-	require.Equal(t, database.PaymentStatusConfirmed, reloadedPayment.Status)
-	var auditCount int64
-	require.NoError(t, db.Model(&database.FiscalAuditEvent{}).
-		Where("business_id = ? AND event_type = ?", biz.ID, "refund_credit_note_not_enqueued").Count(&auditCount).Error)
-	require.Zero(t, auditCount)
+	require.Equal(t, database.PaymentStatusRefunded, reloadedPayment.Status)
+	var job database.FiscalJob
+	require.NoError(t, db.Where("action = ? AND idempotency_key <> ?", "credit_note", "existing-partial-credit").First(&job).Error)
+	require.EqualValues(t, 1500, *job.CreditAmountCents)
 }
 
 func TestWorker_AwaitingConfirmationsDoesNotMarkRefunded(t *testing.T) {
@@ -615,4 +612,217 @@ func TestWorker_OldWalletRefundConfirmsAfterRotation(t *testing.T) {
 	confirmed, err := database.GetCryptoRefund(row.ID, biz.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.PaymentRefundStatusConfirmed, confirmed.Status)
+}
+
+// scriptedOutbound returns one scripted result per call; the last one repeats.
+// onVerify runs while the check is "in flight".
+type scriptedOutbound struct {
+	results  []mockOutbound
+	calls    int
+	onVerify func()
+}
+
+func (s *scriptedOutbound) VerifyOutboundUSDCTransfer(context.Context, string, string, string, int64) (blockchain.USDCTransferEvidence, error) {
+	i := s.calls
+	if i >= len(s.results) {
+		i = len(s.results) - 1
+	}
+	s.calls++
+	if s.onVerify != nil {
+		s.onVerify()
+	}
+	return s.results[i].ev, s.results[i].err
+}
+
+func (s *scriptedOutbound) MinConfirmations() uint64 { return 3 }
+
+const (
+	refundHashA = "0xaaaa999b14078c2fb4d3d21e19c68878248ff3266691e766e07d237a8a328f87"
+	refundHashB = "0xbbbb999b14078c2fb4d3d21e19c68878248ff3266691e766e07d237a8a328f87"
+)
+
+func seedSubmittedCryptoRefund(t *testing.T, key string) (*database.PaymentRefund, blockchain.USDCTransferEvidence) {
+	t.Helper()
+	db := database.GetDB()
+	biz := &database.Business{Name: key, SettlementAddr: "0x1111111111111111111111111111111111111111"}
+	require.NoError(t, db.Create(biz).Error)
+	bill := &database.Bill{
+		BusinessID: biz.ID, BillNumber: "B-" + key, TotalAmount: 2500, PaidAmount: 2500,
+		Status: database.BillStatusPaid, SettlementAddr: biz.SettlementAddr,
+	}
+	require.NoError(t, db.Create(bill).Error)
+	pay := &database.Payment{
+		BillID: bill.ID, PayerAddr: "crypto_guest", Amount: 2500, TxHash: "0xpay" + key,
+		Status: database.PaymentStatusConfirmed, PaymentMethod: "crypto", SettlementAddr: &bill.SettlementAddr,
+	}
+	require.NoError(t, db.Create(pay).Error)
+	require.NoError(t, db.Create(&database.PaymentRefundDestination{
+		PaymentID: pay.ID, ChainID: 84532, Token: "USDC", AmountBaseUnits: 5_000_000,
+		RefundAddress: "0xdead00000000000000000000000000000000beef",
+		EvidenceType:  database.RefundEvidenceTransferLog, VerifiedAt: time.Now().UTC(),
+	}).Error)
+	row, err := database.RequestCryptoRefund(database.CreateCryptoRefundInput{
+		BusinessID: biz.ID, BillID: bill.ID, PaymentID: pay.ID, AmountBaseUnits: 5_000_000,
+		Reason: "worker test", RequestedBy: "owner", IdempotencyKey: key,
+	})
+	require.NoError(t, err)
+	_, err = database.ApproveCryptoRefund(row.ID, biz.ID, "owner")
+	require.NoError(t, err)
+	row, err = database.SubmitCryptoRefundTxHash(row.ID, biz.ID, refundHashA)
+	require.NoError(t, err)
+	return row, blockchain.USDCTransferEvidence{
+		From: biz.SettlementAddr, To: row.VerifiedRecipient, AmountBaseUnits: 5_000_000,
+		Confirmations: 3, ChainID: 84532, Token: "USDC",
+	}
+}
+
+func paymentStatusOf(t *testing.T, id uint) database.PaymentStatus {
+	t.Helper()
+	var pay database.Payment
+	require.NoError(t, database.GetDB().First(&pay, id).Error)
+	return pay.Status
+}
+
+// An RPC outage says nothing about the transfer. Failing the row would reopen
+// the refund for a second full payout while the customer already has the money.
+func TestWorker_VerificationOutageKeepsRefundRetryable(t *testing.T) {
+	for name, outage := range map[string]error{
+		"unavailable": fmt.Errorf("failed to load transaction receipt: %w", blockchain.ErrVerificationUnavailable),
+		"cancelled":   context.Canceled,
+		"deadline":    fmt.Errorf("rpc: %w", context.DeadlineExceeded),
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupWorkerDB(t)
+			row, evidence := seedSubmittedCryptoRefund(t, "outage-"+name)
+			w := NewWorker(database.GetDB(), &scriptedOutbound{results: []mockOutbound{{err: outage}, {ev: evidence}}}, nil, Config{WorkerID: "t"})
+
+			require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
+			after, err := database.GetCryptoRefund(row.ID, row.BusinessID)
+			require.NoError(t, err)
+			require.Equal(t, database.PaymentRefundStatusConfirming, after.Status)
+			require.False(t, database.CanCorrectCryptoRefundTxHash(after), "an outage does not prove the hash is wrong")
+			require.Equal(t, database.PaymentStatusConfirmed, paymentStatusOf(t, row.PaymentID))
+
+			_, err = database.RequestCryptoRefund(database.CreateCryptoRefundInput{
+				BusinessID: row.BusinessID, BillID: row.BillID, PaymentID: row.PaymentID, AmountBaseUnits: 5_000_000,
+				Reason: "second refund", RequestedBy: "owner", IdempotencyKey: "second-" + name,
+			})
+			require.ErrorIs(t, err, database.ErrCryptoRefundActiveExists)
+
+			claimed, err := database.ClaimDueCryptoRefunds(database.GetDB(), "t", 5, time.Now().UTC(), time.Minute)
+			require.NoError(t, err)
+			require.Len(t, claimed, 1, "the row must stay claimable")
+			require.NoError(t, w.ProcessOneForTest(context.Background(), claimed[0]))
+			after, err = database.GetCryptoRefund(row.ID, row.BusinessID)
+			require.NoError(t, err)
+			require.Equal(t, database.PaymentRefundStatusConfirmed, after.Status)
+			require.Equal(t, database.PaymentStatusRefunded, paymentStatusOf(t, row.PaymentID))
+		})
+	}
+}
+
+// A mistyped, dropped or replaced hash never gets a receipt, so the operator
+// must be able to correct it; once a receipt was seen the hash is locked.
+func TestWorker_UnminedHashCanBeCorrectedMinedHashCannot(t *testing.T) {
+	setupWorkerDB(t)
+	row, evidence := seedSubmittedCryptoRefund(t, "correct")
+	verifier := &scriptedOutbound{results: []mockOutbound{
+		{err: fmt.Errorf("%w: 1/3 confirmations", blockchain.ErrAwaitingConfirmations)},
+		{err: blockchain.ErrTransactionNotFound},
+		{ev: evidence},
+	}}
+	w := NewWorker(database.GetDB(), verifier, nil, Config{WorkerID: "t"})
+
+	_, err := database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
+	require.ErrorIs(t, err, database.ErrCryptoRefundInvalidTransition, "not checked yet")
+
+	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
+	_, err = database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
+	require.ErrorIs(t, err, database.ErrCryptoRefundInvalidTransition, "a mined transfer is being confirmed")
+
+	require.NoError(t, w.ProcessOneForTest(context.Background(), *row))
+	corrected, err := database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
+	require.NoError(t, err)
+	require.Equal(t, database.PaymentRefundStatusSubmitted, corrected.Status)
+	require.Equal(t, refundHashB, *corrected.SubmittedTxHash)
+
+	require.NoError(t, w.ProcessOneForTest(context.Background(), *corrected))
+	require.Equal(t, database.PaymentStatusRefunded, paymentStatusOf(t, row.PaymentID))
+}
+
+// A check of the old hash that finishes after the correction must not decide
+// the fate of the new one.
+func TestWorker_StaleResultDoesNotApplyToCorrectedHash(t *testing.T) {
+	for name, stale := range map[string]mockOutbound{
+		"success": {},
+		"failure": {err: errors.New("transfer recipient mismatch")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupWorkerDB(t)
+			row, evidence := seedSubmittedCryptoRefund(t, "stale-"+name)
+			require.NoError(t, database.MarkCryptoRefundTxNotFound(row.ID, refundHashA))
+			if stale.err == nil {
+				stale.ev = evidence
+			}
+			verifier := &scriptedOutbound{results: []mockOutbound{stale}}
+			verifier.onVerify = func() {
+				_, err := database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
+				require.NoError(t, err)
+			}
+			w := NewWorker(database.GetDB(), verifier, nil, Config{WorkerID: "t"})
+			_ = w.ProcessOneForTest(context.Background(), *row)
+
+			after, err := database.GetCryptoRefund(row.ID, row.BusinessID)
+			require.NoError(t, err)
+			require.Equal(t, database.PaymentRefundStatusSubmitted, after.Status)
+			require.Equal(t, refundHashB, *after.SubmittedTxHash)
+			require.Equal(t, database.PaymentStatusConfirmed, paymentStatusOf(t, row.PaymentID))
+		})
+	}
+}
+
+func TestWorker_ResubmitFailedRefundReportsOtherActiveRefund(t *testing.T) {
+	setupWorkerDB(t)
+	row, _ := seedSubmittedCryptoRefund(t, "resubmit")
+	require.NoError(t, database.MarkCryptoRefundFailed(row.ID, refundHashA, "wrong recipient"))
+	_, err := database.RequestCryptoRefund(database.CreateCryptoRefundInput{
+		BusinessID: row.BusinessID, BillID: row.BillID, PaymentID: row.PaymentID, AmountBaseUnits: 5_000_000,
+		Reason: "second refund", RequestedBy: "owner", IdempotencyKey: "resubmit-2",
+	})
+	require.NoError(t, err)
+	_, err = database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashA)
+	require.ErrorIs(t, err, database.ErrCryptoRefundActiveExists)
+}
+
+// With mainnet refunds off the worker never looks a hash up, so a mistyped one
+// must stay correctable. A receipt seen while they were on still locks it.
+func TestWorker_MainnetDeferredHashCanBeCorrectedUnlessSeenOnChain(t *testing.T) {
+	for name, seenOnChain := range map[string]bool{"never checked": false, "receipt seen before": true} {
+		t.Run(name, func(t *testing.T) {
+			setupWorkerDB(t)
+			row, _ := seedSubmittedCryptoRefund(t, "deferred")
+			require.NoError(t, database.GetDB().Model(row).Update("chain_id", 8453).Error)
+			verifier := &scriptedOutbound{results: []mockOutbound{
+				{err: fmt.Errorf("%w: 1/3 confirmations", blockchain.ErrAwaitingConfirmations)},
+			}}
+			if seenOnChain {
+				NewWorker(database.GetDB(), verifier, nil, Config{MainnetEnabled: true, WorkerID: "t"}).tick(context.Background())
+				require.Equal(t, 1, verifier.calls)
+			}
+			calls := verifier.calls
+			off := NewWorker(database.GetDB(), verifier, nil, Config{WorkerID: "t"})
+			off.tick(context.Background())
+			off.tick(context.Background())
+			require.Equal(t, calls, verifier.calls, "mainnet is off")
+
+			corrected, err := database.SubmitCryptoRefundTxHash(row.ID, row.BusinessID, refundHashB)
+			if seenOnChain {
+				require.ErrorIs(t, err, database.ErrCryptoRefundInvalidTransition)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, refundHashB, *corrected.SubmittedTxHash)
+			require.Equal(t, database.PaymentStatusConfirmed, paymentStatusOf(t, row.PaymentID))
+		})
+	}
 }

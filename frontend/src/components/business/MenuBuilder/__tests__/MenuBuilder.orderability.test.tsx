@@ -4,6 +4,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 let latestMenuListProps: any;
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("../hooks/useMenuData", () => ({
   useMenuData: () => ({
     menu: [

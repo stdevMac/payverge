@@ -5,10 +5,12 @@
 // PLAYWRIGHT_RUN_PRINT_E2E is not set so CI without a live stack does not flake.
 import { test, expect } from "@playwright/test";
 
+import { prepareGuestPage } from "./helpers/guest-page";
 import { installPrintDialogStub } from "./helpers/print-dialog-fixture";
 import {
   authenticatedPrintAPI,
   ensureBrowserPrinter,
+  queueBillPrint,
 } from "./helpers/print-station";
 import {
   API_BASE,
@@ -19,6 +21,10 @@ import {
 const STAFF_EMAIL =
   process.env.PLAYWRIGHT_OPERATOR_EMAIL || MANAGER_EMAIL;
 const runLive = process.env.PLAYWRIGHT_RUN_PRINT_E2E === "1";
+
+// A station that is not the leader yet looks again after 30 s, then the stubbed
+// print dialog is given 5 s to close.
+const STATION_PICKUP_MS = 60_000;
 
 let businessId = 0;
 
@@ -43,18 +49,9 @@ const assignPrintStation = (
     { businessId, printerId },
   );
 
-async function enqueueTestJob(
-  api: import("@playwright/test").APIRequestContext,
-  printerId: number,
-): Promise<number> {
-  const resp = await api.post(
-    `${API_BASE}/inside/businesses/${businessId}/printers/${printerId}/test`,
-  );
-  expect(resp.ok(), await resp.text()).toBeTruthy();
-  const job = await resp.json();
-  expect(job.id).toBeTruthy();
-  return Number(job.id);
-}
+/** The station's confirm panel; other dialogs can be open on the dashboard. */
+const confirmPanel = (page: import("@playwright/test").Page) =>
+  page.getByRole("dialog", { name: "Confirm print" });
 
 test.describe("printer flow (Wave 4 browser agent)", () => {
   test.skip(
@@ -79,31 +76,44 @@ test.describe("printer flow (Wave 4 browser agent)", () => {
     await ctx2.addCookies((await api.storageState()).cookies);
 
     try {
-      const printerId = await ensureBrowserPrinter(api, businessId, API_BASE);
+      await ensureBrowserPrinter(api, businessId, API_BASE);
+      const { jobId, printerId } = await queueBillPrint(
+        api,
+        businessId,
+        API_BASE,
+      );
       await assignPrintStation(ctx1, printerId);
       await assignPrintStation(ctx2, printerId);
-      const jobId = await enqueueTestJob(api, printerId);
 
       const page1 = await ctx1.newPage();
       const page2 = await ctx2.newPage();
+      await prepareGuestPage(page1);
+      await prepareGuestPage(page2);
       const sawPrint1 = await installPrintDialogStub(page1);
       const sawPrint2 = await installPrintDialogStub(page2);
 
       await page1.goto(`/business/${businessId}/dashboard`);
       await page2.goto(`/business/${businessId}/dashboard`);
 
-      const dialog = page1.getByRole("dialog").or(page2.getByRole("dialog"));
-      await expect(dialog.first()).toBeVisible({ timeout: 10_000 });
+      // Only the tab holding the job asks for confirmation.
+      await expect
+        .poll(
+          async () =>
+            (await confirmPanel(page1).count()) +
+            (await confirmPanel(page2).count()),
+          { timeout: STATION_PICKUP_MS },
+        )
+        .toBe(1);
+      const holder = (await confirmPanel(page1).count()) ? page1 : page2;
+      await expect(confirmPanel(holder)).toContainText(`Job #${jobId}`);
 
       const p1 = await sawPrint1();
       const p2 = await sawPrint2();
-      expect(p1 || p2).toBeTruthy();
       // Leadership failure if both tabs printed the same job.
-      expect(Number(p1) + Number(p2)).toBeLessThanOrEqual(1);
+      expect(Number(p1) + Number(p2)).toBe(1);
 
-      await dialog
-        .first()
-        .getByRole("button", { name: /printed/i })
+      await confirmPanel(holder)
+        .getByRole("button", { name: "Printed", exact: true })
         .click();
 
       await expect
@@ -132,7 +142,7 @@ test.describe("printer flow (Wave 4 browser agent)", () => {
     browser,
     playwright,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const ctxLeader = await browser.newContext();
     const ctxFollower = await browser.newContext();
     const api = await authenticatedPrintAPI(
@@ -144,30 +154,38 @@ test.describe("printer flow (Wave 4 browser agent)", () => {
     await ctxFollower.addCookies((await api.storageState()).cookies);
 
     try {
-      const printerId = await ensureBrowserPrinter(api, businessId, API_BASE);
+      await ensureBrowserPrinter(api, businessId, API_BASE);
+      const { jobId, printerId } = await queueBillPrint(
+        api,
+        businessId,
+        API_BASE,
+      );
       await assignPrintStation(ctxLeader, printerId);
       await assignPrintStation(ctxFollower, printerId);
-      const jobId = await enqueueTestJob(api, printerId);
 
       const leader = await ctxLeader.newPage();
+      await prepareGuestPage(leader);
       await installPrintDialogStub(leader);
       await leader.goto(`/business/${businessId}/dashboard`);
 
       await expect(
-        leader.getByTestId("print-station-tray").or(leader.getByRole("dialog")),
-      ).toBeVisible({ timeout: 30_000 });
+        leader.getByText(new RegExp(`Job #${jobId}\\b`)),
+      ).toBeVisible({ timeout: STATION_PICKUP_MS });
 
       await ctxLeader.close();
 
       const follower = await ctxFollower.newPage();
+      await prepareGuestPage(follower);
       await installPrintDialogStub(follower);
       await follower.goto(`/business/${businessId}/dashboard`);
 
       // Reclaim runs on next claim once the lease expires (DefaultBrowserLease).
-      await expect(follower.getByRole("dialog")).toBeVisible({
-        timeout: 90_000,
+      await expect(confirmPanel(follower)).toContainText(`Job #${jobId}`, {
+        timeout: 120_000,
       });
-      await follower.getByRole("button", { name: /printed/i }).click();
+      await confirmPanel(follower)
+        .getByRole("button", { name: "Printed", exact: true })
+        .click();
 
       await expect
         .poll(
@@ -200,20 +218,37 @@ test.describe("printer flow (Wave 4 browser agent)", () => {
       API_BASE,
       STAFF_EMAIL,
     );
+    test.setTimeout(120_000);
+    let jobId = 0;
     try {
-      const printerId = await ensureBrowserPrinter(api, businessId, API_BASE);
-      await assignPrintStation(context, printerId);
+      await ensureBrowserPrinter(api, businessId, API_BASE);
+      const job = await queueBillPrint(api, businessId, API_BASE);
+      jobId = job.jobId;
+      await assignPrintStation(context, job.printerId);
+      await prepareGuestPage(page);
+      await installPrintDialogStub(page);
       await page.goto(`/business/${businessId}/dashboard`);
-      await expect(page.getByTestId("print-station-tray")).toBeVisible({
-        timeout: 20_000,
-      });
+      // An idle station stays out of the way; one with work shows its tray,
+      // which the confirm panel replaces once the print dialog closes.
+      const agent = page
+        .getByTestId("print-station-tray")
+        .or(confirmPanel(page));
+      await expect(agent).toBeVisible({ timeout: STATION_PICKUP_MS });
 
       await context.clearCookies();
       await page.reload();
-      await expect(page.getByTestId("print-station-tray")).toHaveCount(0, {
-        timeout: 15_000,
+      // Prove the page settled signed out before asserting the tray is gone.
+      await expect(page).not.toHaveURL(/\/business\/\d+\/dashboard/, {
+        timeout: 30_000,
       });
+      await expect(agent).toHaveCount(0);
     } finally {
+      if (jobId) {
+        await api.post(
+          `${API_BASE}/inside/businesses/${businessId}/print/jobs/${jobId}/cancel`,
+          { data: {} },
+        );
+      }
       await api.dispose();
     }
   });

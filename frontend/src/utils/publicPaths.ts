@@ -41,6 +41,7 @@ export const EDGE_PUBLIC_PREFIXES: readonly string[] = [
   "/staff/accept-invitation",
   "/forgot-password",
   "/reset-password",
+  "/guest/reset-password", // tokenized guest-account reset
   "/register",
   "/business/register",
   "/unsubscribe", // tokenized no-auth email opt-out (P2-10)
@@ -56,8 +57,21 @@ export const CLIENT_PUBLIC_PREFIXES: readonly string[] = [
   "/reservations/",
 ];
 
+/**
+ * The staff member's own page (one route per operator locale). It needs a
+ * session but sends signed-out staff to /staff/login itself, so it is both
+ * protected (session-info runs without a local hint) and rendered through
+ * (AuthGate would send staff to the owner sign-in at /dashboard).
+ */
+export const STAFF_HOME_PREFIXES: readonly string[] = [
+  "/staff/home",
+  "/es/staff/home",
+  "/es-ar/staff/home",
+];
+
 export const CLIENT_AUTH_RENDER_THROUGH_PREFIXES: readonly string[] = [
   "/dashboard",
+  ...STAFF_HOME_PREFIXES,
 ];
 
 export const CLIENT_PROTECTED_PREFIXES: readonly string[] = [
@@ -74,6 +88,7 @@ export const CLIENT_PROTECTED_PREFIXES: readonly string[] = [
   "/business/",
   "/admin",
   "/account",
+  ...STAFF_HOME_PREFIXES,
   // /profile/ is diner CRM (customer JWT) — public to AuthGate; do NOT list as
   // operator-protected or guests bounce to the business dashboard.
 ];

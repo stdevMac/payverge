@@ -9,15 +9,36 @@ import {
   useResendReceipt,
   useRetryDelivery,
 } from "@/hooks/accounting/useAccountingQueries";
+import toast from "react-hot-toast";
 import ReceiptDetailDrawer from "./ReceiptDetailDrawer";
 
 const mockRetry = jest.fn();
 const mockResend = jest.fn();
 const mockCredit = jest.fn();
 
+const mockRetryReceipt = jest.fn();
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
+
+const mockDownloadPdf = jest.fn();
+const mockPrintPdf = jest.fn();
+jest.mock("../fiscal/useReceiptPdf", () => ({
+  useReceiptPdf: () => ({
+    download: (...args: unknown[]) => mockDownloadPdf(...args),
+    print: (...args: unknown[]) => mockPrintPdf(...args),
+    busy: false,
+  }),
+}));
+
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useRetryDelivery: jest.fn(() => ({
     mutate: mockRetry,
+    isPending: false,
+  })),
+  useRetryReceipt: jest.fn(() => ({
+    mutate: mockRetryReceipt,
     isPending: false,
   })),
   useResendReceipt: jest.fn(() => ({
@@ -352,7 +373,12 @@ describe("ReceiptDetailDrawer", () => {
   it("calls useResendReceipt on Re-send", () => {
     renderDrawer();
     fireEvent.click(screen.getByTestId("receipt-detail-resend"));
-    expect(mockResend).toHaveBeenCalledWith(9);
+    expect(mockResend).toHaveBeenCalledWith(9, expect.any(Object));
+    const { onSuccess, onError } = mockResend.mock.calls[0][1];
+    onSuccess();
+    expect(toast.success).toHaveBeenCalledWith("invoices.feedback.resendQueued");
+    onError({ response: { status: 409, data: { error: "not deliverable" } } });
+    expect(toast.error).toHaveBeenCalledWith("not deliverable");
   });
 
   it("confirms credit note with required reason then calls useCreditNote", async () => {
@@ -391,5 +417,64 @@ describe("ReceiptDetailDrawer", () => {
     });
 
     expect(screen.queryByTestId("receipt-detail-credit")).not.toBeInTheDocument();
+  });
+
+  it("keeps the credit note dialog open with the server error", async () => {
+    const onClose = jest.fn();
+    mockCredit.mockImplementation(
+      (_vars: unknown, opts?: { onError?: (err: unknown) => void }) =>
+        opts?.onError?.({
+          response: { status: 409, data: { error: "already credited" } },
+        }),
+    );
+    renderDrawer({ onClose });
+    fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+    fireEvent.change(await screen.findByTestId("credit-reason"), {
+      target: { value: "customer refund" },
+    });
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+
+    expect(await screen.findByTestId("credit-error")).toHaveTextContent(
+      "already credited",
+    );
+    expect(screen.getByTestId("credit-reason")).toHaveValue("customer refund");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("explains an amount above the invoice total instead of ignoring it", async () => {
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("receipt-detail-credit"));
+    fireEvent.change(await screen.findByTestId("credit-reason"), {
+      target: { value: "customer refund" },
+    });
+    fireEvent.change(screen.getByTestId("credit-amount"), {
+      target: { value: "9999" },
+    });
+    fireEvent.click(screen.getByTestId("credit-confirm"));
+    expect(
+      await screen.findByText("receiptDetail.creditAmountInvalid"),
+    ).toBeInTheDocument();
+    expect(mockCredit).not.toHaveBeenCalled();
+  });
+
+  it("retries a retryable failed invoice from the footer", () => {
+    renderDrawer({ receipt: receipt({ id: 9, status: "failed_retryable" }) });
+    fireEvent.click(screen.getByTestId("receipt-detail-retry"));
+    expect(mockRetryReceipt).toHaveBeenCalledWith(9, expect.any(Object));
+  });
+
+  it("offers no invoice retry for a permanent failure", () => {
+    renderDrawer({ receipt: receipt({ id: 9, status: "failed_permanent" }) });
+    expect(screen.queryByTestId("receipt-detail-retry")).toBeNull();
+  });
+
+  it("opens and prints the PDF through the helper", () => {
+    renderDrawer({
+      receipt: receipt({ id: 9, pdf_path: "s3://protected/receipt-9.pdf" }),
+    });
+    fireEvent.click(screen.getByTestId("receipt-detail-pdf"));
+    fireEvent.click(screen.getByTestId("receipt-detail-print"));
+    expect(mockDownloadPdf).toHaveBeenCalledTimes(1);
+    expect(mockPrintPdf).toHaveBeenCalledTimes(1);
   });
 });

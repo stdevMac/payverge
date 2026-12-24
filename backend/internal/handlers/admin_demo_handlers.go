@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -22,6 +23,17 @@ type AdminDemoHandler struct {
 	service AdminDemoService
 }
 
+// adminDemoWriteTimeout bounds one demo write. Creating the restaurants takes
+// tens of seconds.
+const adminDemoWriteTimeout = 5 * time.Minute
+
+// adminDemoWriteContext detaches a demo write from the request: an admin who
+// leaves the page must not cancel it halfway. A second visit meanwhile waits on
+// the instance row instead of starting a parallel run.
+func adminDemoWriteContext(c *gin.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), adminDemoWriteTimeout)
+}
+
 func NewAdminDemoHandler(service AdminDemoService) *AdminDemoHandler {
 	return &AdminDemoHandler{service: service}
 }
@@ -39,7 +51,9 @@ func (h *AdminDemoHandler) Reset(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, err := h.service.ResetForAdmin(c.Request.Context(), adminID); err != nil {
+	ctx, cancel := adminDemoWriteContext(c)
+	defer cancel()
+	if _, err := h.service.ResetForAdmin(ctx, adminID); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to reset demo")
 		return
 	}
@@ -51,7 +65,9 @@ func (h *AdminDemoHandler) AppendDay(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.AppendDueDaysForAdmin(c.Request.Context(), adminID); err != nil {
+	ctx, cancel := adminDemoWriteContext(c)
+	defer cancel()
+	if err := h.service.AppendDueDaysForAdmin(ctx, adminID); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to append demo day")
 		return
 	}
@@ -80,7 +96,9 @@ func (h *AdminDemoHandler) respondSummary(c *gin.Context, ensure bool) {
 }
 
 func (h *AdminDemoHandler) respondSummaryForAdmin(c *gin.Context, adminID uint, ensure bool) {
-	summary, err := h.service.SummaryForAdmin(c.Request.Context(), adminID, ensure)
+	ctx, cancel := adminDemoWriteContext(c)
+	defer cancel()
+	summary, err := h.service.SummaryForAdmin(ctx, adminID, ensure)
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to load demo")
 		return

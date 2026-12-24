@@ -30,25 +30,39 @@ type HealthResponse struct {
 
 var startTime = time.Now()
 
+// Version is the release this binary was built from. Image builds set it with
+// -ldflags "-X .../internal/health.Version=X.Y.Z" (backend/Dockerfile ARG
+// VERSION); any other build reports "dev".
+var Version = "dev"
+
+// overallHealth merges the checks. A database that is not healthy makes the
+// process unhealthy; resource pressure alone only degrades it, and never hides
+// a worse state.
+func overallHealth(db, system HealthCheck) string {
+	switch {
+	case db.Status != "healthy":
+		return "unhealthy"
+	case system.Status != "healthy":
+		return "degraded"
+	default:
+		return "healthy"
+	}
+}
+
 // Handler returns a health check handler
 func Handler(db *gorm.DB, version string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		checks := []HealthCheck{}
-		overallStatus := "healthy"
 
 		// Check PostgreSQL database connection
 		dbCheck := checkDatabase(db)
 		checks = append(checks, dbCheck)
-		if dbCheck.Status != "healthy" {
-			overallStatus = "unhealthy"
-		}
 
 		// Check system resources
 		systemCheck := checkSystem()
 		checks = append(checks, systemCheck)
-		if systemCheck.Status != "healthy" {
-			overallStatus = "degraded"
-		}
+
+		overallStatus := overallHealth(dbCheck, systemCheck)
 
 		response := HealthResponse{
 			Status:    overallStatus,

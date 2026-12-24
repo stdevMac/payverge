@@ -1,6 +1,6 @@
 # AI in Payverge
 
-Payverge has five AI surfaces. Each one keeps working, in a reduced form or
+Payverge has four AI surfaces. Each one keeps working, in a reduced form or
 with an explicit "not configured" answer, when no language model is
 configured. Every claim below links to the code that implements it. If code
 and docs disagree, the code wins. Please file the drift as a bug.
@@ -80,21 +80,17 @@ gets every AI surface once a provider is set.
 
 The `503` helper and the `ai_waiter_mode` projection live in
 [ai_entitlements.go](../../backend/internal/server/ai_entitlements.go).
-`GET /api/v1/instance` reports `features.ai`. No frontend screen reads that
-flag yet, so AI entry points stay visible and the routes above answer as the
-table describes. See [Known gaps](#known-gaps-honest-list). The services are
+`GET /api/v1/instance` reports `features.ai`, and the frontend reads it
+through `useInstance().isOff("ai")`. When it is `false` the dashboard hides the
+assistant, the briefings card, the marketing generate actions and the AI image
+buttons, and the guest chat runs in its scripted mode. A client that calls a
+route anyway gets the answer in the table above. The services are
 constructed in
 [main.go](../../backend/cmd/app/main.go) only when a provider is
 configured: search for `NewMenuAIService`.
 
 ## Known gaps (honest list)
 
-- **The UI only partly hides AI when no model is configured.** The dashboard
-  sidebar drops its AI tabs, but other entry points remain: the overview still
-  shows a "Today's briefings" card that names Sage, and guests still see the
-  Sage chat bubble, labelled as an AI assistant, which answers from the basic
-  waiter. An operator who reaches an AI endpoint gets `503 ai_not_configured`.
-  Gating the remaining surfaces on `features.ai` is planned work.
 - **Most locales never reach the model.** Waiter cart intent is detected only
   in en, es and es-AR. See [ai-waiter.md § Locales](ai-waiter.md#locales).
 - **18 of 21 locales have unreviewed waiter prompts.** Their machine-translated

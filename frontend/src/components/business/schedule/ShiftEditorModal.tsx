@@ -610,7 +610,7 @@ export default function ShiftEditorModal({
             </ul>
             <p
               className={`mt-1.5 text-[11px] ${
-                hasTimeOffConflict ? "text-red-600" : "text-amber-600"
+                hasTimeOffConflict ? "text-red-600" : "text-amber-700"
               }`}
             >
               {conflictLabels.overrideHint}

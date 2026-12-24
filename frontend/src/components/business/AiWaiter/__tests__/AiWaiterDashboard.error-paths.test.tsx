@@ -669,6 +669,46 @@ describe("AiWaiterDashboard error paths", () => {
     });
   });
 
+  it("does not report a sent reply as failed when the refresh after it fails", async () => {
+    mockDefaultGetResponses({
+      claimed_by_staff_id: null,
+      claimed_by_name: "Owner",
+      claimed_by_role: "owner",
+      claimed_at: "2026-04-15T12:05:00Z",
+    });
+    render(
+      <AiWaiterDashboard
+        business={makeBusiness()}
+        onUpdateBusiness={jest.fn()}
+      />,
+    );
+    await goToMonitorTab();
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /monitor\.viewChat/i }),
+      );
+    });
+    const replyInput = await screen.findByPlaceholderText(
+      /transcript\.staffReplyPlaceholder/i,
+    );
+    fireEvent.change(replyInput, { target: { value: "Hello guest" } });
+
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockedAxios.post.mockResolvedValueOnce({ data: {} });
+    mockedAxios.get.mockRejectedValue(new Error("refresh down"));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /transcript\.sendReply/ }),
+      );
+    });
+
+    await waitFor(() => expect(replyInput).toHaveValue(""));
+    expect(mockToastError).not.toHaveBeenCalledWith(
+      "aiWaiterDashboard.errors.sendReplyFailed",
+    );
+    warnSpy.mockRestore();
+  });
+
   it("toasts when handleCloseConversation POST fails", async () => {
     render(
       <AiWaiterDashboard

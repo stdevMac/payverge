@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/guestsession"
+	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
 type BillSplitMode string
@@ -193,6 +195,7 @@ type SettleBillSplitShareInput struct {
 	// split-share payment insert.
 	CryptoQuoteID              uint
 	CryptoQuoteExactMicrounits int64
+	CryptoTransferMinedAt      *time.Time
 	Now                        time.Time
 }
 
@@ -727,31 +730,125 @@ func calculateItemSplitHoldAmountTx(tx *gorm.DB, bill Bill, input HoldBillSplitS
 	if baseCents <= 0 {
 		return 0, nil, nil, ErrInvalidPaymentAmount
 	}
+	currency, err := billSplitCurrencyTx(tx, bill.BusinessID)
+	if err != nil {
+		return 0, nil, nil, err
+	}
 	taxBeforeCents := prorateCentsBySubtotal(bill.TaxAmount, baseBeforeCents, bill.Subtotal)
 	taxAfterCents := prorateCentsBySubtotal(bill.TaxAmount, baseAfterCents, bill.Subtotal)
 	serviceBeforeCents := prorateCentsBySubtotal(bill.ServiceFeeAmount, baseBeforeCents, bill.Subtotal)
 	serviceAfterCents := prorateCentsBySubtotal(bill.ServiceFeeAmount, baseAfterCents, bill.Subtotal)
-	taxCents := taxAfterCents - taxBeforeCents
-	serviceCents := serviceAfterCents - serviceBeforeCents
-	gross := baseCents + taxCents + serviceCents
-	// Partial bills: scale the full-price item allocation by remaining/total
-	// so the hold matches the guest preview (available × selected / claimable)
-	// and cannot oversubscribe the unpaid remainder (#521).
-	if bill.TotalAmount > 0 && bill.PaidAmount > 0 {
-		remaining := bill.TotalAmount - bill.PaidAmount
-		if remaining < 0 {
-			remaining = 0
+	grossBeforeCents := baseBeforeCents + taxBeforeCents + serviceBeforeCents
+	grossAfterCents := baseAfterCents + taxAfterCents + serviceAfterCents
+	fullGrossCents := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
+	claimsRemainder := grossAfterCents >= fullGrossCents
+	gross := grossAfterCents - grossBeforeCents
+	// A loyalty discount lowers only the total. Each share is then the money
+	// still available times the claimed part of the dish prices nobody has
+	// claimed yet, which is what the guest panel previews.
+	if bill.TotalAmount < fullGrossCents {
+		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
+		if err != nil {
+			return 0, nil, nil, err
 		}
-		if remaining == 0 {
+		amount := discountedItemShareCents(bill.TotalAmount-bill.PaidAmount-heldCents, items, itemBaseByID, existingFractions, requested, currency)
+		if amount <= 0 {
 			return 0, nil, nil, ErrSplitAmountUnavailable
 		}
-		scaled := (gross*remaining + bill.TotalAmount/2) / bill.TotalAmount
-		if scaled <= 0 {
-			return 0, nil, nil, ErrSplitAmountUnavailable
-		}
-		return scaled, orderedItemIDs, normalizedFractions, nil
+		return amount, orderedItemIDs, normalizedFractions, nil
 	}
-	return gross, orderedItemIDs, normalizedFractions, nil
+	// Partly paid bills: divide the money still available over the items nobody
+	// has claimed yet. Claimed items must leave both sides of the ratio: scaling
+	// by remaining/total alone discounted this guest by what earlier guests paid
+	// for their own items, while money paid without claiming items (custom
+	// shares, cash) still lowers everyone's share evenly (#521).
+	if bill.TotalAmount > 0 && bill.PaidAmount > 0 {
+		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		available := bill.TotalAmount - bill.PaidAmount - heldCents
+		unclaimedGrossCents := fullGrossCents - grossBeforeCents
+		if available <= 0 || unclaimedGrossCents <= 0 {
+			return 0, nil, nil, ErrSplitAmountUnavailable
+		}
+		amount := available
+		if !claimsRemainder {
+			amount = money.FloorToChargeableCents(prorateCentsByFraction(available, big.NewRat(gross, unclaimedGrossCents)), currency)
+		}
+		if amount > available {
+			amount = available
+		}
+		if amount <= 0 {
+			return 0, nil, nil, ErrSplitAmountUnavailable
+		}
+		return amount, orderedItemIDs, normalizedFractions, nil
+	}
+	// Floor the running total, not the claim, so whole-unit currencies get
+	// chargeable shares and whoever claims last takes the leftover units.
+	if !claimsRemainder {
+		grossAfterCents = money.FloorToChargeableCents(grossAfterCents, currency)
+	}
+	amount := grossAfterCents - money.FloorToChargeableCents(grossBeforeCents, currency)
+	if amount <= 0 {
+		return 0, nil, nil, ErrSplitAmountUnavailable
+	}
+	return amount, orderedItemIDs, normalizedFractions, nil
+}
+
+// discountedItemShareCents returns availableCents times the requested part of
+// the unclaimed dish prices. It is computed exactly and rounded once: half up to
+// the cent, or down to whole units where the currency has no cents. Whoever
+// claims the last part takes all that is left, so the shares sum to the total.
+func discountedItemShareCents(availableCents int64, items []BillItem, claimable map[string]int64, claimed, requested map[string]*big.Rat, currency string) int64 {
+	if availableCents <= 0 {
+		return 0
+	}
+	selected, unclaimed := new(big.Rat), new(big.Rat)
+	for _, item := range items {
+		if _, ok := claimable[item.ID]; !ok {
+			continue
+		}
+		price := new(big.Rat).SetInt64(billSplitFloatDollarsToCents(item.Subtotal))
+		unclaimed.Add(unclaimed, price)
+		if fraction := claimed[item.ID]; fraction != nil {
+			unclaimed.Sub(unclaimed, new(big.Rat).Mul(price, fraction))
+		}
+		if fraction := requested[item.ID]; fraction != nil {
+			selected.Add(selected, new(big.Rat).Mul(price, fraction))
+		}
+	}
+	if selected.Cmp(unclaimed) >= 0 {
+		return availableCents
+	}
+	share := selected.Quo(selected, unclaimed)
+	if money.ChargesWholeUnits(currency) {
+		share.Mul(share, big.NewRat(availableCents, 100))
+		return new(big.Int).Quo(share.Num(), share.Denom()).Int64() * 100
+	}
+	return prorateCentsByFraction(availableCents, share)
+}
+
+// billSplitCurrencyTx returns the currency the venue charges in, which decides
+// whether a share may carry sub-units.
+func billSplitCurrencyTx(tx *gorm.DB, businessID uint) (string, error) {
+	var currency string
+	err := tx.Model(&Business{}).Select("default_currency").Where("id = ?", businessID).Limit(1).Scan(&currency).Error
+	return currency, err
+}
+
+// sameSplitItemClaims reports whether a replayed item hold asks for exactly the
+// claims stored on the original share.
+func sameSplitItemClaims(existing BillSplitShare, input HoldBillSplitShareInput) (bool, error) {
+	_, _, requested, err := normalizeRequestedItemFractions(input.ClaimedItemIDs, input.ClaimedFractions)
+	if err != nil {
+		return false, err
+	}
+	_, _, stored, err := normalizeRequestedItemFractions(existing.ClaimedItemIDs, existing.ClaimedFractions)
+	if err != nil {
+		return false, err
+	}
+	return maps.Equal(requested, stored), nil
 }
 
 func billSplitShareViewFromStateRow(row billSplitShareStateRow) BillSplitShareView {
@@ -985,13 +1082,6 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 		amountCents := input.AmountCents
 		claimedItemIDs := input.ClaimedItemIDs
 		claimedFractions := input.ClaimedFractions
-		if input.Mode == BillSplitModeItems {
-			var err error
-			amountCents, claimedItemIDs, claimedFractions, err = calculateItemSplitHoldAmountTx(tx, bill, input, now)
-			if err != nil {
-				return err
-			}
-		}
 		if idempotencyKey := normalizeSplitIdempotencyKey(input.IdempotencyKey); idempotencyKey != "" {
 			var existing BillSplitShare
 			err := tx.Where("bill_id = ? AND guest_session_id = ? AND idempotency_key = ? AND status IN ?",
@@ -1001,7 +1091,17 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 				[]BillSplitShareStatus{BillSplitShareStatusHeld, BillSplitShareStatusSettled},
 			).First(&existing).Error
 			if err == nil {
-				if existing.Mode != input.Mode ||
+				if existing.Mode == BillSplitModeItems && input.Mode == BillSplitModeItems {
+					// Compare the claims, not a recomputed amount: the original
+					// hold already took its items and money out of the pool.
+					same, err := sameSplitItemClaims(existing, input)
+					if err != nil {
+						return err
+					}
+					if !same {
+						return ErrPaymentTxHashConflict
+					}
+				} else if existing.Mode != input.Mode ||
 					(!input.CoverRemaining && !dynamicEqualSplit && input.Mode != BillSplitModeCustom && existing.AmountCents != amountCents) ||
 					(input.Mode == BillSplitModeCustom && !input.CoverRemaining && amountCents < existing.AmountCents) {
 					return ErrPaymentTxHashConflict
@@ -1018,11 +1118,18 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 				return err
 			}
 		}
+		if input.Mode == BillSplitModeItems {
+			var err error
+			amountCents, claimedItemIDs, claimedFractions, err = calculateItemSplitHoldAmountTx(tx, bill, input, now)
+			if err != nil {
+				return err
+			}
+		}
 		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
 		if err != nil {
 			return err
 		}
-		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, now)
+		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, guestsession.FingerprintPtr(input.GuestSessionID), now)
 		if err != nil {
 			return err
 		}
@@ -1044,6 +1151,14 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 			amountCents, err = calculateEqualSplitCents(available, remainingPeople, input.SharesCovered)
 			if err != nil {
 				return err
+			}
+			// The guest covering every remaining seat takes the remainder.
+			if input.SharesCovered < remainingPeople {
+				currency, err := billSplitCurrencyTx(tx, bill.BusinessID)
+				if err != nil {
+					return err
+				}
+				amountCents = money.FloorToChargeableCents(amountCents, currency)
 			}
 		}
 		if input.CoverRemaining {
@@ -1538,6 +1653,21 @@ func GetGuestBillSplitShareReceipt(token string, shareID uint, guestSessionID st
 	return buildBillSplitShareReceipt(*bill, items, share)
 }
 
+// lockBillOfSplitShareTx locks and returns the bill a share belongs to. Every
+// path that needs both rows locks the bill first: till payments and bill close
+// hold the bill and then release its shares, so the opposite order deadlocks. A
+// share never moves to another bill, so reading bill_id unlocked is safe.
+func lockBillOfSplitShareTx(tx *gorm.DB, shareID uint) (Bill, error) {
+	var share BillSplitShare
+	if err := tx.Select("id", "bill_id").First(&share, shareID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Bill{}, ErrSplitShareNotFound
+		}
+		return Bill{}, err
+	}
+	return loadProjectedBillForSplitTx(tx, share.BillID, true)
+}
+
 func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bill, bool, error) {
 	now := billSplitNow(input.Now)
 	idempotencyKey := normalizeSplitIdempotencyKey(input.IdempotencyKey)
@@ -1557,6 +1687,10 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 	applied := false
 
 	err = db.Transaction(func(tx *gorm.DB) error {
+		bill, err := lockBillOfSplitShareTx(tx, input.ShareID)
+		if err != nil {
+			return err
+		}
 		var share BillSplitShare
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&share, input.ShareID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1575,10 +1709,6 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 					if err := persistPaymentRefundDestinationTx(tx, &dest); err != nil {
 						return fmt.Errorf("failed to persist refund destination: %w", err)
 					}
-				}
-				bill, err := loadProjectedBillForSplitTx(tx, share.BillID, false)
-				if err != nil {
-					return err
 				}
 				settledShare = &share
 				updatedBill = &bill
@@ -1608,10 +1738,6 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 
 		switch tender {
 		case "cash", "card", "venmo", "other":
-			bill, err := loadProjectedBillForSplitTx(tx, share.BillID, true)
-			if err != nil {
-				return err
-			}
 			if err := applyBillPaymentAmounts(tx, &bill, share.AmountCents, tipCents, nil, now); err != nil {
 				return err
 			}
@@ -1682,7 +1808,7 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 			if payerAddr == "" {
 				payerAddr = "split_guest"
 			}
-			bill, payment, wasApplied, err := applyConfirmedPaymentTx(tx, ConfirmedPaymentInput{
+			paidBill, payment, wasApplied, err := applyConfirmedPaymentTx(tx, ConfirmedPaymentInput{
 				BillID:            share.BillID,
 				PayerAddr:         payerAddr,
 				Amount:            share.AmountCents,
@@ -1700,13 +1826,14 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 
 				CryptoQuoteID:              input.CryptoQuoteID,
 				CryptoQuoteExactMicrounits: input.CryptoQuoteExactMicrounits,
+				CryptoTransferMinedAt:      input.CryptoTransferMinedAt,
 				PayerGuestSession:          guestsession.FingerprintPtr(share.GuestSessionID),
 			}, nil, txHash, generatedTxHash, now)
 			if err != nil {
 				return err
 			}
 			share.PaymentID = &payment.ID
-			updatedBill = bill
+			updatedBill = paidBill
 			applied = wasApplied
 		}
 

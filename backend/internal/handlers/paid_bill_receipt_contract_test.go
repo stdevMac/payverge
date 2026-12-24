@@ -12,6 +12,16 @@ import (
 
 func TestPaidBillReceiptContract_AllSettlementPathsUseDomainOperation(t *testing.T) {
 	t.Parallel()
+	requireCallInEverySettlementPath(t, "enqueueReceiptForPaidBill")
+}
+
+func TestPaidBillVisitContract_AllSettlementPathsRecordTheVisit(t *testing.T) {
+	t.Parallel()
+	requireCallInEverySettlementPath(t, "recordCRMSettlementVisitForPaidBill")
+}
+
+func requireCallInEverySettlementPath(t *testing.T, callee string) {
+	t.Helper()
 	cases := map[string]map[string]int{
 		"payments.go": {
 			"MarkAlternativePayment":   2,
@@ -40,7 +50,7 @@ func TestPaidBillReceiptContract_AllSettlementPathsUseDomainOperation(t *testing
 						return true
 					}
 					ident, ok := call.Fun.(*ast.Ident)
-					if ok && ident.Name == "enqueueReceiptForPaidBill" {
+					if ok && ident.Name == callee {
 						seen[fn.Name.Name]++
 					}
 					return true
