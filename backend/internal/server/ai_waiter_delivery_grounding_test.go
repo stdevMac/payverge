@@ -187,7 +187,9 @@ func waiterDeliveryMatchableZone(t *testing.T, db *gorm.DB, businessID uint) {
 		BusinessID: businessID,
 		Name:       "Palermo",
 		IsActive:   true,
-		Boundaries: `{"postal_codes":["1414","1425"],"cities":["Buenos Aires"]}`,
+		// The zone fee is what guests pay; the flat fee is not used in a zone.
+		DeliveryFee: 290000,
+		Boundaries:  `{"postal_codes":["1414","1425"],"cities":["Buenos Aires"]}`,
 	}).Error)
 }
 
@@ -287,4 +289,89 @@ func TestWaiterVisitFactsFollowSpecialDates(t *testing.T) {
 	facts = waiterVisitFactsFromContext(business, nil, "")
 	require.True(t, facts.TodayClosed)
 	require.Empty(t, facts.TodayOpen)
+}
+
+// A new venue has no flat fee and no free-delivery amount; its zones carry the
+// price. The waiter used to answer "The delivery fee is ARS 0.00."
+func TestWaiterDeliveryFactsQuoteTheZoneFeesNotTheFlatFee(t *testing.T) {
+	db := waiterDeliveryTestDB(t)
+	business := waiterDeliveryShowroomBusiness(t, db)
+	require.NoError(t, db.Create(&database.DeliverySettings{
+		BusinessID:             business.ID,
+		DeliveryEnabled:        true,
+		InHouseDeliveryEnabled: true,
+		ExternalPartnerLinks:   database.JSONRawMessage("[]"),
+	}).Error)
+	waiterDeliveryMatchableZone(t, db, business.ID)
+	// Neither an unfinished zone nor an inactive one is a price a guest can get.
+	require.NoError(t, db.Create(&database.DeliveryZone{
+		BusinessID: business.ID, Name: "Draft", IsActive: true, Boundaries: `{}`,
+	}).Error)
+	require.NoError(t, db.Create(&database.DeliveryZone{
+		BusinessID: business.ID, Name: "Off", Boundaries: `{"cities":["Rosario"]}`,
+	}).Error)
+
+	facts := waiterVisitFactsFromContext(business, nil, "")
+	require.Equal(t, "ARS 2900.00", facts.DeliveryFeeLabel)
+
+	require.NoError(t, db.Create(&database.DeliveryZone{
+		BusinessID: business.ID, Name: "Belgrano", IsActive: true, DeliveryFee: 410000,
+		Boundaries: `{"postal_codes":["1428"]}`,
+	}).Error)
+	facts = waiterVisitFactsFromContext(business, nil, "")
+	require.Equal(t, "ARS 2900.00 – ARS 4100.00", facts.DeliveryFeeLabel)
+	require.Contains(t, services.WaiterDeliveryAnswer("es-AR", facts), "ARS 2900.00 – ARS 4100.00")
+
+	settings, fees, err := waiterDeliverySettings(GetDeliveryService(), business)
+	require.NoError(t, err)
+	require.Contains(t, buildDeliveryContext(settings, fees), "from 2900.00 to 4100.00")
+}
+
+// The prompt and the storefront agree: no zone that can match an address means
+// no in-house delivery to offer.
+func TestWaiterDeliveryPromptHidesUnreachableInHouse(t *testing.T) {
+	db := waiterDeliveryTestDB(t)
+	business := waiterDeliveryShowroomBusiness(t, db)
+	require.NoError(t, db.Create(&database.DeliverySettings{
+		BusinessID: business.ID, DeliveryEnabled: true, InHouseDeliveryEnabled: true,
+		ExternalPartnerLinks: database.JSONRawMessage("[]"),
+	}).Error)
+
+	settings, fees, err := waiterDeliverySettings(GetDeliveryService(), business)
+	require.NoError(t, err)
+	require.Empty(t, buildDeliveryContext(settings, fees))
+}
+
+func BenchmarkWaiterDeliverySettings(b *testing.B) {
+	db, err := gorm.Open(sqlite.Open("file:"+b.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
+	require.NoError(b, err)
+	require.NoError(b, db.AutoMigrate(&database.Business{}, &database.DeliverySettings{}, &database.DeliveryZone{}))
+	business := &database.Business{BusinessId: "bench", Name: "Bench", IsActive: true, IsDemo: true}
+	require.NoError(b, db.Create(business).Error)
+	require.NoError(b, db.Create(&database.DeliverySettings{
+		BusinessID: business.ID, DeliveryEnabled: true, InHouseDeliveryEnabled: true,
+	}).Error)
+	for i := range 10 {
+		require.NoError(b, db.Create(&database.DeliveryZone{
+			BusinessID: business.ID, Name: "Zone", IsActive: true, DeliveryFee: int64(100 * i),
+			Boundaries: `{"cities":["Buenos Aires"]}`,
+		}).Error)
+	}
+	svc := services.NewDeliveryService(db, nil)
+	b.Run("settings only", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := svc.GetDeliverySettings(business.ID); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("with zone fees", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, _, err := waiterDeliverySettings(svc, business); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

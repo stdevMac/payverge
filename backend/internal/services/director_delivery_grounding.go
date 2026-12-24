@@ -169,7 +169,7 @@ func directorDeliveryProse(cfg directorDeliveryConfig, currency string) string {
 	default:
 		parts = append(parts, "No marketplace partner is configured yet.")
 	}
-	parts = append(parts, fmt.Sprintf("Delivery fee %s, minimum order %s, radius %.1f km.",
+	parts = append(parts, fmt.Sprintf("Base delivery fee %s (guests in a delivery zone pay that zone's own fee instead), minimum order %s, radius %.1f km.",
 		directorMoney(currency, cfg.FlatFee), directorMoney(currency, cfg.MinimumOrder), cfg.RadiusKm))
 	if len(cfg.Partners) > 0 {
 		parts = append(parts, "Never tell this operator they have no delivery partners or send them to Plugins to add one — delivery is configured in Delivery settings, not Plugins.")
