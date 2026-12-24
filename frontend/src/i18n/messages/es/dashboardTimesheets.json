@@ -47,6 +47,8 @@
   "editSubmit": "Guardar corrección",
   "editSuccess": "Registro de horario actualizado",
   "editError": "No pudimos guardarlo. Revisa las horas e inténtalo de nuevo.",
+  "conflictOpenPunch": "Esta persona todavía no fichó su salida. Primero tiene que hacerlo.",
+  "conflictOverlap": "Estas horas se superponen con otro registro de esta persona. Ajusta las horas o corrige el otro registro.",
   "pageStatus": "Mostrando {from}–{to} de {total}",
   "pagePrev": "Anterior",
   "pageNext": "Siguiente",

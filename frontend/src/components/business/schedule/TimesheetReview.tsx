@@ -43,6 +43,7 @@ import {
 } from "@/utils/businessTime";
 import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
 import { rejectionReason } from "@/utils/timeEntryNote";
+import { getApiErrorCode } from "@/utils/apiError";
 import SegmentedTabs from "../shared/SegmentedTabs";
 
 interface TimesheetReviewProps {
@@ -85,6 +86,16 @@ function formatRange(
     ? formatBusinessDateTime(endIso, locale, timeZone, opts)
     : "—";
   return `${start} – ${end}`;
+}
+
+/** The message for hours the server refused because of another entry. */
+function conflictKey(err: unknown): string | undefined {
+  switch (getApiErrorCode(err)) {
+    case "time_entry_open_punch":
+      return "conflictOpenPunch";
+    case "time_entry_overlap":
+      return "conflictOverlap";
+  }
 }
 
 export default function TimesheetReview({
@@ -266,7 +277,7 @@ export default function TimesheetReview({
       editModal.onClose();
       toast.showSuccess(t("editSuccess"));
     },
-    onError: () => setEditError(t("editError")),
+    onError: (err) => setEditError(t(conflictKey(err) ?? "editError")),
   });
 
   // datetime-local holds a "YYYY-MM-DDTHH:mm" wall time. The list renders
@@ -360,7 +371,7 @@ export default function TimesheetReview({
       manualModal.onClose();
       toast.showSuccess(t("manualSuccess"));
     },
-    onError: () => setFormError(t("manualError")),
+    onError: (err) => setFormError(t(conflictKey(err) ?? "manualError")),
   });
 
   const submitManual = useCallback(() => {

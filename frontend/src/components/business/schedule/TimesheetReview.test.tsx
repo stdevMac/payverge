@@ -307,6 +307,47 @@ describe("TimesheetReview", () => {
     });
   });
 
+  it.each([
+    ["time_entry_open_punch", "conflictOpenPunch"],
+    ["time_entry_overlap", "conflictOverlap"],
+    ["CONFLICT", "editError"],
+  ])("says why the hours were refused (%s)", async (code, message) => {
+    mockedTime.listForReviewPaged.mockResolvedValue(paged([pendingEntry]));
+    mockedTime.edit.mockRejectedValue({ response: { status: 409, data: { code } } });
+    renderReview(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.edit/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.editSubmit/ }),
+    );
+    expect(await screen.findByText(`dashboardTimesheets.${message}`)).toBeInTheDocument();
+  });
+
+  it("says why a manual entry was refused", async () => {
+    mockedTime.listForReviewPaged.mockResolvedValue(paged([]));
+    mockedTime.createManual.mockRejectedValue({
+      response: { status: 409, data: { code: "time_entry_open_punch" } },
+    });
+    renderReview(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.manualStaff/ }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Dana" }));
+    fireEvent.change(screen.getByLabelText("dashboardTimesheets.manualClockIn"), {
+      target: { value: "2026-06-30T17:00" },
+    });
+    fireEvent.change(screen.getByLabelText("dashboardTimesheets.manualClockOut"), {
+      target: { value: "2026-06-30T22:00" },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: /dashboardTimesheets\.manualSubmit/ }),
+    );
+    expect(
+      await screen.findByText("dashboardTimesheets.conflictOpenPunch"),
+    ).toBeInTheDocument();
+  });
+
   it("edits punches as venue wall times, not device-local ones", async () => {
     mockedTime.listForReviewPaged.mockResolvedValue(paged([pendingEntry]));
     mockedTime.edit.mockResolvedValue({ ...pendingEntry, status: "pending_review" });
