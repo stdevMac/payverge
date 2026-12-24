@@ -54,6 +54,9 @@ type WSFEPayload struct {
 	AssocTypeCode    int   // Tipo — the WSFE receipt-type code of the original receipt
 	AssocPointOfSale int   // PtoVta — point of sale of the original receipt
 	AssocNumber      int64 // Nro — receipt number of the original receipt
+	// splitUnknown marks an adopted voucher whose declared amounts AFIP did not
+	// return, so they must not be stored.
+	splitUnknown bool
 }
 
 // CondicionIVAReceptorID maps a stored tax-condition slug to the AFIP
@@ -313,7 +316,8 @@ func vatAlicuotaID(ratePct float64) int {
 // note type corresponding to the original receipt (factura_a→3, factura_b→8,
 // factura_c→13). It sets AssocTypeCode/AssocPointOfSale/AssocNumber so that
 // RequestCAE emits the required CbtesAsoc block referencing the original receipt.
-func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
+// declared is the split the original was issued with (see originalSplit).
+func MapCreditNoteToWSFE(input fiscal.CreditNoteInput, declared display.DeclaredSplit) (*WSFEPayload, error) {
 	cuit, err := parseFixedDigits(input.Settings.TaxID, 11)
 	if err != nil {
 		return nil, fmt.Errorf("invalid CUIT: %w", fiscal.ErrPermanent)
@@ -328,28 +332,16 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 		return nil, err
 	}
 
-	// Original receipt type code (for CbtesAsoc Tipo field).
-	origTypeCode, err := receiptTypeCode(input.OriginalReceipt.ReceiptType)
+	origTypeCode, assocPointOfSale, origNumber, err := originalVoucher(input)
 	if err != nil {
 		return nil, err
 	}
 
-	// Original receipt number is required to build the CbtesAsoc reference.
-	if input.OriginalReceipt.ReceiptNumber == nil || strings.TrimSpace(*input.OriginalReceipt.ReceiptNumber) == "" {
-		return nil, fmt.Errorf("original receipt number is required for credit note: %w", fiscal.ErrPermanent)
-	}
-	origNumber, err := strconv.ParseInt(strings.TrimSpace(*input.OriginalReceipt.ReceiptNumber), 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid original receipt number %q: %v: %w", *input.OriginalReceipt.ReceiptNumber, err, fiscal.ErrPermanent)
-	}
-	if origNumber <= 0 {
-		return nil, fmt.Errorf("original receipt number must be positive, got %d: %w", origNumber, fiscal.ErrPermanent)
-	}
-
-	// The alícuota mirrors the original factura: the business rate for A/B
-	// (21% fallback), 0 for factura_c.
+	// The split and alícuota mirror what the original factura declared.
 	origRT := strings.ToLower(strings.TrimSpace(input.OriginalReceipt.ReceiptType))
-	vatRate := issueVATRate(origRT, input.BusinessTaxRate)
+	if declared.Total() != input.OriginalReceipt.TotalAmountCents {
+		return nil, fmt.Errorf("the declared split of the original receipt does not match its total: %w", fiscal.ErrPermanent)
+	}
 
 	// Recipient doc: a nota de crédito A (factura_a original) MUST identify the
 	// recipient by CUIT (DocTipo 80), mirroring the original factura A — AFIP
@@ -372,22 +364,13 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 		docTypeCode, docNumber = 99, 0
 	}
 
-	// CbtesAsoc must name the point of sale that issued the original: the
-	// settings row may have moved to another one since.
-	assocPointOfSale := *input.Settings.PointOfSale
-	if pos, ok := display.IssuedPointOfSale(derefString(input.OriginalReceipt.ProviderReceiptID), *input.OriginalReceipt.ReceiptNumber); ok {
-		assocPointOfSale = pos
-	}
-
 	// Credit amount: a positive AmountCents credits exactly that (a partial
-	// refund); zero falls back to the full original receipt total. The VAT is then
-	// split out of the credited amount (factura A/B), so a partial nota de crédito
-	// carries a proportional net/VAT breakdown.
+	// refund); zero falls back to the full original receipt total.
 	total := input.AmountCents
 	if total <= 0 {
 		total = input.OriginalReceipt.TotalAmountCents
 	}
-	netCents, vatCents, opExCents := splitCreditNoteIVA(origRT, input.Bill, input.OriginalReceipt.TotalAmountCents, total, vatRate)
+	netCents, vatCents, opExCents := splitCreditNoteIVA(declared, total)
 
 	currency, err := currencyCode(input.OriginalReceipt.Currency)
 	if err != nil {
@@ -420,7 +403,7 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 		TipCentsIncluded:       0,
 		CurrencyCode:           currency,
 		CurrencyRate:           1,
-		IVAAlicuotaID:          vatAlicuotaID(vatRate),
+		IVAAlicuotaID:          vatAlicuotaID(declared.VATRate),
 		CondicionIVAReceptorId: condicionID,
 		AssocTypeCode:          origTypeCode,
 		AssocPointOfSale:       assocPointOfSale,
@@ -428,33 +411,49 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 	}, nil
 }
 
-// splitCreditNoteIVA mirrors the original factura's net / IVA / ImpOpEx split
-// (splitIssueIVA on the same bill, rate, and original total) onto the credited
-// amount. A full credit reuses that split exactly. A partial credit scales
-// ImpOpEx by credited/original (rounded half up) and splits the rest
-// inclusively at the alícuota, so ImpIVA stays ImpNeto × rate and
+// originalVoucher is the AFIP tuple of the receipt being credited. The point of
+// sale is the one that issued it: the settings row may have moved since.
+func originalVoucher(input fiscal.CreditNoteInput) (typeCode, pos int, number int64, err error) {
+	original := input.OriginalReceipt
+	typeCode, err = receiptTypeCode(original.ReceiptType)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	raw := strings.TrimSpace(derefString(original.ReceiptNumber))
+	if raw == "" {
+		return 0, 0, 0, fmt.Errorf("original receipt number is required for credit note: %w", fiscal.ErrPermanent)
+	}
+	number, err = strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("invalid original receipt number %q: %v: %w", raw, err, fiscal.ErrPermanent)
+	}
+	if number <= 0 {
+		return 0, 0, 0, fmt.Errorf("original receipt number must be positive, got %d: %w", number, fiscal.ErrPermanent)
+	}
+	if issued, ok := display.IssuedPointOfSale(derefString(original.ProviderReceiptID), raw); ok {
+		return typeCode, issued, number, nil
+	}
+	if input.Settings.PointOfSale == nil || *input.Settings.PointOfSale <= 0 {
+		return 0, 0, 0, fmt.Errorf("point of sale is required: %w", fiscal.ErrPermanent)
+	}
+	return typeCode, *input.Settings.PointOfSale, number, nil
+}
+
+// splitCreditNoteIVA applies the original factura's declared net / IVA / ImpOpEx
+// split to the credited amount. A full credit reuses it exactly. A partial
+// credit scales ImpOpEx by credited/original (rounded half up) and splits the
+// rest inclusively at the alícuota, so ImpIVA stays ImpNeto × rate and
 // ImpNeto + ImpIVA + ImpOpEx always equals the credited total.
-// factura_c credits are IVA-exento: the whole amount is the net.
-func splitCreditNoteIVA(origReceiptType string, bill database.Bill, originalTotal, credited int64, rate float64) (netCents, vatCents, opExCents int64) {
-	if strings.EqualFold(strings.TrimSpace(origReceiptType), "factura_c") {
-		netCents, vatCents = fiscal.SplitInclusiveVAT(credited, 0)
-		return netCents, vatCents, 0
+func splitCreditNoteIVA(declared display.DeclaredSplit, credited int64) (netCents, vatCents, opExCents int64) {
+	originalTotal := declared.Total()
+	if credited == originalTotal || originalTotal <= 0 {
+		return declared.NetCents, declared.VATCents, declared.ExemptCents
 	}
-	if originalTotal <= 0 {
-		netCents, vatCents = fiscal.SplitInclusiveVAT(credited, rate)
-		return netCents, vatCents, 0
-	}
-	oNet, oVAT, oOpEx := splitIssueIVA(bill, originalTotal, rate)
-	if credited == originalTotal {
-		return oNet, oVAT, oOpEx
-	}
-	// Scale the untaxed part, then split the rest inclusively so the credited
-	// IVA stays net × alícuota, as AFIP checks.
-	opExCents = (oOpEx*credited + originalTotal/2) / originalTotal
+	opExCents = (declared.ExemptCents*credited + originalTotal/2) / originalTotal
 	if opExCents > credited {
 		opExCents = credited
 	}
-	netCents, vatCents = fiscal.SplitInclusiveVAT(credited-opExCents, rate)
+	netCents, vatCents = fiscal.SplitInclusiveVAT(credited-opExCents, declared.VATRate)
 	return netCents, vatCents, opExCents
 }
 

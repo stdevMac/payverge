@@ -175,7 +175,7 @@ func TestMapCreditNoteToWSFE_SetsCondicionIVAReceptorId(t *testing.T) {
 		},
 		IssuedAt: time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
 	}
-	p, err := MapCreditNoteToWSFE(in)
+	p, err := mapCreditNoteAt21(in)
 	require.NoError(t, err)
 	require.Equal(t, CondicionIVAReceptorRI, p.CondicionIVAReceptorId)
 }

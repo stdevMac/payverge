@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 
 	"github.com/stretchr/testify/require"
 )
@@ -387,7 +388,7 @@ func TestMapCreditNoteToWSFE_DeterministicErrorsArePermanent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := base()
 			tc.mutate(&in)
-			_, err := MapCreditNoteToWSFE(in)
+			_, err := mapCreditNoteAt21(in)
 			require.Error(t, err)
 			require.True(t, errors.Is(err, fiscal.ErrPermanent), "want ErrPermanent, got %v", err)
 		})
@@ -419,7 +420,7 @@ func TestMapCreditNoteToWSFE_PartialAmount(t *testing.T) {
 		AmountCents: 2500,
 		IssuedAt:    time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
 	}
-	p, err := MapCreditNoteToWSFE(in)
+	p, err := mapCreditNoteAt21(in)
 	require.NoError(t, err)
 	require.Equal(t, int64(2500), p.TotalCents, "a partial credit note credits the partial amount, not the original total")
 	require.Equal(t, p.NetCents+p.VATCents, p.TotalCents, "net+vat must equal the credited amount")
@@ -439,7 +440,7 @@ func TestMapCreditNoteToWSFE_ZeroAmountFallsBackToOriginalTotal(t *testing.T) {
 		AmountCents: 0, // unset → full original total
 		IssuedAt:    time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
 	}
-	p, err := MapCreditNoteToWSFE(in)
+	p, err := mapCreditNoteAt21(in)
 	require.NoError(t, err)
 	require.Equal(t, int64(10000), p.TotalCents)
 }
@@ -500,10 +501,8 @@ func TestMapCreditNoteToWSFE_FullCreditMirrorsFacturaSplit(t *testing.T) {
 			TotalAmountCents: 12550,
 			Currency:         "ARS",
 		},
-		Bill:            bill,
-		BusinessTaxRate: 10.5,
-		IssuedAt:        time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
-	})
+		IssuedAt: time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	}, issue.declaredSplit())
 	require.NoError(t, err)
 	require.Equal(t, issue.TotalCents, cn.TotalCents)
 	require.Equal(t, issue.NetCents, cn.NetCents)
@@ -516,7 +515,6 @@ func TestMapCreditNoteToWSFE_FullCreditMirrorsFacturaSplit(t *testing.T) {
 // and keeps ImpNeto + ImpIVA + ImpOpEx equal to the credited amount.
 func TestMapCreditNoteToWSFE_PartialCreditScalesFacturaSplit(t *testing.T) {
 	num := func(s string) *string { return &s }
-	bill := database.Bill{Subtotal: 10000, TaxAmount: 1050, ServiceFeeAmount: 1000, TotalAmount: 12550}
 	cn, err := MapCreditNoteToWSFE(fiscal.CreditNoteInput{
 		Settings: fiscal.Settings{TaxID: "20111111112", PointOfSale: intPtr(1)},
 		OriginalReceipt: database.FiscalReceipt{
@@ -525,11 +523,9 @@ func TestMapCreditNoteToWSFE_PartialCreditScalesFacturaSplit(t *testing.T) {
 			TotalAmountCents: 12550,
 			Currency:         "ARS",
 		},
-		Bill:            bill,
-		BusinessTaxRate: 10.5,
-		AmountCents:     6275, // half
-		IssuedAt:        time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
-	})
+		AmountCents: 6275, // half
+		IssuedAt:    time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	}, display.DeclaredSplit{VATRate: 10.5, NetCents: 10000, VATCents: 1050, ExemptCents: 1500})
 	require.NoError(t, err)
 	require.Equal(t, int64(6275), cn.TotalCents)
 	require.Equal(t, int64(525), cn.VATCents)
@@ -539,7 +535,7 @@ func TestMapCreditNoteToWSFE_PartialCreditScalesFacturaSplit(t *testing.T) {
 	require.Equal(t, cn.TotalCents, cn.NetCents+cn.VATCents+cn.OpExCents)
 }
 
-// factura_c credits stay IVA-exento regardless of itemized bill tax.
+// factura_c credits stay IVA-exento.
 func TestMapCreditNoteToWSFE_FacturaCStaysExempt(t *testing.T) {
 	num := func(s string) *string { return &s }
 	cn, err := MapCreditNoteToWSFE(fiscal.CreditNoteInput{
@@ -550,10 +546,8 @@ func TestMapCreditNoteToWSFE_FacturaCStaysExempt(t *testing.T) {
 			TotalAmountCents: 12100,
 			Currency:         "ARS",
 		},
-		Bill:            database.Bill{Subtotal: 10000, TaxAmount: 2100, TotalAmount: 12100},
-		BusinessTaxRate: 21,
-		IssuedAt:        time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
-	})
+		IssuedAt: time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	}, display.DeclaredSplit{NetCents: 12100})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cn.VATCents)
 	require.Equal(t, int64(0), cn.OpExCents)
@@ -637,8 +631,7 @@ func TestSplitIssueIVA_LoyaltyCoversTaxedGrossLeavesRemainderUntaxed(t *testing.
 
 // A partial credit of that bill credits only the untaxed remainder, scaled.
 func TestSplitCreditNoteIVA_LoyaltyCoversTaxedGrossPartialCreditIsUntaxed(t *testing.T) {
-	bill := database.Bill{Subtotal: 10000, TaxAmount: 2100, LoyaltyDiscountCents: 12100}
-	net, vat, opEx := splitCreditNoteIVA("factura_b", bill, 1000, 500, 21)
+	net, vat, opEx := splitCreditNoteIVA(display.DeclaredSplit{VATRate: 21, ExemptCents: 1000}, 500)
 	require.Equal(t, int64(0), net)
 	require.Equal(t, int64(0), vat)
 	require.Equal(t, int64(500), opEx)
@@ -654,11 +647,9 @@ func TestMapCreditNoteToWSFE_PartialCreditKeepsAlicuotaConsistent(t *testing.T) 
 		OriginalReceipt: database.FiscalReceipt{
 			ReceiptType: "factura_b", ReceiptNumber: &num, TotalAmountCents: 13100, Currency: "ARS",
 		},
-		Bill:            database.Bill{Subtotal: 10000, TaxAmount: 2100, ServiceFeeAmount: 1000, TotalAmount: 13100},
-		BusinessTaxRate: 21,
-		AmountCents:     4000,
-		IssuedAt:        time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
-	})
+		AmountCents: 4000,
+		IssuedAt:    time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC),
+	}, display.DeclaredSplit{VATRate: 21, NetCents: 10000, VATCents: 2100, ExemptCents: 1000})
 	require.NoError(t, err)
 	require.Equal(t, int64(4000), cn.TotalCents)
 	require.Equal(t, int64(305), cn.OpExCents)

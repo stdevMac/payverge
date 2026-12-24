@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
+
+	"github.com/stretchr/testify/require"
 )
 
 func strptr(s string) *string { return &s }
@@ -221,4 +224,16 @@ func TestRenderReceiptPDFPrintsDeclaredCustomerCondition(t *testing.T) {
 			t.Errorf("%s doc %q to %s: PDF does not declare %q", tc.receiptType, tc.docType, tc.condition, tc.want)
 		}
 	}
+}
+
+// The PDF prints the split that was declared, not 21% of the total.
+func TestReceiptAmountsPrintDeclaredSplit(t *testing.T) {
+	receipt := database.FiscalReceipt{ReceiptType: "factura_b", TotalAmountCents: 12550}
+	receipt.RawRequest = display.DeclaredSplit{VATRate: 10.5, NetCents: 10000, VATCents: 1050, ExemptCents: 1500}.RawRequest()
+	net, vat, exempt, total := receiptAmounts(receipt)
+	require.Equal(t, []int64{10000, 1050, 1500, 12550}, []int64{net, vat, exempt, total})
+
+	receipt.RawRequest = nil
+	net, vat, exempt, _ = receiptAmounts(receipt)
+	require.Equal(t, []int64{10372, 2178, 0}, []int64{net, vat, exempt})
 }

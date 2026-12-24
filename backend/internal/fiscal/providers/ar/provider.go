@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 )
 
 var _ fiscal.Provider = (*Provider)(nil)
@@ -93,7 +94,11 @@ func (p *Provider) IssueCreditNote(ctx context.Context, input fiscal.CreditNoteI
 	if p.client == nil {
 		return nil, errors.New("wsfe client is required")
 	}
-	payload, err := MapCreditNoteToWSFE(input)
+	declared, err := p.originalSplit(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := MapCreditNoteToWSFE(input, *declared)
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +231,7 @@ func (p *Provider) requestCAEWithReconcile(ctx context.Context, payload *WSFEPay
 							n, sent, payload.TotalCents, fiscal.ErrPermanent)
 					}
 				}
+				payload.adoptDeclared(recon)
 				adoptedNumber := n
 				if recon.ReceiptNumber > 0 {
 					adoptedNumber = recon.ReceiptNumber
@@ -330,7 +336,13 @@ func (p *Provider) buildAuthorizedResult(payload *WSFEPayload, receiptType strin
 		e := expiresAt
 		expPtr = &e
 	}
+	var declared *display.DeclaredSplit
+	if !payload.splitUnknown {
+		split := payload.declaredSplit()
+		declared = &split
+	}
 	return &fiscal.ReceiptResult{
+		Declared:          declared,
 		ProviderReceiptID: encodeProviderReceiptID(int64(payload.ReceiptTypeCode), int64(payload.PointOfSale), number),
 		ReceiptType:       receiptType,
 		ReceiptNumber:     strconv.FormatInt(number, 10),
