@@ -3113,6 +3113,14 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		}
 	}
 
+	if businessID == 0 && strings.EqualFold(pluginName, "mercadopago") {
+		venue, answered := routeMercadoPagoPaymentNotice(c, paymentPlugin, payload, payloadData, headers, query)
+		if answered {
+			return
+		}
+		businessID = venue
+	}
+
 	// Verify signature BEFORE creating the idempotency row so that forged
 	// webhooks never touch the database. Resolve businessID first because
 	// the verification function needs it to look up the plugin secret.
@@ -3616,15 +3624,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 				reversalPayment.Status == database.PaymentStatusReversed && reversalPayment.ProviderDisputedCents == 0 {
 				// Taken off the bill before disputes were tracked by amount:
 				// nothing says how much to put back, so staff must do it.
-				if bill, _, billErr := database.GetBillByIDLean(reversalBillID); billErr == nil && bill != nil {
-					createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
-						"provider_payment_id": response.PaymentID,
-						"provider_status":     response.Status,
-						"settlement_source":   "plugin_webhook",
-						"ledger_applied":      false,
-						"reconciliation_note": "the provider gave the disputed money back, but this payment was reversed in full earlier; correct the bill by hand",
-					})
-				}
+				alertMoneyBackAfterOldReversal(reversalBillID, txHash, response)
 			}
 		case response.Status == "dispute_reinstated":
 			// A reinstatement without an amount cannot be applied safely; the
@@ -3744,6 +3744,17 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 
 		_, applied, settlementErr := ph.updateBillPaymentStatus(effectiveBillID, response.PaymentID, paymentAmountCents, tipAmountCents, response.Currency, pluginName, closingStaffID)
 		err = settlementErr
+		if errors.Is(err, database.ErrPaymentTxHashConflict) && approvedAfterOldReversal(effectiveBillID, response) {
+			alertMoneyBackAfterOldReversal(effectiveBillID, "plugin_"+response.PaymentID, response)
+			if webhookID != "" {
+				if err := database.GetDBWrapper().MarkWebhookEventProcessed(providerKey, webhookID); err != nil {
+					log.Printf("Failed to mark webhook as processed for %s: %v", pluginName, err)
+				}
+			}
+			recordPluginWebhookSuccessHealth(businessID, pluginName)
+			c.JSON(http.StatusOK, gin.H{"message": "Payment was reversed earlier; staff alerted"})
+			return
+		}
 		if err != nil {
 			// The guest's money is already captured at the PSP but it cannot be
 			// applied to this bill — the bill went terminal (paid by cash
@@ -3849,6 +3860,33 @@ func (ph *PluginHandlers) applyPluginDispute(c *gin.Context, pluginName string, 
 	return change, true
 }
 
+// approvedAfterOldReversal reports a payment the provider holds as paid with no
+// money disputed, while an earlier version took all of it off the bill without
+// recording a disputed or refunded amount. Settling it is refused as a conflict.
+func approvedAfterOldReversal(billID uint, response *plugins.WebhookResponse) bool {
+	if response.DisputedCents == nil || *response.DisputedCents != 0 {
+		return false
+	}
+	payment, err := database.GetPaymentByTxHash("plugin_" + response.PaymentID)
+	return err == nil && payment.BillID == billID && payment.Status == database.PaymentStatusReversed &&
+		payment.ProviderDisputedCents == 0 && payment.ProviderRefundedCents == 0
+}
+
+// alertMoneyBackAfterOldReversal asks staff to correct a bill whose payment came
+// back after approvedAfterOldReversal's kind of reversal: nothing recorded says
+// how much to restore.
+func alertMoneyBackAfterOldReversal(billID uint, txHash string, response *plugins.WebhookResponse) {
+	if bill, _, err := database.GetBillByIDLean(billID); err == nil && bill != nil {
+		createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
+			"provider_payment_id": response.PaymentID,
+			"provider_status":     response.Status,
+			"settlement_source":   "plugin_webhook",
+			"ledger_applied":      false,
+			"reconciliation_note": "the provider gave the disputed money back, but this payment was reversed in full earlier; correct the bill by hand",
+		})
+	}
+}
+
 // alertPluginProviderAdjustment raises the refund-review alert for a provider
 // refund or dispute already applied to the ledger. Alert failures never fail
 // the webhook.
@@ -3885,6 +3923,76 @@ func rejectPluginWebhookBeforeClaim(c *gin.Context, pluginName, reason string, s
 		"status", status,
 	)
 	server.RespondWithError(c, status, code, message)
+}
+
+// routeMercadoPagoPaymentNotice finds the venue of a payment or chargeback notice
+// sent to the application's webhook URL, which names no venue. Like the lookups
+// above it only picks whose secret must verify the notice, except that it asks
+// MercadoPago about a payment only after a venue of that account verified it. It
+// returns 0 when the venue is not known, and true when it wrote the response.
+func routeMercadoPagoPaymentNotice(c *gin.Context, paymentPlugin plugins.PaymentPlugin, payload []byte, payloadData map[string]interface{}, headers map[string]string, query url.Values) (uint, bool) {
+	const pluginName = "mercadopago"
+	paymentID := mercadopago.EventPaymentID(payloadData)
+	if paymentID == "" {
+		return 0, false
+	}
+	fail := func(err error) (uint, bool) {
+		log.Printf("Failed to find the venue of a mercadopago notice for payment %s: %v", paymentID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+		return 0, true
+	}
+	acknowledge := func(action string) (uint, bool) {
+		metrics.PaymentWebhookUnsupportedActions.WithLabelValues(pluginName, action).Inc()
+		c.JSON(http.StatusOK, gin.H{"message": "Notification acknowledged; nothing to do"})
+		return 0, true
+	}
+
+	venue, err := database.GetBusinessIDByPluginPayment(paymentID, pluginName)
+	if err != nil {
+		return fail(err)
+	}
+	if venue != 0 {
+		return venue, false
+	}
+	venues, err := database.FindMercadoPagoAccountVenues(mercadopago.EventAccountID(payloadData))
+	if err != nil {
+		return fail(err)
+	}
+	isChargeback := mercadopago.IsChargebackEvent(payloadData)
+	for _, candidate := range venues {
+		if verifyPluginWebhookSignature(paymentPlugin, pluginName, candidate, payload, headers, query) != nil {
+			continue
+		}
+		if !isChargeback {
+			// A checkout sends its own notices to a URL that names the venue. What
+			// is left are the payments behind Point and QR orders, which settle
+			// under their order id: booking them here would count them twice.
+			return acknowledge("payment.application_notice")
+		}
+		lookup, ok := paymentPlugin.(interface {
+			PaymentVenue(businessID uint, paymentID string) (uint, error)
+		})
+		if !ok {
+			return 0, false
+		}
+		venue, err := lookup.PaymentVenue(candidate, paymentID)
+		if err != nil {
+			return fail(err)
+		}
+		if !slices.Contains(venues, venue) {
+			return acknowledge("chargeback.foreign_payment")
+		}
+		return venue, false
+	}
+	// Signed by this instance's own application for a seller that is not here.
+	if verifyPluginWebhookSignature(paymentPlugin, pluginName, 0, payload, headers, query) == nil {
+		if isChargeback {
+			log.Printf("MercadoPago chargeback notice for payment %s belongs to no known venue", paymentID)
+			return acknowledge("chargeback.unknown_account")
+		}
+		return acknowledge("payment.application_notice")
+	}
+	return 0, false
 }
 
 func isStripeDisputeEvent(eventType string) bool {
@@ -4316,7 +4424,7 @@ func extractPluginWebhookEventType(pluginName string, payload map[string]interfa
 	case "paypal":
 		return stringFromAny(payload["event_type"])
 	case "mercadopago":
-		return stringFromAny(payload["action"])
+		return pluginFirstNonEmpty(stringFromAny(payload["action"]), stringFromAny(payload["type"]))
 	default:
 		return stringFromAny(payload["type"])
 	}

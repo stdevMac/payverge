@@ -1038,6 +1038,17 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 		}, nil
 	}
 
+	if IsChargebackEvent(webhookData) {
+		config, err := m.getExistingPaymentConfig(businessID)
+		if err != nil {
+			return &plugins.WebhookResponse{
+				Success: false,
+				Message: "MercadoPago configuration unavailable",
+			}, err
+		}
+		return m.handleChargeback(webhookData, config)
+	}
+
 	// Extract action and data
 	action, ok := webhookData["action"].(string)
 	if !ok {
@@ -1639,6 +1650,11 @@ func (m *MercadoPagoPlugin) handlePaymentUpdated(webhookData map[string]interfac
 	if err != nil {
 		return nil, err
 	}
+	return paymentWebhookResponse(paymentID, paymentInfo)
+}
+
+// paymentWebhookResponse describes the current state of a payment.
+func paymentWebhookResponse(paymentID string, paymentInfo *PaymentInfo) (*plugins.WebhookResponse, error) {
 	billID, _, ok := parseMercadoPagoBillBusinessReference(paymentInfo.ExternalReference)
 	if !ok {
 		return &plugins.WebhookResponse{
@@ -1671,6 +1687,84 @@ func (m *MercadoPagoPlugin) handlePaymentUpdated(webhookData map[string]interfac
 		resp.RefundedAmountCents = mercadoPagoRefundedCents(paymentInfo)
 	}
 	applyMercadoPagoReturnedMoney(resp, paymentInfo)
+	return resp, nil
+}
+
+// chargebackEventType is the topic of chargeback notices. They carry "actions"
+// instead of "action", and data.id is the chargeback, not the payment.
+const chargebackEventType = "topic_chargebacks_wh"
+
+// IsChargebackEvent reports whether a notice is about a chargeback.
+func IsChargebackEvent(payload map[string]interface{}) bool {
+	return stringFromMercadoPagoAny(payload["type"]) == chargebackEventType
+}
+
+// EventPaymentID returns the payment a payment or chargeback notice is about, or
+// "" for any other notice.
+func EventPaymentID(payload map[string]interface{}) string {
+	data, _ := payload["data"].(map[string]interface{})
+	switch {
+	case IsChargebackEvent(payload):
+		return stringFromMercadoPagoAny(data["payment_id"])
+	case strings.HasPrefix(stringFromMercadoPagoAny(payload["action"]), "payment."):
+		return stringFromMercadoPagoAny(data["id"])
+	}
+	return ""
+}
+
+// EventAccountID returns the MercadoPago user id of the seller a notice is for.
+func EventAccountID(payload map[string]interface{}) string {
+	return stringFromMercadoPagoAny(payload["user_id"])
+}
+
+// PaymentVenue returns the business a payment was made to, or 0 when Payverge
+// did not create it. businessID is any business of the account that took it.
+func (m *MercadoPagoPlugin) PaymentVenue(businessID uint, paymentID string) (uint, error) {
+	config, err := m.getExistingPaymentConfig(businessID)
+	if err != nil {
+		return 0, err
+	}
+	info, err := m.fetchPaymentInfo(config, paymentID)
+	if err != nil {
+		return 0, err
+	}
+	_, venue, _ := parseMercadoPagoBillBusinessReference(info.ExternalReference)
+	return venue, nil
+}
+
+// handleChargeback reports the current state of the payment a chargeback notice
+// names. A Point or QR payment is reported under the order it is recorded as.
+func (m *MercadoPagoPlugin) handleChargeback(webhookData map[string]interface{}, config *MercadoPagoConfig) (*plugins.WebhookResponse, error) {
+	paymentID := EventPaymentID(webhookData)
+	if paymentID == "" {
+		return &plugins.WebhookResponse{Success: false, Message: "Missing MercadoPago payment ID"}, nil
+	}
+	info, err := m.fetchPaymentInfo(config, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, ok := parseMercadoPagoBillBusinessReference(info.ExternalReference); !ok {
+		return &plugins.WebhookResponse{Success: true, Message: "Chargeback of a payment made outside Payverge"}, nil
+	}
+	resp, err := paymentWebhookResponse(paymentID, info)
+	if err != nil || mercadoPagoTrackerIDFromMetadata(info.Metadata) != "" {
+		return resp, err
+	}
+	orderID, err := m.findRecordedOrder(config, resp.BillID, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	if orderID == "" {
+		if resp.Status == "completed" {
+			// Crediting it under its own id would count the order's money twice.
+			return &plugins.WebhookResponse{Success: true, Message: "Payment is not a recorded order"}, nil
+		}
+		// Not recorded (yet): the handler asks for a retry and alerts staff if
+		// it never is.
+		return resp, nil
+	}
+	resp.PaymentID, resp.TransactionID = orderID, orderID
+	resp.Metadata = map[string]interface{}{"payverge_tracker_id": orderID}
 	return resp, nil
 }
 

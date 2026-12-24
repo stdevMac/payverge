@@ -196,15 +196,21 @@ func TestMercadoPagoPaymentChargebackLostAndWon(t *testing.T) {
 
 // Before disputes were tracked by amount a chargeback reversed the whole payment.
 func TestMercadoPagoWonChargebackOfOldReversalAlertsStaff(t *testing.T) {
-	var body string
-	bill := setupReturnedMoneyTest(t, &body, "mp_tracker_x")
-	body = paymentJSON(bill, "approved", "accredited", 0)
-	sendMercadoPagoNotice(t, bill, "payment.updated", "777")
-	require.NoError(t, database.ReversePluginPayment("plugin_777"))
-	body = paymentJSON(bill, "charged_back", "reimbursed", 0)
-	sendMercadoPagoNotice(t, bill, "payment.updated", "777")
-	requireMPBillPaid(t, bill, 0, "nothing says how much to restore")
-	require.EqualValues(t, 1, refundReviewAlerts(t, bill))
+	for _, win := range [][2]string{{"charged_back", "reimbursed"}, {"approved", "accredited"}} {
+		t.Run(win[0], func(t *testing.T) {
+			var body string
+			bill := setupReturnedMoneyTest(t, &body, "mp_tracker_x")
+			body = paymentJSON(bill, "approved", "accredited", 0)
+			sendMercadoPagoNotice(t, bill, "payment.updated", "777")
+			require.NoError(t, database.ReversePluginPayment("plugin_777"))
+			body = paymentJSON(bill, win[0], win[1], 0)
+			for range 2 {
+				sendMercadoPagoNotice(t, bill, "payment.updated", "777")
+				requireMPBillPaid(t, bill, 0, "nothing says how much to restore")
+				require.EqualValues(t, 1, refundReviewAlerts(t, bill))
+			}
+		})
+	}
 }
 
 // A won chargeback whose capture was never booked is money the venue holds.

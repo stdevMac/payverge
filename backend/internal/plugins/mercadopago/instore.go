@@ -69,9 +69,12 @@ func (m *MercadoPagoPlugin) AccountCurrency(businessID uint) string {
 		if siteID == "" {
 			return ""
 		}
-		if err := m.pluginService.MergePluginConfigFields(businessID, m.GetName(),
-			database.MergeBusinessPluginConfigField{Key: configKeyMPSiteID, Value: siteID},
-		); err != nil {
+		fields := []database.MergeBusinessPluginConfigField{{Key: configKeyMPSiteID, Value: siteID}}
+		// A chargeback notice names only the account it belongs to.
+		if userID := stringFromMercadoPagoAny(result["id"]); userID != "" && configString(rawConfig, configKeyMPUserID) == "" {
+			fields = append(fields, database.MergeBusinessPluginConfigField{Key: configKeyMPUserID, Value: userID})
+		}
+		if err := m.pluginService.MergePluginConfigFields(businessID, m.GetName(), fields...); err != nil {
 			log.Printf("mercadopago: cannot keep the account country of business %d: %v", businessID, err)
 		}
 	}
@@ -242,7 +245,9 @@ func storeLocation(biz *database.Business) map[string]interface{} {
 // createOrResolveStore registers the venue's store at its own address. A store
 // registered earlier is used as it is, so a venue that already charges by QR
 // needs no address. ErrStoreAddress means the owner has to complete or correct
-// the address: Mercado Pago only accepts the city and state names it knows.
+// the address: Mercado Pago only accepts the city and state names it knows. Its
+// Argentine list covers localities of Buenos Aires province but not the city
+// "Buenos Aires" itself, so a correct address there is refused as well.
 func (m *MercadoPagoPlugin) createOrResolveStore(
 	config *MercadoPagoConfig,
 	mpUserID, storeName, storeExternalID string,

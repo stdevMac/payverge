@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 )
@@ -63,6 +64,9 @@ type mpOrderPayment struct {
 	// Required for partial order refunds: POST /v1/orders/{id}/refund body.
 	ID     string `json:"id,omitempty"`
 	Amount string `json:"amount"` // decimal string, e.g. "1500.00"
+	// ReferenceID is the numeric id of the payment in the Payments API, on
+	// responses only. A string, but any type is accepted.
+	ReferenceID interface{} `json:"reference_id,omitempty"`
 }
 
 type mpOrderConfig struct {
@@ -318,6 +322,31 @@ func applyOrderReturnedMoney(resp *plugins.WebhookResponse, order *mpOrder) erro
 		}
 	}
 	return nil
+}
+
+// findRecordedOrder returns the Point or QR order on the bill that was paid with
+// paymentID, or "" when none is known. These payments are recorded under the
+// order id, while a chargeback names the payment.
+func (m *MercadoPagoPlugin) findRecordedOrder(config *MercadoPagoConfig, billID uint, paymentID string) (string, error) {
+	orderIDs, err := database.ListRecordedMercadoPagoOrders(billID)
+	if err != nil {
+		return "", err
+	}
+	for _, orderID := range orderIDs {
+		order, err := m.fetchOrder(config, orderID)
+		if status, ok := mercadoPagoAPIErrorStatus(err); ok && status == http.StatusNotFound {
+			continue // Mercado Pago stops serving old orders
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, payment := range order.Transactions.Payments {
+			if stringFromMercadoPagoAny(payment.ReferenceID) == paymentID {
+				return orderID, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func decodeMPOrder(data map[string]interface{}) (*mpOrder, error) {

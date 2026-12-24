@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -77,6 +78,55 @@ func GetBusinessIDByPluginPayment(providerPaymentID, paymentMethod string) (uint
 		return 0, nil
 	}
 	return businessID, err
+}
+
+// FindMercadoPagoAccountVenues returns the businesses connected to a MercadoPago
+// account, also those that have turned the provider off since.
+func FindMercadoPagoAccountVenues(userID string) ([]uint, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, nil
+	}
+	if db == nil {
+		return nil, errors.New("database not initialized")
+	}
+	var rows []struct {
+		BusinessID uint
+		Config     string
+	}
+	if err := db.Model(&BusinessPlugin{}).
+		Select("business_plugins.business_id AS business_id, COALESCE(business_plugins.config, '{}') AS config").
+		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
+		Where("plugins.name = ?", "mercadopago").
+		Order("business_plugins.business_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	var venues []uint
+	for _, row := range rows {
+		var cfg map[string]interface{}
+		if json.Unmarshal([]byte(row.Config), &cfg) == nil && stripeConfigString(cfg, "mp_user_id") == userID {
+			venues = append(venues, row.BusinessID)
+		}
+	}
+	return venues, nil
+}
+
+// ListRecordedMercadoPagoOrders returns the ids of the Point and QR orders whose
+// payment is recorded on the bill.
+func ListRecordedMercadoPagoOrders(billID uint) ([]string, error) {
+	if db == nil {
+		return nil, errors.New("database not initialized")
+	}
+	var hashes []string
+	if err := db.Model(&Payment{}).Where("bill_id = ? AND tx_hash LIKE ?", billID, "plugin_ORD%").
+		Order("id DESC").Pluck("tx_hash", &hashes).Error; err != nil {
+		return nil, err
+	}
+	for i := range hashes {
+		hashes[i] = strings.TrimPrefix(hashes[i], "plugin_")
+	}
+	return hashes, nil
 }
 
 // ResolvePendingPluginPayment moves one provider-backed tracker out of pending
