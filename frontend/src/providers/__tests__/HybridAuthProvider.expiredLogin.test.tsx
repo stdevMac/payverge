@@ -262,6 +262,14 @@ describe("HybridAuthProvider session death across tabs", () => {
     await renderOwner();
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
   });
+
+  it("does not try to refresh a session already known to be dead", async () => {
+    localStorage.setItem(SESSION_HINT_KEY, "expired");
+    mockGetSessionInfo.mockResolvedValue({ authenticated: false });
+    await renderOwner();
+    expect(mockGetSessionInfo).toHaveBeenCalled();
+    expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+  });
 });
 
 describe("HybridAuthProvider saved language of an email account", () => {

@@ -253,7 +253,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     // non-sensitive localStorage flag set on successful auth and cleared
     // on logout/expiry so first-load doesn't fire a guaranteed-401 to
     // /auth/refresh on every marketing page view.
-    if (typeof window !== "undefined" && !localStorage.getItem(SESSION_HINT_KEY)) {
+    if (typeof window !== "undefined" && !hasSessionHint()) {
       return nonDeadRefreshFailure();
     }
     // Shared with the axios 401 interceptor so concurrent refreshes coalesce
