@@ -47,6 +47,8 @@ func (s *Service) AppendDueDaysForAdmin(ctx context.Context, adminUserID uint) e
 	return s.appendDueDaysForInstance(ctx, instance.ID)
 }
 
+// SummaryForAdmin describes the admin's demo restaurants. Only ensure creates
+// them; without it an admin who has none gets a summary with a nil Instance.
 func (s *Service) SummaryForAdmin(ctx context.Context, adminUserID uint, ensure bool) (*Summary, error) {
 	var instance *database.DemoInstance
 	if ensure {
@@ -70,7 +72,16 @@ func (s *Service) SummaryForAdmin(ctx context.Context, adminUserID uint, ensure 
 			return nil, err
 		}
 		var existing database.DemoInstance
-		if err := s.db.WithContext(ctx).Where("admin_user_id = ?", adminUserID).First(&existing).Error; err != nil {
+		err := s.db.WithContext(ctx).Where("admin_user_id = ?", adminUserID).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &Summary{
+				Businesses:   []database.Business{},
+				Access:       []AccessIdentity{},
+				Runs:         []database.DemoRun{},
+				Verification: VerificationResult{Errors: []string{}, Coverage: []CoverageCheck{}},
+			}, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 		instance = &existing

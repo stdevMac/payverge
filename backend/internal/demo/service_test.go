@@ -2,6 +2,7 @@ package demo
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -693,6 +694,23 @@ func TestAppendDueDaysForAdminOnlyMutatesThatAdminsDemo(t *testing.T) {
 
 	require.Greater(t, countAdminBills(t, db, adminA.ID), beforeA)
 	require.Equal(t, beforeB, countAdminBills(t, db, adminB.ID))
+}
+
+func TestSummaryForAdminWithoutEnsureCreatesNothing(t *testing.T) {
+	db := newDemoServiceTestDB(t)
+	admin := seedAdmin(t, db, "look-only-admin@example.com")
+	svc := NewService(db, Options{Now: fixedNow, SeedVersion: "look-only"})
+
+	summary, err := svc.SummaryForAdmin(context.Background(), admin.ID, false)
+	require.NoError(t, err)
+	require.Nil(t, summary.Instance)
+	raw, err := json.Marshal(summary)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"instance":null,"businesses":[],"access":[],"runs":[],"verification":{"status":"","errors":[],"coverage":[]}}`, string(raw))
+
+	var businesses int64
+	require.NoError(t, db.Model(&database.Business{}).Count(&businesses).Error)
+	require.Zero(t, businesses)
 }
 
 func TestSummaryForAdminEnsuresAndReturnsFullAdminSnapshot(t *testing.T) {

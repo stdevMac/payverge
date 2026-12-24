@@ -43,7 +43,7 @@ func (f *fakeAdminDemoService) VerifyForAdmin(_ context.Context, _ uint) (demosv
 	return f.summary.Verification, nil
 }
 
-func TestAdminDemoGetEnsuresAuthenticatedAdminSummary(t *testing.T) {
+func TestAdminDemoGetReadsWithoutCreating(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fake := &fakeAdminDemoService{summary: demoHandlerSummary(42)}
 	router := gin.New()
@@ -59,7 +59,7 @@ func TestAdminDemoGetEnsuresAuthenticatedAdminSummary(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, uint(42), fake.summaryAdmin)
-	require.True(t, fake.summaryEnsure)
+	require.False(t, fake.summaryEnsure, "opening Demo Center must not publish demo restaurants")
 	require.Contains(t, w.Body.String(), `"admin_user_id":42`)
 	require.Contains(t, w.Body.String(), `"status":"passed"`)
 	require.Contains(t, w.Body.String(), `"businesses"`)
@@ -122,11 +122,11 @@ func TestAdminDemoCreationOutlivesTheRequest(t *testing.T) {
 		c.Set("user_id", uint(42))
 		c.Next()
 	})
-	router.GET("/admin/demo", NewAdminDemoHandler(fake).Get)
+	router.POST("/admin/demo/ensure", NewAdminDemoHandler(fake).Ensure)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	req := httptest.NewRequest(http.MethodGet, "/admin/demo", nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodPost, "/admin/demo/ensure", nil).WithContext(ctx)
 	router.ServeHTTP(httptest.NewRecorder(), req)
 
 	require.True(t, fake.summaryEnsure)

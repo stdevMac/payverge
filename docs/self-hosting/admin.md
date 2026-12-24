@@ -251,7 +251,11 @@ The batch history and audit trail are listed at
 | `ADMIN_DEMO_AUTOMATION_ENABLED` | unset (off) | Hosted-demo behaviour: keep a demo for **every** admin and run the periodic demo-activity job. Leave it unset on a self-hosted install. `true` turns it on, and `false` also stops the activity job that `DEMO_DATA=true` would otherwise run. |
 
 On a default install neither variable is set. No demo jobs run, and nothing
-needs object storage.
+needs object storage. Opening Demo Center in the admin area shows what exists;
+it creates demo restaurants only when you press **Create demo restaurants**.
+They are public: they get their own pages and appear on the home page and in the
+sitemap next to your restaurants. Set `PRIMARY_VENUE` to keep your own venue at
+`/`.
 
 You can do the same thing on demand:
 
