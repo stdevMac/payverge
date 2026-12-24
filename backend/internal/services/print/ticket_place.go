@@ -11,35 +11,52 @@ import (
 )
 
 // ticketPlace is where the food of a bill goes: a table, a counter or a
-// delivery. All are empty when none is known.
+// delivery. All are empty when none is known. A table or counter bill can have
+// a delivery as well.
 type ticketPlace struct {
 	table    string
 	counter  string
 	delivery database.DeliveryOrder // ID 0 when the bill is not a delivery
 }
 
-// loadTicketPlace resolves the place of a bill loaded with its Table. A bill at
-// a table costs no query, any other one narrow query. Best-effort: a ticket
-// without its place is better than no ticket.
+// loadTicketPlace resolves the place of a bill loaded with its Table and totals.
+// A plain table bill costs no query, a counter bill two narrow ones, any other
+// one. Best-effort: a ticket without its place is better than no ticket.
 func loadTicketPlace(ctx context.Context, db *gorm.DB, bill database.Bill) ticketPlace {
-	if bill.Table.ID != 0 {
-		return ticketPlace{table: bill.Table.Name}
-	}
-	if bill.CounterID != nil {
-		name, _ := database.CounterName(db.WithContext(ctx), bill.BusinessID, bill.CounterID)
-		return ticketPlace{counter: name}
-	}
 	var place ticketPlace
+	// More than the bill's lines in the total is the sign of a delivery fee.
+	hasCharges := bill.TotalAmount > database.NetBillTotalCents(
+		bill.Subtotal+bill.TaxAmount+bill.ServiceFeeAmount, bill.LoyaltyDiscountCents)
+	if bill.Table.ID != 0 {
+		place.table = bill.Table.Name
+		if !hasCharges {
+			return place
+		}
+	} else if bill.CounterID != nil {
+		place.counter, _ = database.CounterName(db.WithContext(ctx), bill.BusinessID, bill.CounterID)
+	}
+	delivery := loadBillDelivery(ctx, db, bill)
+	calledOff := delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed
+	if calledOff && !hasCharges && place.table+place.counter != "" {
+		return place
+	}
+	place.delivery = delivery
+	return place
+}
+
+// loadBillDelivery returns the bill's latest delivery, with ID 0 when it has none.
+func loadBillDelivery(ctx context.Context, db *gorm.DB, bill database.Bill) database.DeliveryOrder {
+	var delivery database.DeliveryOrder
 	_ = db.WithContext(ctx).Model(&database.DeliveryOrder{}).
-		Select("id", "delivery_number", "customer_name", "customer_phone",
+		Select("id", "status", "delivery_number", "customer_name", "customer_phone",
 			"delivery_street", "delivery_apartment", "delivery_city", "delivery_state",
 			"delivery_postal_code", "delivery_formatted_address",
 			"delivery_instructions", "contactless_delivery", "leave_at_door",
 			"delivery_fee", "driver_tip").
 		Where("bill_id = ? AND business_id = ?", bill.ID, bill.BusinessID).
 		Order("id DESC").Limit(1).
-		Find(&place.delivery).Error
-	return place
+		Find(&delivery).Error
+	return delivery
 }
 
 // charges returns the delivery fee and driver tip in the bill's total, in cents.

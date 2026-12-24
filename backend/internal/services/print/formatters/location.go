@@ -26,29 +26,31 @@ var locationFuncs = template.FuncMap{
 }
 
 // locationText says on one line where an order goes: its table, else its
-// counter, else its delivery number. It is empty when there is none of these.
+// counter, and its delivery number. It is empty when there is none of these.
 func locationText(l printLabels, table, counter, delivery string) string {
-	switch {
-	case strings.TrimSpace(table) != "":
-		return EntityName(l.Table, table)
-	case strings.TrimSpace(counter) != "":
-		return EntityName(l.Counter, counter)
-	case delivery != "":
-		return l.Delivery + " " + delivery
+	var parts []string
+	if strings.TrimSpace(table) != "" {
+		parts = append(parts, EntityName(l.Table, table))
+	} else if strings.TrimSpace(counter) != "" {
+		parts = append(parts, EntityName(l.Counter, counter))
 	}
-	return ""
+	if delivery != "" {
+		parts = append(parts, l.Delivery+" "+delivery)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // locationRows is locationText for a bill or receipt, which also lists where
 // a delivery goes.
 func locationRows(l printLabels, in BillInput) []ticketRow {
-	switch {
-	case strings.TrimSpace(in.TableName) != "":
-		return []ticketRow{{l.Table, EntityValue(l.Table, in.TableName)}}
-	case strings.TrimSpace(in.CounterName) != "":
-		return []ticketRow{{l.Counter, EntityValue(l.Counter, in.CounterName)}}
-	case in.Delivery == nil:
-		return nil
+	var rows []ticketRow
+	if strings.TrimSpace(in.TableName) != "" {
+		rows = append(rows, ticketRow{l.Table, EntityValue(l.Table, in.TableName)})
+	} else if strings.TrimSpace(in.CounterName) != "" {
+		rows = append(rows, ticketRow{l.Counter, EntityValue(l.Counter, in.CounterName)})
+	}
+	if in.Delivery == nil {
+		return rows
 	}
 	d := in.Delivery
 	instructions := make([]string, 0, 3)
@@ -61,7 +63,7 @@ func locationRows(l printLabels, in BillInput) []ticketRow {
 	if d.Instructions != "" {
 		instructions = append(instructions, d.Instructions)
 	}
-	rows := []ticketRow{{l.Delivery, d.Number}}
+	rows = append(rows, ticketRow{l.Delivery, d.Number})
 	for _, row := range []ticketRow{
 		{l.Customer, d.CustomerName},
 		{l.Phone, d.Phone},

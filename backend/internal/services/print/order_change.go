@@ -34,7 +34,8 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 	var order database.Order
 	if err := db.WithContext(ctx).
 		Select("id", "business_id", "bill_id", "order_number", "items").
-		Preload("Bill", selectColumns("id", "business_id", "table_id", "counter_id", "bill_number")).
+		Preload("Bill", selectColumns("id", "business_id", "table_id", "counter_id", "bill_number",
+			"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents", "total_amount")).
 		Preload("Bill.Table", selectColumns("id", "name")).
 		Preload("Business", selectColumns("id", "name", "timezone")).
 		Where("business_id = ?", p.BusinessID).

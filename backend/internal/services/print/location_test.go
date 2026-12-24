@@ -120,6 +120,49 @@ func TestTicketsMarkADelivery(t *testing.T) {
 	}
 }
 
+// The delivery API links a delivery to any open bill and adds its fee to the
+// total, so a table or counter bill can be one as well.
+func TestTicketsMarkADelivery_OnATableOrCounterBill(t *testing.T) {
+	for _, place := range []string{"Table", "Counter"} {
+		t.Run(place, func(t *testing.T) {
+			f := placeFixture(t)
+			f.delivery(t)
+			if place == "Table" {
+				table := &database.Table{BusinessID: f.business.ID, TableCode: "with-delivery", Name: "P7"}
+				requireNoErr(t, f.db.Create(table).Error)
+				f.updateBill(t, map[string]interface{}{"table_id": table.ID})
+			} else {
+				counter := &database.Counter{BusinessID: f.business.ID, CounterNumber: 7, Name: "P7"}
+				requireNoErr(t, f.db.Create(counter).Error)
+				f.updateBill(t, map[string]interface{}{"counter_id": counter.ID})
+			}
+			for kind, html := range f.print(t, "en") {
+				want := []string{place + " P7 · Delivery DEL-9 &middot; ", "Ana &lt;b&gt;"}
+				if kind == database.PrintJobKindBill || kind == database.PrintJobKindReceipt {
+					want = []string{
+						place + `</span><span class="value">P7<`, `Delivery</span><span class="value">DEL-9<`, "600 100 200", "Madrid, 3B",
+						`Delivery fee</span><span class="amount">5.00<`, `Driver tip</span><span class="amount">3.00<`,
+					}
+				}
+				expectText(t, kind, html, want, nil)
+			}
+		})
+	}
+}
+
+// Food of a delivery that was called off stays at the counter.
+func TestTicketsForgetACalledOffDeliveryAtTheCounter(t *testing.T) {
+	f := placeFixture(t)
+	d := f.delivery(t)
+	requireNoErr(t, f.db.Model(d).UpdateColumn("status", database.DeliveryStatusCancelled).Error)
+	counter := &database.Counter{BusinessID: f.business.ID, CounterNumber: 7, Name: "P7"}
+	requireNoErr(t, f.db.Create(counter).Error)
+	f.updateBill(t, map[string]interface{}{"counter_id": counter.ID, "total_amount": 1100})
+	for kind, html := range f.print(t, "en") {
+		expectText(t, kind, html, []string{"Counter", "P7"}, []string{"DEL-9", "Ana"})
+	}
+}
+
 func TestTicketsMarkADelivery_Spanish(t *testing.T) {
 	f := placeFixture(t)
 	f.delivery(t)
