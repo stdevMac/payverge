@@ -256,6 +256,8 @@ export default function DirectorConsoleDashboard({
   // Counts message loads and thread changes: a reply is shown only while it is
   // still the latest one asked for.
   const messagesRequestRef = React.useRef(0);
+  const selectedThreadIdRef = React.useRef(selectedThreadId);
+  selectedThreadIdRef.current = selectedThreadId;
   const allowAutoThreadSelectionRef = React.useRef(true);
   const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -604,7 +606,7 @@ export default function DirectorConsoleDashboard({
 
   const handleFeedback = async (messageId: number, vote: "up" | "down") => {
     if (!directorRequestsEnabled) return;
-    const request = messagesRequestRef.current;
+    const threadId = selectedThreadId;
     try {
       trackClick(
         `director-console-feedback-${vote}`,
@@ -613,8 +615,8 @@ export default function DirectorConsoleDashboard({
       );
       await submitDirectorFeedback(business.id, messageId, vote);
       // Not after the owner moved to another conversation meanwhile.
-      if (selectedThreadId && request === messagesRequestRef.current) {
-        await loadMessages(selectedThreadId);
+      if (threadId && threadId === selectedThreadIdRef.current) {
+        await loadMessages(threadId);
       }
     } catch (err) {
       console.error("Failed to submit feedback:", err);

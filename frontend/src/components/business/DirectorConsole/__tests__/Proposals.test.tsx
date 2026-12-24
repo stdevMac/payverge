@@ -42,6 +42,7 @@ jest.mock("@/api/directorConsole", () => {
     ...actual,
     listDirectorThreads: jest.fn().mockResolvedValue({ threads: [] }),
     getDirectorThreadMessages: jest.fn().mockResolvedValue({ messages: [] }),
+    submitDirectorFeedback: jest.fn().mockResolvedValue({}),
     applyDirectorAction: jest.fn(),
     undoDirectorAction: jest.fn(),
     listDirectorAppliedActions: jest.fn().mockResolvedValue({ actions: [] }),
@@ -85,6 +86,7 @@ import {
   getDirectorThreadMessages,
   listDirectorAppliedActions,
   listDirectorThreads,
+  submitDirectorFeedback,
   undoDirectorAction,
 } from "@/api/directorConsole";
 
@@ -292,6 +294,39 @@ describe("switching conversations", () => {
     await open("Conversation B");
     expect(screen.queryByText("Answer of A")).not.toBeInTheDocument();
     (console.error as jest.Mock).mockRestore();
+  });
+
+  it("shows the last of two quick votes", async () => {
+    const votes: Array<() => void> = [];
+    let saved: "up" | "down" | undefined;
+    (submitDirectorFeedback as jest.Mock).mockImplementation(
+      (_business: number, _message: number, vote: "up" | "down") =>
+        new Promise((resolve) => {
+          votes.push(() => {
+            saved = vote;
+            resolve({});
+          });
+        }),
+    );
+    getMessages.mockImplementation(() =>
+      Promise.resolve({ messages: [answer(1, "Answer of A", { feedback_vote: saved })] }),
+    );
+    render(<DirectorConsoleDashboard business={business} />);
+    await screen.findByText("Answer of A");
+    const button = (vote: string) =>
+      screen.getAllByRole("button", { name: new RegExp(`feedback.${vote}$`) })[0];
+    fireEvent.click(button("helpful"));
+    fireEvent.click(button("notHelpful"));
+    await act(async () => votes[0]());
+    await act(async () => votes[1]());
+    await waitFor(() => expect(button("notHelpful")).toHaveClass("text-rose-600"));
+
+    // A vote saved after the owner left does not load the old conversation.
+    fireEvent.click(button("helpful"));
+    await open("Conversation B");
+    getMessages.mockClear();
+    await act(async () => votes[2]());
+    expect(getMessages).not.toHaveBeenCalled();
   });
 
   it("brings an open proposal back with its conversation, unless it was dismissed", async () => {
