@@ -296,6 +296,19 @@ describe("TierEditor (component)", () => {
     );
   });
 
+  it("accepts a saved threshold with decimals in a currency without them", () => {
+    const onInvalidChange = jest.fn();
+    render(
+      <TierEditor
+        tiers={[tier({ name: "Silver", min_lifetime_spent: 250.5 })]}
+        currency="COP"
+        onChange={jest.fn()}
+        onInvalidChange={onInvalidChange}
+      />,
+    );
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("propagates a valid edit and clears any prior error", () => {
     const onChange = jest.fn();
     render(

@@ -116,7 +116,8 @@ export default function TierEditor({
   }, [tiers]);
 
   const thresholdInvalid = (text = "") =>
-    text.trim() !== "" && tryParseLocaleDecimal(text, { currency }) === null;
+    text.trim() !== "" &&
+    tryParseLocaleDecimal(text, { currency, allowDecimals: true }) === null;
   const anyThresholdInvalid = thresholdTexts.some(thresholdInvalid);
   useEffect(() => {
     onInvalidChange?.(anyThresholdInvalid);
@@ -193,6 +194,7 @@ export default function TierEditor({
             min={0}
             maxFractionDigits={2}
             currency={currency}
+            allowDecimals
             label={t("tierThreshold")}
             labelPlacement="outside"
             value={thresholdTexts[i] ?? String(tier.min_lifetime_spent ?? 0)}

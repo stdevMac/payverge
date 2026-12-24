@@ -31,6 +31,7 @@ const EDITING_ITEM = {
   sort_order: 0,
 };
 const mockMutationOptions = jest.fn();
+const mockCurrency = { code: "USD" };
 
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ isStaffUser: false }),
@@ -44,7 +45,7 @@ jest.mock("../hooks/useMenuData", () => ({
     isLoading: false,
     error: null,
     setError: jest.fn(),
-    defaultCurrency: "USD",
+    defaultCurrency: mockCurrency.code,
     loadMenu: jest.fn(),
     tString: (k: string) => k,
     supportedLanguages: [],
@@ -149,7 +150,10 @@ jest.mock("../../modals/EditItemModal", () => ({
 
 import MenuBuilder from "../index";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCurrency.code = "USD";
+});
 
 it("create: a comma-decimal price '5,50' is submitted as 5.5, not 5 (MONEY)", async () => {
   render(<MenuBuilder businessId={1} />);
@@ -238,4 +242,18 @@ it("saves a typed add-on once when the save is repeated after a version conflict
   expect(mockHandleUpdateItem.mock.calls[1][0].options).toEqual([
     expect.objectContaining({ name: "Extra cheese", price_change: 1.5 }),
   ]);
+});
+
+it("keeps the old price and a food cost with decimals of a yen dish", async () => {
+  mockCurrency.code = "JPY";
+  render(<MenuBuilder businessId={1} />);
+  fireEvent.click(screen.getByText("open-edit"));
+  fireEvent.click(screen.getByText("set-cogs-onUpdateItem"));
+  fireEvent.click(screen.getByText("submit-onUpdateItem"));
+
+  await waitFor(() => expect(mockHandleUpdateItem).toHaveBeenCalledTimes(1));
+  expect(mockHandleUpdateItem.mock.calls[0][0]).toMatchObject({
+    price: 9.99,
+    cogs: 312.5,
+  });
 });

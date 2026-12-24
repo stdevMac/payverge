@@ -215,6 +215,18 @@ describe("EntryFormDrawer", () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
+  // Colombian supplier invoices and bank statements carry centavos.
+  it("records an expense with centavos in Colombian pesos", () => {
+    renderDrawer({ currency: "COP" });
+    fillValidForm();
+    const amount = getFieldInput("entryForm.amount");
+    fireEvent.change(amount, { target: { value: "1234.56" } });
+    fireEvent.blur(amount);
+    fireEvent.click(screen.getByRole("button", { name: "entryForm.submit" }));
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(mockMutate.mock.calls[0][0]).toMatchObject({ amount: 1234.56 });
+  });
+
   it("shows amountPositive when amount is zero or negative", () => {
     renderDrawer();
 

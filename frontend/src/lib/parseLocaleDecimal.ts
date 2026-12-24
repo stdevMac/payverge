@@ -48,6 +48,11 @@ export type ParseLocaleDecimalOptions = {
    * refusing it. For guest fields, where the rounded amount is shown at once.
    */
   roundWholeUnits?: boolean;
+  /**
+   * Keep "1234.56" in a currency without decimals. For amounts that no guest is
+   * charged: supplier invoices, wages, the food cost of a dish.
+   */
+  allowDecimals?: boolean;
   /** Fractional digits kept after rounding. Default 2 (money cents). */
   maxFractionDigits?: number;
   /**
@@ -153,7 +158,10 @@ function parseMoneyCore(
 
   let maxFrac = opts.maxFractionDigits ?? DEFAULT_MAX_FRAC;
   // Finer fields (the cost of a gram) keep their decimals in any currency.
-  const wholeUnits = maxFrac <= DEFAULT_MAX_FRAC && chargesWholeUnits(currency);
+  const wholeUnits =
+    !opts.allowDecimals &&
+    maxFrac <= DEFAULT_MAX_FRAC &&
+    chargesWholeUnits(currency);
   if (wholeUnits && !opts.roundWholeUnits) maxFrac = 0;
   fraction = fraction.replace(/0+$/, "");
   if (fraction.length > maxFrac) return null;
@@ -271,4 +279,20 @@ export function tryParseLocaleDecimal(
 ): number | null {
   const result = parseCore(raw, opts);
   return result.ok ? result.value : null;
+}
+
+/**
+ * An amount that guests are charged. In a currency without decimals only the
+ * `saved` amount may have them: an older version stored it, and it must not stop
+ * the rest of the dish or bill from being edited or paid.
+ */
+export function parseChargedAmount(
+  raw: string,
+  currency: string,
+  saved?: number | null,
+): number | null {
+  const amount = tryParseLocaleDecimal(raw, { currency });
+  if (amount !== null || saved == null) return amount;
+  const exact = tryParseLocaleDecimal(raw, { currency, allowDecimals: true });
+  return exact === Number(saved.toFixed(2)) ? saved : null;
 }

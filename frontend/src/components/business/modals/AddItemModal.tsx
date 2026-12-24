@@ -154,6 +154,7 @@ export default function AddItemModal({
   // (same class as NR-1/NR-2 silent-dead-end).
   const parsedCogs = tryParseLocaleDecimal(itemCogs, {
     currency: defaultCurrency,
+    allowDecimals: true,
   });
   const cogsInvalid =
     itemCogs.trim() !== "" &&
@@ -280,6 +281,7 @@ export default function AddItemModal({
                   onValueChange={setItemCogs}
                   min={0}
                   currency={defaultCurrency}
+                  allowDecimals
                   isInvalid={cogsInvalid}
                   errorMessage={
                     cogsInvalid

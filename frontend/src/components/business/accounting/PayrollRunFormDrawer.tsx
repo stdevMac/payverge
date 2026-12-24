@@ -113,7 +113,7 @@ export function defaultPayrollPeriod(
 /** An empty box is 0; null is text that is not a usable amount. */
 function payrollAmount(text: string, currency: string): number | null {
   if (!text.trim()) return 0;
-  const amount = tryParseLocaleDecimal(text, { currency });
+  const amount = tryParseLocaleDecimal(text, { currency, allowDecimals: true });
   return amount !== null && amount >= 0 ? amount : null;
 }
 
@@ -803,6 +803,7 @@ export default function PayrollRunFormDrawer({
                     <DecimalInput
                       min={0}
                       currency={currency}
+                      allowDecimals
                       label={t("payrollForm.gross")}
                       aria-label={t("payrollForm.gross")}
                       labelPlacement="outside"
@@ -822,6 +823,7 @@ export default function PayrollRunFormDrawer({
                     <DecimalInput
                       min={0}
                       currency={currency}
+                      allowDecimals
                       label={t("payrollForm.bonus")}
                       aria-label={t("payrollForm.bonus")}
                       labelPlacement="outside"
@@ -841,6 +843,7 @@ export default function PayrollRunFormDrawer({
                     <DecimalInput
                       min={0}
                       currency={currency}
+                      allowDecimals
                       label={t("payrollForm.deduction")}
                       aria-label={t("payrollForm.deduction")}
                       labelPlacement="outside"

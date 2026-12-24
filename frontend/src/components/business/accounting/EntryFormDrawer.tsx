@@ -205,7 +205,10 @@ export default function EntryFormDrawer({
     if (!trimmedAmount) {
       errors.amount = t("entryForm.errors.amountRequired");
     } else {
-      const n = tryParseLocaleDecimal(trimmedAmount, { currency });
+      const n = tryParseLocaleDecimal(trimmedAmount, {
+        currency,
+        allowDecimals: true,
+      });
       if (n === null || n <= 0) {
         errors.amount = t("entryForm.errors.amountPositive");
       }
@@ -248,7 +251,7 @@ export default function EntryFormDrawer({
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    const n = tryParseLocaleDecimal(amount, { currency });
+    const n = tryParseLocaleDecimal(amount, { currency, allowDecimals: true });
     if (n === null) return;
     createMutation.mutate(
       {
@@ -502,6 +505,7 @@ export default function EntryFormDrawer({
             <DecimalInput
               min={0}
               currency={currency}
+              allowDecimals
               label={t("entryForm.amount")}
               aria-label={t("entryForm.amount")}
               labelPlacement="outside"

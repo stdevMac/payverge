@@ -26,7 +26,7 @@ import { deriveCurrencyPrefix } from "./delivery/currencyPrefix";
 import ImageUpload from "./ImageUpload";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import { runWithFeedback } from "@/lib/runWithFeedback";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { filterAvailableMenuItems } from "./menuItemAvailability";
 import {
@@ -375,9 +375,11 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
 
   // Live parse of priceText so savings preview and submit see what the
   // operator typed even before blur (L3-17 string state).
-  const livePrice = tryParseLocaleDecimal(priceText, {
-    currency: businessCurrency,
-  });
+  const livePrice = parseChargedAmount(
+    priceText,
+    businessCurrency,
+    currentBundle?.price,
+  );
   const effectivePrice =
     livePrice !== null && livePrice >= 0 ? livePrice : formData.price;
 

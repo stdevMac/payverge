@@ -155,6 +155,7 @@ export default function LedgerEntryFields({
         step={0.01}
         maxFractionDigits={2}
         currency={currency}
+        allowDecimals
         label={t("entryForm.amount")}
         aria-label={t("entryForm.amount")}
         labelPlacement="outside"

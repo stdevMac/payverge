@@ -20,6 +20,7 @@ const listCategories = accountingApi.listAccountingCategories as jest.Mock;
 
 describe("RecurringTemplatesPanel L6-13 shared fields", () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     listTemplates.mockResolvedValue([]);
     createTemplate.mockResolvedValue({ id: 1 });
     listCategories.mockResolvedValue({
@@ -50,9 +51,9 @@ describe("RecurringTemplatesPanel L6-13 shared fields", () => {
     return control;
   }
 
-  it("uses category Select and posts notes and reference, leaving the currency to the server", async () => {
+  it.each(["ARS", "COP"])("uses category Select and posts notes and reference, leaving the currency to the server (%s)", async (currency) => {
     render(
-      <RecurringTemplatesPanel businessId="42" currency="ARS" locale="en" t={(k) => k} />,
+      <RecurringTemplatesPanel businessId="42" currency={currency} locale="en" t={(k) => k} />,
     );
 
     fireEvent.click(screen.getByText("recurring.manage"));

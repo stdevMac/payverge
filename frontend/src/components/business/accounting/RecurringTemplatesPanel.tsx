@@ -71,7 +71,10 @@ export default function RecurringTemplatesPanel({
   }, [open, load]);
 
   const create = async () => {
-    const n = tryParseLocaleDecimal(fields.amount, { currency });
+    const n = tryParseLocaleDecimal(fields.amount, {
+      currency,
+      allowDecimals: true,
+    });
     if (
       !fields.description.trim() ||
       !fields.category.trim() ||

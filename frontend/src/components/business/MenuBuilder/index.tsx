@@ -50,7 +50,10 @@ import ConfirmationModal from "../modals/ConfirmationModal";
 import { MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+    parseChargedAmount,
+    tryParseLocaleDecimal,
+} from "@/lib/parseLocaleDecimal";
 import { interpolateTranslatedViewNotice } from "./translatedViewNotice";
 import { interpolateEditBlockedTooltip } from "./editBlockedTooltip";
 import toast from "react-hot-toast";
@@ -603,6 +606,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     // The same reading the item modals validate against; null blocks the save.
     const parseTypedMoney = (text: string) =>
         tryParseLocaleDecimal(text, { currency: defaultCurrency });
+    const parseTypedCogs = (text: string) =>
+        tryParseLocaleDecimal(text, { currency: defaultCurrency, allowDecimals: true });
 
     const buildTypedOption = (): MenuItemOption | null => {
         if (!newOptionName.trim() || !newOptionPrice.trim()) return null;
@@ -636,7 +641,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         const price = parseTypedMoney(itemPrice);
         const options = optionsToSave();
         if (price === null || options === null) return;
-        const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
+        const parsedCogs = parseTypedCogs(itemCogs) ?? 0;
         const newItem = {
             name: itemName,
             description: itemDescription,
@@ -664,10 +669,10 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // Solely from itemImages[0] — see onAddItemSubmit (R3-MB-6). Removing all
         // photos must clear the singular `image`, not fall back to the legacy one.
         const primaryImage = itemImages[0] || "";
-        const price = parseTypedMoney(itemPrice);
+        const price = parseChargedAmount(itemPrice, defaultCurrency, editingItem?.price);
         const options = optionsToSave();
         if (price === null || options === null) return;
-        const parsedCogs = parseTypedMoney(itemCogs) ?? 0;
+        const parsedCogs = parseTypedCogs(itemCogs) ?? 0;
         const updatedItem = {
             ...editingItem!,
             name: itemName,
@@ -1260,6 +1265,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setItemDescription={setItemDescription}
                 itemPrice={itemPrice}
                 setItemPrice={setItemPrice}
+                savedPrice={editingItem?.price}
                 itemCogs={itemCogs}
                 setItemCogs={setItemCogs}
                 itemImages={itemImages}

@@ -32,6 +32,8 @@ export type DecimalBlurOptions = {
    * euros) stays as typed and is reported as null instead of becoming 1.50.
    */
   currency?: string;
+  /** Money that no guest is charged; see ParseLocaleDecimalOptions. */
+  allowDecimals?: boolean;
   /** When true, rewrite the display string to a canonical form after blur. Default true. */
   normalizeDisplay?: boolean;
 };
@@ -52,6 +54,7 @@ export function applyDecimalBlur(
   const parseOpts: ParseLocaleDecimalOptions = {
     maxFractionDigits: opts.maxFractionDigits,
     currency: opts.currency,
+    allowDecimals: opts.allowDecimals,
   };
   const parsed = tryParseLocaleDecimal(raw, parseOpts);
   if (parsed === null) {
@@ -138,6 +141,8 @@ export type DecimalInputProps = Omit<
   maxFractionDigits?: number;
   /** Set on every money field; see DecimalBlurOptions.currency. */
   currency?: string;
+  /** Set where the amount is parsed with allowDecimals. */
+  allowDecimals?: boolean;
   /** When false, blur does not rewrite the displayed string. Default true. */
   normalizeOnBlur?: boolean;
   /**
@@ -159,6 +164,7 @@ export function DecimalInput({
   step,
   maxFractionDigits,
   currency,
+  allowDecimals,
   normalizeOnBlur = true,
   inputMode = "decimal",
   onBlur,
@@ -172,6 +178,7 @@ export function DecimalInput({
         step,
         maxFractionDigits,
         currency,
+        allowDecimals,
         normalizeDisplay: normalizeOnBlur,
       });
       if (result.ok) {
@@ -191,6 +198,7 @@ export function DecimalInput({
       step,
       maxFractionDigits,
       currency,
+      allowDecimals,
       normalizeOnBlur,
       onValueChange,
       onParsedChange,

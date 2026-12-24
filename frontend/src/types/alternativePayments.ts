@@ -1,4 +1,4 @@
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { wholeCents } from "@/types/money";
 
 export enum PaymentMethod {
@@ -64,11 +64,7 @@ export function normalizeMoneyInput(
   currency = "",
   remaining?: number,
 ): string | null {
-  let amount = tryParseLocaleDecimal(value, { currency });
-  if (amount === null && remaining !== undefined) {
-    const exact = tryParseLocaleDecimal(value, { currency: "" });
-    if (exact === Number(remaining.toFixed(2))) amount = exact;
-  }
+  const amount = parseChargedAmount(value, currency, remaining);
   return amount !== null && amount > 0 ? amount.toFixed(2) : null;
 }
 

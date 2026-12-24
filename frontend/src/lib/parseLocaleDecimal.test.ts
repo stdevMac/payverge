@@ -1,6 +1,6 @@
 import {
   parseLocaleDecimal,
-  tryParseLocaleDecimal,
+  parseChargedAmount, tryParseLocaleDecimal,
 } from "./parseLocaleDecimal";
 
 /**
@@ -282,5 +282,21 @@ describe("currencies without decimals", () => {
     expect(
       tryParseLocaleDecimal("0.0125", { currency: "JPY", maxFractionDigits: 6 }),
     ).toBe(0.0125);
+  });
+
+  it("keeps cents where no guest is charged, with the same grouping", () => {
+    const opts = { currency: "COP", allowDecimals: true };
+    expect(tryParseLocaleDecimal("1234.56", opts)).toBe(1234.56);
+    expect(tryParseLocaleDecimal("1.234,56", opts)).toBe(1234.56);
+    expect(tryParseLocaleDecimal("1.500", opts)).toBe(1500);
+    expect(tryParseLocaleDecimal("1.2345", opts)).toBeNull();
+  });
+
+  it("accepts only the saved amount with decimals as a charge", () => {
+    expect(parseChargedAmount("12.50", "JPY", 12.5)).toBe(12.5);
+    expect(parseChargedAmount("12,50", "JPY", 12.5)).toBe(12.5);
+    expect(parseChargedAmount("12.60", "JPY", 12.5)).toBeNull();
+    expect(parseChargedAmount("12.50", "JPY")).toBeNull();
+    expect(parseChargedAmount("13", "JPY", 12.5)).toBe(13);
   });
 });

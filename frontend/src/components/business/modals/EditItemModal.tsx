@@ -27,7 +27,10 @@ import MultipleImageUpload from "../MultipleImageUpload";
 import { AIImageTools } from "../MenuBuilder/components/AIImageTools";
 import type { DailyLimitInfo } from "../MenuBuilder/hooks/useMenuMutations";
 import TagSelector from "../TagSelector";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  parseChargedAmount,
+  tryParseLocaleDecimal,
+} from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 
 interface EditItemModalProps {
@@ -41,6 +44,8 @@ interface EditItemModalProps {
   setItemDescription: (description: string) => void;
   itemPrice: string;
   setItemPrice: (price: string) => void;
+  /** The price the dish has now; it stays valid while it is not changed. */
+  savedPrice?: number;
   itemCogs: string;
   setItemCogs: (cogs: string) => void;
   defaultCurrency: string;
@@ -93,6 +98,7 @@ export default function EditItemModal({
   setItemDescription,
   itemPrice,
   setItemPrice,
+  savedPrice,
   itemCogs,
   setItemCogs,
   defaultCurrency,
@@ -136,14 +142,13 @@ export default function EditItemModal({
   const latestImages = useRef(itemImages);
   latestImages.current = itemImages;
   // L3-2 / L3-5: tryParse returns null for garbage; never treat garbage as $0.
-  const parsedPrice = tryParseLocaleDecimal(itemPrice, {
-    currency: defaultCurrency,
-  });
+  const parsedPrice = parseChargedAmount(itemPrice, defaultCurrency, savedPrice);
   // The server refuses a dish without a price above 0.
   const priceValid = parsedPrice !== null && parsedPrice > 0;
   // A3b: optional COGS — empty OK; garbage / negative → error slot + Save off.
   const parsedCogs = tryParseLocaleDecimal(itemCogs, {
     currency: defaultCurrency,
+    allowDecimals: true,
   });
   const cogsInvalid =
     itemCogs.trim() !== "" &&
@@ -401,6 +406,7 @@ export default function EditItemModal({
                       onValueChange={setItemCogs}
                       min={0}
                       currency={defaultCurrency}
+                      allowDecimals
                       isInvalid={cogsInvalid}
                       errorMessage={
                         cogsInvalid

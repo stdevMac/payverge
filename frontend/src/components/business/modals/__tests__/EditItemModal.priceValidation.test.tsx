@@ -189,3 +189,20 @@ it.each([
   fireEvent.click(screen.getByText("buttons.updateItem"));
   expect(onUpdateItem).toHaveBeenCalledTimes(1);
 });
+
+it("saves a yen dish that an older version stored with decimals", () => {
+  const onUpdateItem = jest.fn();
+  const props = {
+    ...baseProps,
+    onUpdateItem,
+    defaultCurrency: "JPY",
+    itemPrice: "12.50",
+    itemCogs: "312.50",
+  };
+  const { rerender } = render(<EditItemModal {...props} savedPrice={12.5} />);
+  fireEvent.click(saveButton());
+  expect(onUpdateItem).toHaveBeenCalledTimes(1);
+
+  rerender(<EditItemModal {...props} savedPrice={12.5} itemPrice="12.60" />);
+  expect(saveButton()).toBeDisabled();
+});
