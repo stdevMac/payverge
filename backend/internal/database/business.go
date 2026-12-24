@@ -2777,6 +2777,22 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	return &updated, items, nil
 }
 
+// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
+// built the new items from loaded, as returned by GetBillByID. When the lines
+// changed since, it returns ErrBillStale without calling mutate.
+func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
+	expected := loaded.Items
+	if loaded.loadedItemsRaw != nil {
+		expected = *loaded.loadedItemsRaw
+	}
+	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
+		if bill.Items != expected {
+			return nil, nil, ErrBillStale
+		}
+		return mutate(tx, bill, items)
+	})
+}
+
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
 // restores that line's inventory. Voiding a bundle takes its component dishes
 // off too. Missing, foreign, already-cancelled, or delivered orders are left
