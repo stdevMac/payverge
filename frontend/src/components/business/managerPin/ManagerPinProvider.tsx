@@ -9,7 +9,11 @@ import React, {
   useState,
 } from "react";
 import ManagerPinModal from "./ManagerPinModal";
-import { isRawValidatorDump } from "@/utils/apiError";
+import {
+  getApiErrorMessage,
+  getApiErrorStatus,
+  isRawValidatorDump,
+} from "@/utils/apiError";
 
 /**
  * ManagerPinProvider / useManagerPinPrompt — IMP-14
@@ -28,6 +32,9 @@ import { isRawValidatorDump } from "@/utils/apiError";
  * issuing the request directly. The default copy is English-only because
  * the IMP-14 spec defers i18n — wire translations in a follow-up.
  */
+
+/** The PIN itself was refused: shown in the dialog, which stays open. */
+class PinEntryError extends Error {}
 
 type PromptOptions = {
   title?: string;
@@ -87,8 +94,17 @@ export function ManagerPinProvider({
     }
     if (pending.verify) {
       // Verifier-mode: caller supplied a function that retries the original
-      // request inline. We rethrow so ManagerPinModal can show the message.
-      await pending.verify(pin);
+      // request inline. A refused PIN is rethrown so ManagerPinModal can show
+      // it; any other failure has nothing to do with the PIN and goes to the
+      // caller, which explains it like a failure without a PIN prompt.
+      try {
+        await pending.verify(pin);
+      } catch (error) {
+        if (error instanceof PinEntryError) throw error;
+        pending.reject(error);
+        if (pendingRef.current === pending) closeAndClear();
+        return;
+      }
       // Verifier succeeded — close + resolve with the accepted PIN so the
       // caller's outer code can keep going.
       pending.resolve(pin);
@@ -252,10 +268,12 @@ export function useWithManagerPin() {
           } catch (innerErr) {
             const innerPin = extractPinError(innerErr);
             if (innerPin && innerPin.code === "pin_invalid") {
-              throw new Error(innerPin.message ?? "Invalid PIN");
+              throw new PinEntryError(innerPin.message ?? "Invalid PIN");
             }
-            // Non-PIN error: bail out of the modal verifier and let the
-            // outer try/catch resurface it.
+            // Too many wrong PINs: also about the PIN.
+            if (getApiErrorStatus(innerErr) === 429) {
+              throw new PinEntryError(getApiErrorMessage(innerErr) ?? "");
+            }
             throw innerErr;
           }
         };
