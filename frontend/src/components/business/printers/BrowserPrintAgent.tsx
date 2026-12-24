@@ -312,7 +312,13 @@ export default function BrowserPrintAgent({
       }
       // Hold claiming while the operator confirms the current job. The lease
       // renew loop keeps it live; the next claim refreshes server queue depth.
-      if (awaitingConfirm || processingRef.current || currentJob) {
+      // The refs count too: this closure can be older than the job it presented.
+      if (
+        awaitingConfirm ||
+        processingRef.current ||
+        currentJob ||
+        heldJobRef.current !== null
+      ) {
         schedule(RENEW_MS);
         return;
       }

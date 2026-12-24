@@ -28,6 +28,7 @@ func setupMenuInvalidationDB(t *testing.T) {
 	t.Helper()
 	disableAsyncOnboardingStampForTest(t)
 	disableAsyncMenuCategoryTranslationForTest(t)
+	disableAsyncPromotionTranslationForTest(t)
 	gormDB, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := gormDB.DB()
@@ -57,6 +58,15 @@ func disableAsyncMenuCategoryTranslationForTest(t *testing.T) {
 	runMenuCategoryTranslationAsync = func(func()) {}
 	t.Cleanup(func() {
 		runMenuCategoryTranslationAsync = previous
+	})
+}
+
+func disableAsyncPromotionTranslationForTest(t *testing.T) {
+	t.Helper()
+	previous := runPromotionTranslationAsync
+	runPromotionTranslationAsync = func(func()) {}
+	t.Cleanup(func() {
+		runPromotionTranslationAsync = previous
 	})
 }
 

@@ -573,6 +573,10 @@ func (l *translationLookup) getFresh(entityType string, entityID uint, fieldName
 	return text, true
 }
 
+// runPromotionTranslationAsync keeps the translations of offers and bundles from
+// delaying a save. Tests replace it so that no goroutine outlives them.
+var runPromotionTranslationAsync = logger.SafeGo
+
 func autoTranslateOffer(businessID, offerID uint, name, description string) error {
 	return autoTranslatePromotionEntity(businessID, offerTranslationEntityType, offerID, name, description)
 }
