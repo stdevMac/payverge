@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@nextui-org/react";
 import { Mail, ArrowLeft } from "lucide-react";
 import { authAPI } from "@/api/auth";
+import { getApiErrorStatus } from "@/utils/apiError";
 import {
   getTranslation,
   useSimpleLocale,
@@ -53,9 +54,16 @@ export default function ForgotPasswordClient({
     try {
       await authAPI.requestPasswordReset(email.trim());
       setIsSubmitted(true);
-    } catch {
-      // Do not reveal if email exists or not
-      setIsSubmitted(true);
+    } catch (error) {
+      // The server answers known and unknown addresses alike, so an error only
+      // means that the request failed.
+      setEmailError(
+        t(
+          getApiErrorStatus(error) === 429
+            ? "request.tooManyRequests"
+            : "request.sendFailed",
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }
