@@ -259,7 +259,10 @@ Cause:
 
 - user blocked the bot
 - group removed the bot
-- chat migrated or ID changed
+- the group was deleted
+
+A basic group that Telegram upgrades to a supergroup gets a new chat ID. The
+backend follows that change by itself, so nobody has to reconnect.
 
 Recovery:
 
