@@ -18,6 +18,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { buildAuthRedirectUrl } from "@/components/auth/authRedirect";
 import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
 import { resolveBackendLocaleSeed } from "@/i18n/operatorLocaleBridge";
+import { isUnprefixedPublicPagePath } from "@/utils/requestLocale";
 import {
   clearStaffSession,
   redirectToStaffLogin,
@@ -121,12 +122,29 @@ function computeSessionFingerprint(info: {
   return `${info.type}:${id}:${biz}`;
 }
 
+// Value of the session hint after a session died, as opposed to a logout.
+const SESSION_HINT_EXPIRED = "expired";
+
 function hasSessionHint(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return localStorage.getItem("payverge_had_session") === "1";
   } catch {
     return false;
+  }
+}
+
+/**
+ * Replace the session hint with a mark that the session died. Other tabs then
+ * ask to sign in again and keep their page, while an explicit logout removes the
+ * key and signs them out. Every reader treats anything but "1" as no session.
+ */
+function markSessionHintExpired(): void {
+  if (!hasSessionHint()) return;
+  try {
+    localStorage.setItem(SESSION_HINT_KEY, SESSION_HINT_EXPIRED);
+  } catch {
+    // Storage unavailable: other tabs find out on their own.
   }
 }
 
@@ -385,6 +403,23 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     }
   }, [updateStaffData]);
 
+  // Show the account's saved language while this browser has no pick of its own.
+  const applySavedLocale = useCallback(
+    (saved: string | null | undefined) => {
+      if (typeof window === "undefined") return;
+      // setLocale navigates on public pages, whose language is in the address.
+      if (isUnprefixedPublicPagePath(window.location.pathname)) return;
+      const seedLocale = resolveBackendLocaleSeed({
+        saved,
+        storedLocale: localStorage.getItem("locale"),
+      });
+      if (seedLocale) {
+        setLocale(seedLocale);
+      }
+    },
+    [setLocale],
+  );
+
   // Fetch Web3 user profile. Resolves false when a fetch was made and failed.
   const fetchUserProfile = useCallback(
     async (userAddress: string, force: boolean = false): Promise<boolean> => {
@@ -426,17 +461,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
           // system. resolveBackendLocaleSeed honors an explicit in-session pick
           // (existing non-empty localStorage["locale"]) and only applies real
           // operator locales (en/es/es-AR) — guest-only codes are ignored here.
-          const storedLocale =
-            typeof window !== "undefined"
-              ? localStorage.getItem("locale")
-              : null;
-          const seedLocale = resolveBackendLocaleSeed({
-            saved: userData.language_selected,
-            storedLocale,
-          });
-          if (seedLocale) {
-            setLocale(seedLocale);
-          }
+          applySavedLocale(userData.language_selected);
           return true;
         }
         return false;
@@ -454,7 +479,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [setUser, setLocale, isInitialized],
+    [setUser, applySavedLocale, isInitialized],
   );
 
   // Fetch OAuth user profile from backend
@@ -491,10 +516,12 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         address: userData.wallet_address || '',
         role: userData.role || 'user',
         joined_at: userData.created_at || new Date().toISOString(),
-        language_selected: 'en',
+        language_selected: userData.language_selected || 'en',
         notifications: [],
       };
       setUser(oauthUser as UserInterface);
+
+      applySavedLocale(userData.language_selected);
 
       return userData;
     } catch (error) {
@@ -510,7 +537,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       );
       return null;
     }
-  }, [setUser]);
+  }, [setUser, applySavedLocale]);
 
   const linkWallet = useCallback(async (address: string) => {
     try {
@@ -585,7 +612,10 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     refreshCleanupRef.current = startTokenRefreshTimer({
       refreshFn: performRefresh,
       onRefreshSuccess: () => {},
-      onSessionExpired: () => setIsSessionExpired(true),
+      onSessionExpired: () => {
+        markSessionHintExpired();
+        setIsSessionExpired(true);
+      },
     });
   }, [performRefresh]);
 
@@ -595,6 +625,10 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
   const commitSessionFromInfo = useCallback(
     async (sessionInfo: SessionInfo): Promise<boolean> => {
       if (!sessionInfo.authenticated) return false;
+
+      if (sessionInfo.type === "user" || sessionInfo.type === "staff") {
+        setIsSessionExpired(false);
+      }
 
       if (sessionInfo.type === "user") {
         updateStaffData(null);
@@ -749,11 +783,22 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         applyRemoteLogout();
         return;
       }
+      if (event.newValue === SESSION_HINT_EXPIRED) {
+        crossTabEpochRef.current += 1;
+        crossTabLoginInFlightRef.current = false;
+        const source = getAuthSource();
+        if (source === "oauth" || source === "dynamic" || source === "staff") {
+          refreshCleanupRef.current?.();
+          refreshCleanupRef.current = null;
+          setIsSessionExpired(true);
+        }
+        return;
+      }
       void reconcileCrossTabLogin();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [applyRemoteLogout, reconcileCrossTabLogin]);
+  }, [applyRemoteLogout, getAuthSource, reconcileCrossTabLogin]);
 
   useEffect(() => {
     return () => {
@@ -863,7 +908,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
             // Bootstrap has no proactive timer running yet, so a confirmed
             // dead refresh session must clear the hint here. Inconclusive
             // rotation and transport failures retain it for a later retry.
-            localStorage.removeItem(SESSION_HINT_KEY);
+            markSessionHintExpired();
           }
         }
 
@@ -959,9 +1004,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
             refreshFn: performRefresh,
             onRefreshSuccess: () => {},
             onSessionExpired: () => {
-              if (typeof window !== "undefined") {
-                localStorage.removeItem(SESSION_HINT_KEY);
-              }
+              markSessionHintExpired();
               setIsSessionExpired(true);
             },
           });
@@ -1023,13 +1066,17 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
   // (session expired). P1-10: do NOT navigate or tear the page down here —
   // an operator 20 minutes into a form must keep their input; a background
   // poll's 401 only opens SessionTimeoutWarning, and navigation happens
-  // exclusively from the modal CTA. The `alreadyHandled` flag is a defensive
+  // exclusively from the modal CTA. `expiryHandledRef` is a defensive
   // one-shot guard so a stream of concurrent 401s (each in-flight request
   // would otherwise dispatch the event independently) opens it once.
+  // It is released once the modal closes, so a later expiry is announced too.
+  const expiryHandledRef = useRef(false);
   useEffect(() => {
-    let alreadyHandled = false;
+    if (!isSessionExpired) expiryHandledRef.current = false;
+  }, [isSessionExpired]);
+  useEffect(() => {
     const handleSessionExpired = () => {
-      if (alreadyHandled) return;
+      if (expiryHandledRef.current) return;
       const currentSource = getAuthSource();
       if (
         currentSource !== "oauth" &&
@@ -1038,15 +1085,13 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
-      alreadyHandled = true;
+      expiryHandledRef.current = true;
 
       // Stop the proactive refresh timer and the session hint so we stop
       // firing guaranteed-401 refreshes while the modal is up.
       refreshCleanupRef.current?.();
       refreshCleanupRef.current = null;
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("payverge_had_session");
-      }
+      markSessionHintExpired();
       setIsSessionExpired(true);
     };
     window.addEventListener("auth:session-expired", handleSessionExpired);

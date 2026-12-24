@@ -1702,6 +1702,8 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		"auth_method":    user.AuthMethod,
 		"wallet_linked":  walletAddress != "",
 		"wallet_address": walletAddress,
-		"created_at":     user.CreatedAt,
+		// Empty when the user never picked a language.
+		"language_selected": user.LanguageSelected,
+		"created_at":        user.CreatedAt,
 	})
 }

@@ -28,6 +28,7 @@ export const CurrentUserSchema = z.object({
   auth_method: z.string(),
   wallet_linked: z.boolean(),
   wallet_address: z.string().optional(),
+  language_selected: z.string().optional(),
   created_at: z.string(),
 }).loose();
 
