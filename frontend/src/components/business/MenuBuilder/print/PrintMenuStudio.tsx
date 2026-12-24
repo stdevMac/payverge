@@ -27,6 +27,12 @@ import {
 } from "@/lib/menuPrint/audit";
 import { getMenuDesignFamily } from "@/lib/menuPrint/families";
 import { selectDefaultPrintImages } from "@/lib/menuPrint/directionDefaults";
+import {
+  ENGLISH_MARKER_LABELS,
+  loadMarkerLabels,
+  markerLabelLocale,
+  type MarkerLabels,
+} from "@/lib/menuPrint/markerLabels";
 import { normalizeMenuForPrint } from "@/lib/menuPrint/normalize";
 import { resolvePrintPalette } from "@/lib/menuPrint/palette";
 import { planMenuDocument } from "@/lib/menuPrint/planner/planDocument";
@@ -171,8 +177,17 @@ export function PrintMenuStudio({
   >(null);
   const [lastValidCategories, setLastValidCategories] =
     useState<MenuCategory[]>(categories);
-  const [isLoadingLanguage, setIsLoadingLanguage] = useState(false);
-  const [languageLoadFailed, setLanguageLoadFailed] = useState(false);
+  const [isLoadingMenu, setIsLoadingMenu] = useState(false);
+  const [menuLoadFailed, setMenuLoadFailed] = useState(false);
+  const labelLocale = markerLabelLocale(language);
+  const [loadedLabels, setLoadedLabels] = useState<{
+    locale: string;
+    labels: MarkerLabels;
+  }>({ locale: "en", labels: ENGLISH_MARKER_LABELS });
+  const [labelLoadFailed, setLabelLoadFailed] = useState(false);
+  const labelsReady = loadedLabels.locale === labelLocale;
+  const isLoadingLanguage = isLoadingMenu || (!labelsReady && !labelLoadFailed);
+  const languageLoadFailed = menuLoadFailed || (!labelsReady && labelLoadFailed);
   const [languageLoadAttempt, setLanguageLoadAttempt] = useState(0);
   const [includeQr, setIncludeQr] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>();
@@ -221,13 +236,13 @@ export function PrintMenuStudio({
     if (language === viewLanguage) {
       setFetchedCategories(null);
       setLastValidCategories(categories);
-      setIsLoadingLanguage(false);
-      setLanguageLoadFailed(false);
+      setIsLoadingMenu(false);
+      setMenuLoadFailed(false);
       return;
     }
     let cancelled = false;
-    setIsLoadingLanguage(true);
-    setLanguageLoadFailed(false);
+    setIsLoadingMenu(true);
+    setMenuLoadFailed(false);
     getMenu(businessId, language)
       .then((menuData) => {
         if (!cancelled) {
@@ -237,10 +252,10 @@ export function PrintMenuStudio({
         }
       })
       .catch(() => {
-        if (!cancelled) setLanguageLoadFailed(true);
+        if (!cancelled) setMenuLoadFailed(true);
       })
       .finally(() => {
-        if (!cancelled) setIsLoadingLanguage(false);
+        if (!cancelled) setIsLoadingMenu(false);
       });
     return () => {
       cancelled = true;
@@ -254,6 +269,24 @@ export function PrintMenuStudio({
     language,
     languageLoadAttempt,
   ]);
+
+  // The allergen legend is for guests, so it is written in the menu's language,
+  // not the dashboard's. Printing waits for it.
+  useEffect(() => {
+    if (!isOpen || labelsReady) return;
+    let cancelled = false;
+    setLabelLoadFailed(false);
+    loadMarkerLabels(labelLocale)
+      .then((labels) => {
+        if (!cancelled) setLoadedLabels({ locale: labelLocale, labels });
+      })
+      .catch(() => {
+        if (!cancelled) setLabelLoadFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, labelLocale, labelsReady, languageLoadAttempt]);
 
   useEffect(() => {
     if (!isOpen || !includeQr || !business.custom_url) {
@@ -319,6 +352,7 @@ export function PrintMenuStudio({
     () => ({
       paperFormat: defaultPaperForBusiness(business),
       language,
+      markerLabels: loadedLabels.labels,
       showDescriptions: true,
       showImages: true,
       showTags: true,
@@ -326,7 +360,7 @@ export function PrintMenuStudio({
       includeQr,
       selectedCategoryIds: "all",
     }),
-    [business, includeQr, language],
+    [business, includeQr, language, loadedLabels],
   );
   const sourceModel = useMemo(
     () =>
@@ -433,7 +467,7 @@ export function PrintMenuStudio({
       setLanguage(initialLanguage);
       setFetchedCategories(null);
       setLastValidCategories(categories);
-      setLanguageLoadFailed(false);
+      setMenuLoadFailed(false);
       setLanguageLoadAttempt(0);
       setIncludeQr(false);
       setLogoTreatment("contained");
@@ -606,8 +640,8 @@ export function PrintMenuStudio({
   const handleLanguageChange = (nextLanguage: string) => {
     languageImageDefaultsPending.current = true;
     controller.actions.setImages([]);
-    setLanguageLoadFailed(false);
-    setIsLoadingLanguage(true);
+    setMenuLoadFailed(false);
+    setIsLoadingMenu(true);
     setLanguage(nextLanguage);
   };
   const retryLanguageLoad = () => {
@@ -749,7 +783,7 @@ export function PrintMenuStudio({
           outputFormat={direction.outputFormat}
           paperFormat={direction.paperFormat}
           language={language}
-          categories={model.sections}
+          categories={sourceModel.sections}
           selectedCategoryIds={controller.state.selectedCategoryIds}
           pageEstimates={pageEstimates}
           languageChoices={languageOptions}
