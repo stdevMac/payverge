@@ -59,6 +59,7 @@ const mockWalletState = {
   isConnected: true,
   connectError: null as string | null,
 };
+const mockWalletClientOn = jest.fn();
 jest.mock("../../lib/lifi/WalletConnectProvider", () => ({
   CrossChainWalletProvider: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -69,11 +70,10 @@ jest.mock("../../lib/lifi/WalletConnectProvider", () => ({
     connectError: mockWalletState.connectError,
     isConnecting: false,
     chainId: 8453,
-    walletClient: mockWalletState.walletClient,
     connectInjected: jest.fn(),
     connectWalletConnect: jest.fn(),
     disconnect: jest.fn(),
-    switchChain: jest.fn(),
+    walletClientOn: mockWalletClientOn,
     hasWalletConnect: false,
   }),
 }));
@@ -153,6 +153,9 @@ describe("PaymentProcessor (direct USDC)", () => {
     localStorage.clear();
     mockWalletState.isConnected = true;
     mockWalletState.connectError = null;
+    mockWalletClientOn.mockImplementation(
+      async () => mockWalletState.walletClient,
+    );
     mockWriteContract.mockResolvedValue("0xhash" as const);
     mockWaitForTransactionReceipt.mockResolvedValue({ status: "success" });
     mockHttp.mockReturnValue({});
@@ -609,6 +612,32 @@ describe("PaymentProcessor (direct USDC)", () => {
     const secondHash = updateBillPayment.mock.calls[1][1].transaction_hash;
     expect(firstHash).toBe("0xhash");
     expect(secondHash).toBe("0xhash");
+  });
+
+  it("takes the wallet on the settlement network before asking for a quote", async () => {
+    const { getCryptoQuote } = require("../../api/bills");
+    getCryptoQuote.mockClear();
+    render(
+      <PaymentProcessor
+        isOpen={true}
+        onClose={jest.fn()}
+        billToken="B-77"
+        totalAmount={55}
+        tipAmount={5}
+        businessName="Cafe"
+        businessAddress="0xbiz"
+        currency="USD"
+      />,
+    );
+    // The wallet is on a network the app does not list; the switch is refused.
+    mockWalletClientOn.mockRejectedValueOnce(new Error("rejected"));
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+    expect(
+      (await screen.findAllByText("paymentProcessor.walletWrongNetwork")).length,
+    ).toBeGreaterThan(0);
+    expect(mockWalletClientOn).toHaveBeenCalledWith(8453);
+    expect(getCryptoQuote).not.toHaveBeenCalled();
+    expect(mockWriteContract).not.toHaveBeenCalled();
   });
 
   it("CR-6: undefined walletClient.account shows a user-facing error and never transfers", async () => {

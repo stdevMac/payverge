@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Vi kunde inte lägga till överföringen på notan automatiskt. Visa personalen transaktionshashen nedan. Betala inte igen.",
     "noBrowserWallet": "Ingen plånbok hittades i den här webbläsaren. Öppna sidan i din plånboksapps webbläsare eller välj ett annat betalningssätt.",
     "walletConnectRejected": "Anslutningen till plånboken nekades. Försök igen när du är redo.",
-    "walletConnectFailed": "Det gick inte att ansluta till din plånbok. Försök igen."
+    "walletConnectFailed": "Det gick inte att ansluta till din plånbok. Försök igen.",
+    "walletWrongNetwork": "Din plånbok är på ett annat nätverk. Byt till {network} och försök igen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betalning avbröts.",

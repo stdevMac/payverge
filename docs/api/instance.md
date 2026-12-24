@@ -40,6 +40,7 @@ GET /api/v1/instance
     "email": true,
     "google_oauth": false,
     "crypto": true,
+    "crypto_payments": true,
     "fiscal_ar": true
   },
   "demo": { "enabled": false, "mode": false, "reset_utc": "" }
@@ -76,6 +77,7 @@ A flag is `true` when this install can serve the feature. Hide the UI for a
 | `email` | The email provider wired at boot can deliver mail, which means any provider except `log`. Resend or Postmark without an API key is downgraded to `log` in development and refused at startup in production. |
 | `google_oauth` | Both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. |
 | `crypto` | A settlement RPC endpoint is resolved at boot. `RPC_URL` or `--rpc-url` wins, and when neither is set the backend uses the public Base mainnet RPC, so this is `true` on every running backend except the public demo: under `DEMO_MODE` it is `false`, because the demo refuses every guest crypto payment and quote route. |
+| `crypto_payments` | `crypto` is `true` and the settlement RPC has answered since the backend started, on the right chain. Guests are offered USDC only while this is `true`. If the RPC cannot be reached at startup it is `false`, the backend keeps trying, and it turns `true` without a restart. |
 | `fiscal_ar` | Always, except on the public demo: under `DEMO_MODE` it is `false`, because the demo refuses every fiscal (ARCA) write. See below. |
 
 `demo.enabled` is `true` when `DEMO_DATA` is `true`, `1`, `yes` or `on`.

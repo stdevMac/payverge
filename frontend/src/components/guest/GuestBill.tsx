@@ -98,7 +98,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
   // The "≈ USDC" estimate advertises a crypto tender. The server reports
   // crypto off when no settlement RPC is wired and on the public demo, which
   // refuses every crypto payment route, so the estimate goes with it.
-  const cryptoOff = useInstance().isOff("crypto");
+  const cryptoOff = useInstance().isOff("crypto_payments");
   // W2T9b: unguessable public_token for /guest/bill/:id capability routes.
   // Never fall back to bill_number (weakens the capability boundary).
   // tryGuestBillRef avoids a render throw when the open-bill projection

@@ -19,6 +19,8 @@ export interface InstanceFeatures {
   readonly email: boolean;
   readonly google_oauth: boolean;
   readonly crypto: boolean;
+  /** Guests can pay with crypto now: crypto, and the settlement RPC answers. */
+  readonly crypto_payments: boolean;
   /** Capability, not activation: ARCA surfaces still require country AR. */
   readonly fiscal_ar: boolean;
 }
@@ -149,6 +151,8 @@ export function parseInstanceInfo(raw: unknown): InstanceInfo | null {
       email: bool(f.email),
       google_oauth: bool(f.google_oauth),
       crypto: bool(f.crypto),
+      // Older backends do not report it.
+      crypto_payments: bool(f.crypto_payments ?? f.crypto),
       fiscal_ar: bool(f.fiscal_ar),
     },
     demo: {

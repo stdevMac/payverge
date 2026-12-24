@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Chúng tôi không thể tự động thêm khoản chuyển này vào hóa đơn. Hãy cho nhân viên xem mã băm giao dịch bên dưới. Đừng thanh toán lại.",
     "noBrowserWallet": "Không tìm thấy ví trong trình duyệt này. Hãy mở trang này bằng trình duyệt trong ứng dụng ví của bạn hoặc chọn phương thức thanh toán khác.",
     "walletConnectRejected": "Kết nối ví đã bị từ chối. Hãy thử lại khi bạn sẵn sàng.",
-    "walletConnectFailed": "Không thể kết nối với ví của bạn. Vui lòng thử lại."
+    "walletConnectFailed": "Không thể kết nối với ví của bạn. Vui lòng thử lại.",
+    "walletWrongNetwork": "Ví của bạn đang ở mạng khác. Hãy chuyển sang {network} rồi thử lại."
   },
   "paymentStatus": {
     "cancelledBody": "Thanh toán {method} của bạn đã bị hủy.",

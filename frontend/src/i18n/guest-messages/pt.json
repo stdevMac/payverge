@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Não conseguimos adicionar esta transferência à conta automaticamente. Mostre à equipe o hash da transação abaixo. Não pague novamente.",
     "noBrowserWallet": "Nenhuma carteira foi encontrada neste navegador. Abra esta página no navegador do seu app de carteira ou escolha outra forma de pagamento.",
     "walletConnectRejected": "A conexão com a carteira foi recusada. Tente novamente quando quiser.",
-    "walletConnectFailed": "Não foi possível conectar à sua carteira. Tente novamente."
+    "walletConnectFailed": "Não foi possível conectar à sua carteira. Tente novamente.",
+    "walletWrongNetwork": "Sua carteira está em outra rede. Mude para {network} e tente novamente."
   },
   "paymentStatus": {
     "cancelledBody": "Seu pagamento via {method} foi cancelado.",

@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "We konden deze overboeking niet automatisch aan de rekening toevoegen. Laat het personeel de transactiehash hieronder zien. Betaal niet opnieuw.",
     "noBrowserWallet": "Er is geen wallet gevonden in deze browser. Open deze pagina in de browser van je wallet-app of kies een andere betaalmethode.",
     "walletConnectRejected": "De verbinding met de wallet is geweigerd. Probeer het opnieuw wanneer je klaar bent.",
-    "walletConnectFailed": "Kan geen verbinding maken met je wallet. Probeer het opnieuw."
+    "walletConnectFailed": "Kan geen verbinding maken met je wallet. Probeer het opnieuw.",
+    "walletWrongNetwork": "Je wallet staat op een ander netwerk. Schakel over naar {network} en probeer het opnieuw."
   },
   "paymentStatus": {
     "cancelledBody": "Je {method}-betaling is geannuleerd.",

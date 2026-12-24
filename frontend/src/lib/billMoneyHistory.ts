@@ -1,0 +1,88 @@
+import type { BillHistoryEvent } from "@/api/bills";
+
+type Translate = (key: string) => string;
+
+const paymentMethodLabel = (method: unknown, t: Translate): string => {
+  const value = typeof method === "string" ? method.trim().toLowerCase() : "";
+  switch (value) {
+    case "":
+      return t("voidRefund.paymentMethods.unknown");
+    case "crypto":
+      return t("voidRefund.paymentMethods.crypto");
+    case "cross-chain":
+    case "cross_chain":
+      return t("voidRefund.paymentMethods.crossChain");
+    case "plugin":
+      return t("voidRefund.paymentMethods.plugin");
+    case "cash":
+    case "card":
+    case "venmo":
+    case "mercadopago":
+    case "other":
+      return t(`recordPayment.methods.${value}`);
+    default: {
+      const spaced = value.replace(/[_-]+/g, " ");
+      return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+    }
+  }
+};
+
+const dollars = (value: unknown): number => {
+  const amount = Number(value ?? 0);
+  return Number.isFinite(amount) ? amount : 0;
+};
+
+/**
+ * Bill-timeline copy for refunds, voids, abandoned bills and any event this
+ * version does not know. Shared by the bill modal and the bill list view.
+ */
+export function moneyHistoryCopy(
+  entry: BillHistoryEvent,
+  t: Translate,
+  formatCurrency: (amount: number) => string,
+): { title: string; body: string } {
+  const details = entry.details ?? {};
+  const reason = entry.reason?.trim();
+  const reasonText = reason
+    ? t("history.reasonLabel").replace("{reason}", () => reason)
+    : "";
+
+  switch (entry.event_type) {
+    case "payment.refunded":
+      return {
+        title: t("history.events.paymentRefunded"),
+        body: [
+          t("history.events.paymentRefundedDescription")
+            .replace("{amount}", () =>
+              formatCurrency(
+                dollars(details.amount) + dollars(details.tip_amount),
+              ),
+            )
+            .replace("{method}", () =>
+              paymentMethodLabel(details.payment_method, t),
+            ),
+          reasonText,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      };
+    case "bill.voided":
+      // Live View writes its own English reason; the rest is typed by staff.
+      return {
+        title: t("history.events.billVoided"),
+        body:
+          details.source === "live_view_clear"
+            ? t("history.events.billVoidedCleared")
+            : details.source === "live_view_merge"
+              ? t("history.events.billVoidedMerged")
+              : reasonText,
+      };
+    case "bill.abandoned":
+      return {
+        title: t("history.events.billAbandoned"),
+        body: t("history.events.billAbandonedDescription"),
+      };
+    default:
+      return { title: t("history.events.unknown"), body: reasonText };
+  }
+}

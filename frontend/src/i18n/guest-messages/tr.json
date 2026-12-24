@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Bu transferi hesaba otomatik olarak ekleyemedik. Aşağıdaki işlem karmasını personele gösterin. Tekrar ödeme yapmayın.",
     "noBrowserWallet": "Bu tarayıcıda cüzdan bulunamadı. Bu sayfayı cüzdan uygulamanızın tarayıcısında açın veya başka bir ödeme yöntemi seçin.",
     "walletConnectRejected": "Cüzdan bağlantısı reddedildi. Hazır olduğunuzda tekrar deneyin.",
-    "walletConnectFailed": "Cüzdanınıza bağlanılamadı. Lütfen tekrar deneyin."
+    "walletConnectFailed": "Cüzdanınıza bağlanılamadı. Lütfen tekrar deneyin.",
+    "walletWrongNetwork": "Cüzdanınız başka bir ağda. {network} ağına geçip tekrar deneyin."
   },
   "paymentStatus": {
     "cancelledBody": "{method} ödemeniz iptal edildi.",

@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "我们无法自动将此笔转账计入账单。请向工作人员出示下方的交易哈希。请勿重复付款。",
     "noBrowserWallet": "此浏览器中未找到钱包。请在钱包应用的浏览器中打开此页面，或选择其他付款方式。",
     "walletConnectRejected": "钱包连接已被拒绝。准备好后请重试。",
-    "walletConnectFailed": "无法连接到您的钱包，请重试。"
+    "walletConnectFailed": "无法连接到您的钱包，请重试。",
+    "walletWrongNetwork": "您的钱包位于其他网络。请切换到 {network} 后重试。"
   },
   "paymentStatus": {
     "cancelledBody": "您的 {method} 付款已取消。",

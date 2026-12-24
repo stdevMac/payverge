@@ -268,7 +268,6 @@ platform-level values. Guide: [payments.md](payments.md).
 | `PUBLIC_RPC_URL` | public Base RPC | | yes (frontend) | RPC the browser uses. Never put a keyed RPC here. |
 | `NETWORK` | `base` | | yes (frontend) | `base` or `baseSepolia` for the wallet UI. Any other value falls back to `baseSepolia`. |
 | `USDC_MIN_CONFIRMATIONS` | `3` | | yes | Blocks a transfer needs before it counts as paid. |
-| `CRYPTO_REFUND_MAINNET_ENABLED` | `false` | | yes | `true` allows USDC refunds on mainnet. |
 | `CRYPTO_REFUND_WORKER_CONCURRENCY` | built-in | | no | Parallel refund jobs. |
 | `CRYPTO_REFUND_WORKER_INTERVAL_SEC` | built-in | | no | Refund worker poll interval. |
 | `REORG_WATCH_ENABLED` | `true` | | no | `false` turns off the chain-reorg reconciler. |

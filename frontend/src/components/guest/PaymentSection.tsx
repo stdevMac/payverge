@@ -154,9 +154,9 @@ export default function PaymentSection({
   returnUrlBase,
 }: PaymentSectionProps) {
   const { t, currentLanguage } = useGuestTranslation();
-  // The server reports crypto off when no settlement RPC is wired and on the
-  // public demo, which refuses every crypto payment route.
-  const cryptoOff = useInstance().isOff("crypto");
+  // The server reports crypto payments off while its settlement RPC has not
+  // answered and on the public demo, which refuses every crypto payment route.
+  const cryptoOff = useInstance().isOff("crypto_payments");
   const moneyLocale = normalizeGuestLocale(currentLanguage);
   const [selectedMethod, setSelectedMethod] = useState<string>("");
   const [tipAmount, setTipAmount] = useState<number>(0);

@@ -51,6 +51,7 @@ import {
   isOperatorFoodBillLine,
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
+import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
 
 // ── Display-mode drift fixes + perf recipe (mirror of KitchenDisplayMode) ─────
 // The whole component ticks a 1s clock; previously every card was rebuilt
@@ -695,10 +696,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
             tString("history.events.orderCancelledDescription"),
         };
       default:
-        return {
-          title: entry.event_type,
-          body: "",
-        };
+        return moneyHistoryCopy(entry, tString, formatCurrency);
     }
   };
 

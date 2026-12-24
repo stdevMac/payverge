@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/server"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -121,4 +122,76 @@ func TestSubmitCryptoRefundTx_TxHashParityWithGuestPayments(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, database.PaymentRefundStatusAwaitingSignature, reloaded.Status)
 	require.Nil(t, reloaded.SubmittedTxHash)
+}
+
+// Every step of a USDC refund must be listed in the bill's void/refund log,
+// under its own action so that only a real refund counts as one.
+func TestCryptoRefundStepsAppearInBillAuditLog(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gormDB := setupPaymentRegressionDB(t)
+	require.NoError(t, gormDB.AutoMigrate(&database.PaymentRefundDestination{}, &database.PaymentRefund{}, &database.CompVoidAudit{}))
+	business := &database.Business{Name: "Refund Audit", BusinessId: "refund-audit", SettlementAddr: "0x1111111111111111111111111111111111111111"}
+	require.NoError(t, gormDB.Create(business).Error)
+	bill := &database.Bill{
+		BusinessID: business.ID, BillNumber: "REFUND-AUDIT", TotalAmount: 2500, PaidAmount: 2500,
+		Status: database.BillStatusPaid, SettlementAddr: business.SettlementAddr,
+	}
+	require.NoError(t, gormDB.Create(bill).Error)
+	payment := &database.Payment{
+		BillID: bill.ID, PayerAddr: "crypto_guest", Amount: 2500, TipAmount: 300, TxHash: testEVMTxHash("refund-audit"),
+		Status: database.PaymentStatusConfirmed, PaymentMethod: "crypto", SettlementChain: "base",
+	}
+	require.NoError(t, gormDB.Create(payment).Error)
+	require.NoError(t, gormDB.Create(&database.PaymentRefundDestination{
+		PaymentID: payment.ID, ChainID: 84532, Token: "USDC", AmountBaseUnits: 28_000_000,
+		RefundAddress: "0xdead00000000000000000000000000000000beef",
+		EvidenceType:  database.RefundEvidenceTransferLog, VerifiedAt: time.Now().UTC(),
+	}).Error)
+
+	handler := NewPaymentHandler(database.GetDBWrapper(), nil, &mockGuestPaymentVerifier{}, nil)
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set("user_id", uint(1)) })
+	base := "/businesses/:id/crypto-refunds"
+	router.POST(base, server.RequireManagerPIN("crypto_refund", "request"), handler.RequestCryptoRefund)
+	router.POST(base+"/:refund_id/approve", server.RequireManagerPIN("crypto_refund", "approve"), handler.ApproveCryptoRefund)
+	router.POST(base+"/:refund_id/reject", server.RequireManagerPIN("crypto_refund", "reject"), handler.RejectCryptoRefund)
+	router.POST(base+"/:refund_id/submit-tx", server.RequireManagerPIN("crypto_refund", "submit"), handler.SubmitCryptoRefundTx)
+
+	post := func(path string, body map[string]any) uint {
+		t.Helper()
+		w := performPaymentRegressionRequest(t, router, http.MethodPost, fmt.Sprintf("/businesses/%d/crypto-refunds%s", business.ID, path), body)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Refund struct {
+				ID uint `json:"id"`
+			} `json:"refund"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		return resp.Refund.ID
+	}
+	request := func(key string) uint {
+		return post("", map[string]any{
+			"bill_id": bill.ID, "payment_id": payment.ID, "amount_base_units": 28_000_000,
+			"reason": "wrong dish", "idempotency_key": key,
+		})
+	}
+	first := request("audit-1")
+	post(fmt.Sprintf("/%d/reject", first), map[string]any{"reason": "settled in cash"})
+	second := request("audit-2")
+	post(fmt.Sprintf("/%d/approve", second), nil)
+	post(fmt.Sprintf("/%d/submit-tx", second), map[string]any{"tx_hash": testEVMTxHash("refund-audit-out")})
+
+	rows, err := database.ListCompVoidAuditForBill(bill.ID, 50)
+	require.NoError(t, err)
+	var got []string
+	for _, row := range rows {
+		require.Equal(t, business.ID, row.BusinessID)
+		require.NotNil(t, row.AmountCents)
+		require.Equal(t, int64(2800), *row.AmountCents)
+		got = append(got, row.Action+": "+row.Reason)
+	}
+	require.Equal(t, []string{
+		"submit: wrong dish", "approve: wrong dish", "request: wrong dish",
+		"reject: settled in cash", "request: wrong dish",
+	}, got)
 }

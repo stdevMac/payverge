@@ -40,6 +40,15 @@ describe("parseInstanceInfo", () => {
     expect(info!.features.crypto).toBe(false);
   });
 
+  it("reads crypto_payments, falling back to crypto on an older backend", () => {
+    const parsed = (features: object) =>
+      parseInstanceInfo({ ...base, features })!.features.crypto_payments;
+    expect(parsed({ crypto: true, crypto_payments: false })).toBe(false);
+    expect(parsed({ crypto: true, crypto_payments: true })).toBe(true);
+    expect(parsed({ crypto: true })).toBe(true);
+    expect(parsed({})).toBe(false);
+  });
+
   it("names the legal entity before the company and the product", () => {
     const info = parseInstanceInfo({ ...base, product_name: "Trattoria OS", company_name: "Trattoria SRL" });
     expect(legalNameOf(info)).toBe("Trattoria SRL");

@@ -86,7 +86,9 @@ func transferReceipt(recipient common.Address, amount int64, minedAt uint64) *ty
 }
 
 func newServiceWithFake(fake *fakeRPC, minConf uint64) *BlockchainService {
-	return &BlockchainService{client: fake, chainID: big.NewInt(8453), minConfirmations: minConf}
+	svc := &BlockchainService{client: fake, minConfirmations: minConf}
+	svc.chainID.Store(8453)
+	return svc
 }
 
 func TestConfirmationDepth(t *testing.T) {

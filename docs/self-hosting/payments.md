@@ -181,16 +181,14 @@ restaurant's address, and the backend checks the transfer on chain.
   setup with test USDC.
 - A transfer counts after `USDC_MIN_CONFIRMATIONS` blocks (3). A reorg
   reconciler rechecks paid transfers for `REORG_FINALITY_WINDOW_MIN` minutes.
-- Refunds in USDC on mainnet stay off until you set
-  `CRYPTO_REFUND_MAINNET_ENABLED=true`.
+- For a USDC refund, you send the USDC from your own wallet and paste the
+  transaction hash in the bill's refund panel. The backend only reads the
+  chain: it never holds a key or moves funds. The payment is marked refunded
+  once the transfer is confirmed.
 - A submitted refund hash is locked once its transaction is found on chain.
   While the node has no transaction for it (a typo, or a transfer the wallet
   replaced), the bill's refund panel accepts a corrected hash. An RPC outage
   never fails a refund; it stays in "Confirming" and is checked again.
-- While mainnet refunds are off, a submitted mainnet hash is stored but not
-  checked: the refund stays in "Confirming", the payment is not marked
-  refunded, and the hash can still be corrected. The check runs once you turn
-  mainnet refunds on.
 
 ## Checking that it works
 

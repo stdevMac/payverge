@@ -91,7 +91,7 @@ func TestWorker_CreditsOnlyWhatAnInvoiceAfterACancelledOrderCharged(t *testing.T
 			row, err = database.SubmitCryptoRefundTxHash(row.ID, biz.ID, hash)
 			require.NoError(t, err)
 			worker := NewWorker(db, &mockOutbound{ev: blockchain.USDCTransferEvidence{From: biz.SettlementAddr, To: row.VerifiedRecipient,
-				AmountBaseUnits: units, Confirmations: 3, TxHash: hash, ChainID: 84532, Token: "USDC"}}, nil, Config{MainnetEnabled: true, WorkerID: "r"})
+				AmountBaseUnits: units, Confirmations: 3, TxHash: hash, ChainID: 84532, Token: "USDC"}}, nil, Config{WorkerID: "r"})
 			require.NoError(t, worker.ProcessOneForTest(context.Background(), *row))
 
 			refund, err := database.GetCryptoRefund(row.ID, biz.ID)

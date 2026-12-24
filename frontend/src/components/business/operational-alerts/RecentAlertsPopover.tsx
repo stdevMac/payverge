@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
   Spinner,
 } from "@nextui-org/react";
-import { Bell, History } from "lucide-react";
+import { Bell, Check, Copy, ExternalLink, History } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import EnableAlertSoundButton from "./EnableAlertSoundButton";
 import { useOptionalOperationalAlerts } from "./useOperationalAlerts";
@@ -26,7 +26,8 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { StatusChip, type StatusTone } from "@/components/ui/StatusChip";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { localizeAlert } from "./operationalAlertCopy";
+import { getNetwork } from "@/config/network";
+import { alertTxHashes, localizeAlert } from "./operationalAlertCopy";
 import { alertTabSpec } from "./alertNavigation";
 
 interface RecentAlertsPopoverProps {
@@ -77,6 +78,57 @@ const FILTER_CHIP_BASE =
   "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 const FILTER_CHIP_ACTIVE = "bg-brand/10 text-brand";
 const FILTER_CHIP_IDLE = "bg-warm-100 text-ink-600 hover:bg-warm-200";
+
+function TxHashRow({ hash, t }: { hash: string; t: Translator }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard blocked: the full hash is on screen to select.
+    }
+  };
+  const copyLabel = t(
+    copied ? "recentAlerts.txHashCopied" : "recentAlerts.copyTxHash",
+  );
+  const explorer = getNetwork().blockExplorers?.default.url;
+  const iconClass =
+    "shrink-0 rounded p-0.5 text-ink-500 hover:bg-warm-100 hover:text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+  return (
+    <div className="mt-1 flex items-start gap-1.5 text-xs text-ink-600">
+      <span className="min-w-0 break-all">
+        {t("recentAlerts.txHash")}: <span className="font-mono">{hash}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={copyLabel}
+        title={copyLabel}
+        className={iconClass}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+        ) : (
+          <Copy className="h-3.5 w-3.5" aria-hidden />
+        )}
+      </button>
+      {explorer && (
+        <a
+          href={`${explorer}/tx/${hash}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t("recentAlerts.viewTx")}
+          title={t("recentAlerts.viewTx")}
+          className={iconClass}
+        >
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+      )}
+    </div>
+  );
+}
 
 /**
  * Panel body — owns the query. Kept as a separate component mounted only while
@@ -281,6 +333,9 @@ function RecentAlertsPanel({
                 ) : (
                   <div>{rowInner}</div>
                 )}
+                {alertTxHashes(alert).map((hash) => (
+                  <TxHashRow key={hash} hash={hash} t={t} />
+                ))}
                 {actionLabel && alertsCtx && (
                   <button
                     type="button"
