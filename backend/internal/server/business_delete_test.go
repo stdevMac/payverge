@@ -74,12 +74,12 @@ func TestDeleteBusiness_CleansWorkspaceCreationReplayLedger(t *testing.T) {
 }
 
 // TestDeleteBusiness_DeactivatesBusiness: deleting a business soft-deletes it
-// by flipping is_active off.
+// by flipping is_active off, and frees its public address.
 func TestDeleteBusiness_DeactivatesBusiness(t *testing.T) {
 	db := setupDeleteBusinessTest(t)
 
 	biz := database.Business{
-		BusinessId: "del-plain", Name: "Del Plain", OwnerAddress: "0xowner", IsActive: true,
+		BusinessId: "del-plain", Name: "Del Plain", OwnerAddress: "0xowner", IsActive: true, CustomURL: "del-plain",
 	}
 	require.NoError(t, db.Create(&biz).Error)
 
@@ -89,6 +89,7 @@ func TestDeleteBusiness_DeactivatesBusiness(t *testing.T) {
 	var after database.Business
 	require.NoError(t, db.First(&after, biz.ID).Error)
 	require.False(t, after.IsActive)
+	require.Empty(t, after.CustomURL, "a deleted venue must free its address for a new one")
 }
 
 // TestDeleteBusiness_RefusedWithOpenBills: guests of an open or partly paid

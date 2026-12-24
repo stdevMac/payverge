@@ -13,6 +13,7 @@ const mockGetSessionInfo = jest.fn();
 const mockGetCurrentUser = jest.fn();
 const mockSetUser = jest.fn();
 const mockClearUser = jest.fn();
+const mockSetLocale = jest.fn();
 
 jest.mock("@/utils/refreshAuth", () => ({
   SESSION_HINT_KEY: "payverge_had_session",
@@ -56,11 +57,7 @@ jest.mock("next/navigation", () => ({
 }));
 
 jest.mock("@/i18n/OperatorLocaleProvider", () => ({
-  useSimpleLocale: () => ({ setLocale: jest.fn() }),
-}));
-
-jest.mock("@/i18n/operatorLocaleBridge", () => ({
-  resolveBackendLocaleSeed: () => null,
+  useSimpleLocale: () => ({ setLocale: mockSetLocale }),
 }));
 
 jest.mock("@/api/users/profile", () => ({ getUserProfile: jest.fn() }));
@@ -171,4 +168,141 @@ describe("HybridAuthProvider login after an expired session", () => {
       expect(mockReplace).not.toHaveBeenCalled();
     },
   );
+});
+
+async function renderOwner(path = "/business/x/dashboard") {
+  mockPathname = path;
+  window.history.replaceState(null, "", path);
+  render(
+    <HybridAuthProvider>
+      <div>child</div>
+    </HybridAuthProvider>,
+  );
+  await settle();
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function hintFromOtherTab(newValue: string | null) {
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: SESSION_HINT_KEY, newValue }),
+    );
+  });
+  await settle();
+}
+
+function ownerSession() {
+  jest.clearAllMocks();
+  localStorage.clear();
+  localStorage.setItem(SESSION_HINT_KEY, "1");
+  const owner = { email: "owner@example.com", role: "owner" };
+  mockGetSessionInfo.mockResolvedValue({
+    authenticated: true,
+    type: "user",
+    user_id: 1,
+    email_verified: true,
+    ...owner,
+  });
+  mockGetCurrentUser.mockResolvedValue({ id: 1, name: "Owner", ...owner });
+}
+
+describe("HybridAuthProvider session death across tabs", () => {
+  beforeEach(ownerSession);
+
+  const modal = () => screen.queryByRole("button", { name: "log in" });
+
+  it("marks the shared hint as expired, not as logged out", async () => {
+    await renderOwner();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("auth:session-expired"));
+    });
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
+  });
+
+  it("keeps the page of another tab and closes its prompt after a new login", async () => {
+    await renderOwner();
+    mockClearUser.mockClear();
+
+    await hintFromOtherTab("expired");
+    expect(modal()).toBeInTheDocument();
+    expect(mockClearUser).not.toHaveBeenCalled();
+
+    localStorage.setItem(SESSION_HINT_KEY, "1");
+    await hintFromOtherTab("1");
+    expect(modal()).toBeNull();
+
+    // A later expiry in this tab is announced again.
+    act(() => {
+      window.dispatchEvent(new CustomEvent("auth:session-expired"));
+    });
+    expect(modal()).toBeInTheDocument();
+  });
+
+  it("still signs out when another tab logs out", async () => {
+    await renderOwner();
+    mockClearUser.mockClear();
+    await hintFromOtherTab(null);
+    expect(modal()).toBeNull();
+    expect(mockClearUser).toHaveBeenCalled();
+  });
+
+  it("a new tab that finds the session dead does not log the others out", async () => {
+    mockGetSessionInfo.mockResolvedValue({ authenticated: false });
+    mockRefreshAuthSession.mockResolvedValue({
+      ok: false,
+      status: 401,
+      alreadyRotated: false,
+      sessionDead: true,
+    });
+    await renderOwner();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
+  });
+
+  it("does not try to refresh a session already known to be dead", async () => {
+    localStorage.setItem(SESSION_HINT_KEY, "expired");
+    mockGetSessionInfo.mockResolvedValue({ authenticated: false });
+    await renderOwner();
+    expect(mockGetSessionInfo).toHaveBeenCalled();
+    expect(mockRefreshAuthSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("HybridAuthProvider saved language of an email account", () => {
+  beforeEach(ownerSession);
+
+  const profile = (language_selected?: string) =>
+    mockGetCurrentUser.mockResolvedValue({
+      id: 1,
+      name: "Owner",
+      email: "owner@example.com",
+      role: "owner",
+      language_selected,
+    });
+
+  it("is applied on a browser without its own pick", async () => {
+    profile("es");
+    await renderOwner();
+    expect(mockSetLocale).toHaveBeenCalledWith("es");
+    expect(mockSetUser).toHaveBeenCalledWith(
+      expect.objectContaining({ language_selected: "es" }),
+    );
+  });
+
+  it.each([
+    ["the browser has a pick", "es", "en", "/dashboard"],
+    ["nothing is saved", "", null, "/dashboard"],
+    ["the backend does not send it", undefined, null, "/dashboard"],
+    ["the page keeps its language in the address", "es", null, "/terms-and-conditions"],
+  ])("is not applied when %s", async (_case, saved, stored, path) => {
+    profile(saved);
+    if (stored) localStorage.setItem("locale", stored);
+    await renderOwner(path);
+    expect(mockGetCurrentUser).toHaveBeenCalled();
+    expect(mockSetLocale).not.toHaveBeenCalled();
+  });
 });

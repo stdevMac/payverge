@@ -42,7 +42,7 @@ import GalleryImageUploader from "./GalleryImageUploader";
 import OperatingHoursEditor, { hasRepeatedExceptionDates } from "./OperatingHoursEditor";
 import SpecialFeaturesEditor from "./SpecialFeaturesEditor";
 import GoogleBusinessSearch from "./GoogleBusinessSearch";
-import { TIMEZONE_OPTIONS } from "@/utils/timezones";
+import { timezoneOptionsFor } from "@/utils/timezones";
 import { parseSocialMedia, parseBannerImages, parseDesignSettings } from "@/utils/businessDataParsers";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import { BusinessPageToggle } from "./BusinessPageToggle";
@@ -210,6 +210,9 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         timezone: "",
     });
 
+    // Stays in the picker after another zone is picked or saved, listed or not.
+    const [loadedTimezone, setLoadedTimezone] = useState("");
+
     const [settings, setSettings] = useState<BusinessPageSettings>({
         enabled: false,
         custom_url: "",
@@ -313,6 +316,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
 
             if (business) {
                 savedLogoRef.current = business.logo || "";
+                setLoadedTimezone(business.timezone || "");
                 setProfile({
                     name: business.name || "",
                     logo: business.logo || "",
@@ -1258,14 +1262,14 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                 labelPlacement="outside"
                                                 classNames={{ trigger: "bg-white" }}
                                             >
-                                                {TIMEZONE_OPTIONS.map((tz) => (
-                                                    <SelectItem
-                                                        key={tz.value}
-                                                        textValue={`${tz.label} (${tz.offset})`}
-                                                    >
-                                                        {tz.label} ({tz.offset})
-                                                    </SelectItem>
-                                                ))}
+                                                {timezoneOptionsFor(loadedTimezone).map((tz) => {
+                                                    const text = tz.offset ? `${tz.label} (${tz.offset})` : tz.label;
+                                                    return (
+                                                        <SelectItem key={tz.value} textValue={text}>
+                                                            {text}
+                                                        </SelectItem>
+                                                    );
+                                                })}
                                             </LabelledSelect>
                                         </div>
                                         <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">

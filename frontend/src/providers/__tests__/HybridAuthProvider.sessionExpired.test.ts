@@ -29,9 +29,7 @@ describe("HybridAuthProvider — session death keeps the page mounted (P1-10)", 
   test("the interceptor path stops proactive refresh and the session hint", () => {
     const handler = handlerWindow();
     expect(handler).toContain("refreshCleanupRef.current?.()");
-    expect(handler).toContain(
-      'localStorage.removeItem("payverge_had_session")',
-    );
+    expect(handler).toContain("markSessionHintExpired()");
   });
 
   test("navigation still happens only from the modal CTA", () => {

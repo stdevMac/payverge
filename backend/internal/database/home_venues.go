@@ -25,7 +25,7 @@ func ListPublishedVenues(limit int) ([]PublishedVenue, error) {
 	var out []PublishedVenue
 	err := db.Model(&Business{}).
 		Select(publishedVenueColumns).
-		Where("business_page_enabled = ? AND is_active = ? AND custom_url <> ''", true, true).
+		Where("business_page_enabled = ? AND is_active = ? AND closed_at IS NULL AND custom_url <> ''", true, true).
 		Where("(kind IS NULL OR kind = '' OR kind <> ?)", BusinessKindTest).
 		Order("name ASC").
 		Order("id ASC").
@@ -63,7 +63,7 @@ func findPublishedVenueWhere(cond string, arg interface{}) (*PublishedVenue, err
 	var out []PublishedVenue
 	err := db.Model(&Business{}).
 		Select(publishedVenueColumns).
-		Where("business_page_enabled = ? AND is_active = ? AND custom_url <> ''", true, true).
+		Where("business_page_enabled = ? AND is_active = ? AND closed_at IS NULL AND custom_url <> ''", true, true).
 		Where("(kind IS NULL OR kind = '' OR kind <> ?)", BusinessKindTest).
 		Where(cond, arg).
 		Limit(1).

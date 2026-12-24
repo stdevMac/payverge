@@ -119,7 +119,7 @@ describe("HybridAuthProvider proactive refresh integration", () => {
     localStorage.clear();
   });
 
-  it("keeps the hint through dead retries and clears it at final expiry", async () => {
+  it("keeps the hint through dead retries and marks it expired at final expiry", async () => {
     render(
       <HybridAuthProvider>
         <div>child</div>
@@ -144,6 +144,6 @@ describe("HybridAuthProvider proactive refresh integration", () => {
 
     expect(mockRefreshAuthSession).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId("session-expired")).toHaveTextContent("true");
-    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
   });
 });

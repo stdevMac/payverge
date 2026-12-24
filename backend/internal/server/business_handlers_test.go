@@ -1295,6 +1295,32 @@ func TestUpdateBusiness_RejectsMetadataServiceBannerImages(t *testing.T) {
 	assert.Equal(t, original, row.BannerImages)
 }
 
+// The page editor sends the stored banners and logo with every save. One that
+// still points at a former domain must not block an unrelated edit, and must
+// not open the field to other outside URLs.
+func TestUpdateBusiness_KeepsStoredImagesFromAFormerDomain(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	const owner = "0xOwnerFormerDomain"
+	business := createBusinessHandlerTestBusiness(t, owner, "biz-former-domain")
+	const logo = "https://old.example.test/media/businesses/1/logo.png"
+	const banner = "https://old.example.test/media/businesses/1/banner.png"
+	require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
+		Updates(map[string]any{"logo": logo, "banner_images": `["` + banner + `"]`}).Error)
+
+	w := putBusinessUpdate(t, business, owner, map[string]string{
+		"phone":         "+1 555 0100",
+		"logo":          logo,
+		"banner_images": `["` + banner + `","/media/businesses/1/new.png"]`,
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	w = putBusinessUpdate(t, business, owner, map[string]string{
+		"banner_images": `["` + banner + `","https://old.example.test/media/businesses/1/other.png"]`,
+	})
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+}
+
 func TestUpdateBusiness_PersistsOwnMediaLogoAndBanners(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupStaffHandlerTestDB(t)

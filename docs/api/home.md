@@ -22,10 +22,11 @@ The handler is `backend/internal/server/home_handler.go`. Venues come from
 4. No published venue: `/` redirects to `/dashboard`, keeping the query
    string, so a fresh install lands on the operator sign-in.
 
-A venue is published while it is active, has a storefront slug and its public
-page is on. The registration form creates venues that way, so a new venue shows
-at `/` without a separate publish step. The owner turns the page off and on in
-the **Storefront** tab of the dashboard.
+A venue is published while it is active, not permanently closed, has a
+storefront slug and its public page is on. The registration form creates
+venues that way, so a new venue shows at `/` without a separate publish
+step. The owner turns the page off and on in the **Storefront** tab of the
+dashboard.
 
 A `PRIMARY_VENUE` that matches no published storefront logs one warning and
 falls back to rules 2 to 4.

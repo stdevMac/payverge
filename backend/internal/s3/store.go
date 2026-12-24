@@ -79,12 +79,13 @@ type Store interface {
 type storageState struct {
 	public    Store
 	protected Store
-	// publicURL is PUBLIC_URL without a trailing slash ("" = relative URLs).
+	// publicURL is PUBLIC_URL without a trailing slash. It identifies our own
+	// absolute /media URLs (IsOwnMediaURL); PublicURL never writes it.
 	publicURL     string
 	publicURLHost string
 	publicURLPath string
 	// cdnBaseURL (S3_PUBLIC_BASE_URL) overrides PublicURL for the s3 driver:
-	// "<cdnBaseURL>/<key>" instead of "<publicURL>/media/<key>".
+	// "<cdnBaseURL>/<key>" instead of "/media/<key>".
 	cdnBaseURL string
 	// protectedBaseURL (S3_PROTECTED_BASE_URL) is a legacy cosmetic prefix for
 	// protected location strings. It never makes objects readable.
@@ -142,8 +143,8 @@ func SetStores(public, protected Store) (restore func()) {
 	}
 }
 
-// SetPublicURL sets the absolute origin PublicURL prefixes ("" = relative
-// "/media/<key>"). Returns a restore func.
+// SetPublicURL sets the origin whose absolute /media URLs count as our own
+// ("" = only relative ones do). Returns a restore func.
 func SetPublicURL(publicURL string) (restore func()) {
 	publicURL = normalizePublicURL(publicURL)
 	stateMu.Lock()
@@ -174,8 +175,10 @@ func hostOf(raw string) string {
 // returns it and the frontend renders it as-is:
 //
 //   - s3 driver with S3_PUBLIC_BASE_URL: "<S3_PUBLIC_BASE_URL>/<key>" (CDN).
-//   - otherwise: "${PUBLIC_URL}/media/<key>", or "/media/<key>" when no
-//     PUBLIC_URL is configured.
+//   - otherwise: "/media/<key>", always relative. Callers persist the result,
+//     so it must not carry the domain of the day: an absolute URL would keep
+//     pointing at the old host after PUBLIC_URL changes. Code that hands a
+//     media URL to something outside the site adds the origin itself.
 //
 // Keys are restricted to URL-safe characters (ValidateKey), so no escaping is
 // needed.
@@ -185,7 +188,7 @@ func PublicURL(key string) string {
 	if s.cdnBaseURL != "" {
 		return s.cdnBaseURL + "/" + key
 	}
-	return s.publicURL + MediaPathPrefix + key
+	return MediaPathPrefix + key
 }
 
 // protectedLocation is what protected upload helpers return (and callers

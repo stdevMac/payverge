@@ -5,6 +5,13 @@ import (
 	"fmt"
 )
 
+// Lifecycle actions that explain why a business is inactive.
+const (
+	AdminActionSuspendBusiness      = "suspend_business"
+	AdminActionReactivateBusiness   = "reactivate_business"
+	AdminActionOwnerDeletedBusiness = "owner_deleted_business"
+)
+
 // CreateAdminAction records an admin action taken on a user account.
 func CreateAdminAction(adminUserID, targetUserID uint, actionType string, details map[string]interface{}) error {
 	detailsJSON, err := json.Marshal(details)
@@ -60,4 +67,22 @@ func adminActionBusinessIDEquals(businessID uint) (string, []interface{}) {
 		return "CAST(json_extract(details, '$.business_id') AS INTEGER) = ?", []interface{}{businessID}
 	}
 	return "CAST(details->>'business_id' AS INTEGER) = ?", []interface{}{businessID}
+}
+
+// latestBusinessLifecycleAction returns the newest suspend, reactivate or
+// owner-delete action logged for a business, or "" when there is none.
+func latestBusinessLifecycleAction(businessID uint) (string, error) {
+	clause, args := adminActionBusinessIDEquals(businessID)
+	var actions []string
+	err := db.Model(&AdminAction{}).
+		Where("action_type IN ?", []string{AdminActionSuspendBusiness, AdminActionReactivateBusiness, AdminActionOwnerDeletedBusiness}).
+		Where(clause, args...).
+		Order("created_at DESC, id DESC").Limit(1).Pluck("action_type", &actions).Error
+	if err != nil {
+		return "", fmt.Errorf("failed to get lifecycle action for business %d: %w", businessID, err)
+	}
+	if len(actions) == 0 {
+		return "", nil
+	}
+	return actions[0], nil
 }

@@ -116,7 +116,7 @@ describe("HybridAuthProvider bootstrap refresh", () => {
     localStorage.clear();
   });
 
-  it("clears the session hint when bootstrap confirms the refresh session is dead", async () => {
+  it("marks the session hint expired when bootstrap confirms the refresh session is dead", async () => {
     mockRefreshAuthSession.mockResolvedValue(deadRefresh);
 
     render(
@@ -128,7 +128,7 @@ describe("HybridAuthProvider bootstrap refresh", () => {
     await waitFor(() => expect(mockClearUser).toHaveBeenCalled());
 
     expect(mockRefreshAuthSession).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe("expired");
   });
 
   it.each([

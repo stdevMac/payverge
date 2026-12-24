@@ -108,6 +108,7 @@
       "adminChip": "Admin view",
       "combinedNote": "Totals cover your venues only. {count} more are listed because you are a platform admin."
     },
+    "suspendedChip": "Suspended",
     "businessMetrics": "Business metrics",
     "portfolioSubtitle": "Combined performance across your businesses.",
     "todayRevenue": "Revenue today",

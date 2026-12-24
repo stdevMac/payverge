@@ -198,8 +198,8 @@ func TestCreateReservationStaffEmailOptional(t *testing.T) {
 
 // TestCreatePublicReservation_ClosedBusinessIsUnavailable guards the
 // public booking lock: an administrator-closed business (is_active=true,
-// closed_at set) still resolves by custom URL but must not accept online
-// reservations. Staff reservation APIs already return 403 via
+// closed_at set) is not publicly resolvable, like a suspended one, and must not
+// accept online reservations. Staff reservation APIs already return 403 via
 // RequireOperationalBusiness; guest orders/delivery gate IsBusinessOperational.
 func TestCreatePublicReservation_ClosedBusinessIsUnavailable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -244,13 +244,8 @@ func TestCreatePublicReservation_ClosedBusinessIsUnavailable(t *testing.T) {
 
 	CreatePublicReservation(c)
 
-	require.Equal(t, http.StatusForbidden, w.Code,
-		"closed business must 403 public create, got %d: %s", w.Code, w.Body.String())
-
-	var resp map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	require.Equal(t, "business_unavailable", resp["code"])
-	require.Contains(t, strings.ToLower(fmt.Sprint(resp["error"])), "reservation")
+	require.Equal(t, http.StatusNotFound, w.Code,
+		"closed business must 404 public create, got %d: %s", w.Code, w.Body.String())
 
 	var count int64
 	require.NoError(t, database.GetDB().Model(&database.TableReservation{}).
@@ -293,7 +288,7 @@ func TestCreatePublicReservation_RejectsGuestDuration(t *testing.T) {
 	require.EqualValues(t, 0, count, "guest duration probe must not persist a reservation")
 }
 
-func TestGetPublicReservationSettings_ClosedBusinessDisablesEnabled(t *testing.T) {
+func TestGetPublicReservationSettings_ClosedBusinessIsNotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupPublicBusinessHandlerTestDB(t)
 	business := createPublicBusinessRouteTestBusiness(t, "closed-res-settings", true, true)
@@ -324,19 +319,14 @@ func TestGetPublicReservationSettings_ClosedBusinessDisablesEnabled(t *testing.T
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 	GetPublicReservationSettings(c)
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	require.Equal(t, false, resp["enabled"], "closed venue must not advertise bookable reservations")
-	_, hasNext := resp["next_available_slot"]
-	require.False(t, hasNext, "closed settings must omit next_available_slot")
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 
 	avail := httptest.NewRecorder()
 	ac, _ := gin.CreateTestContext(avail)
 	ac.Params = gin.Params{{Key: "customUrl", Value: business.CustomURL}}
 	ac.Request = httptest.NewRequest(http.MethodGet, "/?date=2026-07-03&party_size=2", nil)
 	GetReservationAvailability(ac)
-	require.Equal(t, http.StatusForbidden, avail.Code, avail.Body.String())
+	require.Equal(t, http.StatusNotFound, avail.Code, avail.Body.String())
 }
 
 func getPublicReservationSettingsJSON(t *testing.T, customURL string) (int, map[string]interface{}) {
@@ -376,14 +366,13 @@ func TestGetPublicReservationSettings_ReactivationRestoresEnabled(t *testing.T) 
 		ExternalPartnerLinks: database.JSONRawMessage("[]"),
 	}).Error)
 
-	code, resp := getPublicReservationSettingsJSON(t, business.CustomURL)
-	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, false, resp["enabled"])
+	code, _ := getPublicReservationSettingsJSON(t, business.CustomURL)
+	require.Equal(t, http.StatusNotFound, code)
 
 	require.NoError(t, database.GetDB().Model(business).Update("closed_at", nil).Error)
 	services.InvalidateBusinessCustomURL(business.CustomURL)
 
-	code, resp = getPublicReservationSettingsJSON(t, business.CustomURL)
+	code, resp := getPublicReservationSettingsJSON(t, business.CustomURL)
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, true, resp["enabled"], "reopening without republishing must restore bookable settings")
 }

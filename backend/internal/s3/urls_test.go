@@ -12,18 +12,11 @@ func TestPublicURLContract(t *testing.T) {
 	require.Equal(t, "/media/businesses/1/logo.png", PublicURL("businesses/1/logo.png"))
 	require.Equal(t, "/media/businesses/1/logo.png", PublicURL("/businesses/1/logo.png"))
 
-	SetPublicURL("https://pos.example.test/")
-	require.Equal(t, "https://pos.example.test/media/a/b.png", PublicURL("a/b.png"))
-
-	// A sub-path deployment keeps its prefix.
-	SetPublicURL("https://example.test/payverge")
-	require.Equal(t, "https://example.test/payverge/media/a/b.png", PublicURL("a/b.png"))
-
-	// Garbage PUBLIC_URL degrades to relative URLs instead of emitting junk.
-	SetPublicURL("javascript:alert(1)")
-	require.Equal(t, "/media/a/b.png", PublicURL("a/b.png"))
-	SetPublicURL("https://user:pass@example.test")
-	require.Equal(t, "/media/a/b.png", PublicURL("a/b.png"))
+	// The result is stored in rows, so it never carries the domain of the day.
+	for _, publicURL := range []string{"https://pos.example.test/", "https://example.test/payverge", "javascript:alert(1)"} {
+		SetPublicURL(publicURL)
+		require.Equal(t, "/media/a/b.png", PublicURL("a/b.png"), publicURL)
+	}
 
 	// The s3 driver with a CDN base keeps the CDN contract (production).
 	SetPublicURL("https://pos.example.test")

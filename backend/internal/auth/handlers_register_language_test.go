@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -124,4 +126,23 @@ func TestRegisterWithoutLanguageKeepsEnglishDefault(t *testing.T) {
 	require.NoError(t, db.Where("email = ?", "plain@example.com").First(&user).Error)
 	assert.Equal(t, "", user.LanguageSelected)
 	assert.Equal(t, "Verify your email", provider.LastSubject())
+}
+
+// TestGetCurrentUserReturnsSavedLanguage: the dashboard needs the saved
+// language to open in it on a new device.
+func TestGetCurrentUserReturnsSavedLanguage(t *testing.T) {
+	h, db, _ := newRegisterLanguageHandler(t)
+	user := database.User{Email: "me@example.com", LanguageSelected: "es"}
+	require.NoError(t, db.Create(&user).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	c.Set("user_id", user.ID)
+	h.GetCurrentUser(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "es", body["language_selected"])
 }

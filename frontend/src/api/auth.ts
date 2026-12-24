@@ -63,6 +63,8 @@ export interface CurrentUser {
   auth_method: string;
   wallet_linked: boolean;
   wallet_address?: string;
+  /** Absent on backends older than this field. */
+  language_selected?: string;
   created_at: string;
 }
 

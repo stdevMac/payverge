@@ -229,6 +229,8 @@ function BusinessRegisterPageInner() {
       postal_code: "",
       country: defaultRegisterCountryForLocale(locale),
     },
+    // Payout wallets are set in Settings. This form does not show them, so a
+    // connected browser wallet must never fill them in silently.
     settlement_address: "",
     tipping_address: "",
     tax_rate: 0,
@@ -456,17 +458,6 @@ function BusinessRegisterPageInner() {
       }
     }
   }, [user, isConnected, error]);
-
-  // Update settlement address when wallet is connected
-  useEffect(() => {
-    if (address && isConnected) {
-      setFormData((prev) => ({
-        ...prev,
-        settlement_address: address,
-        tipping_address: address, // Default to same address, user can change
-      }));
-    }
-  }, [address, isConnected]);
 
   // Create the workspace directly under the authenticated owner.
   const handleSubmit = async (authenticatedByModal = false) => {

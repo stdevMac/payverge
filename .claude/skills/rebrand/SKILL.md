@@ -131,6 +131,8 @@ explicit path. Never use `git add -A`.
   `deploy/.env.example`) to the new host.
 - Existing printed QR codes encode the old host. Tell the operator to
   reprint them, or to keep a redirect from the old host.
+- Uploaded photos follow the new domain by themselves once the backend has
+  restarted (releases after 1.1.0; see `docs/self-hosting/storage.md`).
 - Upstream docs and tests keep `payverge.io` on purpose. Do not rewrite them
   as part of a rebrand.
 
