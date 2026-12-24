@@ -33,9 +33,6 @@ const COPY: Record<string, string> = {
   hoursPerWeek: "hours / week",
   postedLead: "Publish schedules ahead",
   daysUnit: "days",
-  minorCurfew: "Minor curfew",
-  minorHint: "Block shifts",
-  noShiftsPast: "No shifts past",
 };
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({

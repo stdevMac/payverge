@@ -6,5 +6,6 @@
   "weekTotal": "Week total",
   "hoursUnit": "h",
   "statusPending": "Pending",
-  "statusApproved": "Approved"
+  "statusApproved": "Approved",
+  "statusRejected": "Not approved"
 }

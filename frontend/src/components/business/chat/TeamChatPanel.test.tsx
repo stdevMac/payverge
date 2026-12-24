@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TeamChatPanel from "./TeamChatPanel";
@@ -19,8 +19,17 @@ jest.mock("@/contexts/ToastContext", () => ({
     showToast: jest.fn(),
   }),
 }));
+type ChatNudge = (p: { channel_id: number }) => void;
+let mockNudges = new Set<ChatNudge>();
 jest.mock("@/hooks/useStaffRealtime", () => ({
-  useStaffRealtime: () => ({ degraded: false, blocked: false, reconnect: jest.fn() }),
+  useStaffRealtime: ({ onChatMessage }: { onChatMessage: ChatNudge }) => {
+    const { useEffect } = jest.requireActual<typeof React>("react");
+    useEffect(() => {
+      mockNudges.add(onChatMessage);
+      return () => void mockNudges.delete(onChatMessage);
+    });
+    return { degraded: false, blocked: false, reconnect: jest.fn() };
+  },
 }));
 jest.mock("@/api/chat", () => ({
   chatApi: {
@@ -75,6 +84,7 @@ function renderPanel(canModerate = true, channels = [roleChannel]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockNudges = new Set();
   mocked.markRead.mockResolvedValue({
     channel_id: 7,
     staff_id: 3,
@@ -191,5 +201,87 @@ describe("TeamChatPanel", () => {
     expect(
       screen.queryByRole("button", { name: "dashboardChat.chat.delete" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("TeamChatPanel open conversation", () => {
+  const message = (id: number) => ({
+    id,
+    business_id: 42,
+    channel_id: 7,
+    sender_staff_id: 3,
+    sender_name: "Mara",
+    content: `m${id}`,
+    parent_id: null,
+    attachment_url: "",
+    created_at: "2026-07-01T20:00:00Z",
+    updated_at: "",
+  });
+  /** A newest-first server page of ids from..from-49. */
+  const page = (from: number) =>
+    Array.from({ length: 50 }, (_, i) => message(from - i));
+  // The preview changes with every message, which re-renders the whole panel.
+  let newest = 100;
+  function serveChat() {
+    mocked.listChannels.mockImplementation(() =>
+      Promise.resolve({
+        channels: [roleChannel],
+        unread: {},
+        previews: {
+          "7": { snippet: `m${newest}`, sender_name: "Mara", created_at: "2026-07-01T20:00:00Z" },
+        },
+      }),
+    );
+    mocked.listMessages.mockImplementation(
+      (_b: string, _c: number, params: { cursor?: number }) =>
+        Promise.resolve(params.cursor ? page(params.cursor - 1) : page(newest)),
+    );
+  }
+  async function openThread() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <TeamChatPanel businessId="42" canModerate />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByText("dashboardChat.chat.roles.server"));
+    await screen.findByText("m100");
+  }
+  const latestReads = () =>
+    mocked.listMessages.mock.calls.filter((c) => !c[2].cursor).length;
+  beforeEach(() => {
+    newest = 100;
+    serveChat();
+  });
+
+  it("does not reload when only the channel list changes", async () => {
+    await openThread();
+    await waitFor(() =>
+      expect(mocked.listChannels.mock.calls.length).toBeGreaterThan(1),
+    );
+    const before = latestReads();
+    newest = 101;
+    await act(async () => {
+      mockNudges.forEach((nudge) => nudge({ channel_id: 99 }));
+      // Let the refetched list land and re-render the panel.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(latestReads()).toBe(before);
+    expect(screen.getByText("m100")).toBeInTheDocument();
+  });
+
+  it("keeps the older messages the reader loaded when a new one arrives", async () => {
+    await openThread();
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboardChat.chat.loadOlder" }),
+    );
+    await screen.findByText("m1");
+    newest = 101;
+    await act(async () => {
+      mockNudges.forEach((nudge) => nudge({ channel_id: 7 }));
+    });
+    expect(await screen.findByText("m101")).toBeInTheDocument();
+    expect(screen.getByText("m1")).toBeInTheDocument();
+    expect(screen.getAllByText("m60")).toHaveLength(1);
   });
 });

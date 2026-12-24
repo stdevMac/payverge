@@ -33,13 +33,30 @@ export function usePushSubscription(businessId: number) {
   }, []);
 
   useEffect(() => {
-    if (!isSupported) return;
-    navigator.serviceWorker.ready.then((reg) => {
-      reg.pushManager.getSubscription().then((sub) => {
-        setIsSubscribed(!!sub);
-      });
+    if (!isSupported || !businessId) return;
+    let cancelled = false;
+    void (async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (cancelled) return;
+      setIsSubscribed(!!sub);
+      if (!sub) return;
+      // On a shared device the browser's subscription can belong to whoever
+      // used it before, so ask whether it is registered for this person.
+      const res = await axiosInstance.get<{
+        subscriptions: { endpoint: string }[] | null;
+      }>("/inside/push-subscriptions");
+      if (cancelled) return;
+      setIsSubscribed(
+        (res.data.subscriptions ?? []).some((s) => s.endpoint === sub.endpoint),
+      );
+    })().catch(() => {
+      // Unknown, not unsubscribed: keep what the browser says.
     });
-  }, [isSupported]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isSupported, businessId]);
 
   /** Rejects when the browser or the server refuses; callers show the error. */
   const subscribe = useCallback(async () => {
@@ -48,6 +65,10 @@ export function usePushSubscription(businessId: number) {
     setIsSubscribing(true);
     try {
       const reg = await navigator.serviceWorker.register("/sw.js");
+      // Offered only when this person has no subscription here, so an existing
+      // one is somebody else's. Reusing its endpoint would show both their
+      // notices; dropping it gives this person a new one.
+      await (await reg.pushManager.getSubscription())?.unsubscribe();
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(vapidPublicKey()),
@@ -74,14 +95,5 @@ export function usePushSubscription(businessId: number) {
     }
   }, [isSupported, businessId]);
 
-  const unsubscribe = useCallback(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    if (sub) {
-      await sub.unsubscribe();
-      setIsSubscribed(false);
-    }
-  }, []);
-
-  return { isSupported, isSubscribed, isSubscribing, subscribe, unsubscribe };
+  return { isSupported, isSubscribed, isSubscribing, subscribe };
 }

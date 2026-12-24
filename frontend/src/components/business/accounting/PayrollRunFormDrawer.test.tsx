@@ -435,6 +435,30 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
   });
 
+  it.each(["payrollForm.bonus", "payrollForm.deduction"])(
+    "asks for the gross of someone who only has %s instead of leaving them out",
+    async (field) => {
+      renderDrawer();
+      await goToStep2();
+      await waitFor(() => {
+        expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+      });
+      await fillFirstLineGross("500");
+      fireEvent.change(screen.getAllByLabelText(field)[1], {
+        target: { value: "200" },
+      });
+      fireEvent.click(
+        within(screen.getByTestId("payroll-form-footer")).getByRole("button", {
+          name: "payrollForm.next",
+        }),
+      );
+      expect(
+        screen.getByText("Sam Lee: payrollForm.errors.grossRequired"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
+    },
+  );
+
   it("surfaces mutation errors inline with role=alert", async () => {
     renderDrawer({ lastPeriodEnd: "2026-01-12" });
     await goToStep2();

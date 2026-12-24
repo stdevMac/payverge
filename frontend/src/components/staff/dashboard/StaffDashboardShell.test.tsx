@@ -344,6 +344,29 @@ describe("StaffDashboardShell failures", () => {
     },
   );
 
+  it("offers alerts to the next person after someone turned them down", () => {
+    mockPush = { isSupported: true, isSubscribed: false, subscribe: jest.fn() };
+    const enable = { name: "staffNotifications.push.enable" };
+    const cat = wrap(<StaffDashboardShell />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "staffNotifications.push.dismiss" }),
+    );
+    expect(screen.queryByRole("button", enable)).toBeNull();
+    cat.unmount();
+
+    const again = wrap(<StaffDashboardShell />);
+    expect(screen.queryByRole("button", enable)).toBeNull();
+    again.unmount();
+
+    mockStaffAuth = {
+      ...resolvedStaffAuth,
+      staffData: { ...resolvedStaffAuth.staffData, id: 8 },
+    };
+    wrap(<StaffDashboardShell />);
+    expect(screen.getByRole("button", enable)).toBeInTheDocument();
+    mockStaffAuth = { ...resolvedStaffAuth };
+  });
+
   it("tells the coverage board a list failed and refetches only that one", async () => {
     const { coverageApi } = jest.requireMock("@/api/coverage");
     coverageApi.listOpen.mockRejectedValueOnce(new Error("offline"));

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ApprovalsPanel from "./ApprovalsPanel";
@@ -34,8 +34,12 @@ jest.mock("@/api/positions", () => ({
   positionsApi: { list: jest.fn() },
 }));
 jest.mock("@/api/staff", () => ({ getBusinessStaff: jest.fn() }));
+let mockRealtimeHandlers: Record<string, () => void> = {};
 jest.mock("@/hooks/useStaffRealtime", () => ({
-  useStaffRealtime: () => ({ degraded: false, blocked: false, reconnect: jest.fn() }),
+  useStaffRealtime: (handlers: Record<string, () => void>) => {
+    mockRealtimeHandlers = handlers;
+    return { degraded: false, blocked: false, reconnect: jest.fn() };
+  },
 }));
 
 const mocked = availabilityApi as unknown as { listTimeOff: jest.Mock; decide: jest.Mock };
@@ -53,8 +57,9 @@ const emptyCoverage = {
   pending_approvals: { swaps: [], claims: [] },
 };
 
-function renderPanel() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPanel(
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={qc}>
       <ApprovalsPanel businessId="42" />
@@ -308,4 +313,48 @@ describe("ApprovalsPanel", () => {
       screen.queryByRole("button", { name: /dashboardApprovals\.historyTitle/ }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe("ApprovalsPanel keeps the schedule grid in step", () => {
+  const weekKey = ["schedule", "42", "week", "2026-10-05"];
+  const settingsKey = ["schedule", "42", "settings"];
+  function clientWithSchedule() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(weekKey, { schedule: null, shifts: [] });
+    qc.setQueryData(settingsKey, { week_start_day: 1 });
+    return qc;
+  }
+  beforeEach(() => mocked.listTimeOff.mockResolvedValue([]));
+
+  it("marks the week stale after an approved swap, and leaves the settings alone", async () => {
+    mockedCoverage.listOpen.mockResolvedValue({
+      ...emptyCoverage,
+      pending_approvals: {
+        swaps: [
+          { id: 3, shift_id: 21, position_id: 9, kind: "swap", status: "pending_approval", requesting_staff_id: 7, accepting_staff_id: 8, claiming_staff_id: null, starts_at: futureIso(24), ends_at: futureIso(30) },
+        ],
+        claims: [],
+      },
+    });
+    mockedCoverage.decide.mockResolvedValue({});
+    const qc = clientWithSchedule();
+    renderPanel(qc);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardApprovals\.approve/ }),
+    );
+    await waitFor(() =>
+      expect(qc.getQueryState(weekKey)?.isInvalidated).toBe(true),
+    );
+    expect(qc.getQueryState(settingsKey)?.isInvalidated).toBe(false);
+  });
+
+  it.each(["onSwapDecided", "onOpenShiftDecided", "onReconnect"])(
+    "marks the week stale on %s",
+    async (event) => {
+      const qc = clientWithSchedule();
+      renderPanel(qc);
+      act(() => mockRealtimeHandlers[event]());
+      expect(qc.getQueryState(weekKey)?.isInvalidated).toBe(true);
+    },
+  );
 });

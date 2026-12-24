@@ -284,3 +284,19 @@ func TestAnalyzeWindow_PayrollPeriodsAreInclusiveVenueDays(t *testing.T) {
 		})
 	}
 }
+
+// Someone paid differently per position arrives as one row per rate and is
+// reported as one person.
+func TestAnalyzeActual_MergesOnePersonsRates(t *testing.T) {
+	worked := &fakeWorked{rows: []database.StaffWorkedMinutes{
+		{StaffID: 7, Minutes: 480, RateCents: 2000},
+		{StaffID: 9, Minutes: 60, RateCents: 3000},
+		{StaffID: 7, Minutes: 60, RateCents: 1000},
+	}}
+	c := NewCalculator(&fakePayroll{}, &fakeSales{}, &fakeWindow{start: day(0), end: day(7)}).WithWorkedHours(worked)
+	rep, err := c.AnalyzeActual(1, "week", nil)
+	require.NoError(t, err)
+	assert.InDelta(t, 200.0, rep.LaborCost, 0.001)
+	require.Len(t, rep.StaffContributions, 2)
+	assert.Equal(t, StaffActualContribution{StaffID: 7, WorkedMinutes: 540, WorkedHours: 9, LaborCost: 170}, rep.StaffContributions[0])
+}

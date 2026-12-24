@@ -501,7 +501,7 @@
   },
   "chat:send": {
     "label": "Team chat — send",
-    "description": "Send messages and direct messages to the team."
+    "description": "Post messages in the team chat channels."
   },
   "chat:announce": {
     "label": "Team chat — announcements",

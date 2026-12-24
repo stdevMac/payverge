@@ -3098,6 +3098,22 @@
           "sensitiveConfirmButton": "Sí, aplicar cambio",
           "sensitiveConfirmCancel": "Cancelar"
         },
+        "staffPositions": {
+          "title": "Puestos",
+          "subtitle": "Los turnos abiertos, los cambios y los mensajes de cada área solo llegan a quien tiene el puesto correspondiente.",
+          "empty": "Aún no hay puestos. Se agregan en Equipo, en la sección Puestos.",
+          "primary": "Principal",
+          "makePrimary": "Marcar como principal",
+          "rate": "Tarifa por hora",
+          "rateHint": "El costo laboral real usa la tarifa del puesto del turno programado. Las horas sin turno programado, o sin tarifa para ese puesto, usan la tarifa del puesto principal.",
+          "saveRate": "Guardar tarifa",
+          "rateSaved": "Tarifa por hora guardada",
+          "ratedError": "Este puesto tiene una tarifa, así que solo el propietario puede quitarlo.",
+          "saveError": "No se pudo guardar el cambio. Intenta de nuevo.",
+          "loadError": "No se pudieron cargar los puestos.",
+          "retry": "Reintentar",
+          "loading": "Cargando puestos…"
+        },
         "compensation": {
           "title": "Compensación",
           "subtitle": "Solo para el propietario. Se usa para estimar el costo laboral.",

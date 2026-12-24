@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Spinner } from "@nextui-org/react";
 import {
@@ -25,6 +31,7 @@ import { intlLocaleFor } from "@/utils/intlLocale";
 import { PremiumPanel } from "../premium";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import { CHAT_CONTENT_MAX_LENGTH } from "./chatFieldLimits";
+import { mergeLatestMessages } from "./mergeLatestMessages";
 
 // Operator team-chat surface (mounted in the Schedule tab alongside Approvals /
 // Timesheet review). Managers/owners read role + department channels and post to
@@ -87,17 +94,20 @@ export default function TeamChatPanel({
     queryFn: () => chatApi.listChannels(businessId),
   });
 
+  // Stable, because the open thread reloads whenever this changes.
+  const refreshChannels = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.chat.channels(businessId),
+    });
+  }, [queryClient, businessId]);
+
   // A new message anywhere refreshes the channel list (unread map); the open
   // thread refetches itself below.
   useStaffRealtime({
     businessId: Number(businessId),
-    onChatMessage: () => {
-      void queryClient.invalidateQueries({ queryKey: channelsKey });
-    },
+    onChatMessage: refreshChannels,
     // Nudges dropped during an SSE gap are gone — resync the unread map.
-    onReconnect: () => {
-      void queryClient.invalidateQueries({ queryKey: channelsKey });
-    },
+    onReconnect: refreshChannels,
   });
 
   const channelName = useCallback(
@@ -143,9 +153,7 @@ export default function TeamChatPanel({
         locale={locale}
         t={t}
         onBack={() => setSelected(null)}
-        onMutated={() =>
-          queryClient.invalidateQueries({ queryKey: channelsKey })
-        }
+        onMutated={refreshChannels}
       />
     );
   }
@@ -271,6 +279,10 @@ function OperatorThread({
   const toast = useToast();
   const channelId = channel.id;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -286,8 +298,15 @@ function OperatorThread({
       const page = await chatApi.listMessages(businessId, channelId, {
         limit: PAGE,
       });
-      setMessages(page.slice().reverse());
-      setHasMore(page.length >= PAGE);
+      const latest = page.slice().reverse();
+      const merged = mergeLatestMessages(
+        messagesRef.current,
+        latest,
+        page.length < PAGE,
+      );
+      setMessages(merged);
+      // With older pages kept, whether there is more was settled by loadOlder.
+      if (merged.length === latest.length) setHasMore(page.length >= PAGE);
       setStatus("ready");
       // Reading the channel clears its unread badge (mirrors staff ChatThread).
       // Best-effort: a failed marker just leaves the badge. Refresh the channel
@@ -303,6 +322,8 @@ function OperatorThread({
 
   useEffect(() => {
     setStatus("loading");
+    messagesRef.current = [];
+    setMessages([]);
     void loadLatest();
   }, [loadLatest]);
 
@@ -341,7 +362,10 @@ function OperatorThread({
     setSending(true);
     try {
       const msg = await chatApi.postMessage(businessId, channelId, content);
-      setMessages((prev) => [...prev, msg]);
+      // The live nudge can beat this response, so the message may be here already.
+      setMessages((prev) =>
+        prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
+      );
       setDraft("");
       // Advance the read marker past our own message so the badge doesn't count
       // it, then refresh the channel list (unread map + preview).

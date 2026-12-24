@@ -158,19 +158,27 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
     void queryClient.invalidateQueries({ queryKey: queryKeys.coverage.open(businessId) });
   }, [queryClient, mineKey, businessId]);
 
+  // Both weeks of the toggle: a change can land in the one not on screen.
+  const invalidateWeeks = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["schedule", businessId, "week"] });
+  }, [queryClient, businessId]);
+  // A decided swap, give-up or claim can put a shift on, or take it off, my week.
+  const invalidateDecided = useCallback(() => {
+    invalidateWeeks();
+    invalidateCoverage();
+  }, [invalidateWeeks, invalidateCoverage]);
+
   useStaffRealtime({
     businessId: staff.business_id,
-    onSchedulePublished: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
-    onShiftAssigned: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
-    onShiftUpdated: () => queryClient.invalidateQueries({ queryKey: weekQueryKey }),
+    onSchedulePublished: invalidateWeeks,
+    onShiftAssigned: invalidateWeeks,
+    onShiftUpdated: invalidateWeeks,
     onSwapRequested: invalidateCoverage,
-    onSwapDecided: invalidateCoverage,
+    onSwapDecided: invalidateDecided,
+    onOpenShiftDecided: invalidateDecided,
     // Events emitted during an SSE gap were never delivered — resync the week
     // grid and the coverage markers.
-    onReconnect: () => {
-      void queryClient.invalidateQueries({ queryKey: weekQueryKey });
-      invalidateCoverage();
-    },
+    onReconnect: invalidateDecided,
   });
 
   // Shift ids with a still-live (non-terminal) swap/giveup I requested.

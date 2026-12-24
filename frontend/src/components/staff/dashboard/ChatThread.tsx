@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonList } from "@/components/ui/skeletons";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { CHAT_CONTENT_MAX_LENGTH } from "@/components/business/chat/chatFieldLimits";
+import { mergeLatestMessages } from "@/components/business/chat/mergeLatestMessages";
 
 // Staff chat thread: a flat, keyset-paginated message list ("load older") plus a
 // composer. Fully labels-driven (the container resolves every string) and money
@@ -55,6 +56,10 @@ export default function ChatThread({
 }: ChatThreadProps) {
   const toast = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -67,8 +72,15 @@ export default function ChatThread({
   const loadLatest = useCallback(async () => {
     try {
       const page = await chatApi.listMessages(businessId, channelId, { limit: PAGE });
-      setMessages(page.slice().reverse());
-      setHasMore(page.length >= PAGE);
+      const latest = page.slice().reverse();
+      const merged = mergeLatestMessages(
+        messagesRef.current,
+        latest,
+        page.length < PAGE,
+      );
+      setMessages(merged);
+      // With older pages kept, whether there is more was settled by loadOlder.
+      if (merged.length === latest.length) setHasMore(page.length >= PAGE);
       setStatus("ready");
       void chatApi.markRead(businessId, channelId).catch(() => {});
     } catch {
@@ -78,6 +90,8 @@ export default function ChatThread({
 
   useEffect(() => {
     setStatus("loading");
+    messagesRef.current = [];
+    setMessages([]);
     void loadLatest();
   }, [loadLatest]);
 
@@ -118,7 +132,10 @@ export default function ChatThread({
     setSending(true);
     try {
       const msg = await chatApi.postMessage(businessId, channelId, content);
-      setMessages((prev) => [...prev, msg]);
+      // The live nudge can beat this response, so the message may be here already.
+      setMessages((prev) =>
+        prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
+      );
       setDraft("");
       void chatApi.markRead(businessId, channelId, msg.id).catch(() => {});
     } catch {

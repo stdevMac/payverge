@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Schedule is a per-business weekly schedule. Exactly one row per
@@ -266,6 +267,9 @@ func (d *DB) CreateShift(sh *Shift) error {
 type CopyWeekResult struct {
 	Created int `json:"created"`
 	Skipped int `json:"skipped"`
+	// CreatedShifts carries the new rows to the handler, which tells the team when
+	// they went live. Never on the wire.
+	CreatedShifts []Shift `json:"-"`
 }
 
 // CopyScheduleWeek copies every shift from fromWeek into toWeek in ONE
@@ -274,9 +278,12 @@ type CopyWeekResult struct {
 // start/end is moved by the whole number of days between the weeks on the venue's
 // local wall clock (so 09:00 stays 09:00 across a clock change), and its
 // staff/position/break/notes are preserved. The destination draft is
-// get-or-created. Copied shifts inherit the fresh-shift defaults
-// (private_draft/unpublished) so they are staged in a draft until the operator
-// publishes — the copy never silently goes live.
+// get-or-created. In a draft week, copied shifts inherit the fresh-shift defaults
+// (private_draft/unpublished) and wait for the operator to publish. In an ALREADY
+// published week they are born published + status-resolved, exactly like
+// CreateShift: that week cannot be published again, so nothing else would ever
+// show them to staff. There, a shift whose assignee is no longer active is copied
+// as open.
 //
 // When onlyEmptyDays is true, a source shift is SKIPPED if the destination
 // already has any shift on that venue-local weekday (the "copy into empty days" idempotent
@@ -310,7 +317,10 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		// Get-or-create the destination draft inside the tx so the copy is atomic.
-		found, derr := findScheduleForWeek(tx, businessID, toWeek, false)
+		// The row lock makes a publish or a second copy of the same week wait, so
+		// neither its status nor its filled days can change under this copy.
+		locked := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Session(&gorm.Session{})
+		found, derr := findScheduleForWeek(locked, businessID, toWeek, false)
 		if derr != nil {
 			return derr
 		}
@@ -335,6 +345,19 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 			}
 		}
 
+		live := dest.Status == ScheduleStatusPublished
+		activeStaff := map[uint]bool{}
+		if live {
+			var ids []uint
+			if aerr := tx.Model(&Staff{}).Where("business_id = ? AND is_active = ?", businessID, true).
+				Pluck("id", &ids).Error; aerr != nil {
+				return aerr
+			}
+			for _, id := range ids {
+				activeStaff[id] = true
+			}
+		}
+
 		toCreate := make([]Shift, 0, len(srcShifts))
 		for _, s := range srcShifts {
 			newStart := s.StartsAt.In(loc).AddDate(0, 0, days)
@@ -347,17 +370,24 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 				result.Skipped++
 				continue
 			}
+			staffID, status := s.StaffID, ShiftStatusPrivateDraft
+			if live {
+				status = ShiftStatusFilled
+				if staffID == nil || !activeStaff[*staffID] {
+					staffID, status = nil, ShiftStatusOpen
+				}
+			}
 			toCreate = append(toCreate, Shift{
 				BusinessID:       businessID,
 				ScheduleID:       dest.ID,
-				StaffID:          s.StaffID,
+				StaffID:          staffID,
 				PositionID:       s.PositionID,
 				StartsAt:         newStart.UTC(),
 				EndsAt:           newEnd.UTC(),
 				BreakMinutes:     s.BreakMinutes,
 				Notes:            s.Notes,
-				Status:           ShiftStatusPrivateDraft,
-				Published:        false,
+				Status:           status,
+				Published:        live,
 				CreatedByStaffID: byStaffID,
 			})
 		}
@@ -368,6 +398,7 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 			return cErr
 		}
 		result.Created = len(toCreate)
+		result.CreatedShifts = toCreate
 		return nil
 	})
 	if err != nil {

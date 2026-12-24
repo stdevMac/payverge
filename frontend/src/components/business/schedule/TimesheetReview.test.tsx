@@ -371,3 +371,58 @@ describe("TimesheetReview paging", () => {
     await waitFor(() => expect(approveButtons()).toHaveLength(20));
   });
 });
+
+describe("TimesheetReview rejected entries", () => {
+  it("lists them with the reason and only an edit, while the badge keeps counting pending", async () => {
+    const rejected = {
+      ...pendingEntry,
+      id: 6,
+      status: "rejected",
+      shift_id: null,
+      note: "Rejected: clock-out looks wrong",
+    };
+    mockedTime.listForReviewPaged.mockImplementation(
+      (_biz: string, params: { status: string }) =>
+        Promise.resolve(
+          params.status === "rejected"
+            ? paged([rejected])
+            : { data: [pendingEntry], total: 3, offset: 0, limit: 20 },
+        ),
+    );
+    mockedTime.edit.mockResolvedValue({ ...rejected, status: "pending_review" });
+    const onCount = jest.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <TimesheetReview
+          businessId="42"
+          canViewFinancials={false}
+          currency="USD"
+          onPendingCountChange={onCount}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "dashboardTimesheets.approve" });
+    await userEvent.click(screen.getByText("dashboardTimesheets.viewRejected"));
+    expect(
+      await screen.findByText("dashboardTimesheets.rejectedReason"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardTimesheets.approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardTimesheets.reject" }),
+    ).not.toBeInTheDocument();
+    expect(onCount).toHaveBeenLastCalledWith(3);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboardTimesheets.edit" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "dashboardTimesheets.editSubmit" }),
+    );
+    await waitFor(() =>
+      expect(mockedTime.edit).toHaveBeenCalledWith("42", 6, expect.anything()),
+    );
+  });
+});

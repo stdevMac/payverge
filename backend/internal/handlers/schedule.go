@@ -99,6 +99,57 @@ func (h *ScheduleHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"schedule": sched, "shifts": shifts}})
 }
 
+// venueLocation resolves the venue timezone for dates shown in staff notices,
+// falling back to UTC.
+func venueLocation(db *database.DB, businessID uint) *time.Location {
+	loc, err := database.LoadBusinessLocation(db.GetGorm(), businessID)
+	if err != nil {
+		log.Printf("[schedule] venue timezone for business %d: %v", businessID, err)
+		return time.UTC
+	}
+	return loc
+}
+
+// notifyShiftChange tells the people affected by an edit or a delete of a shift
+// staff can see: whoever now has it, whoever lost it, and the assignee whose times
+// moved. after is nil for a deleted shift. Break, notes and position edits are
+// silent (the editor always sends every field), and so are shifts already over.
+func (h *ScheduleHandler) notifyShiftChange(before, after *database.Shift) {
+	now := time.Now().UTC()
+	assignee := func(sh *database.Shift) uint {
+		if sh == nil || !sh.Published || sh.StaffID == nil {
+			return 0
+		}
+		return *sh.StaffID
+	}
+	was, is := assignee(before), assignee(after)
+	wasLive := was != 0 && !database.InstantElapsed(before.EndsAt, now)
+	isLive := is != 0 && !database.InstantElapsed(after.EndsAt, now)
+	moved := was == is && is != 0 && (!before.StartsAt.Equal(after.StartsAt) || !before.EndsAt.Equal(after.EndsAt))
+	if was == is && !moved {
+		return
+	}
+
+	loc := venueLocation(h.db, before.BusinessID)
+	const url = "/staff/home?tab=schedule"
+	if moved {
+		if wasLive || isLive {
+			start, end := after.StartsAt.In(loc), after.EndsAt.In(loc)
+			notifyStaff(h.db, before.BusinessID, []uint{is}, "shift.updated", services.PushKeyShiftChanged,
+				services.PushArgs{ShiftDate: start.Format("2006-01-02"), ShiftHours: start.Format("15:04") + "-" + end.Format("15:04")}, url)
+		}
+		return
+	}
+	if isLive {
+		notifyStaff(h.db, before.BusinessID, []uint{is}, "shift.assigned", services.PushKeyShiftAssigned,
+			services.PushArgs{ShiftDate: after.StartsAt.In(loc).Format("2006-01-02")}, url)
+	}
+	if wasLive {
+		notifyStaff(h.db, before.BusinessID, []uint{was}, "shift.updated", services.PushKeyShiftRemoved,
+			services.PushArgs{ShiftDate: before.StartsAt.In(loc).Format("2006-01-02")}, url)
+	}
+}
+
 // scheduleCreateDraftDTO is the POST /schedule body: a week-start date.
 type scheduleCreateDraftDTO struct {
 	Week string `json:"week"`
@@ -220,11 +271,7 @@ func (h *ScheduleHandler) CreateShift(c *gin.Context) {
 		events.GetHub().PublishJSON(businessID, "shift.assigned", gin.H{
 			"shift_id": sh.ID, "staff_id": *sh.StaffID, "starts_at": sh.StartsAt,
 		})
-		loc, err := database.LoadBusinessLocation(h.db.GetGorm(), businessID)
-		if err != nil {
-			log.Printf("[schedule] venue timezone for business %d: %v", businessID, err)
-			loc = time.UTC
-		}
+		loc := venueLocation(h.db, businessID)
 		notifyStaff(h.db, businessID, []uint{*sh.StaffID}, "shift.assigned",
 			services.PushKeyShiftAssigned,
 			services.PushArgs{ShiftDate: sh.StartsAt.In(loc).Format("2006-01-02")},
@@ -244,9 +291,9 @@ type copyWeekDTO struct {
 
 // CopyWeek copies every shift from from_week into to_week in ONE transactional
 // server call — the replacement for the client's N serial per-shift POSTs that
-// lost the copy button on any partial failure. Copied shifts land in the
-// destination DRAFT (unpublished) so the operator reviews + publishes them; the
-// copy never goes live on its own. Returns {created, skipped}. Write-gated.
+// lost the copy button on any partial failure. Into a draft week the copies stay
+// unpublished until the operator publishes; into an already-published week they are
+// live at once, so the team is told here. Returns {created, skipped}. Write-gated.
 func (h *ScheduleHandler) CopyWeek(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
@@ -275,6 +322,20 @@ func (h *ScheduleHandler) CopyWeek(c *gin.Context) {
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to copy week")
 		return
+	}
+	if len(res.CreatedShifts) > 0 && res.CreatedShifts[0].Published {
+		events.GetHub().PublishJSON(businessID, "schedule.published", gin.H{
+			"schedule_id": res.CreatedShifts[0].ScheduleID, "week_start": toWeek,
+		})
+		now := time.Now().UTC()
+		var targets []uint
+		for _, sh := range res.CreatedShifts {
+			if sh.StaffID != nil && !database.InstantElapsed(sh.EndsAt, now) {
+				targets = append(targets, *sh.StaffID)
+			}
+		}
+		notifyStaff(h.db, businessID, targets, "schedule.published", services.PushKeySchedulePublished,
+			services.PushArgs{WeekOf: toWeek.Format("2006-01-02")}, "/staff/home?tab=schedule")
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
 }
@@ -353,6 +414,11 @@ func (h *ScheduleHandler) UpdateShift(c *gin.Context) {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "no fields to update")
 		return
 	}
+	before, err := h.db.GetShiftByID(businessID, shiftID)
+	if err != nil {
+		h.respondShiftServiceErr(c, err)
+		return
+	}
 	if err := h.db.UpdateShiftFields(businessID, shiftID, fields); err != nil {
 		h.respondShiftServiceErr(c, err)
 		return
@@ -364,6 +430,7 @@ func (h *ScheduleHandler) UpdateShift(c *gin.Context) {
 			payload["staff_id"] = *sh.StaffID
 		}
 		events.GetHub().PublishJSON(businessID, "shift.updated", payload)
+		h.notifyShiftChange(before, sh)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
@@ -378,9 +445,18 @@ func (h *ScheduleHandler) DeleteShift(c *gin.Context) {
 	if !ok {
 		return
 	}
+	before, err := h.db.GetShiftByID(businessID, shiftID)
+	if err != nil {
+		h.respondShiftServiceErr(c, err)
+		return
+	}
 	if err := h.db.DeleteShift(businessID, shiftID); err != nil {
 		h.respondShiftServiceErr(c, err)
 		return
+	}
+	if before.Published {
+		events.GetHub().PublishJSON(businessID, "shift.updated", gin.H{"shift_id": before.ID, "starts_at": before.StartsAt})
+		h.notifyShiftChange(before, nil)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
