@@ -51,6 +51,8 @@ export type EntriesTabProps = {
   locale: Locale;
   currency: string;
   businessTimezone?: string | null;
+  /** Venue's current service date, the default for a new entry. */
+  today?: () => string;
   /** When false, hide New entry / Void (write) controls. */
   canWrite?: boolean;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -67,6 +69,7 @@ export default function EntriesTab({
   locale,
   currency,
   businessTimezone = null,
+  today,
   canWrite = true,
   t,
   tWith,
@@ -564,6 +567,7 @@ export default function EntriesTab({
         businessId={businessId}
         currency={currency}
         businessTimezone={businessTimezone}
+        today={today}
         initial={duplicateFrom}
         t={t}
       />

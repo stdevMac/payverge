@@ -13,9 +13,9 @@ import (
 func TestDayExpressionForDialect(t *testing.T) {
 	// UTC (or nil) preserves the original byte-identical expressions.
 	require.Equal(t, "strftime('%Y-%m-%d', recognized_events.recognized_at)",
-		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", time.UTC))
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", time.UTC, 0))
 	require.Equal(t, "to_char(recognized_events.recognized_at, 'YYYY-MM-DD')",
-		dayExpressionForDialect("postgres", "recognized_events.recognized_at", time.UTC))
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", time.UTC, 0))
 
 	// A business timezone shifts the column into local wall-clock before
 	// extracting the date: Postgres via AT TIME ZONE (DST-correct), SQLite via a
@@ -23,9 +23,15 @@ func TestDayExpressionForDialect(t *testing.T) {
 	dubai, err := time.LoadLocation("Asia/Dubai")
 	require.NoError(t, err)
 	require.Equal(t, "to_char((recognized_events.recognized_at)::timestamptz AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')",
-		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai))
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai, 0))
 	require.Equal(t, "strftime('%Y-%m-%d', datetime(recognized_events.recognized_at, '+14400 seconds'))",
-		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai))
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai, 0))
+
+	// A 04:00 service-day cutoff moves the wall clock back before taking the date.
+	require.Equal(t, "to_char((recognized_events.recognized_at)::timestamptz AT TIME ZONE 'Asia/Dubai' - INTERVAL '240 minutes', 'YYYY-MM-DD')",
+		dayExpressionForDialect("postgres", "recognized_events.recognized_at", dubai, 240))
+	require.Equal(t, "strftime('%Y-%m-%d', datetime(recognized_events.recognized_at, '+14400 seconds'), '-240 minutes')",
+		dayExpressionForDialect("sqlite", "recognized_events.recognized_at", dubai, 240))
 }
 
 // TestGetDailySeriesBucketsDaysInBusinessTimezone locks AN-MON-2 (Layer B, SQL

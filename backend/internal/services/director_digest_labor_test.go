@@ -12,9 +12,9 @@ func TestFormatInsightText_LaborHigh_EN(t *testing.T) {
 	out := formatInsightText(DigestInsight{
 		Type:   "labor_high",
 		Params: map[string]interface{}{"pct": 0.42, "amount": 5300.0},
-	}, "en")
+	}, "en", "EUR")
 	assert.Contains(t, out, "42%")
-	assert.Contains(t, out, "$5300")
+	assert.Contains(t, out, "EUR 5300.00")
 	assert.Contains(t, out, "Labor")
 	assert.NotContains(t, out, "labor_high", "must not leak the raw insight type")
 	assert.NotContains(t, out, "0 items", "must not render the count fallback")
@@ -24,9 +24,9 @@ func TestFormatInsightText_LaborHigh_ES(t *testing.T) {
 	out := formatInsightText(DigestInsight{
 		Type:   "labor_high",
 		Params: map[string]interface{}{"pct": 0.40, "amount": 4000.0},
-	}, "es")
+	}, "es", "USD")
 	assert.Contains(t, out, "40%")
-	assert.Contains(t, out, "$4000")
+	assert.Contains(t, out, "USD 4000.00")
 	assert.Contains(t, out, "costo laboral")
 	assert.NotContains(t, out, "labor_high")
 }
@@ -36,6 +36,6 @@ func TestFormatInsightText_LaborHigh_EsArUsesSpanish(t *testing.T) {
 	out := formatInsightText(DigestInsight{
 		Type:   "labor_high",
 		Params: map[string]interface{}{"pct": 0.38, "amount": 3000.0},
-	}, "es_ar")
+	}, "es_ar", "ARS")
 	assert.Contains(t, out, "costo laboral")
 }

@@ -7,27 +7,29 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
-// GetDailySeries returns one zero-filled bucket per day in [from, to],
+// GetDailySeries returns one zero-filled bucket per service day in [from, to],
+// both read as calendar dates in their own location,
 // aggregating recognized payments in a single GROUP BY query. Mirrors the
 // recognized-payments CTE pattern used by GetPaymentWindowSummary.
 //
 // Window widening: recognizedPaymentBillAmountsSubquerySQL uses half-open
 // [from, to) comparisons. To ensure that every event whose stored timestamp
 // falls on any day within [from_day, to_day] is included, the query's
-// effective window is widened to [start-of-from-day, start-of-to-day+24h)
+// effective window is widened to [start-of-from-day, start-of-day-after-to)
 // before being passed to the subquery builder.  enumerateDays still receives
 // the original from/to so the bucket labels are not affected.
 func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (*DailySeries, error) {
 	// Widen the time window to cover whole days so the half-open [from,to)
 	// window includes every event on every day in the series range.
-	queryFrom := reporting.DayStart(from, from.Location())
-	queryTo := reporting.AddDays(to, 1) // start of the next local day, matches enumerateDays
+	queryFrom := reporting.ServiceDayOn(from, s.serviceDayMinute, from.Location())
+	queryTo := reporting.ServiceDayOn(reporting.AddDays(to, 1), s.serviceDayMinute, to.Location())
 
 	recognizedSQL, args := s.recognizedPaymentBillAmountsSubquerySQL(businessID, queryFrom, queryTo)
 	recognizedCTE := s.recognizedEventsCTE(recognizedSQL)
 	// Bucket each day label in the window's location (business TZ) so a
-	// late-local sale isn't filed under the UTC calendar day.
-	dayExpr := dayExpressionForDialect(s.db.GetGorm().Name(), "recognized_events.recognized_at", from.Location())
+	// late-local sale isn't filed under the UTC calendar day. A sale before the
+	// service-day cutoff belongs to the day before.
+	dayExpr := dayExpressionForDialect(s.db.GetGorm().Name(), "recognized_events.recognized_at", from.Location(), s.serviceDayMinute)
 
 	var rows []struct {
 		Day              string `gorm:"column:day"`
@@ -86,11 +88,18 @@ func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (
 // dayExpressionForDialect returns a SQL expression that renders the date
 // portion ("YYYY-MM-DD") of a timestamp column in the business's local calendar
 // (loc), parallel to hourExpressionForDialect. loc==UTC (or nil) buckets on the
-// stored UTC value, preserving the original SQL.
-func dayExpressionForDialect(dialectName, column string, loc *time.Location) string {
+// stored UTC value, preserving the original SQL. serviceDayMinute moves the wall
+// clock back by the cutoff first, so 01:30 with a 04:00 cutoff is the day before.
+func dayExpressionForDialect(dialectName, column string, loc *time.Location, serviceDayMinute int) string {
 	col := localizedTimestampExpr(dialectName, column, loc)
 	if dialectName == "sqlite" {
+		if serviceDayMinute > 0 {
+			return fmt.Sprintf("strftime('%%Y-%%m-%%d', %s, '-%d minutes')", col, serviceDayMinute)
+		}
 		return fmt.Sprintf("strftime('%%Y-%%m-%%d', %s)", col)
+	}
+	if serviceDayMinute > 0 {
+		return fmt.Sprintf("to_char(%s - INTERVAL '%d minutes', 'YYYY-MM-DD')", col, serviceDayMinute)
 	}
 	return fmt.Sprintf("to_char(%s, 'YYYY-MM-DD')", col)
 }

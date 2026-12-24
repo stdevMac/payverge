@@ -51,6 +51,8 @@ export interface AccountingDashboardProps {
   currency?: string | null;
   /** Venue name, for printed statements. */
   businessName?: string | null;
+  /** Minutes after midnight when the venue's day starts; decides what "today" is. */
+  serviceDayStartMinute?: number;
   /** Business address ISO country; gates AFIP identity capture on bill drawers. */
   country?: string | null;
   /**

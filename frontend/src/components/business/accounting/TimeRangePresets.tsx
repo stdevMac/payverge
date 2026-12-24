@@ -1,8 +1,12 @@
 import { useMemo } from "react";
 
+import { shiftDateKey } from "@/utils/businessTime";
+
 export type RangePreset = "today" | "week" | "month" | "30d" | "ytd" | "custom";
 
 interface TimeRangePresetsProps {
+  /** Returns the venue's current service date; read when a preset is clicked. */
+  today: () => string;
   active: RangePreset;
   onSelect: (preset: RangePreset, start: string, end: string) => void;
   labels: Record<Exclude<RangePreset, "custom">, string> & { custom: string };
@@ -11,49 +15,27 @@ interface TimeRangePresetsProps {
   ariaLabel?: string;
 }
 
-function pad(value: number): string {
-  return value.toString().padStart(2, "0");
-}
-
-function formatDate(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-// NOTE: presets are computed against the browser's local calendar (new Date()).
-// This component isn't passed the business timezone, so near midnight a preset
-// like "today" can differ from the business day. Aligning to business TZ needs
-// a timezone prop threaded down from the dashboard — tracked in HANDOFF
-// (R3-AC). Kept browser-local for now to avoid a partial fix.
-function rangeFor(preset: Exclude<RangePreset, "custom">): {
+/** Preset ranges, counted from the venue's current service date (YYYY-MM-DD). */
+export function rangeFor(
+  preset: Exclude<RangePreset, "custom">,
+  today: string,
+): {
   start: string;
   end: string;
 } {
-  const today = new Date();
-  const end = formatDate(today);
-  if (preset === "today") {
-    return { start: end, end };
-  }
+  if (preset === "today") return { start: today, end: today };
   if (preset === "week") {
-    const day = today.getDay();
-    const diff = day === 0 ? 6 : day - 1; // Monday-anchored week
-    const start = new Date(today);
-    start.setDate(today.getDate() - diff);
-    return { start: formatDate(start), end };
+    const day = new Date(`${today}T00:00:00Z`).getUTCDay();
+    // Monday-anchored week
+    return { start: shiftDateKey(today, day === 0 ? -6 : 1 - day), end: today };
   }
-  if (preset === "month") {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    return { start: formatDate(start), end };
-  }
-  if (preset === "ytd") {
-    const start = new Date(today.getFullYear(), 0, 1);
-    return { start: formatDate(start), end };
-  }
-  const start = new Date(today);
-  start.setDate(today.getDate() - 29);
-  return { start: formatDate(start), end };
+  if (preset === "month") return { start: `${today.slice(0, 7)}-01`, end: today };
+  if (preset === "ytd") return { start: `${today.slice(0, 4)}-01-01`, end: today };
+  return { start: shiftDateKey(today, -29), end: today };
 }
 
 export default function TimeRangePresets({
+  today,
   active,
   onSelect,
   labels,
@@ -95,7 +77,7 @@ export default function TimeRangePresets({
                 onSelect("custom", "", "");
                 return;
               }
-              const range = rangeFor(preset);
+              const range = rangeFor(preset, today());
               onSelect(preset, range.start, range.end);
             }}
             className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
@@ -112,14 +94,14 @@ export default function TimeRangePresets({
   );
 }
 
-export function detectPreset(start: string, end: string): RangePreset {
-  const today = formatDate(new Date());
-  if (start === today && end === today) return "today";
-  const ranges: Exclude<RangePreset, "custom">[] = ["week", "month", "30d", "ytd"];
-  for (const preset of ranges) {
-    const r = rangeFor(preset);
+export function detectPreset(
+  start: string,
+  end: string,
+  today: string,
+): RangePreset {
+  for (const preset of ["today", "week", "month", "30d", "ytd"] as const) {
+    const r = rangeFor(preset, today);
     if (r.start === start && r.end === end) return preset;
   }
   return "custom";
 }
-

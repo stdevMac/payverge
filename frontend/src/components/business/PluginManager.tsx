@@ -149,7 +149,14 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedPlugin, setSelectedPlugin] = useState<APIPlugin | null>(null);
-  const [pluginConfig, setPluginConfig] = useState<Record<string, any>>({});
+  const [pluginConfig, setPluginConfigState] = useState<Record<string, any>>({});
+  // Panels may change the config and save in the same click, before React has
+  // rendered the new state: the save reads this ref.
+  const pluginConfigRef = useRef(pluginConfig);
+  const setPluginConfig = useCallback((config: Record<string, any>) => {
+    pluginConfigRef.current = config;
+    setPluginConfigState(config);
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   // Disabling a live plugin (esp. payments) is destructive — confirm first and
@@ -379,6 +386,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     if (!selectedPlugin || !businessId || savingConfigRef.current) return false;
 
     savingConfigRef.current = true;
+    const config = pluginConfigRef.current;
     try {
       const isFirstTelegramEnable =
         selectedPlugin.name === PLUGIN.telegram && !selectedPlugin.is_enabled;
@@ -388,9 +396,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         await pluginAPI.business.updatePluginConfig(
           businessId,
           selectedPlugin.id,
-          {
-            config: pluginConfig,
-          },
+          { config },
         );
         toast.success(
           t("toasts.configUpdated").replace(
@@ -400,9 +406,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         );
       } else {
         // Enable the plugin with the configuration
-        await pluginAPI.business.enablePlugin(businessId, selectedPlugin.id, {
-          config: pluginConfig,
-        });
+        await pluginAPI.business.enablePlugin(businessId, selectedPlugin.id, { config });
         if (isFirstTelegramEnable) {
           toast.success(t("toasts.telegramEnabled"));
         } else {
@@ -420,11 +424,11 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
           ...selectedPlugin,
           is_enabled: true,
         });
-        markConfigClean(pluginConfig);
+        markConfigClean(config);
         return true;
       }
 
-      markConfigClean(pluginConfig);
+      markConfigClean(config);
       onConfigCloseRaw();
       return true;
     } catch (error) {

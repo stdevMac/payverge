@@ -30,6 +30,8 @@ export type EntryFormDrawerProps = {
   currency: string;
   /** Venue IANA timezone, in which the entry's date is meant. */
   businessTimezone?: string | null;
+  /** Venue's current service date, so a new entry lands in the range on screen. */
+  today?: () => string;
   /** Prefill for duplicate flow; occurred_at is always set to today. */
   initial?: ManualLedgerEntry | null;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -80,6 +82,8 @@ function nextRecurringRunOn(
   );
 }
 
+const browserToday = () => formatDateInput(new Date());
+
 function emptyForm(currencyDate: string) {
   return {
     entryType: "expense" as EntryType,
@@ -98,13 +102,12 @@ export default function EntryFormDrawer({
   businessId,
   currency,
   businessTimezone = null,
+  today = browserToday,
   initial = null,
   t,
   onSuccess,
 }: EntryFormDrawerProps) {
   const createMutation = useCreateEntry(businessId);
-
-  const today = useMemo(() => formatDateInput(new Date()), []);
 
   const [entryType, setEntryType] = useState<EntryType>("expense");
   const [category, setCategory] = useState("");
@@ -157,7 +160,7 @@ export default function EntryFormDrawer({
   // Reset / prefill whenever the drawer opens (or initial changes while open).
   useEffect(() => {
     if (!open) return;
-    const day = formatDateInput(new Date());
+    const day = today();
     setUnsavedTemplate(null);
     setMakeRecurring(false);
     setRecurringCadence("monthly");
@@ -191,7 +194,7 @@ export default function EntryFormDrawer({
     }
     setFieldErrors({});
     setServerError(null);
-  }, [open, initial]);
+  }, [open, initial, today]);
 
   const categories = useMemo(() => {
     if (categoryOptions.length > 0) return categoryOptions;
@@ -263,7 +266,7 @@ export default function EntryFormDrawer({
         category: category.trim(),
         amount: asDollars(n),
         occurred_at: toIsoDate(
-          occurredAt || formatDateInput(new Date()),
+          occurredAt || today(),
           businessTimezone,
         ),
         description: description.trim(),
@@ -277,7 +280,7 @@ export default function EntryFormDrawer({
             onClose();
             return;
           }
-          const day = occurredAt || formatDateInput(new Date());
+          const day = occurredAt || today();
           // Weekly templates are anchored on a weekday (0 = Sunday), monthly
           // ones on a day of the month.
           const anchor =
@@ -317,6 +320,7 @@ export default function EntryFormDrawer({
     category,
     occurredAt,
     businessTimezone,
+    today,
     description,
     notes,
     reference,

@@ -458,6 +458,27 @@ func TestGetApprovedWorkedMinutesAggregates(t *testing.T) {
 
 	require.Equal(t, 180, byStaff[staffB].Minutes)
 	require.Equal(t, int64(0), byStaff[staffB].RateCents, "no primary position -> rate 0")
+
+	// The rate saved in the staff compensation form counts when the position has none.
+	rate := func(staffID uint) int64 {
+		t.Helper()
+		rows, err := d.GetApprovedWorkedMinutes(1, start, end)
+		require.NoError(t, err)
+		for _, r := range rows {
+			if r.StaffID == staffID {
+				return r.RateCents
+			}
+		}
+		t.Fatalf("staff %d has no row", staffID)
+		return 0
+	}
+	require.NoError(t, db.Model(&Staff{}).Where("1 = 1").Updates(map[string]any{"hourly_rate_cents": 1500, "employment_type": "hourly"}).Error)
+	require.Equal(t, int64(1500), rate(staffB))
+	require.Equal(t, int64(2000), rate(staffA), "a position rate wins")
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ?", staffA).Update("pay_rate_cents", 0).Error)
+	require.Equal(t, int64(1500), rate(staffA))
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", staffB).Update("employment_type", "salaried").Error)
+	require.Equal(t, int64(0), rate(staffB), "an old hourly rate of a salaried person does not count")
 }
 
 // TestGetApprovedWorkedMinutesAccessShape asserts the actuals aggregate is a
@@ -877,6 +898,17 @@ func TestGetApprovedWorkedMinutesUsesTheShiftPositionRate(t *testing.T) {
 		{StaffID: ana, Minutes: 9 * 60, RateCents: 2000},
 		{StaffID: ana, Minutes: 9 * 60, RateCents: 1000},
 	}, rows)
+
+	// When the primary position has no rate either, the hourly rate saved on the
+	// person pays the hours whose own position has none.
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ? AND is_primary = ?", ana, true).Update("pay_rate_cents", 0).Error)
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", ana).Updates(map[string]any{"hourly_rate_cents": 1500, "employment_type": "hourly"}).Error)
+	rows, err = d.GetApprovedWorkedMinutes(1, start, start.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []StaffWorkedMinutes{
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 2000},
+		{StaffID: ana, Minutes: 9 * 60, RateCents: 1500},
+	}, rows)
 }
 
 // A rejection without a reason must not leave an earlier, already corrected one
@@ -912,7 +944,7 @@ func BenchmarkGetApprovedWorkedMinutes(b *testing.B) {
 	sqlDB, err := gormDB.DB()
 	require.NoError(b, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(b, gormDB.AutoMigrate(&StaffPosition{}, &Shift{}, &TimeEntry{}))
+	require.NoError(b, gormDB.AutoMigrate(&Staff{}, &StaffPosition{}, &Shift{}, &TimeEntry{}))
 	prev := db
 	SetTestDB(gormDB)
 	defer SetTestDB(prev)

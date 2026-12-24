@@ -72,8 +72,9 @@ func clampPaymentHistoryRange(start, end time.Time) time.Time {
 // a half-open [start,end) window. The window is interpreted in the business's
 // own timezone (location) — not the server clock — so that a date the operator
 // picked lines up with their local midnight boundaries. Explicit ranges are
-// clamped to paymentHistoryMaxRangeDays.
-func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now time.Time, location *time.Location) (time.Time, time.Time, error) {
+// clamped to paymentHistoryMaxRangeDays. Days start at the venue's service-day
+// cutoff, so the list and its export add up to the sales figures.
+func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now time.Time, location *time.Location, serviceDayStartMinute int) (time.Time, time.Time, error) {
 	if location == nil {
 		location = time.UTC
 	}
@@ -100,14 +101,17 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 			if err != nil {
 				return time.Time{}, time.Time{}, err
 			}
-			endDate = reporting.AddDays(endDate, 1)
 		}
 
 		switch {
 		case startDateStr == "" && endDateStr != "":
-			startDate = reporting.AddDays(endDate, -1)
+			startDate = endDate
 		case startDateStr != "" && endDateStr == "":
 			endDate = now
+		}
+		startDate = reporting.ServiceDayOn(startDate, serviceDayStartMinute, location)
+		if endDateStr != "" {
+			endDate = reporting.ServiceDayOn(reporting.AddDays(endDate, 1), serviceDayStartMinute, location)
 		}
 
 		if !endDate.After(startDate) {
@@ -119,22 +123,22 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 	}
 
 	switch period {
-	case "week", "month", "quarter", "year":
-		// Same calendar-to-date windows as analytics, so Payments and Revenue
-		// cover the same dates for one shared period tab.
-		window, err := reporting.ResolveWindowAt(period, nil, nil, location, now)
-		if err != nil {
-			return time.Time{}, time.Time{}, err
-		}
-		return window.Start.In(location), window.End.In(location), nil
-	case "yesterday":
-		// L6-2: full local calendar day before today (matches analytics period).
-		return reporting.AddDays(now, -1), reporting.DayStart(now, location), nil
-	case "", "today":
-		return reporting.DayStart(now, location), now, nil
+	case "":
+		period = "today"
+	case "today", "yesterday", "week", "month", "quarter", "year":
 	default:
 		return time.Time{}, time.Time{}, fmt.Errorf("unsupported period: %s", period)
 	}
+	// Same windows as analytics, so Payments and Revenue cover the same dates for
+	// one shared period tab.
+	window, err := reporting.ResolveWindowAt(period, nil, nil, location, now, serviceDayStartMinute)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if window.End.After(now) {
+		window.End = now
+	}
+	return window.Start.In(location), window.End.In(location), nil
 }
 
 // paymentHistoryMaxPageSize caps the server-side page so a single request never
@@ -882,6 +886,7 @@ func GetPaymentHistory(c *gin.Context) {
 		c.Query("end_date"),
 		time.Now(),
 		database.ResolveBusinessLocation(business),
+		business.ServiceDayStartMinute,
 	)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, err.Error())
@@ -965,6 +970,7 @@ func ExportPaymentHistory(c *gin.Context) {
 		c.Query("end_date"),
 		time.Now(),
 		database.ResolveBusinessLocation(business),
+		business.ServiceDayStartMinute,
 	)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, err.Error())

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/analytics"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 	"github.com/stdevmac/payverge/backend/internal/services/labor"
 	"github.com/stdevmac/payverge/backend/internal/services/menuengineering"
@@ -104,7 +105,10 @@ type analyticsBucket struct {
 // (DB-backed) closures; tests inject spies — crucially to assert FoodCost is
 // invoked exactly once per request (the perf contract).
 type briefingProviders struct {
-	Now          func() time.Time
+	Now func() time.Time
+	// ServiceDayStartMinute is the venue's cutoff; TodayReport and DailyBuckets use it.
+	ServiceDayStartMinute int
+
 	FoodCost     func() (foodcost.Report, error)
 	Labor        func() (labor.Report, error)
 	TodayReport  func() (*analytics.PeriodReport, error)
@@ -299,8 +303,12 @@ func assembleBriefing(businessID uint, loc *time.Location, p briefingProviders) 
 	week := periodOrEmpty(p.WeekReport)
 	buckets, _ := p.DailyBuckets()
 
-	typical := typicalDayRevenue(buckets, now, loc)
+	serviceDay := reporting.ServiceDayStart(now, loc, p.ServiceDayStartMinute)
+	typical := typicalDayRevenue(buckets, serviceDay, loc)
 	dayFraction := computeDayFraction(now, loc)
+	if !sameCalendarDay(now.In(serviceDay.Location()), serviceDay) {
+		dayFraction = 1 // after midnight, still in the evening's service day
+	}
 	projected, pacePct := computePace(today.TotalRevenue, typical, dayFraction)
 
 	var foodPct *float64

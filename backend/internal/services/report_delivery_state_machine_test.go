@@ -152,7 +152,14 @@ func TestReportDeliveryTransientFailureRetriesWithBoundedBackoffThenAlerts(t *te
 	reloaded, err := db.GetReportScheduleByID(schedule.ID)
 	require.NoError(t, err)
 	require.Nil(t, reloaded.LastSentAt)
-	require.Equal(t, due, reloaded.NextSendAt, "failed delivery never advances the regular schedule")
+	require.Equal(t, due.AddDate(0, 0, 1), reloaded.NextSendAt, "one failed report must not stop the next ones")
+
+	// The next day's report goes out as usual.
+	rs.runOnce(due.AddDate(0, 0, 1))
+	rows, err = db.GetReportDeliveriesForSchedule(schedule.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.Equal(t, database.ReportDeliveryStateSent, rows[1].State)
 }
 
 func TestReportDeliveryAnalyticsFailureRetriesAndPermanentFailureDeadLetters(t *testing.T) {
@@ -283,6 +290,9 @@ func TestReportDeliveryCrashOnFinalAttemptExpiresToAmbiguousDeadLetter(t *testin
 	require.Equal(t, database.ReportDeliveryStateDeadLetter, rows[0].State)
 	require.Contains(t, rows[0].LastError, "outcome is unknown")
 	require.Equal(t, 1, alerted)
+	reloaded, err := db.GetReportScheduleByID(schedule.ID)
+	require.NoError(t, err)
+	require.Equal(t, due.AddDate(0, 0, 1), reloaded.NextSendAt)
 	calls, unique, _ := sender.snapshot()
 	require.Equal(t, 1, calls)
 	require.Equal(t, 1, unique)
@@ -307,4 +317,59 @@ func TestReportDeliveryRetryExhaustionCreatesOperationalAlert(t *testing.T) {
 	require.Equal(t, database.OperationalAlertPriorityHigh, alert.Priority)
 	require.Equal(t, int64(1), alert.ResourceID)
 	require.Contains(t, alert.Title, "Scheduled report")
+}
+
+// Moving the hour later on a day whose report already went out must not stop the
+// schedule: the new occurrence covers the window that was already sent.
+func TestReportScheduleMovedLaterAfterSendingKeepsSending(t *testing.T) {
+	due := time.Date(2026, 8, 10, 9, 0, 0, 0, time.UTC)
+	db, schedule := setupReportStateMachine(t, due)
+	sender := &fakeReportSender{}
+	rs := configuredReportWorker(db, &fakeReportRenderer{}, sender)
+	rs.runOnce(due)
+
+	moved := time.Date(2026, 8, 10, 18, 0, 0, 0, time.UTC)
+	require.NoError(t, db.GetDB().Model(&database.ReportSchedule{}).Where("id = ?", schedule.ID).
+		Updates(map[string]any{"hour": 18, "next_send_at": moved}).Error)
+	rs.runOnce(moved)
+	calls, _, _ := sender.snapshot()
+	require.Equal(t, 1, calls, "the same day is not sent twice")
+	reloaded, err := db.GetReportScheduleByID(schedule.ID)
+	require.NoError(t, err)
+	require.Equal(t, moved.AddDate(0, 0, 1), reloaded.NextSendAt)
+
+	rs.runOnce(moved.AddDate(0, 0, 1))
+	calls, unique, _ := sender.snapshot()
+	require.Equal(t, 2, calls)
+	require.Equal(t, 2, unique)
+}
+
+// Release 1.1.0 left next_send_at on the failed occurrence. After the upgrade such
+// a schedule resumes with the next report and does not send the missed weeks.
+func TestReportScheduleStuckOnOldDeadLetterResumes(t *testing.T) {
+	due := time.Date(2026, 8, 1, 8, 0, 0, 0, time.UTC)
+	db, schedule := setupReportStateMachine(t, due)
+	delivery, _, err := db.EnsureReportDelivery(&schedule, due)
+	require.NoError(t, err)
+	require.NoError(t, db.GetDB().Model(delivery).Updates(map[string]any{
+		"state": database.ReportDeliveryStateDeadLetter,
+		// A window the current rules would not produce must still be found.
+		"window_start": delivery.WindowStart.Add(-4 * time.Hour),
+		"window_end":   delivery.WindowEnd.Add(-4 * time.Hour),
+	}).Error)
+
+	sender := &fakeReportSender{}
+	rs := configuredReportWorker(db, &fakeReportRenderer{}, sender)
+	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
+	rs.runOnce(now)
+	calls, _, _ := sender.snapshot()
+	require.Zero(t, calls)
+	reloaded, err := db.GetReportScheduleByID(schedule.ID)
+	require.NoError(t, err)
+	next := time.Date(2026, 8, 22, 8, 0, 0, 0, time.UTC)
+	require.Equal(t, next, reloaded.NextSendAt)
+
+	rs.runOnce(next)
+	calls, _, _ = sender.snapshot()
+	require.Equal(t, 1, calls)
 }

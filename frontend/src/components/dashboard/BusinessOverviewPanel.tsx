@@ -18,7 +18,7 @@ import type { DashboardSummary } from "@/api/analytics";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { intlLocaleFor } from "@/utils/intlLocale";
-import { localDateKey } from "@/lib/localDate";
+import { completedServiceDays } from "@/utils/businessTime";
 import { getBusinessDashboardPath } from "@/utils/businessUrl";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import { TrendChart } from "./charts/TrendChart";
@@ -47,9 +47,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
   const [period, setPeriod] = useState<PeriodKey>("30d");
 
   const days = PERIODS.find((p) => p.key === period)!.days;
-  const now = Date.now();
-  const from = localDateKey(new Date(now - days * 864e5));
-  const to = localDateKey(new Date(now - 864e5));
+  const { from, to } = completedServiceDays(days, business);
 
   // Fetch only while open — the hook disables on an undefined id.
   const { series, loading, error } = useAnalyticsTimeseries(

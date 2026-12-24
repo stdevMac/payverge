@@ -352,6 +352,9 @@ func (s *DirectorConsoleService) collectMenuPerformance(ctx context.Context, bus
 			env.Location = database.ResolveBusinessLocation(biz)
 			env.Currency = database.BusinessBillingCurrency(biz)
 			snap.Currency = env.Currency
+			if s.analytics != nil {
+				env.Analytics = s.analytics.WithServiceDay(biz.ServiceDayStartMinute)
+			}
 		}
 		mergeToolItems := func(items []map[string]any, sold bool, costed bool) {
 			for _, row := range items {

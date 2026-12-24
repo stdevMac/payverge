@@ -8,6 +8,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
 
 // ReportDeliveryState is the durable state of one scheduled report window.
@@ -47,18 +49,32 @@ type ReportDelivery struct {
 
 func (ReportDelivery) TableName() string { return "report_deliveries" }
 
-// ReportWindowForSchedule returns the business-local, half-open analytics
-// window associated with one scheduled occurrence. Calendar arithmetic keeps
-// the window correct across 23- and 25-hour daylight-saving days.
-func ReportWindowForSchedule(schedule *ReportSchedule, scheduledAt time.Time) (time.Time, time.Time) {
-	loc := ResolveLocation(schedule.Timezone)
-	local := scheduledAt.In(loc)
-	end := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+// ReportWindowForSchedule returns the half-open analytics window of one scheduled
+// occurrence: the last one or seven service days that were finished at scheduledAt,
+// in the venue's own timezone, so the report matches the dashboard for those dates.
+// Calendar arithmetic keeps it correct across 23- and 25-hour days.
+func ReportWindowForSchedule(schedule *ReportSchedule, scheduledAt time.Time, loc *time.Location, serviceDayStartMinute int) (time.Time, time.Time) {
+	end := ServiceDayStart(scheduledAt, loc, serviceDayStartMinute)
 	days := -1
 	if schedule.Frequency == ReportFrequencyWeekly {
 		days = -7
 	}
-	return end.AddDate(0, 0, days), end
+	return reporting.ServiceDayOn(reporting.AddDays(end, days), serviceDayStartMinute, loc), end
+}
+
+// reportCalendar reads the venue's timezone and cutoff. A venue without a timezone
+// keeps the one its schedule was saved with.
+func (db *DB) reportCalendar(schedule *ReportSchedule) (*time.Location, int, error) {
+	var venue Business
+	if err := db.conn.Model(&Business{}).Select("timezone", "service_day_start_minute").
+		Where("id = ?", schedule.BusinessID).Limit(1).Find(&venue).Error; err != nil {
+		return nil, 0, err
+	}
+	tz := venue.Timezone
+	if tz == "" {
+		tz = schedule.Timezone
+	}
+	return ResolveLocation(tz), venue.ServiceDayStartMinute, nil
 }
 
 func reportDeliveryIdempotencyKey(scheduleID uint, start, end time.Time) string {
@@ -67,12 +83,26 @@ func reportDeliveryIdempotencyKey(scheduleID uint, start, end time.Time) string 
 
 // EnsureReportDelivery creates or returns the unique outbox row for a due
 // schedule occurrence. The database uniqueness constraint arbitrates two
-// replicas that observe the same due schedule.
+// replicas that observe the same due schedule. An occurrence that already has a
+// row keeps it, so a retry finishes the window it started with even when the
+// venue's timezone or service-day cutoff changed in between.
 func (db *DB) EnsureReportDelivery(schedule *ReportSchedule, scheduledAt time.Time) (*ReportDelivery, bool, error) {
 	if db == nil || db.conn == nil || schedule == nil || schedule.ID == 0 {
 		return nil, false, errors.New("report delivery schedule is required")
 	}
-	start, end := ReportWindowForSchedule(schedule, scheduledAt)
+	var existing ReportDelivery
+	err := db.conn.Where("schedule_id = ? AND scheduled_for = ?", schedule.ID, scheduledAt).Limit(1).Find(&existing).Error
+	if err != nil {
+		return nil, false, err
+	}
+	if existing.ID != 0 {
+		return &existing, false, nil
+	}
+	loc, serviceDayStartMinute, err := db.reportCalendar(schedule)
+	if err != nil {
+		return nil, false, err
+	}
+	start, end := ReportWindowForSchedule(schedule, scheduledAt, loc, serviceDayStartMinute)
 	row := ReportDelivery{
 		ScheduleID:     schedule.ID,
 		BusinessID:     schedule.BusinessID,
@@ -157,36 +187,66 @@ func (db *DB) RetryReportDelivery(id uint, leaseToken string, nextAttempt time.T
 	return result.RowsAffected == 1, result.Error
 }
 
-// DeadLetterReportDelivery records a terminal failure without advancing the
-// regular schedule. Manual recovery can inspect and replay the durable row.
-func (db *DB) DeadLetterReportDelivery(id uint, leaseToken string, failedAt time.Time, lastError string) (bool, error) {
-	result := db.conn.Model(&ReportDelivery{}).
-		Where("id = ? AND state = ? AND lease_token = ?", id, ReportDeliveryStateLeased, leaseToken).
-		Updates(map[string]any{
-			"state":            ReportDeliveryStateDeadLetter,
-			"lease_token":      "",
-			"lease_expires_at": nil,
-			"next_attempt_at":  failedAt,
-			"last_error":       truncateReportDeliveryError(lastError),
-			"updated_at":       failedAt,
-		})
-	return result.RowsAffected == 1, result.Error
+// DeadLetterReportDelivery records a terminal failure and moves the schedule on
+// to nextSendAt, so one failed report does not stop the ones after it. Manual
+// recovery can inspect and replay the durable row.
+func (db *DB) DeadLetterReportDelivery(id uint, leaseToken string, failedAt, nextSendAt time.Time, lastError string) (bool, error) {
+	return db.deadLetterReportDelivery(id, failedAt, nextSendAt, lastError,
+		"state = ? AND lease_token = ?", ReportDeliveryStateLeased, leaseToken)
 }
 
 // DeadLetterExpiredReportDelivery closes the otherwise-stuck state where a
-// worker crashes during its final allowed attempt and its lease later expires.
-// The outcome is deliberately described as unknown for operator review.
-func (db *DB) DeadLetterExpiredReportDelivery(id uint, failedAt time.Time, maxAttempts int, lastError string) (bool, error) {
-	result := db.conn.Model(&ReportDelivery{}).
-		Where("id = ? AND state = ? AND attempt_count >= ? AND lease_expires_at <= ?", id, ReportDeliveryStateLeased, maxAttempts, failedAt).
-		Updates(map[string]any{
-			"state":            ReportDeliveryStateDeadLetter,
-			"lease_token":      "",
-			"lease_expires_at": nil,
-			"next_attempt_at":  failedAt,
-			"last_error":       truncateReportDeliveryError(lastError),
-			"updated_at":       failedAt,
-		})
+// worker crashes during its final allowed attempt and its lease later expires,
+// and moves the schedule on to nextSendAt. The outcome is deliberately described
+// as unknown for operator review.
+func (db *DB) DeadLetterExpiredReportDelivery(id uint, failedAt, nextSendAt time.Time, maxAttempts int, lastError string) (bool, error) {
+	return db.deadLetterReportDelivery(id, failedAt, nextSendAt, lastError,
+		"state = ? AND attempt_count >= ? AND lease_expires_at <= ?", ReportDeliveryStateLeased, maxAttempts, failedAt)
+}
+
+// deadLetterReportDelivery commits the terminal state and the schedule
+// advancement together. last_sent_at stays: nothing was sent.
+func (db *DB) deadLetterReportDelivery(id uint, failedAt, nextSendAt time.Time, lastError, guard string, guardArgs ...any) (bool, error) {
+	won := false
+	err := db.conn.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&ReportDelivery{}).
+			Where("id = ?", id).
+			Where(guard, guardArgs...).
+			Updates(map[string]any{
+				"state":            ReportDeliveryStateDeadLetter,
+				"lease_token":      "",
+				"lease_expires_at": nil,
+				"next_attempt_at":  failedAt,
+				"last_error":       truncateReportDeliveryError(lastError),
+				"updated_at":       failedAt,
+			})
+		if result.Error != nil || result.RowsAffected != 1 {
+			return result.Error
+		}
+		var row ReportDelivery
+		if err := tx.Select("schedule_id", "scheduled_for").First(&row, id).Error; err != nil {
+			return err
+		}
+		if _, err := advanceReportSchedule(tx, row.ScheduleID, row.ScheduledFor, nextSendAt); err != nil {
+			return err
+		}
+		won = true
+		return nil
+	})
+	return won && err == nil, err
+}
+
+// AdvanceReportSchedule moves a schedule past an occurrence that needs no more
+// work. It writes only when the schedule still points at that occurrence (or an
+// older one), so a time the operator has just chosen is kept.
+func (db *DB) AdvanceReportSchedule(scheduleID uint, occurrence, nextSendAt time.Time) (bool, error) {
+	return advanceReportSchedule(db.conn, scheduleID, occurrence, nextSendAt)
+}
+
+func advanceReportSchedule(tx *gorm.DB, scheduleID uint, occurrence, nextSendAt time.Time) (bool, error) {
+	result := tx.Model(&ReportSchedule{}).
+		Where("id = ? AND next_send_at <= ?", scheduleID, occurrence).
+		Update("next_send_at", nextSendAt)
 	return result.RowsAffected == 1, result.Error
 }
 

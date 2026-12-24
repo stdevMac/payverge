@@ -5,7 +5,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { resolveReportTimezone } from "@/utils/reportTimezone";
+import { intSetting, resolveReportTimezone } from "@/utils/reportTimezone";
 import { reportTimezoneSelectOptions } from "@/utils/reportTimezoneOptions";
 
 interface Plugin {
@@ -57,7 +57,9 @@ export default function DailyReportConfig({
   );
 
   const [enabled, setEnabled] = useState<boolean>(config.enabled !== false);
-  const [hour, setHour] = useState<number>(config.hour || 8);
+  const [hour, setHour] = useState<number>(
+    intSetting(config.hour, 23, 8),
+  );
   const [timezone, setTimezone] = useState<string>(() =>
     resolveReportTimezone(config.timezone, businessTimezone),
   );
@@ -125,9 +127,12 @@ export default function DailyReportConfig({
                   {t("timeOfDay")}
                 </label>
                 <Select
+                  disallowEmptySelection
                   aria-label={t("timeOfDay")}
                   selectedKeys={[hour.toString()]}
-                  onChange={(e) => setHour(parseInt(e.target.value, 10))}
+                  onChange={(e) =>
+                    e.target.value && setHour(parseInt(e.target.value, 10))
+                  }
                   placeholder={t("selectTime")}
                   className="w-full"
                   size="lg"
@@ -156,9 +161,10 @@ export default function DailyReportConfig({
                   {t("timezone")}
                 </label>
                 <Select
+                  disallowEmptySelection
                   aria-label={t("timezone")}
                   selectedKeys={[timezone]}
-                  onChange={(e) => setTimezone(e.target.value)}
+                  onChange={(e) => e.target.value && setTimezone(e.target.value)}
                   placeholder={t("selectTimezone")}
                   className="w-full"
                   size="lg"

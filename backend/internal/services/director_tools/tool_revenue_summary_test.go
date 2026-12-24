@@ -64,6 +64,23 @@ func TestRevenueSummaryTool_Run(t *testing.T) {
 	assert.InDelta(t, 1800.25, result.Data["tips"], 0.001)
 	assert.Equal(t, "week", result.Data["period"])
 	assert.Contains(t, result.Summary, "14,250.75")
+	assert.Equal(t, 91, result.Data["identified_customers"])
+}
+
+// Card payments have no known payer: the model must not read that as "0 guests",
+// nor a few recognized wallets as the guest count.
+func TestRevenueSummaryTool_DoesNotReportAnonymousPayersAsGuests(t *testing.T) {
+	db := newTestDB(t)
+	tool := &RevenueSummaryTool{Revenue: &stubRevenueProvider{byPeriod: map[string]*analytics.PaymentWindowSummary{
+		"week": {TotalRevenue: 5000, TransactionCount: 100, BillCount: 100, AverageTicket: 50},
+	}}}
+	env := ToolEnv{BusinessID: createTestBusiness(t, db, "Card Only Bistro"), Locale: "en", DB: db}
+
+	result, err := tool.Run(context.Background(), map[string]any{"period": "week"}, env)
+	require.NoError(t, err)
+	assert.NotContains(t, result.Data, "unique_guests")
+	assert.NotContains(t, result.Data, "identified_customers")
+	assert.NotContains(t, tool.Description(), "unique guests")
 }
 
 func TestRevenueSummaryTool_DefaultsToWeek(t *testing.T) {
@@ -177,6 +194,25 @@ func TestRevenueSummaryTool_CompareToPrior(t *testing.T) {
 	delta, ok := res.Data["delta"].(map[string]any)
 	require.True(t, ok, "delta block present")
 	assert.InDelta(t, 20.0, delta["revenue_pct"], 0.001) // (1200-1000)/1000*100
+}
+
+// A day that is still running is compared with the same hours yesterday, not with
+// the whole of yesterday.
+func TestRevenueSummaryTool_TodayComparesSameHours(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusiness(t, db, "Coastal Bistro")
+	start := time.Now().Add(-3 * time.Hour)
+	provider := &stubRevenueProvider{
+		byPeriod: map[string]*analytics.PaymentWindowSummary{
+			"today": {StartDate: start, EndDate: start.Add(24 * time.Hour), TotalRevenue: 100},
+		},
+		window: &analytics.PaymentWindowSummary{TotalRevenue: 80},
+	}
+	_, err := (&RevenueSummaryTool{Revenue: provider}).Run(context.Background(),
+		map[string]any{"period": "day", "compare_to_prior": true}, ToolEnv{BusinessID: bizID, DB: db})
+	require.NoError(t, err)
+	assert.True(t, provider.windowStart.Equal(start.Add(-24*time.Hour)))
+	assert.WithinDuration(t, time.Now().Add(-24*time.Hour), provider.windowEnd, time.Minute)
 }
 
 func TestRevenueSummaryTool_NoPriorWhenFlagOff(t *testing.T) {

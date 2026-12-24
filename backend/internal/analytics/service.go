@@ -21,6 +21,8 @@ import (
 type AnalyticsService struct {
 	db  *database.DB
 	now func() time.Time
+	// serviceDayMinute is the venue's service-day cutoff; 0 is local midnight.
+	serviceDayMinute int
 }
 
 func NewAnalyticsService(db *database.DB) *AnalyticsService {
@@ -34,6 +36,18 @@ func (s *AnalyticsService) WithClock(now func() time.Time) *AnalyticsService {
 	s.now = now
 	return s
 }
+
+// WithServiceDay returns a copy whose periods and days start at the venue's
+// service-day cutoff (Business.ServiceDayStartMinute). The receiver is shared
+// between requests and is not changed.
+func (s *AnalyticsService) WithServiceDay(startMinute int) *AnalyticsService {
+	scoped := *s
+	scoped.serviceDayMinute = database.ClampServiceDayStartMinute(startMinute)
+	return &scoped
+}
+
+// ServiceDayStartMinute is the cutoff this service resolves periods with.
+func (s *AnalyticsService) ServiceDayStartMinute() int { return s.serviceDayMinute }
 
 // SalesReport represents daily sales data
 type SalesReport struct {
@@ -183,8 +197,6 @@ type recognizedTipMetricsRow struct {
 	PositiveTipCount    int    `gorm:"column:positive_tip_count"`
 	TipCents            int64  `gorm:"column:tip_cents"`
 	TipCount            int    `gorm:"column:tip_count"`
-	TodayTipCents       int64  `gorm:"column:today_tip_cents"`
-	YesterdayTipCents   int64  `gorm:"column:yesterday_tip_cents"`
 }
 
 var confirmedAlternativePaymentMethods = []database.AlternativePaymentMethod{
@@ -194,12 +206,13 @@ var confirmedAlternativePaymentMethods = []database.AlternativePaymentMethod{
 	database.PaymentMethodOther,
 }
 
-// GetDailySales returns sales data for a specific date
+// GetDailySales returns sales data for the service day that carries date's
+// calendar date.
 func (s *AnalyticsService) GetDailySales(businessID uint, date time.Time) (*SalesReport, error) {
-	startOfDay := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
-	endOfDay := startOfDay.AddDate(0, 0, 1) // next local midnight (DST-safe)
+	startOfDay := reporting.ServiceDayOn(date, s.serviceDayMinute, date.Location())
+	endOfDay := reporting.ServiceDayOn(reporting.AddDays(date, 1), s.serviceDayMinute, date.Location())
 
-	events, err := database.GetRecognizedPaymentEvents(businessID, startOfDay, endOfDay)
+	events, err := database.GetRecognizedPaymentEvents(businessID, startOfDay.UTC(), endOfDay.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get recognized payment events: %w", err)
 	}
@@ -535,11 +548,16 @@ func (s *AnalyticsService) GetTipAnalytics(businessID uint, period string, loc *
 		HourlyTips:      make(map[string]float64),
 	}
 
-	now := s.now().In(loc)
-	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	yesterdayStart := todayStart.AddDate(0, 0, -1) // prior local midnight (DST-safe)
+	// The daily tile compares today's tips so far with yesterday's up to the same
+	// time of day, whatever period is selected.
+	today, err := reporting.ResolveWindowAt("today", nil, nil, loc, s.now(), s.serviceDayMinute)
+	if err != nil {
+		return nil, err
+	}
+	today.End = s.now().UTC()
+	yesterday := reporting.PriorWindow(today)
 
-	tipRows, err := s.aggregateRecognizedTipMetrics(businessID, startDate, endDate, todayStart, yesterdayStart)
+	tipRows, err := s.aggregateRecognizedTipMetrics(businessID, startDate, endDate, today, yesterday)
 	if err != nil {
 		return nil, fmt.Errorf("failed to aggregate recognized tip metrics: %w", err)
 	}
@@ -556,8 +574,12 @@ func (s *AnalyticsService) GetTipAnalytics(businessID uint, period string, loc *
 			if row.PositiveAmountCents > 0 {
 				report.AverageTipRate = (float64(row.PositiveTipCents) / float64(row.PositiveAmountCents)) * 100
 			}
-			report.DailyComparison.Today = centsToDollars(row.TodayTipCents)
-			report.DailyComparison.Yesterday = centsToDollars(row.YesterdayTipCents)
+		case "day":
+			if row.Bucket == "today" {
+				report.DailyComparison.Today = centsToDollars(row.TipCents)
+			} else {
+				report.DailyComparison.Yesterday = centsToDollars(row.TipCents)
+			}
 		case "hour":
 			if row.Hour != nil {
 				report.HourlyTips[fmt.Sprintf("%d", *row.Hour)] = centsToDollars(row.TipCents)
@@ -742,6 +764,13 @@ func (s *AnalyticsService) GetPeriodReportRange(businessID uint, period string, 
 		Label: period,
 		Loc:   locOrUTC(loc),
 	}
+	// "today" ends at the next day boundary; compare the hours so far with the
+	// same hours yesterday, as week, month and year already do.
+	if start == nil && end == nil && (period == "today" || period == "day") {
+		if now := s.now().UTC(); now.Before(win.End) {
+			win.End = now
+		}
+	}
 	prior := reporting.PriorWindow(win)
 	prevSummary, err := database.GetRecognizedPaymentSummary(businessID, prior.Start, prior.End)
 	if err == nil {
@@ -889,66 +918,92 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 	businessID uint,
 	startDate, endDate time.Time,
-	todayStart, yesterdayStart time.Time,
+	today, yesterday reporting.Window,
 ) ([]recognizedTipMetricsRow, error) {
-	recognizedSQL, recognizedArgs := s.recognizedPaymentBillAmountsSubquerySQL(businessID, startDate, endDate)
+	// One ledger read covers the selected period and the two days of the tile. All
+	// presets end in one of those days, so the joined range has no gap.
+	ledgerStart, ledgerEnd := startDate, endDate
+	if yesterday.Start.Before(ledgerStart) {
+		ledgerStart = yesterday.Start
+	}
+	if today.End.After(ledgerEnd) {
+		ledgerEnd = today.End
+	}
+	recognizedSQL, args := s.recognizedPaymentBillAmountsSubquerySQL(businessID, ledgerStart, ledgerEnd.Add(time.Nanosecond))
 	recognizedCTE := s.recognizedEventsCTE(recognizedSQL)
-	hourExpr := s.hourExpression("recognized_events.recognized_at", startDate.Location())
-	args := append(append([]interface{}{}, recognizedArgs...), todayStart, yesterdayStart, todayStart)
+	hourExpr := s.hourExpression("period_events.recognized_at", startDate.Location())
+
+	args = append(args,
+		startDate.UTC(), endDate.UTC(),
+		today.Start, today.Start, today.End,
+		yesterday.Start, yesterday.End, today.Start,
+	)
 
 	var rows []recognizedTipMetricsRow
 	if err := s.db.GetGorm().Raw(fmt.Sprintf(`
 		WITH %s,
-		tip_totals AS (
+		period_events AS (
+			SELECT * FROM recognized_events
+			WHERE recognized_events.recognized_at >= ? AND recognized_events.recognized_at < ?
+		),
+		daily_tips AS (
 			SELECT
-				COALESCE(SUM(recognized_events.tip_cents), 0) AS total_tip_cents,
-				COALESCE(SUM(CASE WHEN recognized_events.tip_cents > 0 THEN recognized_events.tip_cents ELSE 0 END), 0) AS positive_tip_cents,
-				COALESCE(SUM(CASE WHEN recognized_events.tip_cents > 0 AND recognized_events.amount_cents > 0 THEN recognized_events.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
-				COALESCE(SUM(CASE WHEN recognized_events.tip_cents > 0 THEN 1 ELSE 0 END), 0) AS positive_tip_count,
-				COALESCE(SUM(CASE WHEN recognized_events.recognized_at >= ? THEN recognized_events.tip_cents ELSE 0 END), 0) AS today_tip_cents,
-				COALESCE(SUM(CASE WHEN recognized_events.recognized_at >= ? AND recognized_events.recognized_at < ? THEN recognized_events.tip_cents ELSE 0 END), 0) AS yesterday_tip_cents
+				CASE WHEN recognized_events.recognized_at >= ? THEN 'today' ELSE 'yesterday' END AS bucket,
+				COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents
 			FROM recognized_events
 			WHERE recognized_events.tip_cents <> 0
+				AND ((recognized_events.recognized_at >= ? AND recognized_events.recognized_at <= ?)
+					OR (recognized_events.recognized_at >= ? AND recognized_events.recognized_at <= ? AND recognized_events.recognized_at < ?))
+			GROUP BY bucket
+		),
+		tip_totals AS (
+			SELECT
+				COALESCE(SUM(period_events.tip_cents), 0) AS total_tip_cents,
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 THEN period_events.tip_cents ELSE 0 END), 0) AS positive_tip_cents,
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.amount_cents > 0 THEN period_events.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 THEN 1 ELSE 0 END), 0) AS positive_tip_count
+			FROM period_events
+			WHERE period_events.tip_cents <> 0
 		),
 		hourly_tips AS (
 			SELECT
 				%s AS hour,
-				COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents
-			FROM recognized_events
-			WHERE recognized_events.tip_cents <> 0
+				COALESCE(SUM(period_events.tip_cents), 0) AS tip_cents
+			FROM period_events
+			WHERE period_events.tip_cents <> 0
 			GROUP BY %s
 		),
 		tip_distribution AS (
 			SELECT
 				CASE
-					WHEN recognized_events.tip_cents < 500 THEN '0_5'
-					WHEN recognized_events.tip_cents < 1000 THEN '5_10'
-					WHEN recognized_events.tip_cents < 2000 THEN '10_20'
-					WHEN recognized_events.tip_cents < 5000 THEN '20_50'
+					WHEN period_events.tip_cents < 500 THEN '0_5'
+					WHEN period_events.tip_cents < 1000 THEN '5_10'
+					WHEN period_events.tip_cents < 2000 THEN '10_20'
+					WHEN period_events.tip_cents < 5000 THEN '20_50'
 					ELSE '50_plus'
 				END AS bucket,
 				COUNT(*) AS tip_count
-			FROM recognized_events
-			WHERE recognized_events.tip_cents > 0
+			FROM period_events
+			WHERE period_events.tip_cents > 0
 			GROUP BY bucket
 		),
 		top_tippers AS (
 			SELECT
-				recognized_events.customer_id AS payer_addr,
-				COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents,
+				period_events.customer_id AS payer_addr,
+				COALESCE(SUM(period_events.tip_cents), 0) AS tip_cents,
 				COUNT(*) AS tip_count
-			FROM recognized_events
-			WHERE recognized_events.source_table = 'payments'
-				AND recognized_events.customer_id <> ''
-				AND recognized_events.tip_cents > 0
-			GROUP BY recognized_events.customer_id
-			HAVING SUM(recognized_events.tip_cents) > 0
+			FROM period_events
+			WHERE period_events.source_table = 'payments'
+				AND period_events.customer_id <> ''
+				AND period_events.tip_cents > 0
+			GROUP BY period_events.customer_id
+			HAVING SUM(period_events.tip_cents) > 0
 			ORDER BY tip_cents DESC, tip_count DESC
 			LIMIT 10
 		)
 		SELECT
 			'totals' AS row_kind,
-			NULL AS hour,
+			CAST(NULL AS INTEGER) AS hour,
 			'' AS bucket,
 			'' AS payer_addr,
 			tip_totals.total_tip_cents AS total_tip_cents,
@@ -956,10 +1011,21 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 			tip_totals.positive_amount_cents AS positive_amount_cents,
 			tip_totals.positive_tip_count AS positive_tip_count,
 			0 AS tip_cents,
-			0 AS tip_count,
-			tip_totals.today_tip_cents AS today_tip_cents,
-			tip_totals.yesterday_tip_cents AS yesterday_tip_cents
+			0 AS tip_count
 		FROM tip_totals
+		UNION ALL
+		SELECT
+			'day' AS row_kind,
+			CAST(NULL AS INTEGER) AS hour,
+			daily_tips.bucket AS bucket,
+			'' AS payer_addr,
+			0 AS total_tip_cents,
+			0 AS positive_tip_cents,
+			0 AS positive_amount_cents,
+			0 AS positive_tip_count,
+			daily_tips.tip_cents AS tip_cents,
+			0 AS tip_count
+		FROM daily_tips
 		UNION ALL
 		SELECT
 			'hour' AS row_kind,
@@ -971,9 +1037,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 			0 AS positive_amount_cents,
 			0 AS positive_tip_count,
 			hourly_tips.tip_cents AS tip_cents,
-			0 AS tip_count,
-			0 AS today_tip_cents,
-			0 AS yesterday_tip_cents
+			0 AS tip_count
 		FROM hourly_tips
 		UNION ALL
 		SELECT
@@ -986,9 +1050,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 			0 AS positive_amount_cents,
 			0 AS positive_tip_count,
 			0 AS tip_cents,
-			tip_distribution.tip_count AS tip_count,
-			0 AS today_tip_cents,
-			0 AS yesterday_tip_cents
+			tip_distribution.tip_count AS tip_count
 		FROM tip_distribution
 		UNION ALL
 		SELECT
@@ -1001,9 +1063,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 			0 AS positive_amount_cents,
 			0 AS positive_tip_count,
 			top_tippers.tip_cents AS tip_cents,
-			top_tippers.tip_count AS tip_count,
-			0 AS today_tip_cents,
-			0 AS yesterday_tip_cents
+			top_tippers.tip_count AS tip_count
 		FROM top_tippers
 	`, recognizedCTE, hourExpr, hourExpr), args...).Scan(&rows).Error; err != nil {
 		return nil, err
@@ -1035,11 +1095,19 @@ func analyticsPaymentMethodExpression() string {
 	`
 }
 
+// analyticsPayerExpression is the payer as a customer identity. Payments whose
+// payer is not known carry a shared placeholder, which would otherwise count as
+// one very loyal guest.
+var analyticsPayerExpression = "CASE WHEN LOWER(TRIM(COALESCE(payments.payer_addr, ''))) IN ('" +
+	strings.Join(database.PlaceholderPayerAddrs, "', '") +
+	"') THEN '' ELSE COALESCE(payments.payer_addr, '') END"
+
 func analyticsAlternativePaymentMethodExpression() string {
 	return "LOWER(TRIM(COALESCE(alternative_payments.payment_method, '')))"
 }
 
 func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, startDate, endDate time.Time) (string, []interface{}) {
+	startDate, endDate = startDate.UTC(), endDate.UTC()
 	// Refunded payments/alt-payments are recognized exactly like reversed ones
 	// (original positive recognition + dated negative event), so AN-MON-1 refunds
 	// are netted in the right periods instead of silently vanishing. The status
@@ -1058,7 +1126,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				COALESCE(payments.amount, 0) AS amount_cents,
 				COALESCE(payments.tip_amount, 0) AS tip_cents,
 				payments.confirmed_at AS recognized_at,
-				COALESCE(payments.payer_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'payments' AS source_table
 			FROM payments
@@ -1067,14 +1135,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.confirmed_at IS NOT NULL
 				AND payments.confirmed_at >= ? AND payments.confirmed_at < ?
-		`, paymentMethodExpr),
+		`, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
 				COALESCE(payments.amount, 0) AS amount_cents,
 				COALESCE(payments.tip_amount, 0) AS tip_cents,
 				payments.updated_at AS recognized_at,
-				COALESCE(payments.payer_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'payments' AS source_table
 			FROM payments
@@ -1083,14 +1151,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status = ?
 				AND payments.confirmed_at IS NULL
 				AND payments.updated_at >= ? AND payments.updated_at < ?
-		`, paymentMethodExpr),
+		`, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
 				COALESCE(payments.amount, 0) AS amount_cents,
 				COALESCE(payments.tip_amount, 0) AS tip_cents,
 				payments.created_at AS recognized_at,
-				COALESCE(payments.payer_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'payments' AS source_table
 			FROM payments
@@ -1099,14 +1167,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.confirmed_at IS NULL
 				AND payments.created_at >= ? AND payments.created_at < ?
-		`, paymentMethodExpr),
+		`, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
 				(-COALESCE(payments.amount, 0)) AS amount_cents,
 				(-COALESCE(payments.tip_amount, 0)) AS tip_cents,
 				payments.reversed_at AS recognized_at,
-				COALESCE(payments.payer_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'payments' AS source_table
 			FROM payments
@@ -1115,14 +1183,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.reversed_at IS NOT NULL
 				AND payments.reversed_at >= ? AND payments.reversed_at < ?
-		`, paymentMethodExpr),
+		`, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
 				(-COALESCE(payments.amount, 0)) AS amount_cents,
 				(-COALESCE(payments.tip_amount, 0)) AS tip_cents,
 				payments.updated_at AS recognized_at,
-				COALESCE(payments.payer_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'payments' AS source_table
 			FROM payments
@@ -1131,7 +1199,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.reversed_at IS NULL
 				AND payments.updated_at >= ? AND payments.updated_at < ?
-		`, paymentMethodExpr),
+		`, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
@@ -1393,7 +1461,7 @@ func (s *AnalyticsService) parsePeriod(period string, loc *time.Location) (time.
 // whenever an operator hands in a bad range (#925).
 func (s *AnalyticsService) resolveWindow(period string, start, end *time.Time, loc *time.Location) (time.Time, time.Time, error) {
 	loc = locOrUTC(loc)
-	win, err := reporting.ResolveWindowAt(period, start, end, loc, s.now())
+	win, err := reporting.ResolveWindowAt(period, start, end, loc, s.now(), s.serviceDayMinute)
 	if err != nil {
 		if start != nil || end != nil {
 			return time.Time{}, time.Time{}, err

@@ -664,7 +664,9 @@ type StaffWorkedMinutes struct {
 // position, at their PRIMARY position's rate. The per-entry minute
 // expression mirrors the WorkedMinutes helper exactly:
 // floor((clock_out - clock_in)/60) - break_minutes, summed per group. The
-// LEFT JOINs keep staff with approved hours but no position (rate 0).
+// LEFT JOINs keep staff with approved hours but no position. When neither
+// position has a rate, the hourly rate saved on the staff member applies, except
+// for salaried staff, who may still hold an old one.
 // Dialect-aware (SQLite strftime vs Postgres EXTRACT EPOCH), mirroring
 // DeliveryService.secondsBetweenExpression. Pending/open and out-of-window
 // entries are excluded by the WHERE.
@@ -678,10 +680,11 @@ func (d *DB) GetApprovedWorkedMinutes(businessID uint, start, end time.Time) ([]
 	var rows []StaffWorkedMinutes
 	err := d.GetGorm().
 		Table("time_entries AS te").
-		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(NULLIF(worked.pay_rate_cents, 0), sp.pay_rate_cents, 0) AS rate_cents").
+		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(NULLIF(worked.pay_rate_cents, 0), NULLIF(sp.pay_rate_cents, 0), CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END, 0) AS rate_cents").
 		Joins("LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = ?", true).
 		Joins("LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id").
 		Joins("LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id").
+		Joins("LEFT JOIN staff s ON s.id = te.staff_id AND s.business_id = te.business_id").
 		Where("te.business_id = ? AND te.status = ? AND te.clock_out_at IS NOT NULL AND te.clock_in_at >= ? AND te.clock_in_at < ?",
 			businessID, TimeEntryStatusApproved, start.UTC(), end.UTC()).
 		Group("te.staff_id, rate_cents").

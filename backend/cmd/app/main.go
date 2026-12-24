@@ -1142,7 +1142,7 @@ func main() {
 	// Marketing suggestion engine — reuses analytics + the same menu-engineering
 	// read the Director console uses (food-cost report → quadrant classification).
 	marketingMenuEng := func(businessID uint, period string, loc *time.Location) (menuengineering.Report, error) {
-		report, err := foodcost.NewCalculator(db, analyticsService).Analyze(businessID, period, loc)
+		report, err := foodcost.NewCalculator(db, analyticsService.WithServiceDay(database.ServiceDayStartMinute(db.GetGorm(), businessID))).Analyze(businessID, period, loc)
 		if err != nil {
 			return menuengineering.Report{}, err
 		}

@@ -76,6 +76,49 @@ func ParseDay(value string, loc *time.Location) (time.Time, error) {
 	return DayStart(day, loc), nil
 }
 
+// ServiceDayStart returns the start of the service day containing t in loc.
+// startMinute counts from local midnight: 0 is the calendar day, 240 is a 04:00
+// cutoff, where a 01:30 sale still belongs to the day before. The local date of
+// the result is the date of the service day. This is the one place that applies
+// the venue's cutoff.
+func ServiceDayStart(t time.Time, loc *time.Location, startMinute int) time.Time {
+	loc = locOrUTC(loc)
+	local := t.In(loc)
+	start := ServiceDayOn(local, startMinute, loc)
+	if local.Before(start) {
+		start = ServiceDayOn(AddDays(local, -1), startMinute, loc)
+	}
+	return start
+}
+
+// ServiceDayOn returns the start of the service day that carries day's date.
+func ServiceDayOn(day time.Time, startMinute int, loc *time.Location) time.Time {
+	return dayClock(day, clampDayMinute(startMinute), locOrUTC(loc))
+}
+
+// CalendarWindow maps a window of service days onto local midnights of the same
+// dates. Records that carry a date a person typed (ledger entries, payroll) belong
+// to that date and have no hour to compare with the cutoff.
+func CalendarWindow(start, end time.Time, loc *time.Location, startMinute int) (time.Time, time.Time) {
+	if clampDayMinute(startMinute) == 0 || !end.After(start) {
+		return start, end
+	}
+	loc = locOrUTC(loc)
+	firstDay := ServiceDayStart(start, loc, startMinute)
+	lastDay := ServiceDayStart(end.Add(-time.Nanosecond), loc, startMinute)
+	if midnight := AddDays(lastDay, 1); midnight.Before(end) {
+		end = midnight
+	}
+	return DayStart(firstDay, loc).UTC(), end.UTC()
+}
+
+func clampDayMinute(minute int) int {
+	if minute < 0 || minute >= 24*60 {
+		return 0
+	}
+	return minute
+}
+
 func dayClock(day time.Time, minute int, loc *time.Location) time.Time {
 	at := time.Date(day.Year(), day.Month(), day.Day(), minute/60, minute%60, 0, 0, loc)
 	if at.Day() != day.Day() {
@@ -94,8 +137,10 @@ func dayClock(day time.Time, minute int, loc *time.Location) time.Time {
 //   - only one of start/end set, empty period, or unknown period → error
 //
 // loc nil falls back to UTC. Start/End on the returned Window are always UTC.
-// Optional serviceDayStartMinute (minutes after local midnight) shifts
-// today/yesterday onto the venue service day; omitted or 0 keeps midnight.
+// Optional serviceDayStartMinute (minutes after local midnight) puts every
+// preset on the venue service day: a week, month or year starts at the cutoff of
+// its first date, and "now" belongs to the period of its service date. Omitted or
+// 0 keeps midnight. Custom ranges are used as given.
 func ResolveWindow(period string, start, end *time.Time, loc *time.Location, serviceDayStartMinute ...int) (Window, error) {
 	return ResolveWindowAt(period, start, end, loc, nowFunc(), serviceDayStartMinute...)
 }
@@ -107,10 +152,7 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 	period = strings.TrimSpace(strings.ToLower(period))
 	dayStartMin := 0
 	if len(serviceDayStartMinute) > 0 {
-		dayStartMin = serviceDayStartMinute[0]
-	}
-	if dayStartMin < 0 || dayStartMin >= 24*60 {
-		dayStartMin = 0
+		dayStartMin = clampDayMinute(serviceDayStartMinute[0])
 	}
 
 	hasStart := start != nil
@@ -137,35 +179,41 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 	now = now.In(loc)
 	label := period
 
+	todayStart := ServiceDayStart(now, loc, dayStartMin)
+	// daysFromToday steps by service dates, so it is safe across clock changes.
+	daysFromToday := func(n int) time.Time { return ServiceDayOn(AddDays(todayStart, n), dayStartMin, loc) }
+	firstOf := func(month time.Month) time.Time {
+		return ServiceDayOn(time.Date(todayStart.Year(), month, 1, 0, 0, 0, 0, time.UTC), dayStartMin, loc)
+	}
+
 	var winStart, winEnd time.Time
 	switch period {
 	case "today", "day":
 		// "day" is the foodcost/director alias for the business service day.
-		winStart = serviceDayStart(now, loc, dayStartMin)
-		winEnd = dayClock(AddDays(winStart, 1), dayStartMin, loc) // next service-day boundary (DST-safe)
+		winStart = todayStart
+		winEnd = daysFromToday(1)
 	case "yesterday":
-		todayStart := serviceDayStart(now, loc, dayStartMin)
-		winStart = dayClock(AddDays(todayStart, -1), dayStartMin, loc)
+		winStart = daysFromToday(-1)
 		winEnd = todayStart
 	case "week":
-		// ISO-style calendar week: Monday 00:00 local → now.
+		// ISO-style calendar week: Monday → now.
 		winEnd = now
-		winStart = calendarWeekStart(now, loc)
+		winStart = daysFromToday(-((int(todayStart.Weekday()) + 6) % 7)) // Monday=0 … Sunday=6
 	case "7d", "last_7_days", "last7d":
-		// Rolling last 7 local calendar days inclusive of today
-		// (today-6 00:00 → now). Distinct from ISO week-to-date.
+		// Rolling last 7 local days inclusive of today (today-6 → now).
+		// Distinct from ISO week-to-date.
 		label = "7d"
 		winEnd = now
-		winStart = AddDays(now, -6)
+		winStart = daysFromToday(-6)
 	case "month":
 		winEnd = now
-		winStart = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+		winStart = firstOf(todayStart.Month())
 	case "quarter":
 		winEnd = now
-		winStart = calendarQuarterStart(now, loc)
+		winStart = firstOf((todayStart.Month()-1)/3*3 + 1) // Jan/Apr/Jul/Oct
 	case "year":
 		winEnd = now
-		winStart = time.Date(now.Year(), time.January, 1, 0, 0, 0, 0, loc)
+		winStart = firstOf(time.January)
 	default:
 		return Window{}, fmt.Errorf("reporting: unsupported period %q", period)
 	}
@@ -176,17 +224,6 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 		Label: label,
 		Loc:   loc,
 	}, nil
-}
-
-// serviceDayStart returns the start of the venue service day containing now.
-// startMinute 0 is local midnight; 240 is a 04:00 cutoff.
-func serviceDayStart(now time.Time, loc *time.Location, startMinute int) time.Time {
-	local := now.In(loc)
-	start := dayClock(local, startMinute, loc)
-	if local.Before(start) {
-		start = dayClock(AddDays(local, -1), startMinute, loc)
-	}
-	return start
 }
 
 // NewRevenueBasis constructs the canonical recognized-revenue number from
@@ -249,7 +286,7 @@ func PriorWindow(w Window) Window {
 		if days < 1 {
 			days = 1
 		}
-		prevStart = AddDays(startLocal, -days)
+		prevStart = shiftDays(startLocal, -days)
 		prevEnd = startLocal
 	}
 
@@ -283,22 +320,6 @@ func calendarDaysBetweenLocal(a, b time.Time) int {
 	au := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.UTC)
 	bu := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)
 	return int(bu.Sub(au).Hours() / 24)
-}
-
-// calendarWeekStart returns Monday 00:00 of the week containing t, in loc.
-func calendarWeekStart(t time.Time, loc *time.Location) time.Time {
-	local := t.In(loc)
-	offset := (int(local.Weekday()) + 6) % 7 // Monday=0 … Sunday=6
-	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-	return day.AddDate(0, 0, -offset)
-}
-
-// calendarQuarterStart returns the first day 00:00 of the calendar quarter
-// containing t, in loc (Jan/Apr/Jul/Oct).
-func calendarQuarterStart(t time.Time, loc *time.Location) time.Time {
-	local := t.In(loc)
-	qMonth := time.Month((int(local.Month())-1)/3*3 + 1)
-	return time.Date(local.Year(), qMonth, 1, 0, 0, 0, 0, loc)
 }
 
 func locOrUTC(loc *time.Location) *time.Location {

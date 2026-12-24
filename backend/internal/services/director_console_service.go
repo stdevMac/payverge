@@ -940,13 +940,14 @@ func (s *DirectorConsoleService) resolveThread(req DirectorAskRequest, businessN
 
 func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *database.Business) (*directorContext, error) {
 	loc := database.ResolveBusinessLocation(business)
-	weeklyReport, err := s.analytics.GetPaymentPeriodSummary(req.BusinessID, "week", loc)
+	salesAnalytics := s.analytics.WithServiceDay(business.ServiceDayStartMinute)
+	weeklyReport, err := salesAnalytics.GetPaymentPeriodSummary(req.BusinessID, "week", loc)
 	if err != nil {
 		return nil, err
 	}
 
 	// Limit applied at SQL level; 10 keeps Sage from reporting a 3-item menu.
-	topItems, _ := s.analytics.GetPopularItems(req.BusinessID, 10, "week", loc)
+	topItems, _ := salesAnalytics.GetPopularItems(req.BusinessID, 10, "week", loc)
 
 	activeBillCount, _ := s.db.GetActiveBillCountByBusinessID(req.BusinessID)
 	ordersByStatus := s.countOrdersByStatus(req.BusinessID)
@@ -1093,7 +1094,7 @@ func (s *DirectorConsoleService) buildContext(req DirectorAskRequest, business *
 		BusinessID: req.BusinessID,
 		Locale:     req.Locale,
 		DB:         s.db,
-		Analytics:  s.analytics,
+		Analytics:  salesAnalytics,
 		Location:   loc,
 		Currency:   payload.Business.Currency,
 	}
@@ -1563,7 +1564,7 @@ func (s *DirectorConsoleService) regenerateForLanguage(ctx context.Context, req 
 		Sink:     sink,
 		Env: director_tools.ToolEnv{
 			BusinessID: req.BusinessID, ThreadID: thread.ID, Locale: req.Locale,
-			DB: s.db, Analytics: s.analytics, Location: database.ResolveBusinessLocation(business),
+			DB: s.db, Analytics: s.analytics.WithServiceDay(business.ServiceDayStartMinute), Location: database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
 			Currency:     database.BusinessBillingCurrency(business),
 		},
@@ -1718,7 +1719,7 @@ func (s *DirectorConsoleService) runLoopOrFallback(ctx context.Context, req Dire
 			ThreadID:     thread.ID,
 			Locale:       req.Locale,
 			DB:           s.db,
-			Analytics:    s.analytics,
+			Analytics:    s.analytics.WithServiceDay(business.ServiceDayStartMinute),
 			Location:     database.ResolveBusinessLocation(business),
 			FreezeWrites: directorFreezeWrites(req.Message),
 			Currency:     database.BusinessBillingCurrency(business),

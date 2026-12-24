@@ -817,13 +817,14 @@ func getFoodCostOverThreshold(businessID uint, thresholdPct float64) (int, []str
 	if db == nil {
 		return 0, nil
 	}
-	loc := time.UTC
+	loc, serviceDay := time.UTC, 0
 	if biz, err := database.GetBusinessByID(businessID); err == nil && biz != nil {
+		serviceDay = biz.ServiceDayStartMinute
 		if l, err := time.LoadLocation(biz.Timezone); err == nil && l != nil {
 			loc = l
 		}
 	}
-	calc := foodcost.NewCalculator(db, analytics.NewAnalyticsService(db))
+	calc := foodcost.NewCalculator(db, analytics.NewAnalyticsService(db).WithServiceDay(serviceDay))
 	report, err := calc.Analyze(businessID, "week", loc)
 	if err != nil {
 		logger.Logger.Errorf("proactive-insights: food-cost-over-threshold failed for business %d: %v", businessID, err)
@@ -860,13 +861,14 @@ func getWasteOverThreshold(businessID uint, pctOfTheoretical, floor float64) (fl
 	if db == nil {
 		return 0, ""
 	}
-	loc := time.UTC
+	loc, serviceDay := time.UTC, 0
 	if biz, err := database.GetBusinessByID(businessID); err == nil && biz != nil {
+		serviceDay = biz.ServiceDayStartMinute
 		if l, err := time.LoadLocation(biz.Timezone); err == nil && l != nil {
 			loc = l
 		}
 	}
-	an := analytics.NewAnalyticsService(db)
+	an := analytics.NewAnalyticsService(db).WithServiceDay(serviceDay)
 	calc := wastevariance.NewCalculator(db, an, db, db, an)
 	report, err := calc.Analyze(businessID, "week", loc)
 	if err != nil {
@@ -897,13 +899,14 @@ func getLaborOverThreshold(businessID uint, thresholdPct float64) (float64, floa
 	if db == nil {
 		return 0, 0
 	}
-	loc := time.UTC
+	loc, serviceDay := time.UTC, 0
 	if biz, err := database.GetBusinessByID(businessID); err == nil && biz != nil {
+		serviceDay = biz.ServiceDayStartMinute
 		if l, err := time.LoadLocation(biz.Timezone); err == nil && l != nil {
 			loc = l
 		}
 	}
-	an := analytics.NewAnalyticsService(db)
+	an := analytics.NewAnalyticsService(db).WithServiceDay(serviceDay)
 	calc := labor.NewCalculator(db, an, an)
 	report, err := calc.Analyze(businessID, "week", loc)
 	if err != nil {

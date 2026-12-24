@@ -5,7 +5,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { resolveReportTimezone } from "@/utils/reportTimezone";
+import { intSetting, resolveReportTimezone } from "@/utils/reportTimezone";
 import { reportTimezoneSelectOptions } from "@/utils/reportTimezoneOptions";
 
 interface Plugin {
@@ -66,8 +66,12 @@ export default function WeeklyReportConfig({
   );
 
   const [enabled, setEnabled] = useState<boolean>(config.enabled !== false);
-  const [dayOfWeek, setDayOfWeek] = useState<number>(config.day_of_week || 1);
-  const [hour, setHour] = useState<number>(config.hour || 9);
+  const [dayOfWeek, setDayOfWeek] = useState<number>(
+    intSetting(config.day_of_week, 6, 1), // 0 is Sunday
+  );
+  const [hour, setHour] = useState<number>(
+    intSetting(config.hour, 23, 9),
+  );
   const [timezone, setTimezone] = useState<string>(() =>
     resolveReportTimezone(config.timezone, businessTimezone),
   );
@@ -134,9 +138,12 @@ export default function WeeklyReportConfig({
                   {t("dayOfWeek")}
                 </label>
                 <Select
+                  disallowEmptySelection
                   aria-label={t("dayOfWeek")}
                   selectedKeys={[dayOfWeek.toString()]}
-                  onChange={(e) => setDayOfWeek(parseInt(e.target.value, 10))}
+                  onChange={(e) =>
+                    e.target.value && setDayOfWeek(parseInt(e.target.value, 10))
+                  }
                   placeholder={t("selectDay")}
                   className="w-full"
                   size="lg"
@@ -165,9 +172,12 @@ export default function WeeklyReportConfig({
                   {t("timeOfDay")}
                 </label>
                 <Select
+                  disallowEmptySelection
                   aria-label={t("timeOfDay")}
                   selectedKeys={[hour.toString()]}
-                  onChange={(e) => setHour(parseInt(e.target.value, 10))}
+                  onChange={(e) =>
+                    e.target.value && setHour(parseInt(e.target.value, 10))
+                  }
                   placeholder={t("selectTime")}
                   className="w-full"
                   size="lg"
@@ -196,9 +206,10 @@ export default function WeeklyReportConfig({
                   {t("timezone")}
                 </label>
                 <Select
+                  disallowEmptySelection
                   aria-label={t("timezone")}
                   selectedKeys={[timezone]}
-                  onChange={(e) => setTimezone(e.target.value)}
+                  onChange={(e) => e.target.value && setTimezone(e.target.value)}
                   placeholder={t("selectTimezone")}
                   className="w-full"
                   size="lg"

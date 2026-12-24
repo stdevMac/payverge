@@ -46,8 +46,10 @@ import {
   formatMoney,
   formatPeriod,
 } from "@/components/business/accounting/format";
+import { businessDateKey, serviceDateKey } from "@/utils/businessTime";
 import TimeRangePresets, {
   detectPreset,
+  rangeFor,
   type RangePreset,
 } from "./TimeRangePresets";
 import { type ActivityItem } from "./RecentActivity";
@@ -56,7 +58,6 @@ import SegmentedTabs from "../shared/SegmentedTabs";
 import DashboardTabShell from "../shared/DashboardTabShell";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import {
-  formatDateInput,
   LoadErrorBanner,
   type AccountingDashboardProps,
   type AccountingDashboardTab,
@@ -88,6 +89,7 @@ export function AccountingTab({
   canResendInvoices = canManagePayroll,
   canRetryInvoices = canManagePayroll,
   businessTimezone = null,
+  serviceDayStartMinute = 0,
   country = null,
   currency = null,
   businessName = null,
@@ -164,11 +166,22 @@ export function AccountingTab({
     [t],
   );
 
-  const today = useMemo(() => new Date(), []);
-  const defaultEnd = formatDateInput(today);
-  const defaultStart = formatDateInput(
-    new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000),
+  const today = useCallback(
+    () =>
+      serviceDateKey(new Date(), {
+        timezone: businessTimezone,
+        service_day_start_minute: serviceDayStartMinute,
+      }),
+    [businessTimezone, serviceDayStartMinute],
   );
+  // Invoices are dated by the calendar. After midnight a range that ends on the
+  // current service date must still show the ones just issued.
+  const invoicesEndFor = useCallback(
+    (end: string) =>
+      end === today() ? businessDateKey(new Date(), businessTimezone) : end,
+    [today, businessTimezone],
+  );
+  const { start: defaultStart, end: defaultEnd } = rangeFor("30d", today());
 
   const [startDate, setStartDate] = useState(defaultStart);
   const [endDate, setEndDate] = useState(defaultEnd);
@@ -294,7 +307,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   page: 1,
                   page_size: ACTIVITY_PAGE_SIZE,
                 })
@@ -309,7 +322,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   status: "pending",
                   page: 1,
                   page_size: 1,
@@ -323,7 +336,7 @@ export function AccountingTab({
             ? fiscalApi
                 .listReceiptsPage(businessIdNum, {
                   start,
-                  end,
+                  end: invoicesEndFor(end),
                   status: INVOICE_FAILURE_STATUSES.join(","),
                   page: 1,
                   page_size: 1,
@@ -368,7 +381,7 @@ export function AccountingTab({
         }
       }
     },
-    [businessId, t],
+    [businessId, t, invoicesEndFor],
   );
 
   useEffect(() => {
@@ -415,8 +428,8 @@ export function AccountingTab({
   );
 
   const activePreset: RangePreset = useMemo(
-    () => detectPreset(startDate, endDate),
-    [startDate, endDate],
+    () => detectPreset(startDate, endDate, today()),
+    [startDate, endDate, today],
   );
 
   const handlePresetSelect = (
@@ -576,6 +589,7 @@ export function AccountingTab({
       >
         <div className="max-w-full overflow-x-auto pb-1 lg:pb-0">
           <TimeRangePresets
+            today={today}
             active={activePreset}
             onSelect={handlePresetSelect}
             labels={presetLabels}
@@ -773,6 +787,7 @@ export function AccountingTab({
               locale={locale}
               currency={reportingCurrency}
               businessTimezone={businessTimezone}
+              today={today}
               canWrite={canWriteEntries && reportingCurrency !== ""}
               t={t}
               tWith={tWith}
@@ -797,7 +812,7 @@ export function AccountingTab({
             <InvoicesTab
               businessId={businessId}
               start={range.start}
-              end={range.end}
+              end={invoicesEndFor(range.end)}
               locale={locale}
               currency={reportingCurrency}
               canIssue={canIssueInvoices}

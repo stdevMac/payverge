@@ -76,7 +76,7 @@ func TestFormatInsightTextES_UsesNeutralTuteo_R2_8(t *testing.T) {
 				"oversold_names": []string{"Aceite"},
 				"zero_names":     []string{"Harina"},
 			},
-		}, "es"),
+		}, "es", "USD"),
 	}
 
 	for _, line := range lines {
@@ -105,14 +105,14 @@ func TestFormatInsightText_InventoryMixedOversoldAndZero_R2_7(t *testing.T) {
 	}
 
 	t.Run("EN names each group with its own count", func(t *testing.T) {
-		en := formatInsightText(ins, "en")
+		en := formatInsightText(ins, "en", "USD")
 		assert.NotContains(t, en, "2 inventory items are oversold")
 		assert.Contains(t, strings.ToLower(en), "oversold (1): oversold oil")
 		assert.Contains(t, strings.ToLower(en), "at zero (1): zero flour")
 	})
 
 	t.Run("ES names each group with its own count", func(t *testing.T) {
-		es := formatInsightText(ins, "es")
+		es := formatInsightText(ins, "es", "USD")
 		assert.NotContains(t, es, "2 insumos de inventario están sobrevendidos")
 		assert.Contains(t, strings.ToLower(es), "sobrevendidos (1): oversold oil")
 		assert.Contains(t, strings.ToLower(es), "en cero (1): zero flour")
@@ -129,7 +129,7 @@ func TestFormatInsightText_InventoryMixedOversoldAndZero_R2_7(t *testing.T) {
 				"zero_names":     []string{"Zero Flour"},
 			},
 		}
-		en := formatInsightText(hostile, "en")
+		en := formatInsightText(hostile, "en", "USD")
 		assert.NotContains(t, en, "<script>")
 		assert.Contains(t, en, "&lt;script&gt;")
 	})
@@ -146,7 +146,7 @@ func TestFormatInsightText_InventoryMixedOversoldAndZero_R2_7(t *testing.T) {
 				"zero_names":     []string{},
 			},
 		}
-		en := formatInsightText(allOversold, "en")
+		en := formatInsightText(allOversold, "en", "USD")
 		assert.Contains(t, en, "2 inventory items are oversold")
 		assert.NotContains(t, strings.ToLower(en), "at zero")
 	})
@@ -160,7 +160,7 @@ func TestFormatInsightText_InventoryMixedOversoldAndZero_R2_7(t *testing.T) {
 				"has_oversold": true,
 			},
 		}
-		en := formatInsightText(legacy, "en")
+		en := formatInsightText(legacy, "en", "USD")
 		assert.Contains(t, en, "2 inventory items are oversold")
 	})
 }

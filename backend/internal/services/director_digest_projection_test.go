@@ -299,6 +299,8 @@ func BenchmarkDigestBusinessLoad(b *testing.B) {
 func TestDigestProjection_LoadActiveBusinesses(t *testing.T) {
 	db, recorder := setupDigestProjectionTestDB(t)
 
+	require.NoError(t, db.Model(&database.Business{}).Where("1 = 1").
+		Updates(map[string]any{"display_currency": "EUR", "default_currency": "USD"}).Error)
 	recorder.reset()
 	scheduler := &DirectorDigestScheduler{db: db}
 	businesses, err := scheduler.loadActiveBusinesses()
@@ -318,6 +320,7 @@ func TestDigestProjection_LoadActiveBusinesses(t *testing.T) {
 	require.NotNil(t, b.UserID, "parity: UserID must not be nil")
 	assert.Equal(t, uint(42), *b.UserID, "parity: UserID value")
 	assert.Equal(t, "0xdeadbeef", b.OwnerAddress, "parity: OwnerAddress")
+	assert.Equal(t, "EUR", resolveReportCurrency(&b), "digest amounts use the venue's currency")
 
 	// Sentinel secrets must be zero — the narrow projection must not hydrate them.
 	assert.Empty(t, string(b.OnboardingState), "OnboardingState must not be hydrated by projection")

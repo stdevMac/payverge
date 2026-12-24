@@ -472,7 +472,7 @@ var telegramTemplatesByLocale = map[telegramLocale]telegramTemplates{
 
 		dailySummaryTitle:      "Daily summary",
 		dailyRevenueLabel:      "Revenue: ",
-		dailyOrdersLabel:       "Orders: ",
+		dailyOrdersLabel:       "Bills: ",
 		dailyPaymentsLabel:     "Payments: ",
 		dailyReservationsLabel: "Reservations: ",
 
@@ -567,7 +567,7 @@ func spanishTelegramTemplates(rioplatense bool) telegramTemplates {
 
 		dailySummaryTitle:      "Resumen diario",
 		dailyRevenueLabel:      "Ingresos: ",
-		dailyOrdersLabel:       "Pedidos: ",
+		dailyOrdersLabel:       "Cuentas: ",
 		dailyPaymentsLabel:     "Pagos: ",
 		dailyReservationsLabel: reservationsCountLabel,
 
