@@ -51,10 +51,10 @@ func TestOpsAskV2PersistsOneValidatedMultiGuideEnvelope(t *testing.T) {
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID,
-		Message:    productionSpanishFiveTopicPrompt,
-		Locale:     "es",
-		ActiveTab:  "overview",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
+		Message:   productionSpanishFiveTopicPrompt,
+		Locale:    "es",
+		ActiveTab: "overview",
 		Access: OpsAccessSnapshot{
 			EffectivePermissions: map[string]bool{
 				"menu:write": true, "tables:write": true, "plugins:write": true,
@@ -237,10 +237,10 @@ func TestOpsAskPersistsStructuredResponse(t *testing.T) {
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID,
-		Message:    "How do I add a menu item?",
-		Locale:     "en",
-		ActiveTab:  "overview",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
+		Message:   "How do I add a menu item?",
+		Locale:    "en",
+		ActiveTab: "overview",
 		Access: OpsAccessSnapshot{
 			EffectivePermissions: map[string]bool{"menu:write": true},
 		},
@@ -281,7 +281,7 @@ func TestOpsDeterministicTelemetryCapturesTTFCBeforeAssistantPersistence(t *test
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 
 	_, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "How do I add a menu item?", Locale: "en", ActiveTab: "overview",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "How do I add a menu item?", Locale: "en", ActiveTab: "overview",
 		Access: OpsAccessSnapshot{
 			EffectivePermissions: map[string]bool{"menu:write": true},
 		},
@@ -297,7 +297,7 @@ func TestOpsAskV2ReplayRestoresExactClaimedAssistantMessage(t *testing.T) {
 	setupOpsServiceTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.OpsAssistantRequest{}))
 	business := createOpsV2Business(t, "replay-exact")
-	thread, err := database.CreateOpsAssistantThread(business.ID, "Replay", "en")
+	thread, err := database.CreateOpsAssistantThread(business.ID, database.OpsAssistantViewer{}, "Replay", "en")
 	require.NoError(t, err)
 
 	firstUser := &database.OpsAssistantMessage{
@@ -335,7 +335,7 @@ func TestOpsAskV2ReplayRestoresExactClaimedAssistantMessage(t *testing.T) {
 	llm.SetTelemetrySink(func(event llm.AITelemetryEvent) { telemetry = append(telemetry, event) })
 	t.Cleanup(func() { llm.SetTelemetrySink(nil) })
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "retry first request", Locale: "en",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "retry first request", Locale: "en",
 		ClientRequestID: "replay-first-request",
 	})
 	require.NoError(t, err)
@@ -361,7 +361,7 @@ func TestOpsAskV2InFlightDuplicateDoesNotEmitTerminalTelemetry(t *testing.T) {
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 
 	_, err = service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "same request", Locale: "en",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "same request", Locale: "en",
 		ClientRequestID: "still-processing",
 	})
 
@@ -374,9 +374,9 @@ func TestOpsAskV2ReplayRejectsClaimedMessageOutsideBusiness(t *testing.T) {
 	require.NoError(t, database.GetDB().AutoMigrate(&database.OpsAssistantRequest{}))
 	business := createOpsV2Business(t, "replay-owner")
 	foreign := createOpsV2Business(t, "replay-foreign")
-	thread, err := database.CreateOpsAssistantThread(business.ID, "Owner thread", "en")
+	thread, err := database.CreateOpsAssistantThread(business.ID, database.OpsAssistantViewer{}, "Owner thread", "en")
 	require.NoError(t, err)
-	foreignThread, err := database.CreateOpsAssistantThread(foreign.ID, "Foreign thread", "en")
+	foreignThread, err := database.CreateOpsAssistantThread(foreign.ID, database.OpsAssistantViewer{}, "Foreign thread", "en")
 	require.NoError(t, err)
 	foreignResponse := assistantcontract.NewResponse("ops-foreign-response", "Foreign answer")
 	foreignAssistant, err := persistOpsAssistantResponse(
@@ -393,7 +393,7 @@ func TestOpsAskV2ReplayRejectsClaimedMessageOutsideBusiness(t *testing.T) {
 
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "retry", Locale: "en",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "retry", Locale: "en",
 		ClientRequestID: "replay-foreign-message",
 	})
 	require.ErrorContains(t, err, "ops replay response unavailable")
@@ -404,7 +404,7 @@ func TestOpsAskV2ReplayRejectsCompletedClaimWithoutAssistantMessage(t *testing.T
 	setupOpsServiceTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.OpsAssistantRequest{}))
 	business := createOpsV2Business(t, "replay-missing")
-	thread, err := database.CreateOpsAssistantThread(business.ID, "Missing response", "en")
+	thread, err := database.CreateOpsAssistantThread(business.ID, database.OpsAssistantViewer{}, "Missing response", "en")
 	require.NoError(t, err)
 	claim, replay, err := database.ClaimOpsAssistantRequest(business.ID, "replay-missing-message")
 	require.NoError(t, err)
@@ -415,7 +415,7 @@ func TestOpsAskV2ReplayRejectsCompletedClaimWithoutAssistantMessage(t *testing.T
 
 	service := NewOpsAssistantService(nil, NewRegistry(), database.GetDBWrapper(), nil)
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "retry", Locale: "en",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "retry", Locale: "en",
 		ClientRequestID: "replay-missing-message",
 	})
 	require.ErrorContains(t, err, "ops replay response unavailable")
@@ -516,10 +516,10 @@ func TestOpsAskV2ModelPathFiltersUnauthorizedReadTools(t *testing.T) {
 	service := NewOpsAssistantService(ai, registry, database.GetDBWrapper(), nil)
 
 	result, err := service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID,
-		Message:    "Explain an ambiguous back-office concern.",
-		Locale:     "en",
-		ActiveTab:  "overview",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true},
+		Message:   "Explain an ambiguous back-office concern.",
+		Locale:    "en",
+		ActiveTab: "overview",
 		Access: OpsAccessSnapshot{
 			EffectivePermissions: map[string]bool{"assistant:read": true},
 		},
@@ -573,7 +573,7 @@ func TestOpsAskV2ModelPathProjectsSharedReadToolByPermission(t *testing.T) {
 			service := NewOpsAssistantService(ai, registry, database.GetDBWrapper(), nil)
 
 			_, err = service.Ask(context.Background(), OpsAskRequest{
-				BusinessID: business.ID, Message: "Explain an ambiguous back-office concern.", Locale: "en",
+				BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "Explain an ambiguous back-office concern.", Locale: "en",
 				Access: OpsAccessSnapshot{EffectivePermissions: map[string]bool{tt.permission: true}},
 			})
 			require.NoError(t, err)
@@ -611,7 +611,7 @@ func TestOpsAskV2ModelPathAllowsPluginReadPermission(t *testing.T) {
 	service := NewOpsAssistantService(ai, registry, database.GetDBWrapper(), nil)
 
 	_, err = service.Ask(context.Background(), OpsAskRequest{
-		BusinessID: business.ID, Message: "Explain an ambiguous back-office concern.", Locale: "en",
+		BusinessID: business.ID, Viewer: database.OpsAssistantViewer{Owner: true}, Message: "Explain an ambiguous back-office concern.", Locale: "en",
 		Access: OpsAccessSnapshot{EffectivePermissions: map[string]bool{"plugins:read": true}},
 	})
 	require.NoError(t, err)

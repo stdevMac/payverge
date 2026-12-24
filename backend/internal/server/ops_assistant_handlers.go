@@ -15,12 +15,13 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/logger"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // OpsAssistantServiceAPI is the handler-facing Ops Assistant slice.
 type OpsAssistantServiceAPI interface {
 	Ask(ctx context.Context, req agents.OpsAskRequest) (*agents.OpsAskResult, error)
-	ListMessages(businessID, threadID uint) ([]database.OpsAssistantMessage, error)
+	ListMessages(businessID, threadID uint, viewer database.OpsAssistantViewer) ([]database.OpsAssistantMessage, error)
 }
 
 var opsAssistantService OpsAssistantServiceAPI
@@ -77,6 +78,7 @@ func AskOpsAssistant(c *gin.Context) {
 		ClientRequestID: body.ClientRequestID,
 		Env:             env,
 		Access:          buildOpsAccessSnapshot(c, business),
+		Viewer:          opsAssistantViewer(c, business),
 	})
 	if err != nil {
 		if errors.Is(err, database.ErrOpsAssistantRequestInFlight) {
@@ -97,6 +99,20 @@ func AskOpsAssistant(c *gin.Context) {
 	}
 	payload["response_v2"] = res.ResponseV2
 	c.JSON(http.StatusOK, payload)
+}
+
+// opsAssistantViewer names the caller for the rule that a conversation is open to
+// the person who started it and to the venue's owner. Platform admins on a demo
+// venue are not its owner.
+func opsAssistantViewer(c *gin.Context, business *database.Business) database.OpsAssistantViewer {
+	if tokenType, _ := c.Get("token_type"); tokenType == "staff" {
+		return database.OpsAssistantViewer{StaffID: ExtractStaffIDFromContext(c)}
+	}
+	viewer := database.OpsAssistantViewer{Owner: CheckBusinessOwnership(c, business)}
+	if id, ok := contextUserID(c); ok {
+		viewer.UserID = &id
+	}
+	return viewer
 }
 
 func buildOpsToolEnv(c *gin.Context, business *database.Business) agents.ToolEnv {
@@ -185,7 +201,11 @@ func GetOpsAssistantThreadMessages(c *gin.Context) {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "invalid_thread")
 		return
 	}
-	msgs, err := opsAssistantService.ListMessages(business.ID, uint(threadID))
+	msgs, err := opsAssistantService.ListMessages(business.ID, uint(threadID), opsAssistantViewer(c, business))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "thread not found"})
+		return
+	}
 	if err != nil {
 		logger.Logger.Warnf("ops assistant list messages failed (business %d, thread %d): %v", business.ID, threadID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load messages"})
@@ -255,7 +275,7 @@ func SubmitOpsAssistantFeedback(c *gin.Context) {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "invalid_feedback")
 		return
 	}
-	if err := database.SetOpsAssistantMessageFeedback(business.ID, uint(messageID), fb); err != nil {
+	if err := database.SetOpsAssistantMessageFeedback(business.ID, uint(messageID), opsAssistantViewer(c, business), fb); err != nil {
 		if errors.Is(err, database.ErrOpsAssistantMessageNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "message not found"})
 			return

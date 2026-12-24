@@ -75,6 +75,7 @@ type OpsAskRequest struct {
 	ClientRequestID string // durable claim/ledger key for retry idempotency
 	Env             ToolEnv
 	Access          OpsAccessSnapshot
+	Viewer          database.OpsAssistantViewer // who asks; decides which threads exist for them
 }
 
 type OpsAskResult struct {
@@ -165,16 +166,16 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 			if claim == nil || claim.AssistantMessageID == nil || s.db == nil || claim.ThreadID == nil {
 				return nil, fmt.Errorf("ops replay response unavailable")
 			}
+			thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *claim.ThreadID, req.Viewer)
+			if err != nil || thread == nil {
+				return nil, fmt.Errorf("ops replay thread unavailable")
+			}
 			var asst database.OpsAssistantMessage
 			if err := s.db.GetGorm().Where(
 				"id = ? AND business_id = ? AND thread_id = ? AND role = ?",
 				*claim.AssistantMessageID, req.BusinessID, *claim.ThreadID, database.OpsAssistantRoleAssistant,
 			).First(&asst).Error; err != nil {
 				return nil, fmt.Errorf("ops replay response unavailable: %w", err)
-			}
-			thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *claim.ThreadID)
-			if err != nil || thread == nil {
-				return nil, fmt.Errorf("ops replay thread unavailable")
 			}
 			legacy, v2, ok := RestoreOpsResponse(asst.ID, req.BusinessID, asst.Content, asst.StructuredResponse)
 			if !ok {
@@ -204,6 +205,16 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 					logger.Logger.Warnf("ops assistant: release claim %d: %v", claim.ID, ferr)
 				}
 			}()
+		}
+	}
+
+	// A thread the viewer cannot open is the same as a missing one: nothing of it
+	// may reach this answer, and resolveThread starts a new one.
+	if req.ThreadID != nil && s.db != nil {
+		if _, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID, req.Viewer); errors.Is(err, gorm.ErrRecordNotFound) {
+			req.ThreadID = nil
+		} else if err != nil {
+			return nil, err
 		}
 	}
 
@@ -380,25 +391,30 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	}, nil
 }
 
-func (s *OpsAssistantService) ListMessages(businessID, threadID uint) ([]database.OpsAssistantMessage, error) {
+// ListMessages returns gorm.ErrRecordNotFound for a thread that is missing or
+// that the viewer cannot open.
+func (s *OpsAssistantService) ListMessages(businessID, threadID uint, viewer database.OpsAssistantViewer) ([]database.OpsAssistantMessage, error) {
+	if _, err := database.GetOpsAssistantThreadByID(businessID, threadID, viewer); err != nil {
+		return nil, err
+	}
 	return database.ListOpsAssistantMessages(businessID, threadID, 100)
 }
 
 func (s *OpsAssistantService) resolveThread(req OpsAskRequest, businessName string) (*database.OpsAssistantThread, error) {
 	if req.ThreadID != nil && *req.ThreadID > 0 {
-		thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID)
+		thread, err := database.GetOpsAssistantThreadByID(req.BusinessID, *req.ThreadID, req.Viewer)
 		if err == nil {
 			return thread, nil
 		}
 		// The retention janitor deletes threads with no message for N days, and
 		// the widget keeps the last thread id in localStorage. A missing (or
-		// other-tenant) thread starts a fresh one instead of failing every ask.
+		// other person's) thread starts a fresh one instead of failing every ask.
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
 	}
 	title := truncateTitle(req.Message, businessName)
-	return database.CreateOpsAssistantThread(req.BusinessID, title, req.Locale)
+	return database.CreateOpsAssistantThread(req.BusinessID, req.Viewer, title, req.Locale)
 }
 
 // retriedUserMessage returns the user row a failed attempt of the same request

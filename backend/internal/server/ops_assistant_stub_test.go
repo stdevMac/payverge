@@ -24,7 +24,9 @@ type stubOps struct{}
 func (stubOps) Ask(context.Context, agents.OpsAskRequest) (*agents.OpsAskResult, error) {
 	return &agents.OpsAskResult{}, nil
 }
-func (stubOps) ListMessages(uint, uint) ([]database.OpsAssistantMessage, error) { return nil, nil }
+func (stubOps) ListMessages(uint, uint, database.OpsAssistantViewer) ([]database.OpsAssistantMessage, error) {
+	return nil, nil
+}
 
 func setupOpsStubDB(t *testing.T) {
 	t.Helper()
@@ -48,7 +50,7 @@ func TestSubmitOpsAssistantFeedbackPersists(t *testing.T) {
 	SetOpsAssistantService(stubOps{})
 
 	business := createOwnedBusiness(t, "0xFbOwner", "Fb Biz")
-	thread, err := database.CreateOpsAssistantThread(business.ID, "t", "en")
+	thread, err := database.CreateOpsAssistantThread(business.ID, database.OpsAssistantViewer{}, "t", "en")
 	require.NoError(t, err)
 	msg := &database.OpsAssistantMessage{
 		ThreadID: thread.ID, BusinessID: business.ID,
