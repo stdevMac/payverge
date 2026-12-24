@@ -52,7 +52,8 @@ function ChartEmpty({
 }
 
 // Minimal chart.js line: one teal series, straight segments, zero baseline,
-// faint y-grid, no points until hover. All-zero series → empty state (no axes).
+// faint y-grid, no points until hover except a day alone between gaps, which has
+// no line to show it. All-zero series → empty state (no axes).
 export function TrendChart({ points, formatValue = (n) => String(n), height = 220, ariaLabel, emptyLabel, locale }: TrendChartProps) {
   if (!points || points.length === 0) {
     return <ChartEmpty ariaLabel={ariaLabel} emptyLabel={emptyLabel} />;
@@ -62,6 +63,7 @@ export function TrendChart({ points, formatValue = (n) => String(n), height = 22
   if (isAllZeroSeries(points.map((p) => p.value))) {
     return <ChartEmpty ariaLabel={ariaLabel} emptyLabel={emptyLabel} />;
   }
+  const hasValue = (i: number) => points[i]?.value != null;
   const data = {
     labels: points.map((p) => formatTrendLabel(p.date, locale)),
     datasets: [
@@ -74,6 +76,10 @@ export function TrendChart({ points, formatValue = (n) => String(n), height = 22
         // Leave null buckets as breaks in the line instead of bridging them
         // with a straight segment down to a phantom zero.
         spanGaps: false,
+        pointRadius: points.map((_, i) =>
+          hasValue(i) && !hasValue(i - 1) && !hasValue(i + 1) ? 3 : 0,
+        ),
+        pointBackgroundColor: ANALYTICS_TEAL,
       },
     ],
   };
