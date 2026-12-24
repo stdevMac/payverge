@@ -6,6 +6,7 @@ import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { useCombinedAnalyticsTimeseries } from "@/hooks/useCombinedAnalyticsTimeseries";
+import { btnSecondary } from "@/components/ui/buttonStyles";
 import { seriesHasActivity } from "./mergeTimeseries";
 import { TrendChart } from "./charts/TrendChart";
 
@@ -13,7 +14,7 @@ interface CombinedOverviewPanelProps {
   businesses: Business[];
   todayHasActivity: boolean;
   statsLoading: boolean;
-  t: (key: string) => string;
+  t: (key: string, params?: Record<string, string | number>) => string;
 }
 
 const PERIODS = [
@@ -35,10 +36,14 @@ export function CombinedOverviewPanel({
 
   const days = PERIODS.find((entry) => entry.key === period)!.days;
 
-  const { seriesByCurrency, loading, error } = useCombinedAnalyticsTimeseries(
-    businesses,
-    { days, enabled: businesses.length > 0 },
-  );
+  const { seriesByCurrency, loading, error, missingIds, retryMissing } =
+    useCombinedAnalyticsTimeseries(businesses, {
+      days,
+      enabled: businesses.length > 0,
+    });
+  const missingNames = businesses
+    .filter((business) => missingIds.includes(business.id))
+    .map((business) => business.name);
   const hasHistoricalActivity = seriesHasActivity(seriesByCurrency);
   const showTodayEmpty =
     !statsLoading && !todayHasActivity && !loading;
@@ -74,6 +79,22 @@ export function CombinedOverviewPanel({
         </p>
       ) : (
         <div className="space-y-4">
+          {missingNames.length > 0 ? (
+            <div
+              role="alert"
+              data-testid="combined-trend-missing"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            >
+              <p>
+                {t("overview.panel.missingVenues", {
+                  venues: missingNames.join(", "),
+                })}
+              </p>
+              <button type="button" onClick={retryMissing} className={btnSecondary}>
+                {t("overview.panel.retry")}
+              </button>
+            </div>
+          ) : null}
           {(loading || seriesByCurrency.length === 0 ? [null] : seriesByCurrency).map(
             (entry) => {
               const currency = entry?.currency ?? "USD";
