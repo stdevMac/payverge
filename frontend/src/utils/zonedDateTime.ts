@@ -126,7 +126,7 @@ export function wallTimeRange(
  * Instant at the start of a local day. Midnight does not exist in every zone on
  * every date (DST gaps), so probe forward an hour at a time.
  */
-function localDayStartInstant(localDate: string, timeZone: string): Date | null {
+export function localDayStartInstant(localDate: string, timeZone: string): Date | null {
   for (const hh of ["00", "01", "02", "03"]) {
     try {
       return wallTimeToInstant(`${localDate}T${hh}:00`, timeZone);

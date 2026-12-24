@@ -27,6 +27,8 @@ export interface ScheduleWeekMobileProps {
   days: string[];
   /** Venue-local YYYY-MM-DD for "today"; defaults to the device calendar day. */
   todayKey?: string;
+  /** Venue IANA timezone the day keys are in; defaults to the device's. */
+  timeZone?: string;
   rows: MobileRow[];
   mode: "role" | "employee";
   locale: string;
@@ -58,6 +60,7 @@ export interface ScheduleWeekMobileProps {
 export default function ScheduleWeekMobile({
   days,
   todayKey: todayKeyProp,
+  timeZone,
   rows,
   mode,
   locale,
@@ -202,6 +205,7 @@ export default function ScheduleWeekMobile({
                   activeDay,
                   teamAvailability,
                   approvedTimeOff,
+                  timeZone,
                 )
               : { kind: "none" as const };
           return (

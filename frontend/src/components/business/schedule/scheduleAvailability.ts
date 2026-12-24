@@ -1,5 +1,10 @@
 import type { StaffAvailability, TimeOffRequest } from "@/api/availability";
 import type { Shift } from "@/api/schedule";
+import {
+  addLocalDays,
+  localDayStartInstant,
+  wallTimeRange,
+} from "@/utils/zonedDateTime";
 
 /**
  * Availability overlay + conflict logic for the manager schedule builder.
@@ -10,9 +15,9 @@ import type { Shift } from "@/api/schedule";
  *  - Time-off is an ABSOLUTE instant range ([starts_at, ends_at)); only approved
  *    requests matter for the overlay.
  *
- * Everything here uses the SAME local-date convention the grid uses to bucket
- * shifts (`localDateKey(new Date(iso))` / `new Date(y, m-1, d, h, mi)`), so a
- * time-off chip lands on exactly the cell a shift on that day would.
+ * Day keys and "HH:MM" times are the venue's, as in the grid and in what the
+ * editor saves: callers pass `timeZone` to place them on the absolute shifts and
+ * time-off. Without it they are read on the device clock.
  *
  * Pure functions only — no React, no network — so the date/minute math is unit
  * tested in isolation.
@@ -40,7 +45,12 @@ export function weekdayForDayKey(dayKey: string): number {
 }
 
 /** Local [dayStart, nextDayStart) bounds for a day key. */
-function dayBounds(dayKey: string): [Date, Date] {
+function dayBounds(dayKey: string, timeZone?: string): [Date, Date] {
+  if (timeZone) {
+    const start = localDayStartInstant(dayKey, timeZone);
+    const end = localDayStartInstant(addLocalDays(dayKey, 1), timeZone);
+    if (start && end) return [start, end];
+  }
   const [y, m, d] = dayKey.split("-").map(Number);
   return [new Date(y, m - 1, d, 0, 0, 0, 0), new Date(y, m - 1, d + 1, 0, 0, 0, 0)];
 }
@@ -99,9 +109,10 @@ export function dayApprovedTimeOff(
   staffId: number | null,
   dayKey: string,
   approved: TimeOffRequest[],
+  timeZone?: string,
 ): TimeOffRequest | null {
   if (staffId == null) return null;
-  const [dayStart, dayEnd] = dayBounds(dayKey);
+  const [dayStart, dayEnd] = dayBounds(dayKey, timeZone);
   for (const req of approved) {
     if (req.staff_id !== staffId || req.status !== "approved") continue;
     const start = new Date(req.starts_at);
@@ -130,9 +141,10 @@ export function cellPosture(
   dayKey: string,
   team: TeamAvailability,
   approved: TimeOffRequest[],
+  timeZone?: string,
 ): CellPosture {
   if (staffId == null) return { kind: "none" };
-  const timeoff = dayApprovedTimeOff(staffId, dayKey, approved);
+  const timeoff = dayApprovedTimeOff(staffId, dayKey, approved, timeZone);
   if (timeoff) return { kind: "timeoff", request: timeoff };
   const day = dayAvailability(staffId, dayKey, team);
   if (day.hasUnavailable) {
@@ -168,6 +180,8 @@ export interface ShiftConflictInput {
   dayKey: string;
   startTime: string; // "HH:MM"
   endTime: string; // "HH:MM"
+  /** The venue's IANA timezone, which dayKey and the times are in. */
+  timeZone?: string;
   /**
    * Existing shifts to check for a same-staff time overlap (double-booking).
    * When omitted, no double-booking check runs (back-compat).
@@ -185,7 +199,16 @@ function proposedShiftBounds(
   dayKey: string,
   startTime: string,
   endTime: string,
+  timeZone?: string,
 ): [number, number] | null {
+  if (timeZone) {
+    try {
+      const { start, end } = wallTimeRange(dayKey, startTime, endTime, timeZone);
+      return [start.getTime(), end.getTime()];
+    } catch {
+      return null; // incomplete input, or a time the clocks skip that day
+    }
+  }
   const [y, mo, d] = dayKey.split("-").map(Number);
   const [sh, smi] = startTime.split(":").map(Number);
   const [eh, emi] = endTime.split(":").map(Number);
@@ -217,12 +240,12 @@ export function detectShiftConflicts(
     input;
   if (staffId == null) return [];
   const conflicts: ShiftConflict[] = [];
+  const bounds = proposedShiftBounds(dayKey, startTime, endTime, input.timeZone);
 
   // Double-booking: the proposed shift's instant range overlaps another shift
   // already assigned to the SAME staff member (any day — an overnight shift can
   // cross into the next). Informative like the others; the manager may override.
   if (existingShifts && existingShifts.length > 0) {
-    const bounds = proposedShiftBounds(dayKey, startTime, endTime);
     if (bounds) {
       const [pStart, pEnd] = bounds;
       for (const sh of existingShifts) {
@@ -239,21 +262,13 @@ export function detectShiftConflicts(
     }
   }
 
-  // Time-off: precise instant overlap in local time.
-  const [y, mo, d] = dayKey.split("-").map(Number);
-  const [sh, smi] = startTime.split(":").map(Number);
-  const [eh, emi] = endTime.split(":").map(Number);
-  if ([y, mo, d, sh, smi, eh, emi].every((n) => Number.isFinite(n))) {
-    const shiftStart = new Date(y, mo - 1, d, sh, smi, 0, 0);
-    let shiftEnd = new Date(y, mo - 1, d, eh, emi, 0, 0);
-    if (shiftEnd.getTime() <= shiftStart.getTime()) {
-      shiftEnd = new Date(shiftEnd.getTime() + 24 * 60 * 60 * 1000); // overnight
-    }
+  // Time-off: precise instant overlap.
+  if (bounds) {
     for (const req of approved) {
       if (req.staff_id !== staffId || req.status !== "approved") continue;
       const rs = new Date(req.starts_at).getTime();
       const re = new Date(req.ends_at).getTime();
-      if (shiftStart.getTime() < re && rs < shiftEnd.getTime()) {
+      if (rangesOverlap(bounds[0], bounds[1], rs, re)) {
         conflicts.push({ kind: "timeoff", request: req });
         break; // one time-off conflict is enough to warn
       }

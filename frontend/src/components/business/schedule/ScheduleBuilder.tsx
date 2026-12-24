@@ -1291,6 +1291,7 @@ export default function ScheduleBuilder({
           <ScheduleWeekMobile
             days={days}
             todayKey={businessDateKey(new Date(), venueTimeZone)}
+            timeZone={venueTimeZone}
             rows={rows}
             mode={mode}
             locale={locale}
@@ -1421,6 +1422,7 @@ export default function ScheduleBuilder({
                             dayKey,
                             teamAvailability,
                             approvedTimeOff,
+                            venueTimeZone,
                           )
                         : { kind: "none" as const };
                     const tint =
@@ -1677,6 +1679,7 @@ export default function ScheduleBuilder({
         <ShiftEditorModal
           isEdit={editor?.kind === "edit"}
           dayKey={editorInitial.dayKey}
+          timeZone={venueTimeZone}
           weekDays={days}
           initial={editorInitial.initial}
           positions={positions}
