@@ -45,6 +45,15 @@ func (ps *PluginService) GetPluginConfig(businessID uint, pluginName string) (ma
 	return database.GetBusinessPluginConfig(businessID, pluginName)
 }
 
+// GetPluginConfigForExistingPayment returns the stored configuration even when
+// the business or the platform has turned the plugin off. Use it only for money
+// already in flight or captured (refunds, webhooks, status, return capture,
+// reconciliation); new charges must go through GetPluginConfig.
+func (ps *PluginService) GetPluginConfigForExistingPayment(businessID uint, pluginName string) (map[string]interface{}, error) {
+	config, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName)
+	return config, err
+}
+
 // UpdatePluginConfig updates the configuration for a business plugin
 func (ps *PluginService) UpdatePluginConfig(businessID uint, pluginName string, config map[string]interface{}) error {
 	return database.UpdateBusinessPluginConfig(businessID, pluginName, config)

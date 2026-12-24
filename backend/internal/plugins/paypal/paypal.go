@@ -210,7 +210,7 @@ func (pp *PayPalPlugin) RefundPayment(businessID uint, paymentID string, amount 
 		return errors.New("paypal refund amount cannot be negative")
 	}
 
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return fmt.Errorf("failed to get PayPal config: %w", err)
 	}
@@ -254,7 +254,7 @@ func (pp *PayPalPlugin) RefundPayment(businessID uint, paymentID string, amount 
 // GetPaymentStatus gets the status of a payment from PayPal
 func (pp *PayPalPlugin) GetPaymentStatus(businessID uint, paymentID string) (string, error) {
 	// Get PayPal configuration
-	config, err := pp.pluginService.GetPluginConfig(businessID, "paypal")
+	config, err := pp.pluginService.GetPluginConfigForExistingPayment(businessID, "paypal")
 	if err != nil {
 		return "", fmt.Errorf("failed to get paypal config: %v", err)
 	}
@@ -361,13 +361,25 @@ func (pp *PayPalPlugin) getPayPalOrderStatus(clientID, clientSecret, environment
 	return status, nil
 }
 
-// Helper method to get PayPal configuration for a business
+// getConfig returns the PayPal configuration for a new charge. It fails when
+// PayPal is turned off for the business or the platform.
 func (pp *PayPalPlugin) getConfig(businessID uint) (*PayPalConfig, error) {
 	if pp == nil || pp.pluginService == nil {
 		return nil, errors.New("paypal plugin service not configured")
 	}
+	return paypalConfigFromStored(pp.pluginService.GetPluginConfig(businessID, "paypal"))
+}
 
-	config, err := pp.pluginService.GetPluginConfig(businessID, "paypal")
+// getExistingPaymentConfig is getConfig for an order that was already started or
+// captured, which stays reachable after PayPal is turned off.
+func (pp *PayPalPlugin) getExistingPaymentConfig(businessID uint) (*PayPalConfig, error) {
+	if pp == nil || pp.pluginService == nil {
+		return nil, errors.New("paypal plugin service not configured")
+	}
+	return paypalConfigFromStored(pp.pluginService.GetPluginConfigForExistingPayment(businessID, "paypal"))
+}
+
+func paypalConfigFromStored(config map[string]interface{}, err error) (*PayPalConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get PayPal config: %w", err)
 	}
@@ -814,7 +826,7 @@ func (pp *PayPalPlugin) HandleWebhook(businessID uint, payload []byte, headers m
 
 	switch eventType {
 	case "CHECKOUT.ORDER.APPROVED":
-		config, err := pp.getConfig(businessID)
+		config, err := pp.getExistingPaymentConfig(businessID)
 		if err != nil {
 			return &plugins.WebhookResponse{
 				Success: false,
@@ -987,7 +999,7 @@ func (pp *PayPalPlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 	if trackerID == "" {
 		return nil, errors.New("PayPal order ID is required")
 	}
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -1036,7 +1048,7 @@ func (pp *PayPalPlugin) CapturePaymentReturn(businessID uint, billID uint, payme
 			Message: "Missing PayPal order ID",
 		}, nil
 	}
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}

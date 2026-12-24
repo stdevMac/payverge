@@ -369,7 +369,7 @@ func (sp *StripePlugin) RefundPayment(businessID uint, paymentID string, amount 
 		return errors.New("stripe refund amount cannot be negative")
 	}
 
-	config, err := sp.getConfig(businessID)
+	config, err := sp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return fmt.Errorf("failed to get Stripe config: %w", err)
 	}
@@ -433,7 +433,7 @@ func (sp *StripePlugin) GetPaymentStatus(businessID uint, paymentID string) (str
 	if strings.TrimSpace(paymentID) == "" {
 		return "", errors.New("stripe checkout session ID is required")
 	}
-	config, err := sp.getConfig(businessID)
+	config, err := sp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return "", err
 	}
@@ -458,7 +458,7 @@ func (sp *StripePlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 	if trackerID == "" {
 		return nil, errors.New("stripe checkout session ID is required")
 	}
-	config, err := sp.getConfig(businessID)
+	config, err := sp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -872,7 +872,24 @@ func extractStripeMetadataInt64(metadata map[string]interface{}, key string) (in
 	return 0, false
 }
 
-// Helper method to get Stripe configuration for a business
+// getExistingPaymentConfig is getConfig for a payment that was already started or
+// captured, which stays reachable after Stripe is turned off. A revoked Connect
+// grant is still refused.
+func (s *StripePlugin) getExistingPaymentConfig(businessID uint) (*StripeConfig, error) {
+	if s == nil || s.pluginService == nil {
+		return nil, errors.New("stripe plugin service not configured")
+	}
+
+	config, err := s.pluginService.GetPluginConfigForExistingPayment(businessID, "stripe")
+	if err != nil {
+		return nil, fmt.Errorf("failed to get Stripe config: %w", err)
+	}
+
+	return s.configFromMap(config)
+}
+
+// getConfig returns the Stripe configuration for a new charge. It fails when
+// Stripe is turned off for the business or the platform.
 func (s *StripePlugin) getConfig(businessID uint) (*StripeConfig, error) {
 	if s == nil || s.pluginService == nil {
 		return nil, errors.New("stripe plugin service not configured")

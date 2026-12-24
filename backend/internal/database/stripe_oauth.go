@@ -13,6 +13,7 @@ import (
 type stripeOAuthAccountRow struct {
 	BusinessID uint   `gorm:"column:business_id"`
 	Config     string `gorm:"column:config"`
+	Enabled    bool   `gorm:"column:enabled"`
 }
 
 // stripeConfigString reads a plaintext string field out of a raw config map.
@@ -41,25 +42,32 @@ func stripeConfigString(cfg map[string]interface{}, key string) string {
 // webhook latency linearly with tenant count. See
 // BenchmarkFindBusinessIDsByStripeUserID for the before/after numbers.
 func FindBusinessIDsByStripeUserID(acctID string) ([]uint, error) {
+	enabled, _, err := FindStripeConnectOwners(acctID)
+	return enabled, err
+}
+
+// FindStripeConnectOwners returns the businesses connected to acctID: those that
+// have Stripe turned on, and all of them. A business that turned Stripe off keeps
+// receiving the events of its earlier payments.
+func FindStripeConnectOwners(acctID string) (enabled, all []uint, err error) {
 	acctID = strings.TrimSpace(acctID)
 	if acctID == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if db == nil {
-		return nil, gorm.ErrInvalidDB
+		return nil, nil, gorm.ErrInvalidDB
 	}
 
 	var rows []stripeOAuthAccountRow
-	err := db.Model(&BusinessPlugin{}).
-		Select("business_plugins.business_id AS business_id, COALESCE(business_plugins.config, '{}') AS config").
+	err = db.Model(&BusinessPlugin{}).
+		Select("business_plugins.business_id AS business_id, COALESCE(business_plugins.config, '{}') AS config, (business_plugins.is_enabled AND plugins.is_active) AS enabled").
 		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
-		Where("plugins.name = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ?", "stripe", true, true).
+		Where("plugins.name = ?", "stripe").
 		Scan(&rows).Error
 	if err != nil {
-		return nil, fmt.Errorf("failed to list stripe connect accounts: %w", err)
+		return nil, nil, fmt.Errorf("failed to list stripe connect accounts: %w", err)
 	}
 
-	var matched []uint
 	for _, row := range rows {
 		raw := strings.TrimSpace(row.Config)
 		if raw == "" {
@@ -73,10 +81,13 @@ func FindBusinessIDsByStripeUserID(acctID string) ([]uint, error) {
 			continue
 		}
 		if stripeConfigString(cfg, "stripe_user_id") == acctID {
-			matched = append(matched, row.BusinessID)
+			all = append(all, row.BusinessID)
+			if row.Enabled {
+				enabled = append(enabled, row.BusinessID)
+			}
 		}
 	}
-	return matched, nil
+	return enabled, all, nil
 }
 
 // FindBusinessIDsByStripeUserIDExcluding is FindBusinessIDsByStripeUserID minus

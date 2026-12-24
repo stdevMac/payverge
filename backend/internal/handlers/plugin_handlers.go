@@ -1797,7 +1797,9 @@ func (ph *PluginHandlers) GetPluginPaymentStatus(c *gin.Context) {
 		return
 	}
 
-	if _, err := database.GetBusinessPluginConfig(businessID, pluginName); err != nil {
+	// The payment was already started, so it is followed even when the venue has
+	// turned the provider off since.
+	if _, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName); err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Payment plugin not enabled for this business")
 			return
@@ -2397,7 +2399,7 @@ func (ph *PluginHandlers) capturePayPalReturnPayment(c *gin.Context, billIDRaw s
 		log.Printf("PayPal return capture skipped: bill %s not found: %v", billIDRaw, err)
 		return "", false
 	}
-	if _, err := database.GetBusinessPluginConfig(bill.BusinessID, "paypal"); err != nil {
+	if _, _, _, err := database.GetBusinessPluginConfigState(bill.BusinessID, "paypal"); err != nil {
 		log.Printf("PayPal return capture skipped: paypal config unavailable for business %d: %v", bill.BusinessID, err)
 		return "", false
 	}
@@ -2613,7 +2615,7 @@ func (ph *PluginHandlers) captureMercadoPagoReturnPayment(c *gin.Context, billID
 		log.Printf("MercadoPago return capture skipped: bill %s not found: %v", billIDRaw, err)
 		return "", false
 	}
-	if _, err := database.GetBusinessPluginConfig(bill.BusinessID, "mercadopago"); err != nil {
+	if _, _, _, err := database.GetBusinessPluginConfigState(bill.BusinessID, "mercadopago"); err != nil {
 		log.Printf("MercadoPago return capture skipped: mercadopago config unavailable for business %d: %v", bill.BusinessID, err)
 		return "", false
 	}
@@ -3927,7 +3929,9 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 	// accepts any matching secret in the list.
 	oauthConnect := false
 	if businessID > 0 {
-		pluginConfig, dbErr := database.GetBusinessPluginConfig(businessID, pluginName)
+		// Notices about earlier payments keep arriving after the venue turns the
+		// provider off.
+		pluginConfig, _, _, dbErr := database.GetBusinessPluginConfigState(businessID, pluginName)
 		if dbErr != nil {
 			return "", nil, fmt.Errorf("failed to load %s plugin configuration: %w", pluginName, dbErr)
 		}
@@ -4024,7 +4028,7 @@ func verifyPluginWebhookSignature(paymentPlugin plugins.PaymentPlugin, pluginNam
 	if requestVerifier, ok := paymentPlugin.(plugins.WebhookRequestVerifier); ok {
 		pluginConfig := map[string]interface{}{}
 		if businessID > 0 {
-			cfg, err := database.GetBusinessPluginConfig(businessID, pluginName)
+			cfg, _, _, err := database.GetBusinessPluginConfigState(businessID, pluginName)
 			if err != nil {
 				return fmt.Errorf("failed to load %s plugin configuration: %w", pluginName, err)
 			}
@@ -4264,7 +4268,9 @@ func resolveStripeWebhookTenant(payload map[string]interface{}) (stripeWebhookTe
 		return tenant, nil
 	}
 
-	ids, err := database.FindBusinessIDsByStripeUserID(tenant.account)
+	// A venue that turned Stripe off still owns the events of its earlier
+	// payments, but it never competes with one that has Stripe on.
+	enabledIDs, ids, err := database.FindStripeConnectOwners(tenant.account)
 	if err != nil {
 		return tenant, err
 	}
@@ -4283,6 +4289,20 @@ func resolveStripeWebhookTenant(payload map[string]interface{}) (stripeWebhookTe
 		}
 		tenant.metadataMismatch = true
 		return tenant, nil
+	}
+	if len(ids) > 1 && isStripeDisputeEvent(stringFromAny(payload["type"])) {
+		// A dispute carries no metadata, but the disputed payment has one owner.
+		owner, err := database.GetBusinessIDByPluginPayment(stripeDisputePaymentID(payload), "stripe")
+		if err != nil {
+			return tenant, err
+		}
+		if slices.Contains(ids, owner) {
+			tenant.businessID = owner
+			return tenant, nil
+		}
+	}
+	if len(enabledIDs) > 0 {
+		ids = enabledIDs
 	}
 	if len(ids) > 1 {
 		tenant.ambiguous = true
