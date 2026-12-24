@@ -630,6 +630,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 businessName={businessData.name}
                 tableCode={tableCode}
                 crmEnabled={businessData.crm_enabled}
+                openBillId={currentBill?.bill.id}
                 variant={isBusinessClosed || !!currentBill ? "compact" : "full"}
               />
             </div>

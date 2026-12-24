@@ -179,6 +179,31 @@ describe("CRMSignupCard", () => {
     expect(mockedCRM.getProfile).not.toHaveBeenCalled();
   });
 
+  it("checks a member in again when a bill opens after they sat down", async () => {
+    mockCustomerAuth.customer = { id: 9 };
+    const card = (openBillId?: number) => (
+      <CRMSignupCard
+        businessName="Cafe"
+        tableCode="TABLE456"
+        crmEnabled
+        openBillId={openBillId}
+      />
+    );
+    const { rerender } = render(card());
+    await waitFor(() => {
+      expect(screen.queryByText("Create an account to earn points")).toBeNull();
+    });
+    expect(mockedCheckIn).toHaveBeenCalledTimes(1);
+
+    rerender(card(20));
+    await waitFor(() => expect(mockedCheckIn).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    rerender(card(20));
+    rerender(card());
+    await act(async () => {});
+    expect(mockedCheckIn).toHaveBeenCalledTimes(2);
+  });
+
   it("renders full variant by default with earn/get rewards chrome", () => {
     render(
       <CRMSignupCard businessName="Cafe" tableCode="TABLE123" crmEnabled />,
