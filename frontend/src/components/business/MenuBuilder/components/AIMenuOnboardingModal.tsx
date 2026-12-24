@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
     Button,
     Modal,
@@ -37,6 +37,10 @@ export function AIMenuOnboardingModal({
     // menu under it is still unsaved.
     const [hasUnsavedWork, setHasUnsavedWork] = useState(false);
     const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+    // The import can finish, and close the window, under the question.
+    useEffect(() => {
+        if (!isOpen || !hasUnsavedWork) setConfirmingDiscard(false);
+    }, [isOpen, hasUnsavedWork]);
     const canDismiss = allowDismiss && !hasUnsavedWork;
     // L3-13: remount body when reopened during exit fade so state cannot leak.
     const openKey = useModalOpenKey(isOpen);
@@ -90,7 +94,7 @@ export function AIMenuOnboardingModal({
             </ModalContent>
         </Modal>
         <Modal
-            isOpen={isOpen && confirmingDiscard}
+            isOpen={isOpen && hasUnsavedWork && confirmingDiscard}
             onClose={() => setConfirmingDiscard(false)}
             size="sm"
         >

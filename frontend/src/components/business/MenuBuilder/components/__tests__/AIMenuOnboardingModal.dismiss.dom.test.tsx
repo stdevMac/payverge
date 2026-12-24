@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /** A stray click or Esc threw away a menu that took minutes to import. */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AIMenuOnboardingModal } from "../AIMenuOnboardingModal";
 
@@ -42,17 +42,22 @@ jest.mock("../../AIMenuOnboarding/MenuReviewEditor", () => ({
   __esModule: true,
   default: ({
     onSanitizationBlockingChange,
+    onImport,
   }: {
+    onImport: () => void;
     onSanitizationBlockingChange: (blocking: boolean) => void;
   }) => (
-    <button
-      onClick={() => {
-        onSanitizationBlockingChange(true);
-        onSanitizationBlockingChange(false);
-      }}
-    >
-      sanitized
-    </button>
+    <>
+      <button
+        onClick={() => {
+          onSanitizationBlockingChange(true);
+          onSanitizationBlockingChange(false);
+        }}
+      >
+        sanitized
+      </button>
+      <button onClick={onImport}>imported</button>
+    </>
   ),
 }));
 
@@ -111,4 +116,42 @@ it("asks before the close button discards the menu", async () => {
     await screen.findByRole("button", { name: "aiOnboarding.discardConfirm" }),
   );
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("does not ask on the next import when this one finished under the question", async () => {
+  function Host() {
+    const [isOpen, setIsOpen] = React.useState(true);
+    return (
+      <>
+        <button onClick={() => setIsOpen(true)}>reopen</button>
+        <AIMenuOnboardingModal
+          tString={(key) => key}
+          isOpen={isOpen}
+          onClose={() => setIsOpen(false)}
+          businessId={1}
+          currency="USD"
+          onImportComplete={jest.fn()}
+          initialTab="pdf"
+        />
+      </>
+    );
+  }
+  render(<Host />);
+  // fireEvent: the window behind the question is hidden from user-event.
+  fireEvent.click(await screen.findByText("extracted"));
+  const imported = await screen.findByText("imported");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await screen.findByText("aiOnboarding.discardTitle");
+  fireEvent.click(imported);
+  await waitFor(() =>
+    expect(
+      screen.queryByText("aiOnboarding.discardTitle"),
+    ).not.toBeInTheDocument(),
+  );
+
+  fireEvent.click(screen.getByText("reopen"));
+  fireEvent.click(await screen.findByText("start"));
+  expect(
+    screen.queryByText("aiOnboarding.discardTitle"),
+  ).not.toBeInTheDocument();
 });
