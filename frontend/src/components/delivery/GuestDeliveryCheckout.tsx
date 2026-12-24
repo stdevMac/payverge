@@ -419,7 +419,7 @@ export default function GuestDeliveryCheckout({
             <CardBody className="space-y-2 py-4">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-medium">
                 <MapPin className="w-4 h-4" />
-                <span>{fulfillmentContext.delivery_address.formatted_address}</span>
+                <bdi>{fulfillmentContext.delivery_address.formatted_address}</bdi>
               </div>
               {fulfillmentContext.quote.external_partner_links?.length ? (
                 <div className="text-sm text-ink-600" data-testid="checkout-couriers">

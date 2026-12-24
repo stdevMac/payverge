@@ -423,7 +423,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                         {translate("phone")}
                       </p>
                       <p className="text-sm font-medium text-ink-900">
-                        {customer.phone}
+                        <bdi dir="ltr">{customer.phone}</bdi>
                       </p>
                     </div>
                   </div>

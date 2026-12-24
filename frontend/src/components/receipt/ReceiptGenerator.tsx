@@ -269,12 +269,12 @@ export default function ReceiptGenerator({
           </h1>
           {data.business.address && (
             <p className="text-sm text-gray-600 mb-1">
-              {formatAddress(data.business.address)}
+              <bdi>{formatAddress(data.business.address)}</bdi>
             </p>
           )}
           {data.business.phone && (
             <p className="text-sm text-gray-600 mb-1">
-              {t("receipt.phone")}: {data.business.phone}
+              {t("receipt.phone")}: <bdi dir="ltr">{data.business.phone}</bdi>
             </p>
           )}
           {data.business.email && (

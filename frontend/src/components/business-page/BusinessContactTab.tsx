@@ -420,6 +420,8 @@ function ContactRow({
       {label}
     </p>
   );
+  // A phone number or a Latin address keeps its own order on an Arabic page.
+  const text = <bdi dir={href?.startsWith("tel:") ? "ltr" : undefined}>{value}</bdi>;
   const body = href ? (
     <a
       href={href}
@@ -428,11 +430,11 @@ function ContactRow({
       className="text-base font-medium hover:underline inline-flex items-center gap-1"
       style={{ color: primaryColor }}
     >
-      {value}
+      {text}
       {external && <ExternalLink className="w-3 h-3" />}
     </a>
   ) : (
-    <p className="text-base text-gray-900 font-medium">{value}</p>
+    <p className="text-base text-gray-900 font-medium">{text}</p>
   );
 
   return (

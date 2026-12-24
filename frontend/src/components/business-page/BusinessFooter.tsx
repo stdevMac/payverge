@@ -252,7 +252,7 @@ export default function BusinessFooter({
                   />
                   <div>
                     {addressParts.map((line) => (
-                      <p key={line}>{line}</p>
+                      <p key={line}><bdi>{line}</bdi></p>
                     ))}
                   </div>
                 </div>
@@ -268,7 +268,7 @@ export default function BusinessFooter({
                     className="font-medium hover:underline"
                     style={{ color: designSettings.primary_color }}
                   >
-                    {business.phone}
+                    <bdi dir="ltr">{business.phone}</bdi>
                   </a>
                 </div>
               )}
