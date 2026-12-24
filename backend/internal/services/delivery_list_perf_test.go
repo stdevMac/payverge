@@ -582,3 +582,25 @@ func BenchmarkGetAvailableDriversSQLite(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkGetBusinessDeliveriesSinceUntilSQLite is the History tab and the
+// board's poll of finished orders.
+func BenchmarkGetBusinessDeliveriesSinceUntilSQLite(b *testing.B) {
+	db := setupDeliveryPerfTestDB(b, logger.Default.LogMode(logger.Silent))
+	businessID := seedDeliveryListData(b, db, 500)
+	service := NewDeliveryService(db, nil)
+	since, until := time.Now().Add(-48*time.Hour), time.Now().Add(time.Hour)
+	params := DeliveryListParams{Limit: 100, Since: &since, Until: &until}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		result, err := service.GetBusinessDeliveries(businessID, params)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(result.Deliveries) != 100 {
+			b.Fatalf("expected 100 deliveries, got %d", len(result.Deliveries))
+		}
+	}
+}

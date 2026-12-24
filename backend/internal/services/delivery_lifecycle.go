@@ -336,19 +336,18 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 
 		now := time.Now().UTC()
-		driverID := delivery.DriverID
 		delivery.Status = terminalStatus
 		delivery.CancelledAt = &now
 		delivery.CancelledBy = actor
 		delivery.CancellationReason = reason
-		delivery.DriverID = nil
-		delivery.AssignedAt = nil
+		// The order keeps its driver, for the driver's cancelled and failed counts.
 		delivery.PaymentExpiresAt = nil
+		clearDeliveryClaim(&delivery)
 		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
 			return err
 		}
-		if driverID != nil {
-			if err := releaseDriverTx(tx, *driverID, deliveryID); err != nil {
+		if delivery.DriverID != nil {
+			if err := releaseDriverTx(tx, *delivery.DriverID, deliveryID); err != nil {
 				return err
 			}
 		}
@@ -460,6 +459,67 @@ func releaseDriverTx(tx *gorm.DB, driverID, deliveryID uint) error {
 			"status":              database.DriverStatusOnline,
 			"current_delivery_id": nil,
 		}).Error
+}
+
+// kitchenStepsToDelivered are the steps an accepted order takes. An order nobody
+// accepted has none: accepting is what deducts its stock.
+var kitchenStepsToDelivered = map[database.OrderStatus]database.OrderStatus{
+	database.OrderStatusApproved:   database.OrderStatusInKitchen,
+	database.OrderStatusInKitchen:  database.OrderStatusOrderReady,
+	database.OrderStatusOrderReady: database.OrderStatusOrderDelivered,
+}
+
+// finishDeliveredOrder takes the ticket of a delivered order off the kitchen
+// screen, also when the kitchen never marked it ready. Best effort: the delivery
+// is already saved.
+func (s *DeliveryService) finishDeliveredOrder(delivery *database.DeliveryOrder, actor string) {
+	orderID := *delivery.OrderID
+	moved := false
+	// The kitchen can move the order at the same time, so each turn reads it
+	// again; the spare turns are for that.
+	for range 2 * len(kitchenStepsToDelivered) {
+		var order database.Order
+		if err := s.db.Select("id", "status").First(&order, orderID).Error; err != nil {
+			log.Printf("delivery delivered: order load failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+		next, ok := kitchenStepsToDelivered[order.Status]
+		if !ok {
+			break
+		}
+		err := database.UpdateOrderStatus(orderID, next, actor, "")
+		if err == nil {
+			moved = true
+		} else if !errors.Is(err, database.ErrInvalidStatusTransition) {
+			log.Printf("delivery delivered: order propagation failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+			break
+		}
+	}
+	if !moved {
+		return
+	}
+	order, _, err := database.GetOrderByID(orderID)
+	if err != nil {
+		log.Printf("delivery delivered: order reload for SSE failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+		return
+	}
+	// Kitchen listens to order.* — without this emit the delivered order stays
+	// on screen until a manual refresh.
+	eventsPublishOrderUpdated(order)
+	if err := operational_alerts.NewService(s.db).ResolveAlertForResource(context.Background(), delivery.BusinessID,
+		database.OperationalAlertResourceTypeOrder, orderID, operational_alerts.Actor{Name: actor}, string(order.Status)); err != nil {
+		log.Printf("delivery delivered: order alert resolve failed (delivery=%d order=%d): %v", delivery.ID, orderID, err)
+	}
+}
+
+// DeliveryHeldCents is what the venue holds of a guest whose delivery was
+// cancelled or failed. The check of a table or counter goes on without the
+// delivery, so its payments are not about it.
+func DeliveryHeldCents(bill *database.Bill) int64 {
+	if bill.AtTableOrCounter() {
+		return 0
+	}
+	return bill.PaidAmount
 }
 
 func isOrderAlreadyTerminalErr(err error) bool {

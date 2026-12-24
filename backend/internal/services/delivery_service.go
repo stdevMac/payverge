@@ -318,11 +318,14 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 	default:
 		base = base.Where("status IN ?", statuses)
 	}
+	// A finished order counts on the day it was finished, whatever touched the
+	// row later. It cannot be later than updated_at, which has the index.
+	const changedAt = "COALESCE(actual_delivery_time, cancelled_at, updated_at)"
 	if params.Since != nil {
-		base = base.Where("updated_at > ?", *params.Since)
+		base = base.Where("updated_at > ? AND "+changedAt+" > ?", *params.Since, *params.Since)
 	}
 	if params.Until != nil {
-		base = base.Where("updated_at < ?", *params.Until)
+		base = base.Where(changedAt+" < ?", *params.Until)
 	}
 
 	var total int64
@@ -562,6 +565,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			deliveryOrder.ActualPickupTime = &now
 		case database.DeliveryStatusDelivered:
 			deliveryOrder.ActualDeliveryTime = &now
+			clearDeliveryClaim(&deliveryOrder)
 		}
 		if location != nil {
 			deliveryOrder.CurrentLocation = location

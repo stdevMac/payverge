@@ -38,6 +38,7 @@ import { useOptionalOperationalAlerts } from "../operational-alerts/useOperation
 import {
   buildDispatchBoardLoadPlan,
   DISPATCH_PAGE_SIZE,
+  deliveryChangedAt,
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
 } from "./dispatchBoardLoad";
@@ -715,7 +716,7 @@ export default function DispatchConsole({
     .filter(
       (o) =>
         !TERMINAL_STATUSES.has(o.status) ||
-        isSameBusinessDay(o.updated_at ?? o.created_at, businessTimezone)
+        isSameBusinessDay(deliveryChangedAt(o), businessTimezone)
     )
     .filter((o) => matchesFilter(o, filter));
 

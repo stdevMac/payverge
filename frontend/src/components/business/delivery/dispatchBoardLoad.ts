@@ -33,6 +33,16 @@ export const DISPATCH_TERMINAL_STATUSES: DeliveryStatus[] = [
   "failed",
 ];
 
+/** When a finished order was finished; other changes can move updated_at later. */
+export function deliveryChangedAt(order: DeliveryOrder): string {
+  return (
+    order.actual_delivery_time ??
+    order.cancelled_at ??
+    order.updated_at ??
+    order.created_at
+  );
+}
+
 /** Default window per list request for the dispatch board. */
 export const DISPATCH_PAGE_SIZE = 100;
 

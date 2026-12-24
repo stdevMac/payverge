@@ -330,6 +330,7 @@ export interface DeliveryOrder {
   payment_mode_stored?: "" | "online" | "cash_on_delivery";
   estimated_delivery_time?: string;
   actual_delivery_time?: string;
+  cancelled_at?: string | null;
   delivery_instructions?: string;
   contactless_delivery: boolean;
   leave_at_door: boolean;
