@@ -349,8 +349,12 @@ func (s *OpsAssistantService) askInternal(ctx context.Context, req OpsAskRequest
 	default:
 		model := NormalizeOpsResponse(loopRes.Final, req.BusinessID, msg)
 		matches := ResolveOpsIntents(defaultOpsGuideCatalog, msg, locale, req.ActiveTab)
-		v2, resp, validation, finalizeErr = finalize(model,
-			opsLoopGuideMatches(matches, model, s.shouldRunSupportRequest(req, msg, matches)))
+		if s.shouldRunSupportRequest(req, msg, matches) && len(matches) == 1 {
+			if answer := unsentSupportAnswer(model.Answer, locale); answer != "" {
+				model, matches = StructuredResponse{Answer: answer}, nil
+			}
+		}
+		v2, resp, validation, finalizeErr = finalize(model, matches)
 	}
 	if finalizeErr != nil {
 		event.SchemaOutcome = "dropped"
@@ -446,18 +450,39 @@ func (s *OpsAssistantService) shouldRunSupportRequest(req OpsAskRequest, msg str
 
 const supportContactGuideID = "support-contact"
 
-// opsSupportSentClaim matches prose saying a request went out. It is shown only
-// when the tool really ran, so nobody waits for an answer that will not come.
+// opsSupportSentClaim matches prose saying a request went out.
 var opsSupportSentClaim = regexp.MustCompile(`(?i)(?:^|\PL)(?:(?:i|we|has|have|was|been|is|i've|we've)\s+(?:now\s+|just\s+|already\s+|been\s+)*(?:sent|created|filed|escalated|forwarded|submitted|notified)|(?:he|ha|hemos|fue|sido|está)\s+(?:enviad[oa]|cread[oa]|escalad[oa]|registrad[oa]|notificado)|envié|envió|enviamos|mandé|creé|creó|escalé|escaló|registré|registró)(?:$|\PL)`)
 
-// opsLoopGuideMatches returns the guides that rebuild a model turn. A turn that
-// is only about support keeps the model's own words, such as its question about
-// the problem; rebuilding it from the guide would repeat the same card.
-func opsLoopGuideMatches(matches []ops_guides.GuideMatch, model StructuredResponse, ranForSupport bool) []ops_guides.GuideMatch {
-	if ranForSupport && len(matches) == 1 && !opsSupportSentClaim.MatchString(model.Answer) {
-		return nil
+// opsQuestion matches one question, without the sentence before it.
+var opsQuestion = regexp.MustCompile(`¿[^?\n]*\?|(?:[^.!?¿\n]|[.!][^\s¿])*\?`)
+
+// unsentSupportAnswer builds the answer of a support turn that sent nothing. It
+// keeps only the model's questions, such as "What is wrong?", because the rest
+// could say in any wording that a request went out, and always adds that none
+// did. Without a usable question it returns "" and the support card is shown.
+func unsentSupportAnswer(modelAnswer, locale string) string {
+	var questions []string
+	for _, question := range opsQuestion.FindAllString(modelAnswer, -1) {
+		question = sanitizeUnknownOpsModelAnswer(question)
+		if utf8.RuneCountInString(question) > 1 && !opsSupportSentClaim.MatchString(question) && safeOpsStateSummary(question) {
+			questions = append(questions, question)
+		}
 	}
-	return matches
+	if len(questions) == 0 {
+		return ""
+	}
+	return strings.Join(questions, " ") + " " + supportRequestNotSentNotice(locale)
+}
+
+func supportRequestNotSentNotice(locale string) string {
+	switch canonicalOpsLocale(locale) {
+	case "es-AR":
+		return "Todavía no se envió ninguna solicitud. Escribí qué pasa y la palabra soporte en un solo mensaje."
+	case "es":
+		return "Todavía no se ha enviado ninguna solicitud. Escribe qué pasa y la palabra soporte en un solo mensaje."
+	default:
+		return "No request has been sent yet. Write what is wrong and the word support in one message."
+	}
 }
 
 func supportRequestSentAnswer(locale string) string {

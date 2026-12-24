@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -66,23 +67,40 @@ func TestOpsAsk_SupportRequestIsSentAndConfirmed(t *testing.T) {
 }
 
 // The model may first ask what is wrong; that question must reach the user, but
-// a claim that a request was sent must not when nothing was sent.
+// a claim that a request was sent must not, in any wording, when nothing was sent.
 func TestOpsAsk_SupportTurnWithoutRequest(t *testing.T) {
-	for _, tc := range []struct{ name, answer, want, notWant string }{
-		{"question", "What is wrong? Write the problem and the word support in one message.", "What is wrong?", "I can send a support request"},
-		{"false claim", "I have sent your request to the support team.", "I can send a support request", "I have sent"},
-		{"false passive claim", "Your request has been sent to support.", "I can send a support request", "has been sent"},
+	const cardEN, cardES = "I can send a support request", "Puedo enviar una solicitud de soporte"
+	const unsentEN = "No request has been sent yet."
+	for i, tc := range []struct{ locale, answer, want, notWant string }{
+		{"en", "What is wrong? Write the problem and the word support in one message.", "What is wrong? " + unsentEN, cardEN},
+		{"es", "Claro. ¿Qué está pasando?", "¿Qué está pasando? Todavía no se ha enviado ninguna solicitud.", cardES},
+		{"es-AR", "¿Qué pasa con la impresora?", "¿Qué pasa con la impresora? Todavía no se envió ninguna solicitud.", cardES},
+		{"en", "I have sent your request to the support team.", cardEN, "I have sent"},
+		{"en", "Your request has been sent to support.", cardEN, "has been sent"},
+		{"en", "Support has received your request and will contact you.", cardEN, "has received"},
+		{"es", "Solicitud enviada al equipo de soporte.", cardES, "Solicitud enviada"},
+		{"es", "Tu solicitud quedó registrada.", cardES, "quedó registrada"},
+		{"es-AR", "Listo, el equipo de soporte te va a contactar.", cardES, "te va a contactar"},
+		{"es", "Solicitud enviada al equipo de soporte. ¿Necesitas algo más?", "¿Necesitas algo más? Todavía no se ha enviado", "Solicitud enviada"},
+		{"es", "Solicitud enviada, ¿necesitas algo más?", "¿necesitas algo más? Todavía no se ha enviado", "Solicitud enviada"},
+		{"en", "Your request has been sent, anything else?", cardEN, "has been sent"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			svc, tool, business := supportService(t, &supportScriptProvider{answer: `{"answer":"` + tc.answer + `","steps":[],"actions":[],"follow_ups":[]}`})
+		t.Run(fmt.Sprintf("%d %s", i, tc.locale), func(t *testing.T) {
+			svc, tool, business := supportService(t, &supportScriptProvider{answer: `{"answer":"` + tc.answer + `","steps":["Request filed with support"],"actions":[],"follow_ups":[]}`})
+			message := "contact support"
+			if tc.locale != "en" {
+				message = "quiero contactar soporte"
+			}
 			result, err := svc.Ask(context.Background(), OpsAskRequest{
-				BusinessID: business.ID, Message: "contact support", Locale: "en", Env: ToolEnv{CanWrite: true},
+				BusinessID: business.ID, Message: message, Locale: tc.locale, Env: ToolEnv{CanWrite: true},
 				Access: OpsAccessSnapshot{EffectivePermissions: map[string]bool{"overview:read": true}},
 			})
 			require.NoError(t, err)
 			assert.Zero(t, tool.runs)
 			assert.Contains(t, result.Response.Answer, tc.want)
 			assert.NotContains(t, result.Response.Answer, tc.notWant)
+			assert.NotContains(t, result.Response.Steps, "Request filed with support")
+			assert.Equal(t, result.Response.Answer, result.AssistantMessage.Content)
 		})
 	}
 }

@@ -94,9 +94,10 @@ flowchart TD
    follow-ups, workflow, and execution claims are ignored."* When no guide
    matches, the model's answer and up to 5 of its steps are kept if they pass
    the same safety checks, but never its links or actions. Once a support
-   request went out, the answer is always a fixed "request sent" text.
-   Navigation
-   actions come from the guide catalog and the server's access snapshot. A
+   request went out, the answer is always a fixed "request sent" text. When
+   the user asked for support and nothing was sent, only the model's questions
+   are kept, followed by a fixed line that no request was sent; without a
+   question the support card is shown. Navigation actions come from the guide catalog and the server's access snapshot. A
    state summary is shown only when a tool produced it. Action metadata that
    the model leaks into prose (`href: …`, JSON action objects) is stripped by
    [ops_leaked_actions.go](../../backend/internal/agents/ops_leaked_actions.go).
