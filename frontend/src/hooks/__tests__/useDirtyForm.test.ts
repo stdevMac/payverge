@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { renderHook, act } from "@testing-library/react";
-import { useDirtyForm } from "@/hooks/useDirtyForm";
+import { keepNewerEdits, useDirtyForm } from "@/hooks/useDirtyForm";
 
 describe("useDirtyForm", () => {
   it("is not dirty until a baseline is captured (not-loaded guard)", () => {
@@ -81,5 +81,14 @@ describe("useDirtyForm", () => {
       result.current.clearBaseline();
     });
     expect(result.current.dirty).toBe(false);
+  });
+});
+
+describe("keepNewerEdits", () => {
+  it("takes the stored value, except for fields edited since the request", () => {
+    const sent = { name: "a", count: 1, updated_at: "old" };
+    expect(
+      keepNewerEdits(sent, { ...sent, count: 2 }, { name: "A", count: 1, updated_at: "new" }),
+    ).toEqual({ name: "A", count: 2, updated_at: "new" });
   });
 });

@@ -3,6 +3,19 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 /**
+ * Form value after a save: what the server stored, except the fields the
+ * operator changed again while the request ran. Those stay as typed, and differ
+ * from the baseline, so they are still unsaved.
+ */
+export function keepNewerEdits<T extends object>(sent: T, current: T, saved: T): T {
+  const next = { ...saved };
+  for (const key of Object.keys(current) as (keyof T)[]) {
+    if (current[key] !== sent[key]) next[key] = current[key];
+  }
+  return next;
+}
+
+/**
  * Deep-compare form state against a loaded baseline.
  *
  * Not dirty until a baseline has been captured — mirrors the
