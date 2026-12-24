@@ -161,6 +161,87 @@ func TestReservationPromoteWaitlistOntoAChosenTable(t *testing.T) {
 	assert.NotNil(t, promoted.ConfirmedAt)
 }
 
+func TestReservationPromoteOnlyFromTheWaitlist(t *testing.T) {
+	for _, status := range []string{"cancelled", "no_show", "seated", "completed", "confirmed", "pending"} {
+		for _, withTable := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s table=%v", status, withTable), func(t *testing.T) {
+				db := setupHospitalityServiceTestDB(t)
+				service := NewReservationService(db)
+				business := createTestHospitalityBusiness(t, db, "promote-stale")
+				createTestTable(t, db, business.ID, "Main", 4)
+				other := createTestTable(t, db, business.ID, "Other", 4)
+				configureReservationSettings(t, business.ID, nil)
+				reservation := bookForGuest(t, service, business.ID, nextDayAt(20, 0))
+				setReservationStatus(t, db, reservation.ID, status)
+				var before, after database.TableReservation
+				require.NoError(t, db.First(&before, reservation.ID).Error)
+				history := reservationHistoryCount(t, db, reservation.ID)
+
+				input := ReservationTransitionInput{}
+				if withTable {
+					input.TableID = &other.ID
+				}
+				_, err := service.TransitionReservation(business.ID, reservation.ID, "promote_waitlist", input, "host")
+				require.ErrorIs(t, err, database.ErrReservationStatusConflict)
+
+				require.NoError(t, db.First(&after, reservation.ID).Error)
+				assert.Equal(t, before, after)
+				assert.Equal(t, history, reservationHistoryCount(t, db, reservation.ID))
+			})
+		}
+	}
+}
+
+// Choosing a table in the edit form is the same decision as the table buttons:
+// the party is confirmed and the table is held.
+func TestReservationEditGivingAWaitlistedPartyATableConfirmsIt(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	service := NewReservationService(db)
+	business := createTestHospitalityBusiness(t, db, "edit-promote")
+	table := createTestTable(t, db, business.ID, "Main", 4)
+	configureReservationSettings(t, business.ID, nil)
+	at := nextDayAt(20, 0)
+	book := func(phone string) *database.TableReservation {
+		t.Helper()
+		created, err := service.CreateReservation(business.ID, CreateReservationInput{
+			CustomerName: "Guest", CustomerPhone: phone, CustomerEmail: "guest@example.test",
+			PartySize: 2, ReservationTime: at.Format(time.RFC3339),
+		}, "customer", true)
+		require.NoError(t, err)
+		return created
+	}
+	holder := book("5550100300")
+	waiting := book("5550100301")
+	require.Equal(t, "waitlist", waiting.Status)
+	notes := "Window"
+
+	// Other edits leave the party waiting, and a taken table is refused.
+	updated, _, err := service.UpdateReservation(business.ID, waiting.ID, UpdateReservationInput{Notes: &notes}, "host")
+	require.NoError(t, err)
+	assert.Equal(t, "waitlist", updated.Status)
+	_, _, err = service.UpdateReservation(business.ID, waiting.ID, UpdateReservationInput{TableID: &table.ID}, "host")
+	require.Error(t, err)
+
+	_, err = service.TransitionReservation(business.ID, holder.ID, "cancel", ReservationTransitionInput{}, "host")
+	require.NoError(t, err)
+	partySize := 3
+	updated, prior, err := service.UpdateReservation(business.ID, waiting.ID, UpdateReservationInput{
+		TableID: &table.ID, PartySize: &partySize,
+	}, "host")
+	require.NoError(t, err)
+	assert.Equal(t, "waitlist", prior.Status)
+	assert.Equal(t, "confirmed", updated.Status)
+	assert.Equal(t, 3, updated.PartySize)
+	assert.Equal(t, "Window", updated.Notes)
+	require.NotNil(t, updated.TableID)
+	assert.Equal(t, table.ID, *updated.TableID)
+	assert.NotNil(t, updated.ConfirmedAt)
+	assert.NotNil(t, updated.AssignedAt)
+	assert.Nil(t, updated.WaitlistPosition)
+
+	assert.Equal(t, "waitlist", book("5550100302").Status, "the table is held")
+}
+
 // The guest was promised an answer by a deadline. Picking a table for the
 // request is not an answer, so the request must still expire.
 func TestReservationPendingRequestStillExpiresAfterATableIsAssigned(t *testing.T) {

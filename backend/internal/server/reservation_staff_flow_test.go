@@ -139,6 +139,56 @@ func TestReservationEditIntoTheWaitlistTellsTheGuest(t *testing.T) {
 	assert.Equal(t, []string{"waitlist"}, f.mails)
 }
 
+func TestReservationEditGivingAWaitlistedPartyATableEmailsTheGuest(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		disabled bool
+		want     []string
+	}{
+		{name: "setting on", want: []string{"confirmed"}},
+		{name: "setting off", disabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReservationFlowFixture(t)
+			_, holder := f.create(nil)
+			_, waiting := f.create(map[string]any{"customer_phone": "5550100499"})
+			require.Equal(t, "waitlist", waiting["status"])
+			code, response := f.mutate(CancelReservation, uint(holder["id"].(float64)), map[string]any{})
+			require.Equal(t, http.StatusOK, code, response)
+			if tc.disabled {
+				require.NoError(t, database.GetDB().Model(f.settings).Update("send_confirmation_email", false).Error)
+			}
+			f.mails = nil
+
+			code, updated := f.mutate(UpdateReservation, uint(waiting["id"].(float64)), map[string]any{"table_id": holder["table_id"]})
+			require.Equal(t, http.StatusOK, code, updated)
+			assert.Equal(t, "confirmed", updated["status"])
+			assert.Equal(t, tc.want, f.mails)
+		})
+	}
+}
+
+// The host's screen may still show a waitlist place the guest already gave up.
+func TestReservationPromoteAfterTheGuestCancelledSendsNothing(t *testing.T) {
+	f := newReservationFlowFixture(t)
+	_, holder := f.create(nil)
+	_, waiting := f.create(map[string]any{"customer_phone": "5550100499"})
+	require.Equal(t, "waitlist", waiting["status"])
+	id := uint(waiting["id"].(float64))
+	for _, cancelled := range []uint{id, uint(holder["id"].(float64))} {
+		require.NoError(t, database.GetDB().Model(&database.TableReservation{}).Where("id = ?", cancelled).Update("status", "cancelled").Error)
+	}
+	f.mails = nil
+
+	code, response := f.mutate(PromoteWaitlistReservation, id, map[string]any{"table_id": holder["table_id"]})
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "reservation_status_conflict", response["code"])
+	assert.Empty(t, f.mails)
+	var row database.TableReservation
+	require.NoError(t, database.GetDB().First(&row, id).Error)
+	assert.Equal(t, "cancelled", row.Status)
+}
+
 func TestReservationRepeatedCancelAndNoShowChangeNothing(t *testing.T) {
 	for i, tc := range []struct {
 		status  string

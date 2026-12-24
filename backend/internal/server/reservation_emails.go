@@ -185,31 +185,33 @@ func approvalOutcomeEmailKind(prevStatus string, reservation *database.TableRese
 	return ""
 }
 
-// sendStaffBookingEmail tells the guest about a booking the staff entered, under
-// the same "send confirmation emails" setting as online bookings. Staff also
-// enter parties that already arrived; those need no confirmation. The address
+// sendStaffBookingEmail tells the guest about a booking the staff entered or
+// confirmed from the waitlist by an edit, under the same "send confirmation
+// emails" setting as online bookings. Staff also enter parties that already arrived; those need no confirmation. The address
 // is not validated on staff bookings, so an unusable one is skipped.
-func sendStaffBookingEmail(reservation *database.TableReservation) {
+// It reports whether an email was handed over.
+func sendStaffBookingEmail(reservation *database.TableReservation) bool {
 	if !reservation.ReservationTime.After(time.Now()) {
-		return
+		return false
 	}
 	if _, err := services.ParseGuestReservationEmail(reservation.CustomerEmail); err != nil {
-		return
+		return false
 	}
 	settings, err := database.GetReservationSettingsForRead(reservation.BusinessID)
 	if err != nil || !settings.SendConfirmationEmail {
-		return
+		return false
 	}
 	business, err := database.GetBusinessByID(reservation.BusinessID)
 	if err != nil {
 		logger.Logger.WithError(err).Warn("Failed to get business for staff booking email")
-		return
+		return false
 	}
 	kind := "confirmed"
 	if reservation.Status == "waitlist" {
 		kind = "waitlist"
 	}
 	reservationApprovalEmailHook(kind, reservation, business)
+	return true
 }
 
 // businessPublicPageURL builds the guest-facing business page link (the

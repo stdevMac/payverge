@@ -718,6 +718,10 @@ func UpdateReservation(c *gin.Context) {
 	// guest email; that branch supersedes the generic update email so the guest
 	// receives exactly one email per transition.
 	approvalKind := approvalOutcomeEmailKind(previousStatus, updatedReservation)
+	// Leaving the waitlist is the guest's first confirmation. It carries the new
+	// details, so no update email follows.
+	confirmationSent := previousStatus == "waitlist" && updatedReservation.Status == "confirmed" &&
+		sendStaffBookingEmail(updatedReservation)
 	if approvalKind == "confirmed" || approvalKind == "declined" {
 		business, err := database.GetBusinessByID(updatedReservation.BusinessID)
 		if err != nil {
@@ -731,7 +735,7 @@ func UpdateReservation(c *gin.Context) {
 		if err == nil && updatedReservation.CustomerEmail != "" {
 			sendReservationNoShowEmail(updatedReservation, business)
 		}
-	} else if updatedReservation.CustomerEmail != "" {
+	} else if !confirmationSent && updatedReservation.CustomerEmail != "" {
 		// Send update email only when material fields changed AND status is
 		// not cancelled/no_show (those have their own dedicated emails).
 		statusIsTerminal := updatedReservation.Status == "cancelled" || updatedReservation.Status == "no_show"

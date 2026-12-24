@@ -1022,6 +1022,19 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 		return updated, prior, nil
 	}
 
+	// A waitlisted booking holds no slot. Giving it a table is a promotion, or
+	// the table would look assigned and still go to the next guest.
+	if prior.Status == "waitlist" && reservation.Status == "waitlist" && tableChanged && reservation.TableID != nil {
+		updated, err := s.transitionReservation(ctx, reservation, "promote_waitlist", ReservationTransitionInput{
+			TableID:                    reservation.TableID,
+			AllowOccupiedTableOverride: input.AllowOccupiedTableOverride,
+		}, actor)
+		if err != nil {
+			return nil, nil, err
+		}
+		return updated, prior, nil
+	}
+
 	writeGuards := database.ReservationWriteGuards{}
 	if availabilityChanged {
 		writeGuards = s.reservationWriteGuards(
@@ -1223,6 +1236,12 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 	case "complete", "cancel", "no_show":
 		// These release the slot, so there is no table to claim or validate.
 		input.TableID = nil
+	case "promote_waitlist":
+		// A stale screen may still show a booking as waiting after the guest
+		// cancelled it or a colleague already handled it.
+		if oldStatus != "waitlist" {
+			return nil, database.ErrReservationStatusConflict
+		}
 	}
 
 	// Picking a table for a pending request does not answer it. The approval
