@@ -76,6 +76,11 @@ jest.mock("@/api/splitting", () => ({
     getSplitState: jest.fn(() => new Promise(() => {})),
   },
 }));
+const mockGetAllActiveOrders = jest.fn();
+jest.mock("@/api/orders", () => ({
+  ...jest.requireActual("@/api/orders"),
+  getAllActiveOrders: (...args: unknown[]) => mockGetAllActiveOrders(...args),
+}));
 let mockLastSSEOptions:
   | {
       businessId: number;
@@ -1471,5 +1476,154 @@ describe("bill actions by permission", () => {
     expect(screen.queryAllByText("buttons.closeBill")).toHaveLength(
       shown ? 1 : 0,
     );
+  });
+});
+
+describe("bill dialog on top of other bills", () => {
+  const renderOwed = (
+    props: Partial<React.ComponentProps<typeof BillDetailsModal>> = {},
+  ) => {
+    const bill = fakeBill();
+    Object.assign((bill as any).bill, { total_amount: 25, table_id: 7 });
+    (bill as any).bill.table_name = "Terrace 7";
+    const onClose = jest.fn();
+    const otherBill = jest.fn();
+    renderWithClient(
+      <ManagerPinProvider>
+        <button data-testid="bill-record-payment-open" onClick={otherBill}>
+          other bill
+        </button>
+        <BillDetailsModal
+          isOpen
+          onClose={onClose}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) => footerLabels[key] ?? key}
+          currency="USD"
+          {...props}
+        />
+      </ManagerPinProvider>,
+    );
+    return { bill, onClose, otherBill };
+  };
+  const pressRecord = () =>
+    fireEvent.click(
+      within(screen.getByTestId("bill-details-footer")).getByRole("button", {
+        name: "Record payment",
+      }),
+    );
+
+  it("records the payment on its own bill, and says which one", async () => {
+    const { otherBill } = renderOwed();
+    pressRecord();
+    const label = await screen.findByTestId("record-payment-bill");
+    expect(label).toHaveTextContent("B-1");
+    expect(label).toHaveTextContent("Terrace 7");
+    expect(otherBill).not.toHaveBeenCalled();
+  });
+
+  it("opens the form again after it was cancelled", async () => {
+    renderOwed();
+    pressRecord();
+    await screen.findByTestId("record-payment-bill");
+    fireEvent.click(screen.getByText("recordPayment.modal.cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("record-payment-bill")).toBeNull(),
+    );
+    pressRecord();
+    expect(
+      await screen.findByTestId("record-payment-bill"),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves Escape to the payment form", async () => {
+    const { onClose } = renderOwed();
+    pressRecord();
+    const label = await screen.findByTestId("record-payment-bill");
+    fireEvent.keyDown(label, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("record-payment-bill")).toBeNull(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Escape to an open list", () => {
+    const { onClose } = renderOwed();
+    const list = document.createElement("div");
+    list.setAttribute("role", "listbox");
+    document.body.appendChild(list);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    list.remove();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("item + for orders that wait for approval", () => {
+  const renderEditing = async (waitingOrderIds?: number[]) => {
+    const bill = fakeBill();
+    (bill as any).items = [
+      {
+        id: "tacos",
+        menu_item_id: "tacos",
+        name: "Tacos",
+        price: 12,
+        quantity: 1,
+        subtotal: 12,
+        item_type: "menu_item",
+        order_id: 5,
+      },
+    ];
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+          waitingOrderIds={waitingOrderIds}
+        />
+      </ManagerPinProvider>,
+    );
+    fireEvent.click(screen.getByText("buttons.editItems"));
+    return screen.findByLabelText(/increase/i);
+  };
+  const order = (id: number, billId = 99) => ({
+    id,
+    bill_id: billId,
+    status: "pending",
+  });
+
+  beforeEach(() => mockGetAllActiveOrders.mockReset());
+
+  it("is on for a waiting order when the screen has no live orders", async () => {
+    mockGetAllActiveOrders.mockResolvedValue({ items: [order(5)] });
+    const plus = await renderEditing();
+    await waitFor(() => expect(plus).toBeEnabled());
+  });
+
+  it("stays off when the order is not waiting or cannot be checked", async () => {
+    mockGetAllActiveOrders.mockResolvedValueOnce({ items: [order(5, 98)] });
+    const plus = await renderEditing();
+    await act(async () => {});
+    expect(plus).toBeDisabled();
+    mockGetAllActiveOrders.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      mockLastSSEOptions?.onEvent({ type: "order.updated", data: {} });
+    });
+    expect(plus).toBeDisabled();
+  });
+
+  it("asks for nothing when the screen passes its live orders", async () => {
+    const plus = await renderEditing([5]);
+    expect(plus).toBeEnabled();
+    expect(mockGetAllActiveOrders).not.toHaveBeenCalled();
   });
 });

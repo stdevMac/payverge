@@ -78,6 +78,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { btnGhostIcon, btnSecondary } from "@/components/ui/buttonStyles";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 /** Sub-view under the Tables tab (not a top-level sidebar key). */
 type TablesView = "live" | "spaces";
@@ -285,6 +286,19 @@ export default function TableManager({
     ? Number.parseInt(spaceIdParam, 10) || null
     : null;
 
+  // Closing a table is done with its ?tableId=. Left behind, the next address
+  // change or a reload would open that table again.
+  const closeTable = useCallback(() => {
+    setSelectedId(null);
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    if (!params.has("tableId")) return;
+    params.delete("tableId");
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname || "", {
+      scroll: false,
+    });
+  }, [pathname, router, searchParams]);
+
   const setTablesViewAndUrl = useCallback(
     (view: TablesView) => {
       setTablesView(view);
@@ -296,6 +310,7 @@ export default function TableManager({
       }
       if (typeof window === "undefined") return;
       const params = new URLSearchParams(searchParams?.toString() ?? "");
+      params.delete("tableId");
       if (view === "live") {
         params.delete("tablesView");
         params.delete("spaceId");
@@ -316,6 +331,7 @@ export default function TableManager({
       // SpacesOverview lazy-loads SpaceEditorPage when this fires / on initialSpaceId.
       if (typeof window === "undefined") return;
       const params = new URLSearchParams(searchParams?.toString() ?? "");
+      params.delete("tableId");
       params.set("tablesView", "spaces");
       params.set("spaceId", String(spaceId));
       const qs = params.toString();
@@ -573,9 +589,8 @@ export default function TableManager({
     getBusiness(businessId)
       .then((b) => {
         if (cancelled || !b) return;
-        if (b.default_currency) {
-          setBusinessCurrency(b.default_currency);
-        }
+        const currency = billingCurrency(b);
+        if (currency) setBusinessCurrency(currency);
         if (b.name) {
           setBusinessNameState(b.name);
         }
@@ -745,7 +760,7 @@ export default function TableManager({
       await businessApi.deleteTable(tableToDelete);
       setTables(tables.filter((t) => t.table.id !== tableToDelete));
       // Close the drawer if it was pointing at the deleted row.
-      if (selectedId === tableToDelete) setSelectedId(null);
+      if (selectedId === tableToDelete) closeTable();
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.deleteTable")),
@@ -1167,7 +1182,7 @@ export default function TableManager({
         <TableDetailModal
           table={selectedRow}
           open
-          onClose={() => setSelectedId(null)}
+          onClose={closeTable}
           businessId={businessId}
           businessName={businessName || businessNameProp}
           qrDefaults={qrDefaults}

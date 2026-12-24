@@ -18,6 +18,7 @@ import { MetricStat } from "@/components/dashboard/charts/MetricStat";
 import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { ANALYTICS_BAR_HUE } from "@/components/dashboard/charts/analyticsTheme";
 import PanelLoadError from "./PanelLoadError";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface MenuPanelProps {
   businessId: string;
@@ -76,8 +77,8 @@ export default function MenuPanel({
     if (!Number.isFinite(numericId)) return;
     getBusiness(numericId)
       .then((biz) => {
-        if (!cancelled && biz?.default_currency) {
-          setFetchedCurrency(biz.default_currency);
+        if (!cancelled) {
+          setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
         }
       })
       .catch(() => {});

@@ -17,7 +17,8 @@
  * so an aborted request rejects with a CanceledError instead of resolving.
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import toast from "react-hot-toast";
 
 const mockGetBill = jest.fn();
 
@@ -31,7 +32,13 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
 }));
 
 jest.mock("@/components/business/BillItemEditor", () => ({
-  BillItemEditor: () => null,
+  BillItemEditor: ({
+    billId,
+    onItemsChanged,
+  }: {
+    billId: number;
+    onItemsChanged: () => void;
+  }) => <button onClick={onItemsChanged}>change items of {billId}</button>,
 }));
 
 // Needs a QueryClientProvider; irrelevant to the auto-select contract.
@@ -174,4 +181,79 @@ it("closes a fully paid open bill with the C shortcut", async () => {
   await screen.findByLabelText("display.closeDetailPanelAria");
   fireEvent.keyDown(document.body, { key: "c" });
   expect(onCloseBill).toHaveBeenCalledWith(paidBill.id);
+});
+
+describe("a bill that does not load", () => {
+  const second = { ...openBill, id: 78, bill_number: "B-78" } as Bill;
+  const show = async () => {
+    mockGetBill.mockImplementation((id: number) =>
+      id === 77
+        ? Promise.resolve({ bill: openBill, items: [], history: [] })
+        : Promise.reject(new Error("offline")),
+    );
+    render(
+      <BillDisplayMode
+        bills={[openBill, second]}
+        orders={{}}
+        onExit={jest.fn()}
+        onCloseBill={jest.fn()}
+        onCreateBill={jest.fn()}
+        onBillUpdated={jest.fn()}
+        businessId={42}
+        tString={(key: string) => key}
+        currency="USD"
+      />,
+    );
+    await screen.findByLabelText("display.closeDetailPanelAria");
+  };
+
+  it("does not leave the previous bill open", async () => {
+    await show();
+    const toastError = jest.spyOn(toast, "error").mockReturnValue("");
+    // Arrow down moves the selection from the first bill to the second.
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(mockGetBill).toHaveBeenCalledWith(78, undefined),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("display.closeDetailPanelAria"),
+      ).toBeNull(),
+    );
+    expect(toastError).toHaveBeenCalledWith("messages.viewBillError");
+  });
+});
+
+it("keeps the bill staff moved on to when an edit answers late", async () => {
+  const second = { ...openBill, id: 78, bill_number: "B-78" } as Bill;
+  const details = (bill: Bill) => ({ bill, items: [], history: [] });
+  let answerLate: (value: unknown) => void = () => {};
+  mockGetBill.mockImplementation((id: number) =>
+    Promise.resolve(details(id === 77 ? openBill : second)),
+  );
+  render(
+    <BillDisplayMode
+      bills={[openBill, second]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={jest.fn()}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={42}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  await screen.findByLabelText("display.closeDetailPanelAria");
+  fireEvent.keyDown(document.body, { key: "e" });
+  mockGetBill.mockImplementationOnce(
+    () => new Promise((resolve) => (answerLate = resolve)),
+  );
+  fireEvent.click(await screen.findByText("change items of 77"));
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  await waitFor(() => expect(mockGetBill).toHaveBeenCalledWith(78, undefined));
+  await screen.findByLabelText("display.closeDetailPanelAria");
+  await act(async () => answerLate(details(openBill)));
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(await screen.findByText("change items of 78")).toBeInTheDocument();
 });

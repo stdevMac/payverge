@@ -173,6 +173,7 @@ func TestLoadPaymentHistoryAvailableMethodsAndCanonicalFilter(t *testing.T) {
 	require.Len(t, cardItems, 1)
 	assert.Equal(t, "card", cardItems[0].Method)
 	assert.Equal(t, "plugin_mv_1", cardItems[0].TxHash)
+	assert.Equal(t, "payments", cardItems[0].Source)
 
 	// Filtering by "cash" hits the alt payment.
 	cashItems, cashTotal, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{Method: "cash"})
@@ -180,6 +181,8 @@ func TestLoadPaymentHistoryAvailableMethodsAndCanonicalFilter(t *testing.T) {
 	assert.Equal(t, int64(1), cashTotal)
 	require.Len(t, cashItems, 1)
 	assert.Equal(t, "cash", cashItems[0].Method)
+	// Ids of the two kinds overlap, so a list needs the source to tell rows apart.
+	assert.Equal(t, "alternative_payments", cashItems[0].Source)
 
 	// wallet has zero rows for this business → filter returns empty (and is not in available).
 	walletItems, walletTotal, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{Method: "wallet"})

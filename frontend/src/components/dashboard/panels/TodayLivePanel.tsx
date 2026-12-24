@@ -10,6 +10,7 @@ import { MetricStat } from "../charts/MetricStat";
 import TodayLiveHero from "./TodayLiveHero";
 import LiveBills from "../LiveBills";
 import { PanelFailure } from "@/components/ui/AsyncState";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 export default function TodayLivePanel({
   businessId,
@@ -60,7 +61,7 @@ export default function TodayLivePanel({
     getBusiness(businessId)
       .then((b) => {
         if (cancelled) return;
-        if (b?.default_currency) setFetchedCurrency(b.default_currency);
+        setFetchedCurrency((prev) => billingCurrency(b) ?? prev);
         setFetchedTimezone(b?.timezone ?? null);
         setFetchedCountry(b?.address?.country ?? "");
       })

@@ -24,6 +24,7 @@ import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import { TrendChart } from "./charts/TrendChart";
 import { MetricStat } from "./charts/MetricStat";
 import { weekOverWeekDelta } from "./weekOverWeekDelta";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewPanelProps {
   business: Business;
@@ -56,7 +57,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
     { from, to },
   );
   const buckets = series?.buckets ?? [];
-  const currency = business.default_currency || "USD";
+  const currency = billingCurrency(business) || "USD";
   const fmt = (n: number) => formatCurrencyIntl(n, currency, undefined, intlLocale);
 
   // Trend points: null out no-activity days so the line breaks instead of

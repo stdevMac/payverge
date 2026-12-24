@@ -54,6 +54,7 @@ import {
   tableRoot,
 } from "./shared/tableStyles";
 import { shouldOfferVarianceAdjustment } from "./cashRegisterCloseActions";
+import { billingCurrency } from "@/utils/billingCurrency";
 import {
   suggestedOpeningFloatFromClosedSession,
   suggestedOpeningFloatFromDeclaredBank,
@@ -340,7 +341,7 @@ export default function CashRegisterDashboard({
     getBusiness(Number(businessId))
       .then((biz) => {
         if (!cancelled) {
-          if (biz?.default_currency) setFetchedCurrency(biz.default_currency);
+          setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
           setFetchedTimezone(biz?.timezone ?? null);
         }
       })

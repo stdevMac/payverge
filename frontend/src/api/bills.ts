@@ -380,10 +380,17 @@ export interface MenuByTableCodeResponse {
 export const createBill = async (
   businessId: number,
   data: CreateBillRequest,
+  // Repeating a request with the same key and body returns the first bill.
+  options?: { idempotencyKey?: string },
 ): Promise<BillResponse> => {
   const response = await axiosInstance.post(
     `/inside/businesses/${businessId}/bills`,
     data,
+    {
+      headers: options?.idempotencyKey
+        ? { "Idempotency-Key": options.idempotencyKey }
+        : undefined,
+    },
   );
   return response.data;
 };

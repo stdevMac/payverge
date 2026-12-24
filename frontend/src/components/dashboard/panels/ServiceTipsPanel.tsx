@@ -20,6 +20,7 @@ import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { HourOfDayChart } from "@/components/dashboard/charts/HourOfDayChart";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import PanelLoadError, { TrendState } from "./PanelLoadError";
+import { billingCurrency } from "@/utils/billingCurrency";
 
 interface ServiceTipsPanelProps {
   businessId: string;
@@ -128,8 +129,8 @@ export default function ServiceTipsPanel({
     if (!businessId || currencyProp !== undefined) return;
     getBusiness(businessId)
       .then((biz) => {
-        if (!cancelled && biz?.default_currency) {
-          setFetchedCurrency(biz.default_currency);
+        if (!cancelled) {
+          setFetchedCurrency((prev) => billingCurrency(biz) ?? prev);
         }
       })
       .catch(() => {});

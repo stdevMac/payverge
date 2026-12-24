@@ -47,7 +47,8 @@ interface BillsTableProps {
   loading?: boolean;
   onViewBill: (billId: number) => void;
   onCloseBill: (billId: number) => void;
-  onCreateBill: () => void;
+  /** Left out when new bills cannot be started here. */
+  onCreateBill?: () => void;
   onResetFilters: () => void;
   tString: (key: string) => string;
   // Business default currency; defaults to USD so callers that don't have
@@ -96,7 +97,8 @@ export const BillsTable = React.memo(function BillsTable({
     isActive && !!businessId,
   );
 
-  const { canCloseBill, canCreateBill } = useBillCapabilities();
+  const { canCloseBill, ...capabilities } = useBillCapabilities();
+  const canCreateBill = capabilities.canCreateBill && Boolean(onCreateBill);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   // Owners always; staff need print:bill (no feature flags).

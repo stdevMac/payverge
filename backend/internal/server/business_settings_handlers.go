@@ -25,7 +25,9 @@ import (
 )
 
 type PaymentHistoryItem struct {
+	// ID is only unique within Source: each kind of payment counts its own ids.
 	ID           uint    `json:"id"`
+	Source       string  `json:"source"`
 	BillID       uint    `json:"bill_id"`
 	BillNumber   string  `json:"bill_number"`
 	TableName    string  `json:"table_name"`
@@ -351,6 +353,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	for _, row := range rows {
 		paymentHistory = append(paymentHistory, PaymentHistoryItem{
 			ID:           row.ID,
+			Source:       row.SourceTable,
 			BillID:       row.BillID,
 			BillNumber:   row.BillNumber,
 			TableName:    row.TableName,

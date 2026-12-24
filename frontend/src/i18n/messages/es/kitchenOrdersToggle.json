@@ -14,6 +14,7 @@
       "manageKitchen": "Gestionar el flujo de trabajo de la cocina",
       "trackStatus": "Rastrear el estado de los pedidos"
     },
+    "billsNote": "Las cuentas abiertas siguen en la pestaña Cuentas, para poder cobrarlas.",
     "confirmation": "¿Estás seguro de que quieres continuar?",
     "buttons": {
       "cancel": "Cancelar",

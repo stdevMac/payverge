@@ -17,6 +17,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import {
   Bill,
   BillHistoryEvent,
@@ -79,7 +80,8 @@ interface BillDisplayModeProps {
   orders: Record<number, Order[]>;
   onExit: () => void;
   onCloseBill: (billId: number) => void;
-  onCreateBill: () => void;
+  /** Left out when new bills cannot be started here. */
+  onCreateBill?: () => void;
   onBillUpdated: () => void;
   businessId: number;
   tString: (key: string) => string;
@@ -301,8 +303,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   businessTimezone = null,
   country = null,
 }) => {
-  const { canRecordPayment, canCreateBill, canEditItems, canCloseBill } =
+  const { canRecordPayment, canEditItems, canCloseBill, ...capabilities } =
     useBillCapabilities();
+  const canCreateBill = capabilities.canCreateBill && Boolean(onCreateBill);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [searchQuery, setSearchQuery] = useState("");
@@ -705,6 +708,8 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   // L2-27: request-id gate so abort cleanup cannot leave detailLoading stuck
   // and so a superseded response cannot clobber a newer selection.
   const detailRequestIdRef = useRef(0);
+  const tStringRef = useRef(tString);
+  tStringRef.current = tString;
 
   const handleViewBill = React.useCallback(
     async (billId: number, signal?: AbortSignal) => {
@@ -720,7 +725,14 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
         // An aborted request (component unmounted / selection changed) is not a
         // real failure — axios raises a CanceledError (code ERR_CANCELED).
         if (isAbortError(error)) return;
+        if (requestId !== detailRequestIdRef.current) return;
         console.error("Error loading bill details:", error);
+        toast.error(tStringRef.current("messages.viewBillError"));
+        // Never leave another bill, with its payment button, under the tap. A
+        // failed refresh of the bill already shown keeps it.
+        setSelectedBill((current) =>
+          current?.bill.id === billId ? current : null,
+        );
       } finally {
         // Clear spinner only for the live request (not a superseded one).
         if (requestId === detailRequestIdRef.current) {
@@ -737,9 +749,13 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
     try {
       const details = await getBill(selectedBill.bill.id);
-      setSelectedBill(details);
+      // Staff may have opened another bill meanwhile.
+      setSelectedBill((current) =>
+        current?.bill.id === details.bill.id ? details : current,
+      );
     } catch (error) {
       console.error("Error refreshing bill:", error);
+      toast.error(tString("messages.viewBillError"));
     }
   };
 
@@ -866,7 +882,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
       if (event.key.toLowerCase() === "n" && canCreateBill) {
         event.preventDefault();
-        onCreateBill();
+        onCreateBill?.();
         return;
       }
 
@@ -1594,6 +1610,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     <BillRecordPayment
                       billId={selectedBill.bill.id}
                       billNumber={selectedBill.bill.bill_number}
+                      locationLabel={getBillLabel(selectedBillLive)}
                       billStatus={selectedBillLive.status}
                       currency={currency}
                       remainingAmount={
