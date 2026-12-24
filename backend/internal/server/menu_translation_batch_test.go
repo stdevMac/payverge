@@ -16,7 +16,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
-func setupMenuTranslationTestDB(t *testing.T) *gorm.DB {
+func setupMenuTranslationTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
 	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
@@ -71,9 +71,9 @@ func TestApplyTranslationsToMenu_BatchesIntoSingleQuery(t *testing.T) {
 	seedTranslationWithOriginal(t, db, bizID, "category", 0, "description", lang, "orig", "Refrescos")
 	seedTranslationWithOriginal(t, db, bizID, "menu_item", 0, "name", lang, "Item 0-0", "Café")
 	seedTranslationWithOriginal(t, db, bizID, "menu_item", 0, "description", lang, "orig", "Recién hecho")
-	seedTranslation(t, db, bizID, "menu_item_option", 0*1000+0, "name", lang, "Grande")
-	seedTranslation(t, db, bizID, "allergen", 0*10000+0, "name", lang, "Lácteos")
-	seedTranslation(t, db, bizID, "dietary_tag", 0*100000+0, "name", lang, "Vegano")
+	seedTranslationWithOriginal(t, db, bizID, "menu_item_option", 0*1000+0, "name", lang, "Large", "Grande")
+	seedTranslationWithOriginal(t, db, bizID, "allergen", 0*10000+0, "name", lang, "Dairy", "Lácteos")
+	seedTranslationWithOriginal(t, db, bizID, "dietary_tag", 0*100000+0, "name", lang, "Vegan", "Vegano")
 
 	// A multi-category, multi-item menu — enough that an N+1 would be obvious.
 	categories := make([]database.MenuCategory, 3)
@@ -114,6 +114,32 @@ func TestApplyTranslationsToMenu_BatchesIntoSingleQuery(t *testing.T) {
 	assert.Equal(t, "Cat 1", translated[1].Name) // category 1 not translated
 	// Missing category/item name/description translations flag a backfill need.
 	assert.True(t, missing, "untranslated category/item names must flag missing=true")
+}
+
+// After a reorder the option rows stay on the old position. The guest must not
+// read another dish's option (or allergen) there: the order carries the real one.
+func TestApplyTranslationsToMenu_ReorderedDishesKeepTheirOwnOptions(t *testing.T) {
+	db := setupMenuTranslationTestDB(t)
+	const bizID = uint(8)
+	const lang = "es"
+	seedTranslationWithOriginal(t, db, bizID, "menu_item_option", 0, "name", lang, "Extra cheese", "Queso extra")
+	seedTranslationWithOriginal(t, db, bizID, "menu_item_option", 1000, "name", lang, "No onion", "Sin cebolla")
+	seedTranslationWithOriginal(t, db, bizID, "allergen", 0, "name", lang, "Dairy", "Lácteos")
+	seedTranslationWithOriginal(t, db, bizID, "dietary_tag", 100000, "name", lang, "Vegan", "Vegano")
+
+	burger := database.MenuItem{Name: "Burger", Allergens: []string{"Dairy"}, DietaryTags: []string{},
+		Options: []database.MenuItemOption{{ID: "opt-cheese", Name: "Extra cheese"}}}
+	salad := database.MenuItem{Name: "Salad", Allergens: []string{"Nuts"}, DietaryTags: []string{"Vegan"},
+		Options: []database.MenuItemOption{{ID: "opt-onion", Name: "No onion"}}}
+
+	saved, _ := applyTranslationsToMenu(bizID, []database.MenuCategory{{Items: []database.MenuItem{burger, salad}}}, lang)
+	assert.Equal(t, "Queso extra", saved[0].Items[0].Options[0].Name)
+	assert.Equal(t, "Sin cebolla", saved[0].Items[1].Options[0].Name)
+
+	moved, _ := applyTranslationsToMenu(bizID, []database.MenuCategory{{Items: []database.MenuItem{salad, burger}}}, lang)
+	assert.Equal(t, "No onion", moved[0].Items[0].Options[0].Name)
+	assert.Equal(t, []string{"Nuts"}, moved[0].Items[0].Allergens)
+	assert.Equal(t, "Extra cheese", moved[0].Items[1].Options[0].Name)
 }
 
 // TestApplyTranslationsToMenu_LatestRowWinsAndEmptyIsMiss pins the semantics of
@@ -277,4 +303,38 @@ func TestApplyBusinessContentTranslations_BatchesIntoSingleQuery(t *testing.T) {
 	assert.Equal(t, "Historia", business.AboutStory)
 	assert.Equal(t, "Terraza", features[0].Title)
 	assert.True(t, missing, "untranslated feature titles/descriptions flag a backfill need")
+}
+
+// BenchmarkApplyTranslationsToMenu covers the overlay of loaded translations on
+// a guest menu: 10 categories of 10 dishes with two options each, all translated.
+func BenchmarkApplyTranslationsToMenu(b *testing.B) {
+	db := setupMenuTranslationTestDB(b)
+	const bizID = uint(21)
+	const lang = "es"
+	rows := []database.Translation{}
+	row := func(entityType string, entityID uint, original string) {
+		rows = append(rows, database.Translation{BusinessID: bizID, EntityType: entityType, EntityID: entityID,
+			FieldName: "name", LanguageCode: lang, OriginalText: original, TranslatedText: original + " es"})
+	}
+	categories := make([]database.MenuCategory, 10)
+	for i := range categories {
+		categories[i].Name = fmt.Sprintf("Category %d", i)
+		row("category", uint(i), categories[i].Name)
+		for j := 0; j < 10; j++ {
+			itemID := uint(i*1000 + j)
+			name := fmt.Sprintf("Dish %d-%d", i, j)
+			row("menu_item", itemID, name)
+			row("menu_item_option", itemID*1000, "Large")
+			row("menu_item_option", itemID*1000+1, "Small")
+			categories[i].Items = append(categories[i].Items, database.MenuItem{Name: name,
+				Options: []database.MenuItemOption{{Name: "Large"}, {Name: "Small"}}})
+		}
+	}
+	require.NoError(b, db.CreateInBatches(&rows, 50).Error)
+	lookup := newTranslationLookup(database.GetDBWrapper(), bizID, lang, menuTranslationLookupScope(categories))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		applyTranslationsToMenuWithLookup(lookup, categories)
+	}
 }
