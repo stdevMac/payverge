@@ -1780,9 +1780,53 @@ function GuestMenuPageContent() {
     enabled: isOrderingEnabled && cart.length > 0,
     immediate: showCart,
   });
+  const isBlockedCartItem = useCallback(
+    (item: CartItem, blockedItemIds: ReadonlySet<string>): boolean =>
+      cartItemContainsBlockedMenuItem(
+        item,
+        blockedItemIds,
+        (bundleId) => {
+          const bundle = availableBundles.find(
+            (candidate) => candidate.id === bundleId,
+          );
+          return bundle
+            ? parseBundleItems(bundle).map((ref) => ref.menu_item_id)
+            : [];
+        },
+        (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
+      ),
+    [availableBundles, menuItemLookup, parseBundleItems],
+  );
+  // Cart lines to remove before ordering. Closed hours and ordering-off block
+  // every line, so they mark none.
+  const unavailableCartLines = useMemo(() => {
+    const blockedItemIds = new Set(
+      quoteBlockedLines
+        .filter((line) => {
+          const kind = blockedReasonKind([
+            {
+              orderabilityState: line.orderability?.state,
+              inventoryStatus: menuItemLookup.byId.get(line.key)
+                ?.inventoryStatus,
+            },
+          ]);
+          return kind === "out_of_stock" || kind === "unavailable";
+        })
+        .map((line) => line.key),
+    );
+    return cart.flatMap((item, index) =>
+      isBlockedCartItem(item, blockedItemIds) ? [index] : [],
+    );
+  }, [cart, isBlockedCartItem, menuItemLookup, quoteBlockedLines]);
   // #822: blocked-quote copy names the real reason. Closed hours say closed,
   // ordering-off says ordering off; only item-level blocks say unavailable.
   const quoteBlockedMessage = useMemo(() => {
+    const names = new Set(unavailableCartLines.map((i) => cart[i].name));
+    if (names.size > 0) {
+      return t("menu.orderErrorItemUnavailable", {
+        name: Array.from(names).join(", "),
+      });
+    }
     const kind: BlockedReasonKind | null = blockedReasonKind(
       quoteBlockedLines.map((line) => ({
         orderabilityState: line.orderability?.state,
@@ -1796,7 +1840,7 @@ function GuestMenuPageContent() {
     if (kind === "business_closed") return t("menu.businessClosed");
     if (kind === "ordering_disabled") return t("menu.orderingDisabled");
     return t("menu.orderErrorItemUnavailableGeneric");
-  }, [menuItemLookup, quoteBlockedLines, t]);
+  }, [cart, menuItemLookup, quoteBlockedLines, t, unavailableCartLines]);
   const promotionPreview = useMemo(() => {
     if (!serverQuote)
       return {
@@ -1905,19 +1949,7 @@ function GuestMenuPageContent() {
         }
         const isUnavailableCartItem = (item: CartItem): boolean => {
           if (blockedItemIds.size > 0) {
-            return cartItemContainsBlockedMenuItem(
-              item,
-              blockedItemIds,
-              (bundleId) => {
-                const bundle = availableBundles.find(
-                  (candidate) => candidate.id === bundleId,
-                );
-                return bundle
-                  ? parseBundleItems(bundle).map((ref) => ref.menu_item_id)
-                  : [];
-              },
-              (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
-            );
+            return isBlockedCartItem(item, blockedItemIds);
           }
           if (item.itemType !== "menu_item") return false;
           const entry =
@@ -1963,14 +1995,7 @@ function GuestMenuPageContent() {
 
       toast.error(t(presentation.messageKey, presentation.params));
     },
-    [
-      availableBundles,
-      cart,
-      clearGuestOrderIdempotencyKey,
-      menuItemLookup,
-      parseBundleItems,
-      t,
-    ],
+    [cart, clearGuestOrderIdempotencyKey, isBlockedCartItem, menuItemLookup, t],
   );
 
   // Shared submit core for both paths. Clears the idempotency key and the
@@ -2811,6 +2836,7 @@ function GuestMenuPageContent() {
         quoteValid={quoteValid}
         quoteBlocked={quoteBlockedLines.length > 0}
         quoteBlockedMessage={quoteBlockedMessage}
+        unavailableLines={unavailableCartLines}
         onUpdateQuantity={updateCartItemQuantity}
         onSubmitOrder={currentBill ? handleAddItemsToBill : handleCreateBill}
         onClearCart={clearCart}
