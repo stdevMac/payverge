@@ -70,11 +70,10 @@ func TestPageAnalyticsOnPostgres(t *testing.T) {
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	})
 
-	t.Run("times are stored in UTC whatever the server zone", func(t *testing.T) {
-		previous := time.Local
-		time.Local = time.FixedZone("server", 9*60*60)
-		t.Cleanup(func() { time.Local = previous })
-
+	// The server's own zone is covered by TestAnalyticsSummaryDefaultRangeIsUTC.
+	// Do not swap time.Local here: each Track* call leaves a goroutine updating
+	// the session summary, and its time.Now() races with the swap under -race.
+	t.Run("times are stored in UTC", func(t *testing.T) {
 		for path, extra := range map[string]map[string]any{
 			"/page-view":   {"page": "/tz"},
 			"/interaction": {"page": "/tz", "event_type": "click"},
