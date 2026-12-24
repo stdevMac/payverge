@@ -316,6 +316,113 @@ export function serviceCallReasonLabel(
   return dict[key] || String(reason);
 }
 
+/**
+ * print_queue_stale: a kitchen or bar ticket (metadata.order_number), a bill or
+ * receipt (bill_number), or the receipt of a bill that was just paid
+ * (settlement_source). Older alerts carry no number, so their body stays
+ * the backend's.
+ */
+function printAlertSubject(v: Params): "paid" | "bill" | "kitchen" {
+  if (v.settlement_source != null) return "paid";
+  return v.kind === "bill" || v.kind === "receipt" ? "bill" : "kitchen";
+}
+
+const PRINT_EN: AlertCopy = {
+  title: (v) =>
+    ({
+      paid: "Paid receipt needs manual printing",
+      bill: "Bill or receipt was not printed",
+      kitchen: "Kitchen ticket was not printed",
+    })[printAlertSubject(v)],
+  body: (v) => {
+    const subject = printAlertSubject(v);
+    if (subject === "kitchen") {
+      if (!v.order_number) return "";
+      const ticket =
+        v.kind === "void"
+          ? "cancellation ticket"
+          : v.kind === "modify"
+            ? "change ticket"
+            : "kitchen ticket";
+      return `The ${ticket} for order #${v.order_number} did not print. Tell the kitchen what is on it.`;
+    }
+    if (!v.bill_number) return "";
+    return subject === "paid"
+      ? `Bill${billRef(v)} is paid, but its receipt was not sent to a printer. Print it from the bill.`
+      : `The ${v.kind} for bill${billRef(v)} did not print. Print it again from the bill.`;
+  },
+};
+
+const PRINT_ES: AlertCopy = {
+  title: (v) =>
+    ({
+      paid: "Hay que imprimir a mano un recibo pagado",
+      bill: "Una cuenta o recibo no se imprimió",
+      kitchen: "Un ticket de cocina no se imprimió",
+    })[printAlertSubject(v)],
+  body: (v) => {
+    const subject = printAlertSubject(v);
+    if (subject === "kitchen") {
+      if (!v.order_number) return "";
+      const ticket =
+        v.kind === "void"
+          ? "ticket de cancelación"
+          : v.kind === "modify"
+            ? "ticket de cambios"
+            : "ticket de cocina";
+      return `El ${ticket} del pedido #${v.order_number} no se imprimió. Hay que avisar a la cocina qué contiene.`;
+    }
+    if (!v.bill_number) return "";
+    if (subject === "paid") {
+      return `La cuenta${billRef(v)} está pagada, pero su recibo no se envió a ninguna impresora. Hay que imprimirlo desde la cuenta.`;
+    }
+    return v.kind === "receipt"
+      ? `El recibo de la cuenta${billRef(v)} no se imprimió. Se puede imprimir otra vez desde la cuenta.`
+      : `La cuenta${billRef(v)} no se imprimió. Se puede imprimir otra vez desde ella.`;
+  },
+};
+
+/** Mirrors failedJobAdvice in backend/internal/fiscal/worker.go. */
+function fiscalAdviceEs(v: Params): string {
+  const fix =
+    "Hay que corregir la causa y volver a emitir el comprobante desde la cuenta.";
+  if (v.voucher) {
+    const authorized =
+      v.action === "credit_note"
+        ? "Si está autorizado ahí, el reembolso ya está acreditado y no hay que acreditarlo de nuevo."
+        : "Si está autorizado ahí, no hay que emitirlo de nuevo: lo reembolsado desde entonces se acredita ahí a mano.";
+    return `Primero hay que buscar el comprobante ${v.voucher} en la autoridad fiscal. ${authorized} Si no está: ${fix}`;
+  }
+  if (v.error_code === "awaiting_issue_receipt") {
+    return "Hay que revisar en la autoridad fiscal si existe la factura de la cuenta. Si existe, lo reembolsado se acredita ahí a mano.";
+  }
+  return fix;
+}
+
+// The English text of these two is the backend's own.
+const FISCAL_ES: AlertCopy = {
+  title: (v) =>
+    v.fiscal_job_id != null
+      ? "Un comprobante fiscal no se pudo emitir"
+      : "Un comprobante fiscal no se puso en cola",
+  body: (v) => {
+    if (!v.bill_number) return "";
+    if (v.fiscal_job_id == null) {
+      return `La cuenta${billRef(v)} está pagada, pero su comprobante fiscal no se pudo poner en cola. Hay que emitirlo a mano desde la cuenta.`;
+    }
+    const cause = [v.error_code, v.error_message].filter(Boolean).join(" ");
+    const document =
+      v.action === "credit_note" ? "La nota de crédito" : "El comprobante fiscal";
+    return `${document} de la cuenta${billRef(v)} no se pudo emitir${cause ? `: ${cause}` : ""}. ${fiscalAdviceEs(v)}`;
+  },
+};
+
+const REORG_ES: AlertCopy = {
+  title: () => "Hay que verificar un movimiento cripto",
+  body: (v) =>
+    `${v.kind === "refund" ? "Un reembolso cripto confirmado" : "Un pago cripto confirmado"} ya no aparece en la cadena de bloques. Hay que verificarlo en un explorador de bloques antes de dar los fondos por definitivos. Si no existe, se corrige con una anulación o un reembolso desde la cuenta.`,
+};
+
 // en / es / es-AR templates keyed by alert_type. es-AR falls back to es unless
 // an override is present.
 const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
@@ -401,6 +508,7 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: () =>
       "A guest wrote in a paused AI conversation — open the AI Waiter workspace to reply",
   },
+  print_queue_stale: PRINT_EN,
 };
 
 const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
@@ -478,6 +586,9 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: () =>
       "Un cliente escribió en una conversación de IA en pausa — abre el espacio de IA para responder",
   },
+  print_queue_stale: PRINT_ES,
+  fiscal_issue_failed: FISCAL_ES,
+  payment_reorg_suspected: REORG_ES,
 };
 
 // es-AR: only the deltas from es (voseo, local vocab).

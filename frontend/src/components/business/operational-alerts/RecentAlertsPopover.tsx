@@ -43,6 +43,8 @@ interface RecentAlertsPopoverProps {
   hideNativeTitle?: boolean;
   /** Wave 4: navigate to the alert's home tab (handleSetActiveTab). */
   onNavigate?: (spec: string) => void;
+  /** Tabs this person may open; empty means no restriction. */
+  allowedTabs?: string[];
 }
 
 // open/claimed still need attention (or just got it) = warning tone;
@@ -89,11 +91,13 @@ function RecentAlertsPanel({
   t,
   showSoundControl = false,
   onNavigate,
+  allowedTabs = [],
 }: {
   businessId: number;
   t: Translator;
   showSoundControl?: boolean;
   onNavigate?: (spec: string) => void;
+  allowedTabs?: string[];
 }) {
   const { locale } = useSimpleLocale();
   const alertsCtx = useOptionalOperationalAlerts();
@@ -206,7 +210,14 @@ function RecentAlertsPanel({
       ) : (
         <ul className="max-h-80 divide-y divide-warm-100 overflow-y-auto">
           {visible.map((alert) => {
-            const spec = onNavigate ? alertTabSpec(alert) : null;
+            const target = onNavigate ? alertTabSpec(alert) : null;
+            // A row that leads to a tab this person cannot open stays text.
+            const spec =
+              target &&
+              (allowedTabs.length === 0 ||
+                allowedTabs.includes(target.split("?")[0]))
+                ? target
+                : null;
             const localized = localizeAlert(alert, locale);
             const contextBody =
               localized.body && localized.body !== localized.title
@@ -319,6 +330,7 @@ export default function RecentAlertsPopover({
   showSoundControl = false,
   hideNativeTitle = true,
   onNavigate,
+  allowedTabs,
 }: RecentAlertsPopoverProps) {
   const { locale } = useSimpleLocale();
   const [open, setOpen] = React.useState(false);
@@ -390,6 +402,7 @@ export default function RecentAlertsPopover({
               businessId={businessId}
               t={t}
               showSoundControl={showSoundControl}
+              allowedTabs={allowedTabs}
               onNavigate={
                 onNavigate
                   ? (spec) => {

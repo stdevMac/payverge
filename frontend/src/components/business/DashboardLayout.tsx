@@ -560,6 +560,7 @@ export default function DashboardLayout({
                           businessId={business.id}
                           showSoundControl
                           onNavigate={setActiveTab}
+                          allowedTabs={allowedTabs}
                         />
                       )}
                       {/* ⌘K launcher — compact icon-only pill on mobile. */}

@@ -251,6 +251,42 @@ describe("RecentAlertsPopover", () => {
     expect(onNavigate).toHaveBeenCalled();
   });
 
+  it("does not link to a tab the person cannot open", async () => {
+    fetchRecentOperationalAlerts.mockResolvedValue({
+      alerts: [
+        makeAlert({
+          alert_type: "print_queue_stale",
+          resource_type: "print_job",
+          resource_id: 9,
+          metadata: { kind: "kitchen", order_number: "77" },
+        }),
+      ],
+    });
+    const view = (allowedTabs?: string[]) => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <RecentAlertsPopover
+          businessId={7}
+          onNavigate={jest.fn()}
+          allowedTabs={allowedTabs}
+        />
+      </QueryClientProvider>
+    );
+    const row = { name: /kitchen ticket was not printed/i };
+    const { unmount } = render(view(["kitchen"]));
+    openPopover();
+    await screen.findByText("Kitchen ticket was not printed");
+    expect(screen.queryByRole("button", row)).not.toBeInTheDocument();
+    unmount();
+
+    render(view(["kitchen", "printers"]));
+    openPopover();
+    expect(await screen.findByRole("button", row)).toBeInTheDocument();
+  });
+
   it("lets staff acknowledge and finish waiter calls from the alert list", async () => {
     const claimAlert = jest.fn().mockResolvedValue(undefined);
     const resolveAlert = jest.fn().mockResolvedValue(undefined);

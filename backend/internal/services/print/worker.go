@@ -303,6 +303,8 @@ func (w *RetryWorker) giveUpWaiting(ctx context.Context, job database.PrintJob) 
 func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob, reason string) error {
 	db := w.db.WithContext(ctx)
 	title, body := "Kitchen ticket was not printed", ""
+	// The dashboard writes its own text in the staff language from these.
+	metadata := map[string]any{"kind": job.Kind, "error": reason}
 	if job.OrderID != nil {
 		var order database.Order
 		if err := db.Select("id", "order_number", "status").Limit(1).Find(&order, *job.OrderID).Error; err != nil {
@@ -319,6 +321,7 @@ func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob
 			ticket = "kitchen ticket"
 		}
 		body = fmt.Sprintf("The %s for order %s did not print. Tell the kitchen what is on it.", ticket, order.OrderNumber)
+		metadata["order_number"] = order.OrderNumber
 	} else {
 		var bill database.Bill
 		if err := db.Select("id", "bill_number").Limit(1).Find(&bill, job.SourceID).Error; err != nil {
@@ -326,6 +329,7 @@ func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob
 		}
 		title = "Bill or receipt was not printed"
 		body = fmt.Sprintf("The %s for bill %s did not print. Print it again from the bill.", job.Kind, bill.BillNumber)
+		metadata["bill_id"], metadata["bill_number"] = bill.ID, bill.BillNumber
 	}
 	_, err := operationalalerts.NewService(w.db).UpsertAlert(ctx, operationalalerts.UpsertAlertInput{
 		BusinessID:   job.BusinessID,
@@ -335,7 +339,7 @@ func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob
 		Priority:     database.OperationalAlertPriorityHigh,
 		Title:        title,
 		Body:         body,
-		Metadata:     map[string]any{"kind": job.Kind, "error": reason},
+		Metadata:     metadata,
 	})
 	return err
 }

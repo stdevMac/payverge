@@ -334,3 +334,67 @@ describe("bill identity matches the bills UI", () => {
     expect(copy.body).toContain("bill #A-104");
   });
 });
+
+describe("operationalAlertCopy — alerts without a setting of their own", () => {
+  const print = (metadata: Record<string, unknown>, locale: "en" | "es") =>
+    localizeAlert(base({ alert_type: "print_queue_stale", metadata }), locale);
+
+  it("names the ticket that did not print, in the staff language", () => {
+    expect(print({ kind: "kitchen", order_number: "77" }, "es")).toEqual({
+      title: "Un ticket de cocina no se imprimió",
+      body: "El ticket de cocina del pedido #77 no se imprimió. Hay que avisar a la cocina qué contiene.",
+    });
+    expect(print({ kind: "void", order_number: "77" }, "es").body).toContain(
+      "ticket de cancelación del pedido #77",
+    );
+    expect(print({ kind: "modify", order_number: "77" }, "en").body).toContain(
+      "The change ticket for order #77",
+    );
+  });
+
+  it("names the bill by the number staff see", () => {
+    const bill = { bill_id: 358, bill_number: "B5-5be6dfbf-bc1" };
+    expect(print({ kind: "receipt", ...bill }, "es")).toEqual({
+      title: "Una cuenta o recibo no se imprimió",
+      body: "El recibo de la cuenta #358 no se imprimió. Se puede imprimir otra vez desde la cuenta.",
+    });
+    expect(
+      print({ settlement_source: "plugin_webhook", ...bill }, "es").body,
+    ).toContain("La cuenta #358 está pagada");
+  });
+
+  it("keeps the stored text of an older alert without a number", () => {
+    expect(print({ kind: "kitchen" }, "es").body).toBe("Backend body");
+    expect(print({ settlement_source: "x" }, "en").body).toBe("Backend body");
+  });
+
+  it("keeps the voucher advice of a failed fiscal receipt in Spanish", () => {
+    const fiscal = (metadata: Record<string, unknown>) =>
+      localizeAlert(
+        base({ alert_type: "fiscal_issue_failed", metadata }),
+        "es",
+      );
+    const failed = {
+      fiscal_job_id: 3,
+      action: "issue_receipt",
+      error_code: "arca_5xx",
+      bill_id: 13,
+    };
+    expect(fiscal({ ...failed, voucher: "6-3-44" }).body).toMatch(
+      /cuenta #13 .*arca_5xx.*comprobante 6-3-44.*no hay que emitirlo de nuevo/,
+    );
+    expect(fiscal({ ...failed, voucher: "" }).body).not.toContain("buscar");
+    expect(fiscal({ error: "x", bill_id: 13 }).body).toContain("poner en cola");
+    expect(fiscal({ fiscal_job_id: 3 }).body).toBe("Backend body");
+  });
+
+  it("says whether a payment or a refund left the chain", () => {
+    const reorg = (kind: string) =>
+      localizeAlert(
+        base({ alert_type: "payment_reorg_suspected", metadata: { kind } }),
+        "es",
+      ).body;
+    expect(reorg("payment")).toContain("Un pago cripto");
+    expect(reorg("refund")).toContain("Un reembolso cripto");
+  });
+});

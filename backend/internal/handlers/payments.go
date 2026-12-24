@@ -2698,7 +2698,7 @@ func enqueueFiscalJobForPaidBillWithAlternativePayment(bill *database.Bill, paym
 			Title:        "Fiscal receipt was not queued",
 			Body: fmt.Sprintf("Bill %s is paid but its fiscal receipt could not be queued: %v. Issue it manually from the bill.",
 				bill.BillNumber, err),
-			Metadata: map[string]any{"error": err.Error()},
+			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber},
 		}); alertErr != nil {
 			log.Printf("failed to raise fiscal-enqueue alert for bill %d: %v", bill.ID, alertErr)
 		}

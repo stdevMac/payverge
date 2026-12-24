@@ -131,6 +131,8 @@ func TestRetryWorker_OldUnroutedTicketsFailWithAnAlert(t *testing.T) {
 	require.Len(t, alerts, 2, "one per ticket that failed now")
 	require.Equal(t, database.OperationalAlertTypePrintQueueStale, alerts[0].AlertType)
 	require.Contains(t, alerts[0].Body, "order 77")
+	require.Contains(t, string(alerts[0].Metadata), `"order_number":"77"`)
+	require.Contains(t, string(alerts[0].Metadata), `"kind":"kitchen"`)
 
 	// Staff can still send one on purpose.
 	routed, err := f.svc.Reroute(context.Background(), stuck[database.PrintJobStatusPending], "operator")

@@ -166,13 +166,20 @@ const alertTypeAllowsToast = (
   );
 };
 
-const alertTypeAllowsSound = (
+/** Without a setting of its own a type interrupts only when it matters. */
+const isUrgentAlert = (alert: OperationalAlert): boolean =>
+  alert.priority === "urgent" || alert.priority === "high";
+
+const alertAllowsSound = (
   settings: OperationalAlertSettings,
-  alertType: OperationalAlertType,
+  alert: OperationalAlert,
 ): boolean => {
   const alertTypeSetting =
-    settings.event_settings?.[alertType as OperationalAlertPreferenceType];
-  if (!alertTypeSetting?.enabled) return false;
+    settings.event_settings?.[
+      alert.alert_type as OperationalAlertPreferenceType
+    ];
+  if (!alertTypeSetting) return isUrgentAlert(alert);
+  if (!alertTypeSetting.enabled) return false;
   if (
     alertTypeSetting.sound_enabled === false ||
     alertTypeSetting.sound === false
@@ -182,13 +189,16 @@ const alertTypeAllowsSound = (
   return true;
 };
 
-const alertTypeAllowsBrowserNotification = (
+const alertAllowsBrowserNotification = (
   settings: OperationalAlertSettings,
-  alertType: OperationalAlertType,
+  alert: OperationalAlert,
 ): boolean => {
   const alertTypeSetting =
-    settings.event_settings?.[alertType as OperationalAlertPreferenceType];
-  if (!alertTypeSetting?.enabled) return false;
+    settings.event_settings?.[
+      alert.alert_type as OperationalAlertPreferenceType
+    ];
+  if (!alertTypeSetting) return isUrgentAlert(alert);
+  if (!alertTypeSetting.enabled) return false;
   if (
     alertTypeSetting.browser_notifications_enabled === false ||
     alertTypeSetting.browser_notification === false
@@ -206,7 +216,7 @@ const showAlertBrowserNotification = (
   if (
     !settings?.enabled ||
     !settings.browser_notifications_enabled ||
-    !alertTypeAllowsBrowserNotification(settings, alert.alert_type) ||
+    !alertAllowsBrowserNotification(settings, alert) ||
     typeof window === "undefined" ||
     !("Notification" in window) ||
     Notification.permission !== "granted"
@@ -412,8 +422,7 @@ export function OperationalAlertsProvider({
       if (!alert) return;
 
       if (event.type === "alert.created") {
-        const isUrgent =
-          alert.priority === "urgent" || alert.priority === "high";
+        const isUrgent = isUrgentAlert(alert);
         // Localize at render time: backend stores English title/body but carries
         // structured metadata + alert_type; present the operator's locale. (R3-AI-8)
         // Toasts respect the per-type `enabled` preference (see
@@ -438,7 +447,7 @@ export function OperationalAlertsProvider({
           settings?.enabled &&
           settings.sound_enabled &&
           !overrides.muted &&
-          alertTypeAllowsSound(settings, alert.alert_type) &&
+          alertAllowsSound(settings, alert) &&
           !alertTypeRepeats(settings, alert.alert_type)
         ) {
           void soundEngine

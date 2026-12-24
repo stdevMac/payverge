@@ -1068,6 +1068,7 @@ export default function DashboardSidebar({
                         showSoundControl
                         hideNativeTitle
                         onNavigate={setActiveTab}
+                        allowedTabs={allowedTabs}
                       />
                     </SidebarIconTooltip>
                   )}

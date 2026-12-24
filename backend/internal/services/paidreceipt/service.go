@@ -107,6 +107,8 @@ func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.B
 			"settlement_source": source,
 			"manual_recovery":   fmt.Sprintf("/api/v1/inside/businesses/%d/print/jobs", bill.BusinessID),
 			"queue_error":       enqueueErr.Error(),
+			"bill_id":           bill.ID,
+			"bill_number":       bill.BillNumber,
 		},
 	})
 	if err != nil {

@@ -723,6 +723,13 @@ func TestApplyOutcomeFailedPermanentRaisesAlert(t *testing.T) {
 		Where("business_id = ? AND alert_type = ?", 7, database.OperationalAlertTypeFiscalIssueFailed).
 		Count(&count).Error)
 	require.EqualValues(t, 1, count, "exhausted fiscal job must raise an urgent operator alert")
+
+	// The dashboard builds its Spanish text from these.
+	var alert database.OperationalAlert
+	require.NoError(t, db.First(&alert).Error)
+	require.Contains(t, string(alert.Metadata), `"bill_id":13`)
+	require.Contains(t, string(alert.Metadata), `"error_message":"upstream down"`)
+	require.Contains(t, string(alert.Metadata), `"voucher":""`)
 }
 
 // Issuing again cannot help when the tax authority may hold the invoice, so the
