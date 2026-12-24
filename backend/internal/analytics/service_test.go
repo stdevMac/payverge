@@ -1359,9 +1359,13 @@ func TestPeriodReportAndHourlySQLMatchLedgerEventsForMixedRecognizedPayments(t *
 	assert.InDelta(t, centsToDollars(summary.TotalTipCents), report.TotalTips, 0.01)
 	assert.Equal(t, int(summary.EventCount), report.TransactionCount)
 	assert.Equal(t, expectedPositiveBills, report.BillCount)
-	for method, count := range summary.CountByMethod {
-		assert.Equal(t, int(count), report.PaymentMethods[method], "payment method %s", method)
+	paymentsByMethod := make(map[string]int)
+	for _, event := range events {
+		if event.AmountCents >= 0 {
+			paymentsByMethod[event.PaymentMethod]++
+		}
 	}
+	assert.Equal(t, paymentsByMethod, report.PaymentMethods, "a refund is not one more payment of its method")
 
 }
 

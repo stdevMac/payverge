@@ -253,7 +253,10 @@ func (s *AnalyticsService) GetDailySales(businessID uint, date time.Time) (*Sale
 		report.TotalRevenue += centsToDollars(event.AmountCents)
 		report.TotalTips += centsToDollars(event.TipCents)
 		report.TransactionCount++
-		report.PaymentMethods[event.PaymentMethod]++
+		// A refund is a negative event of its own, not one more payment.
+		if event.AmountCents >= 0 && event.TipCents >= 0 {
+			report.PaymentMethods[event.PaymentMethod]++
+		}
 		billNet[event.BillID] += event.AmountCents
 
 		// Bucket by the business-local hour (the window's location), not the
@@ -919,11 +922,13 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 			) AS hour_bill_totals
 			GROUP BY hour_bill_totals.hour
 		),
+		-- Payments per method. A refund is a negative event, not one more payment.
 		method_totals AS (
 			SELECT
 				recognized_events.payment_method AS payment_method,
 				COUNT(*) AS transaction_count
 			FROM recognized_events
+			WHERE recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0
 			GROUP BY recognized_events.payment_method
 		)
 		SELECT
