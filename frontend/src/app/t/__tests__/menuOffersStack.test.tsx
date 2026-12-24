@@ -45,7 +45,7 @@ describe("/t/[tableCode]/menu offers stack is not duplicated", () => {
     expect(source).toContain("sellableOffers");
     expect(source).toContain("sellableBundles");
     expect(source).toMatch(
-      /filteredOffers[\s\S]*?return sellableOffers\.filter/,
+      /filteredOffers = useMemo\([\s\S]{0,80}?filterGuestMerchOffers\(sellableOffers,/,
     );
   });
 
