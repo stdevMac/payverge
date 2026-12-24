@@ -47,6 +47,25 @@ describe("DocumentsList", () => {
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 
+  it("opens a link saved without https:// outside the app, and shows what is no link as text", () => {
+    render(
+      <DocumentsList
+        docs={[
+          { ...docs[1], url: "example.com/policy.pdf" },
+          { ...docs[1], id: 13, url: "javascript:alert(1)" },
+        ]}
+        labels={labels}
+        ackedIds={new Set()}
+        ackingId={null}
+        onAck={jest.fn()}
+      />,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "https://example.com/policy.pdf",
+    ]);
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
+  });
+
   it("acknowledges a document that requires it", () => {
     const onAck = jest.fn();
     render(

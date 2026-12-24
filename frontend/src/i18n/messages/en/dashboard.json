@@ -212,6 +212,12 @@
       }
     },
     "documents": {
+      "linkError": "Enter a web address, like https://example.com/handbook.",
+      "viewAcks": "View who confirmed",
+      "hideAcks": "Hide",
+      "ackCount": "{acked} of {total} confirmed",
+      "ackPending": "Waiting on: {names}",
+      "ackConfirmedBy": "Confirmed by: {names}",
       "new": "New document",
       "docTitle": "Title",
       "titlePlaceholder": "e.g. Employee handbook",
