@@ -108,7 +108,8 @@ function paymentBody(prefix: string, v: Params): string {
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
  * bill, a provider refund that is already recorded, an interrupted refund and
- * a removed payment whose bill could not be reopened set metadata.reason; any
+ * a removed payment whose bill could not be reopened set metadata.reason. A
+ * delivery that was called off sets metadata.delivery_id and how it ended. Any
  * other reason keeps the partial-refund copy.
  */
 type ReviewReason =
@@ -118,7 +119,8 @@ type ReviewReason =
   | "cancelled_order_refund"
   | "provider_change_recorded"
   | "refund_interrupted"
-  | "undo_table_taken";
+  | "undo_table_taken"
+  | "delivery_called_off";
 
 function reviewReason(v: Params): ReviewReason | null {
   switch (v.reason) {
@@ -130,6 +132,11 @@ function reviewReason(v: Params): ReviewReason | null {
     case "refund_interrupted":
     case "undo_table_taken":
       return v.reason;
+    case "cancelled":
+    case "rejected":
+    case "expired":
+    case "failed":
+      return v.delivery_id != null ? "delivery_called_off" : null;
     default:
       return null;
   }
@@ -214,6 +221,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `A payment on bill${billRef(v)} was removed because it should not have counted, so ${missingAmount(v)} is missing. The bill stays closed because bill #${v.open_bill_number ?? ""} is already open at the same place. If the guest still owes the money, add it to a bill that is open.`,
   },
+  delivery_called_off: {
+    title: () => "Paid delivery called off: review the refund",
+    body: (v) =>
+      `Delivery #${v.delivery_number ?? ""} ${v.reason === "failed" ? "failed" : "was cancelled"}, but the guest has paid on bill${billRef(v)}. Nothing is refunded automatically. Check whether the guest should get money back.`,
+  },
 };
 
 const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
@@ -263,6 +275,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar, así que faltan ${missingAmount(v)}. La cuenta sigue cerrada porque la cuenta #${v.open_bill_number ?? ""} ya está abierta en el mismo lugar. Si el cliente todavía debe ese dinero, hay que sumarlo a una cuenta abierta.`,
   },
+  delivery_called_off: {
+    title: () => "Envío pagado sin entregar: hay que revisar el reembolso",
+    body: (v) =>
+      `El envío #${v.delivery_number ?? ""} ${v.reason === "failed" ? "falló" : "se canceló"}, pero el cliente ya pagó en la cuenta${billRef(v)}. Nada se reembolsa automáticamente. Hay que revisar si corresponde devolverle dinero.`,
+  },
 };
 
 const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
@@ -297,6 +314,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
   },
   undo_table_taken: REVIEW_ES.undo_table_taken,
+  delivery_called_off: REVIEW_ES.delivery_called_off,
 };
 
 const PARTIAL_REFUND_ES: AlertCopy = {
