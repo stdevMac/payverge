@@ -53,6 +53,25 @@ describe("RowActionsMenu", () => {
     expect(onAction).toHaveBeenCalledWith("edit");
   });
 
+  it("hands focus back to the trigger before the action opens a dialog", async () => {
+    let focused: Element | null = null;
+    render(
+      <RowActionsMenu
+        aria-label="Row actions"
+        items={items}
+        onAction={() => {
+          focused = document.activeElement;
+        }}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Row actions" });
+    fireEvent.click(trigger);
+    const item = await screen.findByRole("menuitem", { name: "Edit" });
+    item.focus();
+    fireEvent.click(item);
+    expect(focused).toBe(trigger);
+  });
+
   it("applies danger classes only to danger-tone items", async () => {
     render(
       <RowActionsMenu

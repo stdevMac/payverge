@@ -71,6 +71,11 @@ export default function RowActionsMenu({
     event.stopPropagation();
   };
 
+  // The focused menu item is about to go. A dialog opened by the action gives
+  // focus back to what had it, so that must be the row's button, not the item.
+  const focusTrigger = () =>
+    triggerWrapRef.current?.querySelector("button")?.focus();
+
   const updatePosition = useCallback(() => {
     const trigger = triggerWrapRef.current;
     if (!trigger) return;
@@ -108,7 +113,9 @@ export default function RowActionsMenu({
       setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      if (menuRef.current?.contains(document.activeElement)) focusTrigger();
+      setOpen(false);
     };
     const onReposition = () => updatePosition();
 
@@ -152,6 +159,7 @@ export default function RowActionsMenu({
                 onClick={(event) => {
                   event.stopPropagation();
                   if (item.disabled) return;
+                  focusTrigger();
                   setOpen(false);
                   onAction(item.key);
                 }}
