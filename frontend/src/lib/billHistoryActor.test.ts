@@ -8,11 +8,12 @@ describe("displayBillHistoryActor", () => {
     "demo",
     "demo-seed",
     " Demo-Seed ",
+    "crypto_refund_worker",
     "",
     "   ",
     null,
     undefined,
-  ])("hides seeded or empty actor %p", (actor) => {
+  ])("hides seeded, worker or empty actor %p", (actor) => {
     expect(displayBillHistoryActor(actor)).toBeNull();
   });
 
