@@ -218,7 +218,9 @@ address. So the frontend records the peer itself:
   stamped with its socket address before Next reads any header, under a
   header keyed by a random per-process nonce. A client can send that header,
   but it cannot know the nonce, and the stamp overwrites it anyway.
-- The proxy (`src/lib/proxy/backendProxy.ts`) reads the stamp:
+- The proxy (`src/lib/proxy/backendProxy.ts`) and the table and venue pages,
+  which fetch from the backend while rendering, read the stamp
+  (`src/lib/proxy/visitorAddress.ts`):
   - **Peer not in `FRONTEND_TRUSTED_PROXIES` (the default).** Every
     client identity header is dropped, and `X-Forwarded-For` is exactly the
     peer address. A browser cannot pick the IP it is rate-limited on.

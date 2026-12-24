@@ -164,8 +164,14 @@ async function probeCookieSession(
         ? "dead"
         : "unknown";
     }
-    const body = (await response.json()) as { authenticated?: unknown };
-    return body.authenticated === true ? "alive" : "dead";
+    const body = (await response.json()) as {
+      authenticated?: unknown;
+      type?: unknown;
+    };
+    // A guest signed in on the storefront of the same browser is no operator.
+    return body.authenticated === true && body.type !== "customer"
+      ? "alive"
+      : "dead";
   } catch {
     return "unknown";
   } finally {

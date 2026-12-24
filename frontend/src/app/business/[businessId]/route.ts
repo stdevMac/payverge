@@ -1,3 +1,4 @@
+import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
 import { resolveErrorBoundaryCopyForLocale } from "@/i18n/errorBoundaryCopy";
 import { resolveGuestEntryLocale } from "@/i18n/guestLocaleResolver";
 import {
@@ -28,14 +29,17 @@ type SlugLookup = {
   customUrl: string | null;
 };
 
-async function fetchCustomUrl(slug: string): Promise<SlugLookup> {
+async function fetchCustomUrl(
+  slug: string,
+  visitor: Record<string, string>,
+): Promise<SlugLookup> {
   // Resolve per request so tests/env injection and runtime config stay live.
   const apiUrl = getServerApiUrl();
   if (!slug || !apiUrl) return { customUrl: null };
   try {
     const res = await fetch(`${apiUrl}/business/${slug}`, {
       cache: "no-store",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...visitor },
       signal: AbortSignal.timeout(SLUG_LOOKUP_TIMEOUT_MS),
     });
     if (!res.ok) return { customUrl: null };
@@ -109,7 +113,10 @@ export async function GET(
   const { businessId } = await context.params;
   // Reserved single-segment routes under /business/ (register, …) never reach
   // this dynamic segment — they have their own app routes.
-  const lookup = await fetchCustomUrl(businessId);
+  const lookup = await fetchCustomUrl(
+    businessId,
+    visitorAddressHeaders(request.headers),
+  );
 
   // Location is root-relative (RFC 7231 §7.1.2 allows it; every browser
   // resolves it against the request URI). `Response.redirect` is deliberately

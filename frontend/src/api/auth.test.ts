@@ -57,6 +57,7 @@ describe("auth api", () => {
       1,
       "/auth/password/reset-request",
       { email: "owner@example.com" },
+      { _skipErrorToast: true },
     );
     expect(axiosInstance.post).toHaveBeenNthCalledWith(
       2,

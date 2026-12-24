@@ -104,9 +104,6 @@ func canIssueStaffSignInLink(c *gin.Context, target *database.Staff) bool {
 	if !CanManageRole(database.StaffRole(role), target.Role) {
 		return false
 	}
-	if rbacMiddleware == nil {
-		return false
-	}
 	targetDenies, err := loadStaffPermissionDenies(target.ID)
 	if err != nil {
 		log.Printf("[StaffAuth] Failed to load denies for staff %d: %v", target.ID, err)
@@ -115,6 +112,31 @@ func canIssueStaffSignInLink(c *gin.Context, target *database.Staff) bool {
 	granted := parseCustomPermissions(target.CustomPermissions)
 	for _, permission := range StaffRolePermissions[target.Role] {
 		granted = append(granted, string(permission))
+	}
+	return actorCoversPermissions(c, granted, targetDenies)
+}
+
+// ActorMayAssignRole reports whether the caller holds everything a person with
+// this role would hold once their own denies are applied. A manager the owner
+// denied a permission could otherwise reach it by inviting an account, or
+// moving someone, into a lower role that has it by default. Owners have no
+// staff_role on the context and always may.
+func ActorMayAssignRole(c *gin.Context, role database.StaffRole, targetDenies []string) bool {
+	if _, isStaff := c.Get("staff_role"); !isStaff {
+		return true
+	}
+	granted := make([]string, 0, len(StaffRolePermissions[role]))
+	for _, permission := range StaffRolePermissions[role] {
+		granted = append(granted, string(permission))
+	}
+	return actorCoversPermissions(c, granted, targetDenies)
+}
+
+// actorCoversPermissions reports whether the staff actor holds every permission
+// that granted minus targetDenies gives someone.
+func actorCoversPermissions(c *gin.Context, granted, targetDenies []string) bool {
+	if rbacMiddleware == nil {
+		return false
 	}
 	targetCan := func(permission string) bool {
 		return rbacMiddleware.hasPermission(granted, permission) &&

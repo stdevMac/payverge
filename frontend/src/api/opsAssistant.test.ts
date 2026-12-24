@@ -27,9 +27,25 @@ import {
   OpsHistoryContractMismatchError,
   parseOpsThreadMessages,
   readAndClearDirectorHandoff,
+  readOpsSession,
   writeDirectorHandoff,
+  writeOpsSession,
 } from "./opsAssistant";
 import { axiosInstance } from "./tools/instance";
+
+describe("Ops conversation sessionStorage", () => {
+  it("keeps each person's conversation apart", () => {
+    writeOpsSession(7, "user:1", 55);
+    expect(readOpsSession(7, "user:1")).toEqual({ threadId: 55 });
+    expect(readOpsSession(7, "staff:9")).toBeNull();
+    expect(readOpsSession(7, null)).toBeNull();
+  });
+
+  it("ignores a conversation stored before the key named a person", () => {
+    sessionStorage.setItem("payverge_ops_session_7", '{"threadId":55}');
+    expect(readOpsSession(7, "user:1")).toBeNull();
+  });
+});
 
 describe("Director handoff sessionStorage", () => {
   it("writes and reads one-shot handoff payload", () => {

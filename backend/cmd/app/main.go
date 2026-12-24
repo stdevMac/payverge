@@ -1616,6 +1616,12 @@ func main() {
 		intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10),
 		intEnv("AUTH_RATE_LIMIT_BURST", 3),
 	)
+	// Session renewal has its own, looser bucket. An auth limit raised above it
+	// still counts, since it used to cover these routes.
+	sessionRefreshLimiter := middleware.AuthRateLimiter(
+		max(middleware.SessionRefreshRequestsPerMinute, intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10)),
+		max(middleware.SessionRefreshBurst, intEnv("AUTH_RATE_LIMIT_BURST", 3)),
+	)
 	// Stricter limiter for unauthenticated public form endpoints (email
 	// opt-out). Keeps abuse from burning through quota without friction for
 	// normal visitors.
@@ -1677,7 +1683,7 @@ func main() {
 		auth.POST("/email/resend-verification", authLimiter, authHandler.ResendVerification)
 
 		// Token refresh
-		auth.POST("/refresh", authLimiter, server.RefreshToken)
+		auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)
 	}
 
 	// Public routes (do not require authentication)
@@ -1930,7 +1936,7 @@ func main() {
 	customerSessionRoutes.Use(middleware.RequireTrustedOriginForMutations(allowedOrigins))
 	{
 		customerSessionRoutes.GET("/session-info", crmHandler.GetCustomerSessionInfo)
-		customerSessionRoutes.POST("/refresh", authLimiter, crmHandler.RefreshCustomerToken)
+		customerSessionRoutes.POST("/refresh", sessionRefreshLimiter, crmHandler.RefreshCustomerToken)
 		customerSessionRoutes.POST("/logout", crmHandler.LogoutCustomer)
 	}
 

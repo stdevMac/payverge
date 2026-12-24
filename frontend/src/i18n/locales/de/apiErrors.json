@@ -82,5 +82,6 @@
   "no_loyalty_discount": "Auf dieser Rechnung gibt es keinen Treuerabatt, den Sie rückgängig machen können.",
   "cash_session_required": "Öffnen Sie die Kasse, bevor Sie Bargeld annehmen, und versuchen Sie es erneut.",
   "payment_request_expired": "Diese Zahlungsanfrage ist abgelaufen und kann nicht bestätigt werden.",
-  "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln."
+  "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun."
 }

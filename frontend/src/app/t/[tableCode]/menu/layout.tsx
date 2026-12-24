@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
-import { lookupGuestTable } from "@/lib/guest/lookupGuestTable";
+import { requestGuestTable } from "@/lib/guest/requestGuestTable";
 import { fetchGuestTableCatalog } from "@/lib/guest/fetchGuestTableCatalog";
+import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
 import { guestTablePageMetadata } from "@/lib/guest/guestTableMetadata";
 import {
   defaultLocale,
@@ -22,7 +23,7 @@ export async function generateMetadata({
   params,
 }: Pick<MenuLayoutProps, "params">): Promise<Metadata> {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode, "business");
+  const lookup = await requestGuestTable(tableCode);
   const businessName = lookup.kind === "found" ? lookup.businessName : null;
   const headerStore = await headers();
   const raw = headerStore.get("x-payverge-locale") ?? defaultLocale;
@@ -40,11 +41,14 @@ export default async function MenuLayout({
   params,
 }: MenuLayoutProps) {
   const { tableCode } = await params;
-  const lookup = await lookupGuestTable(tableCode, "business");
+  const lookup = await requestGuestTable(tableCode);
   if (lookup.kind === "not_found") {
     notFound();
   }
-  const catalog = await fetchGuestTableCatalog(tableCode);
+  const catalog = await fetchGuestTableCatalog(
+    tableCode,
+    visitorAddressHeaders(await headers()),
+  );
   return (
     <>
       {catalog.dishes.length > 0 ? (

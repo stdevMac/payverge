@@ -29,6 +29,10 @@
 import { randomUUID } from "@/lib/randomUUID";
 import { PEER_STAMP_HEADER, readPeerStamp } from "./peerStamp";
 import { isTrustedProxy } from "./trustedProxies";
+import {
+  CLIENT_IDENTITY_HEADERS,
+  visitorAddressHeaders,
+} from "./visitorAddress";
 
 const MAX_PROXY_BODY_BYTES = 15 * 1024 * 1024;
 const PROXY_TIMEOUT_MS = 300_000;
@@ -45,22 +49,6 @@ const HOP_BY_HOP = new Set([
   "transfer-encoding",
   "upgrade",
 ]);
-
-/**
- * Headers that name the client's address. Gin reads X-Forwarded-For and
- * X-Real-IP (and CF-Connecting-IP under TRUSTED_PLATFORM); the rest are
- * dropped too so no backend or plugin ever sees a client-chosen value.
- */
-const CLIENT_IDENTITY_HEADERS = [
-  "x-forwarded-for",
-  "x-real-ip",
-  "forwarded",
-  "cf-connecting-ip",
-  "true-client-ip",
-  "x-client-ip",
-  "x-cluster-client-ip",
-  "fastly-client-ip",
-] as const;
 
 /** Request headers the proxy owns or that must not reach the backend. */
 const REQUEST_DROP = new Set<string>([
@@ -135,17 +123,6 @@ function firstToken(value: string | null): string {
   return (value ?? "").split(",")[0].trim();
 }
 
-/** Append the edge's own address to its X-Forwarded-For chain. */
-function appendHop(chain: string | null, peer: string): string {
-  const hops = (chain ?? "")
-    .split(",")
-    .map((hop) => hop.trim())
-    .filter(Boolean);
-  // Next fills a missing X-Forwarded-For with this same peer (`??=`).
-  if (hops.length === 0 || (hops.length === 1 && hops[0] === peer)) return peer;
-  return `${hops.join(", ")}, ${peer}`;
-}
-
 /** Build the headers sent to the backend. */
 function buildUpstreamRequestHeaders(
   incoming: Headers,
@@ -161,26 +138,11 @@ function buildUpstreamRequestHeaders(
     out.append(name, value);
   });
 
-  // Client identity. In a route handler a client-sent X-Forwarded-For and the
-  // one Next fills from the socket (`??=`) look alike, so only the stamped
-  // socket peer counts. A peer in FRONTEND_TRUSTED_PROXIES is an edge that
-  // owns these headers; anyone else gets exactly its socket address. Without
-  // a stamp (boot, internal image-optimizer fetches) nothing is forwarded and
-  // the backend sees the frontend's own address.
+  // Client identity is the proxy's call, see visitorAddress.ts.
+  const identity = visitorAddressHeaders(incoming, env);
+  for (const [name, value] of Object.entries(identity)) out.set(name, value);
   const peer = readPeerStamp(incoming);
   const edge = peer !== null && isTrustedProxy(peer.address, env);
-  if (edge) {
-    for (const name of CLIENT_IDENTITY_HEADERS) {
-      const value = incoming.get(name);
-      if (value) out.set(name, value);
-    }
-    out.set(
-      "x-forwarded-for",
-      appendHop(incoming.get("x-forwarded-for"), peer.address),
-    );
-  } else if (peer) {
-    out.set("x-forwarded-for", peer.address);
-  }
 
   // Not request.url's scheme: the Next server never terminates TLS, so Next
   // can only have taken an https there from a client X-Forwarded-Proto.

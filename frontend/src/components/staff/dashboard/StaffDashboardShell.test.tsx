@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 let mockSearchParams: URLSearchParams | null = null;
 const mockShowError = jest.fn();
+const mockReplace = jest.fn();
 let mockPush = {
   isSupported: false,
   isSubscribed: false,
@@ -19,7 +20,7 @@ let mockPush = {
 };
 
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace }),
   useSearchParams: () => mockSearchParams,
   usePathname: () => "/staff/home",
 }));
@@ -28,6 +29,7 @@ const resolvedStaffAuth = {
   isInitialized: true,
   isLoading: false,
   isStaffUser: true,
+  sessionInfoError: false,
   staffData: {
     id: 7,
     name: "Test Staff",
@@ -187,6 +189,25 @@ describe("StaffDashboardShell deep-link resolution", () => {
   it("renders the today tab by default when no tab param is present", () => {
     wrap(<StaffDashboardShell />);
     expect(screen.getByTestId("today-view")).toBeInTheDocument();
+  });
+
+  it("waits here while an unclear session check is retried", () => {
+    const signedOut = {
+      ...resolvedStaffAuth,
+      isStaffUser: false,
+      staffData: null as unknown as typeof resolvedStaffAuth.staffData,
+    };
+    mockReplace.mockClear();
+    localStorage.setItem("payverge_had_session", "1");
+    mockStaffAuth = { ...signedOut, sessionInfoError: true };
+    const view = wrap(<StaffDashboardShell />);
+    expect(mockReplace).not.toHaveBeenCalled();
+    view.unmount();
+
+    mockStaffAuth = signedOut;
+    wrap(<StaffDashboardShell />);
+    expect(mockReplace).toHaveBeenCalledWith("/staff/login");
+    localStorage.removeItem("payverge_had_session");
   });
 
   it("records resolved staff home once across ordinary rerenders", () => {

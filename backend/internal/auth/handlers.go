@@ -1577,6 +1577,11 @@ func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 
 	identity, err := h.authService.VerifyEmailIdentity(req.Token)
 	if err != nil {
+		// A used link proves nothing new: say so, but issue no session.
+		if errors.Is(err, verification.ErrAlreadyVerified) {
+			c.JSON(http.StatusOK, gin.H{"success": true, "already_verified": true, "message": "Email already verified"})
+			return
+		}
 		if errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrTokenExpired) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired verification token")
 			return

@@ -20,6 +20,7 @@ import {
   requestAccountDeletion,
 } from "@/api/users/account";
 import { axiosInstance } from "@/api/tools/instance";
+import { getApiErrorCode } from "@/utils/apiError";
 
 // IMP-20 — Privacy panel rendered on the user's dashboard. Two actions:
 //   1. "Download my data" — calls POST /inside/account/export, then triggers
@@ -63,6 +64,7 @@ export interface AccountPrivacyCopy {
   modalConfirm: string;
   modalConfirming: string;
   modalError: string;
+  modalLastAdminError: string;
   modalSuccess: string;
 }
 
@@ -94,6 +96,8 @@ const DEFAULT_COPY: AccountPrivacyCopy = {
   modalConfirming: "Scheduling deletion…",
   modalError:
     "Account deletion failed. Make sure the confirmation matches and try again.",
+  modalLastAdminError:
+    "You are the only administrator of this server. Create another administrator first, then delete this account.",
   modalSuccess:
     "Account disabled. Your personal data will be erased in 30 days. Signing you out…",
 };
@@ -166,7 +170,13 @@ export function AccountPrivacyPanel({
       }
     } catch (err) {
       console.error("[AccountPrivacyPanel] delete failed", err);
-      setDeleteBanner({ kind: "err", text: copy.modalError });
+      setDeleteBanner({
+        kind: "err",
+        text:
+          getApiErrorCode(err) === "last_platform_admin"
+            ? copy.modalLastAdminError
+            : copy.modalError,
+      });
     } finally {
       setDeleting(false);
     }
@@ -175,6 +185,7 @@ export function AccountPrivacyPanel({
     confirmText,
     reasonText,
     copy.modalError,
+    copy.modalLastAdminError,
     copy.modalSuccess,
   ]);
 

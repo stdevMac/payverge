@@ -1,16 +1,21 @@
 package server
 
 import (
+	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/session"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // IMP-20 — Account / data export + delete (GDPR / UAE PDPL self-service).
@@ -201,6 +206,9 @@ type accountDeleteRequest struct {
 	Reason       string `json:"reason"`
 }
 
+// errLastPlatformAdmin refuses the deletion that would leave /admin to nobody.
+var errLastPlatformAdmin = errors.New("last active platform admin")
+
 var accountDeletionRetentionExceptions = []string{
 	"tax", "fiscal", "billing", "fraud", "security", "legal",
 }
@@ -263,7 +271,27 @@ func RequestAccountDeletion(c *gin.Context) {
 		"deletion_scheduled_at": scheduled,
 		"deletion_reason":       reason,
 	}
-	if err := database.GetDB().Model(&database.User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
+	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if user.Role == string(structs.RoleAdmin) {
+			// Locked, so two admins leaving at once cannot both count the other.
+			var active []uint
+			if err := tx.Model(&database.User{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("role = ? AND deleted_at IS NULL", string(structs.RoleAdmin)).
+				Order("id").Pluck("id", &active).Error; err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(active, func(id uint) bool { return id != user.ID }) {
+				return errLastPlatformAdmin
+			}
+		}
+		return tx.Model(&database.User{}).Where("id = ?", user.ID).Updates(updates).Error
+	})
+	if errors.Is(err, errLastPlatformAdmin) {
+		RespondWithError(c, http.StatusConflict, ErrCodeLastPlatformAdmin,
+			"You are the only administrator of this server. Create another administrator first.")
+		return
+	}
+	if err != nil {
 		log.Printf("[account] delete: failed to mark user %d: %v", user.ID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to schedule account deletion"})
 		return

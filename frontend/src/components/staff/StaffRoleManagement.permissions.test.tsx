@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StaffRoleManagement from "./StaffRoleManagement";
+import { toast } from "react-hot-toast";
 import * as RBACAPI from "@/api/rbac";
 
 jest.mock("@/api/rbac", () => ({
@@ -181,6 +182,30 @@ describe("StaffRoleManagement custom permissions", () => {
     renderModal();
     await waitForPermissionsLoaded();
     expect(screen.queryByText(/positions of/)).not.toBeInTheDocument();
+  });
+
+  it("says why a role with permissions the manager lacks is refused", async () => {
+    (RBACAPI.changeStaffRole as jest.Mock).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: { code: "STAFF_ROLE_EXCEEDS_ACCESS", error: "raw" },
+      },
+    });
+    const { baseElement } = renderModal({ canChangeRole: true });
+    await waitForPermissionsLoaded();
+    const nativeSelect = Array.from(baseElement.querySelectorAll("select")).find(
+      (el) => el.querySelector('option[value="host"]'),
+    ) as HTMLSelectElement;
+    fireEvent.change(nativeSelect, { target: { value: "host" } });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "changeRole.button" }),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This role includes permissions you do not have. Ask the owner to do this.",
+      ),
+    );
   });
 
   it("grants a permission not already in the effective set", async () => {

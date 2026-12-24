@@ -38,12 +38,13 @@ function lastKnownResult(customUrl: string): BusinessFetchResult | null {
 async function loadStorefrontBusiness(
   customUrl: string,
   language?: string,
+  visitor?: Record<string, string>,
 ): Promise<BusinessFetchResult> {
   try {
     const qs = language ? `?language=${encodeURIComponent(language)}` : "";
     const res = await fetchWithTransientRetry(
       `${getServerApiUrl()}/business/${customUrl}${qs}`,
-      { cache: "no-store" },
+      { cache: "no-store", headers: visitor },
     );
     if (res.status === 404) {
       lastKnownBusiness.delete(customUrl);
@@ -71,16 +72,19 @@ async function loadStorefrontBusiness(
  *
  * Concurrent callers in the same SSR request (generateMetadata + page + OG)
  * share one in-flight promise so a burst of storefront renders does not
- * multiply backend load into "temporarily unavailable" HTML.
+ * multiply backend load into "temporarily unavailable" HTML. `visitor` (from
+ * visitorAddressHeaders) is who the backend counts the read against; visitors
+ * who share a promise are counted as the first one.
  */
 export function fetchStorefrontBusiness(
   customUrl: string,
   language?: string,
+  visitor?: Record<string, string>,
 ): Promise<BusinessFetchResult> {
   const key = `${customUrl}::${language ?? ""}`;
   const existing = inflightBusinessFetches.get(key);
   if (existing) return existing;
-  const pending = loadStorefrontBusiness(customUrl, language).finally(() => {
+  const pending = loadStorefrontBusiness(customUrl, language, visitor).finally(() => {
     inflightBusinessFetches.delete(key);
   });
   inflightBusinessFetches.set(key, pending);
@@ -98,6 +102,7 @@ export const STOREFRONT_MENU_FETCH_TIMEOUT_MS = 5000;
 export async function fetchStorefrontMenuPayload(
   customUrl: string,
   language?: string,
+  visitor?: Record<string, string>,
 ): Promise<unknown | null> {
   try {
     const qs = language ? `?language=${encodeURIComponent(language)}` : "";
@@ -105,6 +110,7 @@ export async function fetchStorefrontMenuPayload(
       `${getServerApiUrl()}/business/${customUrl}/menu${qs}`,
       {
         cache: "no-store",
+        headers: visitor,
         signal: AbortSignal.timeout(STOREFRONT_MENU_FETCH_TIMEOUT_MS),
       },
     );

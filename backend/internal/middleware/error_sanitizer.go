@@ -57,6 +57,10 @@ const PublicServerErrorRuntimeControl = "RUNTIME_CONTROL_DISABLED"
 // Guests see it too, so it names no control.
 const RuntimeControlDisabledMessage = "This operation is switched off on this server. Ask the server administrator to check the runtime controls."
 
+// ContextWritesPaused is set on a session route that passes while maintenance or
+// read-only mode is on: the handler may open a session but not create an account.
+const ContextWritesPaused = "runtime_control_writes_paused"
+
 // publicServerErrors is the allowlist of 5xx codes whose identity is safe and
 // useful to show publicly. The body the sanitizer writes for them is built
 // from this table only (server-authored constants), never from the handler's

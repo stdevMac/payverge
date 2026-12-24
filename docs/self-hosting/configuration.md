@@ -356,7 +356,7 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
 | `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1200` | | yes | All API requests. |
-| `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login and token routes. |
+| `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login, registration, password reset and email verification. Session renewal has its own limit of 60 with a burst of 20, or these values when higher. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
 | `STAFF_AUTH_RATE_LIMIT_BURST` | `10` | | yes | Burst for the above. |

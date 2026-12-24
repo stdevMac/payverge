@@ -40,6 +40,7 @@ import {
   type RefreshAuthResult,
 } from "@/utils/refreshAuth";
 import { isGuestRoute } from "@/utils/guestRoute";
+import { clearAssistantSessions } from "@/utils/assistantSession";
 import {
   CLIENT_PUBLIC_PREFIXES,
   CLIENT_PROTECTED_PREFIXES,
@@ -146,6 +147,11 @@ function markSessionHintExpired(): void {
   } catch {
     // Storage unavailable: other tabs find out on their own.
   }
+}
+
+/** No answer, a rate limit or a server error: nothing said about the session. */
+function isTransientRefreshStatus(status: number): boolean {
+  return status === 0 || status === 429 || status >= 500;
 }
 
 function nonDeadRefreshFailure(): RefreshAuthResult {
@@ -374,6 +380,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") {
       localStorage.removeItem(SESSION_HINT_KEY);
     }
+    clearAssistantSessions();
   }, [clearAuthSource, clearUser, getAuthSource, updateStaffData]);
 
   // Fetch staff profile data
@@ -747,6 +754,8 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     updateStaffData(null);
     clearAuthSource();
     apiCache.setFingerprint(null);
+    clearAssistantSessions();
+    setSessionInfoError(false);
     setIsInitialized(true);
   }, [clearAuthSource, clearUser, updateStaffData]);
 
@@ -899,8 +908,12 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         // token cookie is missing or expired (15-min TTL). The refresh_token
         // cookie (7d TTL) may still be valid — try it once before giving up.
         // Without this, opening a new tab >15 min after login looks logged-out
-        // even though the refresh token is alive.
-        if (!sessionInfo.authenticated) {
+        // even though the refresh token is alive. The same goes for an owner
+        // who is also signed in as a guest: the guest cookie answers alone.
+        if (
+          !sessionInfo.authenticated ||
+          (sessionInfo.type === "customer" && !isGuestRoute())
+        ) {
           const refreshed = await performRefresh();
           if (refreshed.ok) {
             sessionInfo = await getSessionInfo();
@@ -909,6 +922,17 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
             // dead refresh session must clear the hint here. Inconclusive
             // rotation and transport failures retain it for a later retry.
             markSessionHintExpired();
+          } else if (
+            !refreshed.alreadyRotated &&
+            isTransientRefreshStatus(refreshed.status) &&
+            hasSessionHint() &&
+            !isGuestRoute()
+          ) {
+            // Rate limited, restarting or offline: the session may well be
+            // valid, so try again (see the retry effect) instead of signing out.
+            setSessionInfoError(true);
+            setIsInitialized(true);
+            return;
           }
         }
 
@@ -921,6 +945,8 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
           refreshCleanupRef.current?.();
           refreshCleanupRef.current = null;
           setIsSessionExpired(false);
+          // A definite answer, also after an earlier unclear one: sign in again.
+          setSessionInfoError(false);
           setIsInitialized(true);
           setIsLoading(false);
           return;
@@ -1061,6 +1087,23 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     updateStaffData,
     user,
   ]);
+
+  // AuthGate retries a failed bootstrap once, at once. While this browser still
+  // has a session, keep trying: the page stays without its user until then.
+  const bootstrapRetriesRef = useRef(0);
+  useEffect(() => {
+    if (!sessionInfoError) {
+      bootstrapRetriesRef.current = 0;
+      return;
+    }
+    if (isLoading || !hasSessionHint() || isGuestRoute()) return;
+    const delay = Math.min(5_000 * 2 ** bootstrapRetriesRef.current, 60_000);
+    const timer = setTimeout(() => {
+      bootstrapRetriesRef.current += 1;
+      void retrySessionBootstrap();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [bootstrapGeneration, isLoading, retrySessionBootstrap, sessionInfoError]);
 
   // Surface the re-auth modal when token refresh fails beyond recovery
   // (session expired). P1-10: do NOT navigate or tear the page down here —

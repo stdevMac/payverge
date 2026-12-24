@@ -38,13 +38,15 @@ function collectDishNames(payload: unknown): string[] {
 /** SSR catalog for the first HTML paint of /t/:code/menu (no-JS + crawlers). */
 export async function fetchGuestTableCatalog(
   tableCode: string,
+  // From visitorAddressHeaders: the backend rate-limits per visitor.
+  visitor?: Record<string, string>,
 ): Promise<GuestTableCatalog> {
   const apiUrl = getServerApiUrl();
   if (!apiUrl) return { businessName: null, dishes: [] };
   try {
     const res = await fetchWithTransientRetry(
       `${apiUrl}/guest/table/${encodeURIComponent(tableCode)}`,
-      { cache: "no-store" },
+      { cache: "no-store", headers: visitor },
     );
     if (!res.ok) return { businessName: null, dishes: [] };
     const data: unknown = await res.json();

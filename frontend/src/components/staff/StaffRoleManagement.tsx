@@ -27,6 +27,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import * as RBACAPI from "../../api/rbac";
 import type { StaffPermissions } from "../../api/rbac";
@@ -479,7 +480,11 @@ export default function StaffRoleManagement({
       onClose();
     } catch (error) {
       console.error("Failed to change role:", error);
-      toast.error(tString("errors.changeRoleFailed"));
+      toast.error(
+        getApiErrorCode(error) === "STAFF_ROLE_EXCEEDS_ACCESS"
+          ? getLocalizedApiError(error, locale)
+          : tString("errors.changeRoleFailed"),
+      );
     } finally {
       setLoading(false);
     }

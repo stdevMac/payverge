@@ -5,7 +5,9 @@
 // the two URLs never compete as duplicate content.
 import { getSiteUrl } from "@/config/publicConfig";
 import { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
 import {
   dehydrate,
   HydrationBoundary,
@@ -84,7 +86,11 @@ export async function storefrontMetadata({
   // PG-21: cookie / Accept-Language join ?lang= so SERP snippet matches first paint.
   const resolvedLocale = await resolveGuestLocaleFromRequest(rawLang);
   const lang = resolvedLocale.isExplicit ? resolvedLocale.locale : undefined;
-  const result = await fetchStorefrontBusiness(customUrl, lang);
+  const result = await fetchStorefrontBusiness(
+    customUrl,
+    lang,
+    visitorAddressHeaders(await headers()),
+  );
   const business = result.business;
 
   if (!business) {
@@ -190,9 +196,10 @@ export async function StorefrontView({
   // the full menu (dish names/descriptions/prices are the highest-intent
   // keywords a restaurant has). Parallel and resilient — a menu failure must
   // never fail the page. The business fetch stays the FIRST issued request.
+  const visitor = visitorAddressHeaders(await headers());
   const [result, menuPayload] = await Promise.all([
-    fetchStorefrontBusiness(customUrl, contentLanguage),
-    fetchStorefrontMenuPayload(customUrl, contentLanguage),
+    fetchStorefrontBusiness(customUrl, contentLanguage, visitor),
+    fetchStorefrontMenuPayload(customUrl, contentLanguage, visitor),
   ]);
   const business = result.business
     ? {

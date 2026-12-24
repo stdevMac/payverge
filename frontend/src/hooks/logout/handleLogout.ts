@@ -4,6 +4,7 @@ import { useDisconnect } from "wagmi";
 import { StoreMenu } from "@/store";
 import { useUserStore } from "@/store/useUserStore";
 import { signOutFromSession } from "@/api";
+import { clearAssistantSessions } from "@/utils/assistantSession";
 import { apiCache } from "@/utils/cache";
 import { logError } from '@/utils/errorLogger';
 
@@ -26,6 +27,7 @@ export const useLogout = () => {
 
             // Clear API cache
             apiCache.endSession();
+            clearAssistantSessions();
         };
 
         try {
