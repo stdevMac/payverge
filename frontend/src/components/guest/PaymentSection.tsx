@@ -28,6 +28,7 @@ import { deriveCurrencyPrefix } from "@/components/business/delivery/currencyPre
 import { readCryptoInflight } from "@/lib/cryptoPaymentResume";
 import PaymentStatusChecker from "../payment/PaymentStatusChecker";
 import { storePendingProviderPayment } from "@/lib/pendingProviderPayment";
+import { usePolling } from "@/hooks/usePolling";
 
 // @lifi/sdk (34 MB) is pulled in transitively by CrossChainPayment and by
 // PaymentProcessor (viem wallet client + LI.FI wallet provider). Load each
@@ -204,6 +205,18 @@ export default function PaymentSection({
     onPaymentBusyChange,
   ]);
 
+  const fetchPlugins = useCallback(async () => {
+    const response = await paymentPluginAPI.getBusinessPaymentPlugins(
+      businessId,
+      currentLanguage,
+    );
+    // Cast the response to BusinessPluginData since the API returns business plugin data
+    setAvailablePlugins((response.plugins || []) as BusinessPluginData[]);
+    setCounterSettlementReady(response.counter_settlement_ready === true);
+    setPluginsLoadError(false);
+    setPluginsReady(true);
+  }, [businessId, currentLanguage]);
+
   // Load available payment plugins (locale-aware display names). Auto-retry
   // once with backoff on first paint so a transient blip does not leave the
   // guest staring at "Couldn't load payment methods" (#81).
@@ -212,15 +225,7 @@ export default function PaymentSection({
     let lastError: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const response = await paymentPluginAPI.getBusinessPaymentPlugins(
-          businessId,
-          currentLanguage,
-        );
-        // Cast the response to BusinessPluginData since the API returns business plugin data
-        setAvailablePlugins((response.plugins || []) as BusinessPluginData[]);
-        setCounterSettlementReady(response.counter_settlement_ready === true);
-        setPluginsLoadError(false);
-        setPluginsReady(true);
+        await fetchPlugins();
         return;
       } catch (error) {
         lastError = error;
@@ -237,7 +242,7 @@ export default function PaymentSection({
     setPluginsLoadError(true);
     setPluginsReady(true);
     toast.error(t("payment.methodsLoadError"));
-  }, [businessId, currentLanguage, t]);
+  }, [fetchPlugins, t]);
 
   useEffect(() => {
     loadPlugins().catch((err) => console.error("loadPlugins failed:", err));
@@ -561,6 +566,20 @@ export default function PaymentSection({
     ...(mercadoPagoPlugin ? [PLUGIN.mercadopago] : []),
     ...paymentMethods.map((m) => m.id),
   ].join("|");
+  // The guest was told to ask staff to open the register: pick it up once they
+  // have. usePolling also checks when the page is shown again. Failures are
+  // silent and leave the message in place.
+  const noTender =
+    pluginsReady &&
+    !pluginsLoadError &&
+    !mercadoPagoPlugin &&
+    paymentMethods.length === 0;
+  usePolling({
+    callback: fetchPlugins,
+    enabled: noTender,
+    immediate: false,
+    interval: 20_000,
+  });
   // Auto-select the first available method so the primary CTA is never a
   // dead "Select Payment Method" when methods are already visible above.
   // Wait for pluginsReady so cashier is not locked in before card rails load.
@@ -680,16 +699,19 @@ export default function PaymentSection({
           </div>
           {/* Plugin load failed: tell the guest and let them retry, so a
               transient API blip doesn't silently masquerade as "cash only". */}
-          {pluginsReady &&
-          !pluginsLoadError &&
-          !mercadoPagoPlugin &&
-          paymentMethods.length === 0 ? (
+          {noTender ? (
             <div
-              className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
               data-testid="guest-no-tender"
-              role="status"
             >
-              {t("payment.noTenderAvailable")}
+              <span role="status">{t("payment.noTenderAvailable")}</span>
+              <button
+                type="button"
+                onClick={() => void loadPlugins({ autoRetry: false })}
+                className="flex-shrink-0 rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:border-amber-950 active:translate-y-px"
+              >
+                {t("bill.retry")}
+              </button>
             </div>
           ) : null}
           {pluginsLoadError && (
