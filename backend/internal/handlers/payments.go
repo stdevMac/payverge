@@ -76,6 +76,14 @@ func createPaymentReceivedOperationalAlert(ctx context.Context, bill *database.B
 	createPaymentReceivedOperationalAlertForResource(ctx, bill, database.OperationalAlertResourceTypePayment, resourceID, metadata)
 }
 
+// resolvePaymentRequestedOperationalAlert is best effort: the periodic sweep
+// closes what it misses.
+func resolvePaymentRequestedOperationalAlert(ctx context.Context, businessID, requestID uint, resolvedBy, reason string) {
+	if err := operational_alerts.NewService(database.GetDB()).ResolvePaymentRequestedAlert(ctx, businessID, requestID, operational_alerts.Actor{Name: resolvedBy}, reason); err != nil {
+		log.Printf("failed to resolve payment-request alert: business_id=%d request_id=%d error=%v", businessID, requestID, err)
+	}
+}
+
 func createPaymentReceivedOperationalAlertForResource(ctx context.Context, bill *database.Bill, resourceType database.OperationalAlertResourceType, resourceID uint, metadata map[string]any) {
 	if bill == nil {
 		return
@@ -845,6 +853,7 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		// The payment row is now CONFIRMED — this is where operators learn
 		// money actually arrived (the request only emitted payment.pending).
 		publishRecordedPaymentSSE(updatedBill, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod))
+		resolvePaymentRequestedOperationalAlert(c.Request.Context(), updatedBill.BusinessID, altPayment.ID, confirmedBy, string(database.AltPaymentStatusConfirmed))
 		createPaymentReceivedOperationalAlertForResource(c.Request.Context(), updatedBill, database.OperationalAlertResourceTypeAltPayment, altPayment.ID, map[string]any{
 			"alternative_payment_id": altPayment.ID,
 			"amount_cents":           altPayment.Amount,
@@ -1252,6 +1261,7 @@ func (h *PaymentHandler) resolvePendingAlternativePayment(c *gin.Context, target
 		metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestCancelled)
 	}
 	publishGuestSplitStateForBill(bill)
+	resolvePaymentRequestedOperationalAlert(c.Request.Context(), bill.BusinessID, resolved.ID, resolvedBy, string(resolved.Status))
 	if hub := events.GetHub(); hub != nil {
 		hub.PublishJSON(bill.BusinessID, "payment.request.resolved", gin.H{
 			"bill_id":    bill.ID,

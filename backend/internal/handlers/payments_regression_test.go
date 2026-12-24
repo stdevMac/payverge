@@ -1530,6 +1530,7 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	var requestedShare database.BillSplitShare
 	require.NoError(t, database.GetDB().First(&requestedShare, share.ID).Error)
 	require.Equal(t, int64(125), requestedShare.TipCents)
+	require.Equal(t, database.OperationalAlertStatusOpen, loadPaymentRequestedAlert(t, pending.ID).Status)
 
 	ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
 	defer cancel()
@@ -1560,6 +1561,10 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	case <-time.After(time.Second):
 		t.Fatal("expected split confirmation to publish bill.split.updated")
 	}
+	require.Equal(t, database.OperationalAlertStatusResolved, loadPaymentRequestedAlert(t, pending.ID).Status)
+	var received database.OperationalAlert
+	require.NoError(t, database.GetDB().Where("alert_type = ? AND resource_id = ?", database.OperationalAlertTypePaymentReceived, pending.ID).First(&received).Error)
+	require.Equal(t, database.OperationalAlertStatusOpen, received.Status, "closing the request must not hide the received payment")
 
 	var reloadedShare database.BillSplitShare
 	require.NoError(t, database.GetDB().First(&reloadedShare, share.ID).Error)
@@ -1574,6 +1579,13 @@ func TestGuestSplitAlternativePaymentRequestSettlesShareAfterStaffConfirmation(t
 	require.Equal(t, int64(500), reloadedBill.PaidAmount)
 	require.Equal(t, int64(125), reloadedBill.TipAmount)
 	require.Equal(t, database.BillStatusPartial, reloadedBill.Status)
+}
+
+func loadPaymentRequestedAlert(t *testing.T, requestID uint) database.OperationalAlert {
+	t.Helper()
+	var alert database.OperationalAlert
+	require.NoError(t, database.GetDB().Where("alert_type = ? AND resource_id = ?", database.OperationalAlertTypePaymentRequested, requestID).First(&alert).Error)
+	return alert
 }
 
 func TestMarkAlternativePayment_DirectDollarAmountPersistsAsCents(t *testing.T) {

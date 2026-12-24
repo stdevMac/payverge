@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -26,6 +27,7 @@ func TestRejectPendingAlternativePaymentAuthorizesPersistsAndReturnsTerminalStat
 		PaymentMethod: database.PaymentMethodCash, Status: database.AltPaymentStatusPending, ExpiresAt: &expiresAt,
 	}
 	require.NoError(t, database.GetDB().Create(pending).Error)
+	require.NoError(t, createPaymentRequestedOperationalAlert(context.Background(), bill, pending.ID, nil))
 
 	handler := NewPaymentHandler(database.GetDBWrapper(), nil, nil, nil)
 	router := gin.New()
@@ -54,6 +56,7 @@ func TestRejectPendingAlternativePaymentAuthorizesPersistsAndReturnsTerminalStat
 	require.Equal(t, database.AltPaymentStatusRejected, pending.Status)
 	require.Equal(t, "owner@example.com", pending.ResolvedBy)
 	require.Equal(t, "cash was not received", pending.ResolutionReason)
+	require.Equal(t, database.OperationalAlertStatusResolved, loadPaymentRequestedAlert(t, pending.ID).Status)
 
 	// Exact retries are idempotent and keep the original audit fields.
 	resolvedAt := *pending.ResolvedAt
