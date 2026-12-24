@@ -15,9 +15,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// createDefaultCustomerPreferences inserts a preferences row with sharing
-// DISABLED (opt-in). Uses a map Create so the false bool is written explicitly
-// and GORM does not substitute the model tag's default:true for a zero value.
+// createDefaultCustomerPreferences inserts a preferences row with sharing and
+// every promotional email DISABLED (opt-in). The map writes each false
+// explicitly, because the columns default to true in the database.
 func createDefaultCustomerPreferences(tx *gorm.DB, customerID uint, preferredCurrency string) error {
 	if preferredCurrency == "" {
 		preferredCurrency = "USD"
@@ -26,9 +26,9 @@ func createDefaultCustomerPreferences(tx *gorm.DB, customerID uint, preferredCur
 		"customer_id":                customerID,
 		"preferred_language":         "en",
 		"preferred_currency":         preferredCurrency,
-		"receive_promotions":         true,
-		"receive_newsletters":        true,
-		"receive_birthday_offers":    true,
+		"receive_promotions":         false,
+		"receive_newsletters":        false,
+		"receive_birthday_offers":    false,
 		"share_data_with_businesses": false,
 	}).Error
 }
@@ -605,14 +605,17 @@ func (s *Service) UpdateCustomerProfile(customerID uint, updates map[string]inte
 }
 
 // UpdateCustomerPreferences upserts customer preferences for customerID.
-// If no preferences row exists, one is created with sharing disabled (opt-in)
-// and then the provided updates are applied. Scoped strictly by customer_id.
+// If no preferences row exists, one is created with everything disabled (opt-in)
+// and then the provided updates are applied. The promotional switches also set
+// the consent flags on the customer's venue links, which is what venues see,
+// export and email by. Scoped strictly by customer_id.
 func (s *Service) UpdateCustomerPreferences(customerID uint, updates map[string]interface{}) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var prefs database.CustomerPreferences
-		err := tx.Where("customer_id = ?", customerID).First(&prefs).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("customer_id = ?", customerID).First(&prefs).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// Insert a default (share=false) row. OnConflict handles a concurrent
+			// Insert a default (all off) row. OnConflict handles a concurrent
 			// create racing the same customer_id unique index.
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "customer_id"}},
@@ -621,9 +624,9 @@ func (s *Service) UpdateCustomerPreferences(customerID uint, updates map[string]
 				"customer_id":                customerID,
 				"preferred_language":         "en",
 				"preferred_currency":         "USD",
-				"receive_promotions":         true,
-				"receive_newsletters":        true,
-				"receive_birthday_offers":    true,
+				"receive_promotions":         false,
+				"receive_newsletters":        false,
+				"receive_birthday_offers":    false,
 				"share_data_with_businesses": false,
 			}).Error; err != nil {
 				return err
@@ -635,10 +638,51 @@ func (s *Service) UpdateCustomerPreferences(customerID uint, updates map[string]
 		if len(updates) == 0 {
 			return nil
 		}
-		return tx.Model(&database.CustomerPreferences{}).
+		if err := tx.Model(&database.CustomerPreferences{}).
 			Where("customer_id = ?", customerID).
-			Updates(updates).Error
+			Updates(updates).Error; err != nil {
+			return err
+		}
+		consent := venueConsentUpdates(prefs, updates)
+		if len(consent) == 0 {
+			return nil
+		}
+		return tx.Model(&database.CustomerBusiness{}).
+			Where("customer_id = ?", customerID).
+			Updates(consent).Error
 	})
+}
+
+// venueConsentUpdates maps a saved change of the guest's promotional switches to
+// the consent flags on their venue links. A switch saved as off withdraws the
+// consent. Only a switch the guest turned on grants it: accounts created before
+// consent was opt-in have the switches on without having been asked, so saving
+// the form with them untouched proves nothing.
+func venueConsentUpdates(before database.CustomerPreferences, updates map[string]interface{}) map[string]interface{} {
+	promotions, promotionsSent := updates["receive_promotions"].(bool)
+	newsletters, newslettersSent := updates["receive_newsletters"].(bool)
+	if !promotionsSent && !newslettersSent {
+		return nil
+	}
+	if !promotionsSent {
+		promotions = before.ReceivePromotions
+	}
+	if !newslettersSent {
+		newsletters = before.ReceiveNewsletters
+	}
+
+	consent := map[string]interface{}{}
+	switch {
+	case !promotions && !newsletters:
+		consent["opt_in_email"] = false
+		consent["opt_in_sms"] = false
+	case (promotions && !before.ReceivePromotions) || (newsletters && !before.ReceiveNewsletters):
+		consent["opt_in_email"] = true
+	}
+	if !promotions {
+		consent["opt_in_marketing"] = false
+	}
+	return consent
 }
 
 // LinkWalletToCustomer links a wallet address to a customer account
@@ -871,7 +915,9 @@ const customerExportSelect = "customer_businesses.id AS customer_business_id, " 
 	"customer_businesses.loyalty_points, customer_businesses.loyalty_tier, " +
 	"customer_businesses.total_spent, customer_businesses.visit_count, " +
 	"customer_businesses.last_visit_at, customer_businesses.first_visit_at, " +
-	"customer_businesses.opt_in_marketing, customer_businesses.opt_in_email, " +
+	"customer_businesses.opt_in_marketing, " +
+	// Same rule as sanitizeCustomerForOperator: the guest's own opt-out wins.
+	"(customer_businesses.opt_in_email AND COALESCE(customer_preferences.receive_promotions OR customer_preferences.receive_newsletters, false)) AS opt_in_email, " +
 	"customer_businesses.opt_in_sms, customer_businesses.notes, customer_businesses.tags"
 
 // ExportBusinessCustomers streams active customers for a business in keyset

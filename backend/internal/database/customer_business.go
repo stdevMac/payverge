@@ -66,7 +66,8 @@ func NewGuestCustomerBusinesses(links []CustomerBusiness) []GuestCustomerBusines
 
 // EnsureActiveCustomerBusinessConnection creates or reactivates a customer/business link.
 // Loyalty history and stored consent are preserved when an inactive connection is
-// reactivated. optInMarketing must reflect an explicit choice by the guest.
+// reactivated. optInMarketing must reflect an explicit choice by the guest. A new
+// link starts without email consent: only the guest's own preferences turn it on.
 func EnsureActiveCustomerBusinessConnection(db *gorm.DB, customerID, businessID uint, optInMarketing bool) (*CustomerBusiness, error) {
 	var existing CustomerBusiness
 	err := db.Where("customer_id = ? AND business_id = ?", customerID, businessID).First(&existing).Error
@@ -106,7 +107,6 @@ func EnsureActiveCustomerBusinessConnection(db *gorm.DB, customerID, businessID 
 		VisitCount:     0,
 		FirstVisitAt:   now,
 		OptInMarketing: optInMarketing,
-		OptInEmail:     true,
 		IsActive:       true,
 	}
 	if err := db.Create(connection).Error; err != nil {

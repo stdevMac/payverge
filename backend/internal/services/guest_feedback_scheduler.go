@@ -110,6 +110,9 @@ func (gfs *GuestFeedbackScheduler) checkFeedbackEmails() (sent, skipped int) {
 	if err := database.GetDB().
 		Preload("Business").
 		Preload("CRMCustomer").
+		Preload("CRMCustomer.Preferences", func(tx *gorm.DB) *gorm.DB {
+			return tx.Select("id", "customer_id", "receive_promotions", "receive_newsletters")
+		}).
 		Where("status = ? AND closed_at BETWEEN ? AND ? AND crm_customer_id IS NOT NULL AND feedback_email_sent_at IS NULL",
 			database.BillStatusPaid, fortyEightHoursAgo, twentyFourHoursAgo).
 		Find(&bills).Error; err != nil {
@@ -125,7 +128,7 @@ func (gfs *GuestFeedbackScheduler) checkFeedbackEmails() (sent, skipped int) {
 			continue
 		}
 
-		// Gate on the per-business opt-in flag.
+		// Gate on the per-business opt-in flag and the guest's own preferences.
 		var link database.CustomerBusiness
 		if err := database.GetDB().
 			Where("customer_id = ? AND business_id = ?", bill.CRMCustomer.ID, bill.BusinessID).
@@ -137,8 +140,8 @@ func (gfs *GuestFeedbackScheduler) checkFeedbackEmails() (sent, skipped int) {
 			// Transient errors leave the row NULL so the next tick retries.
 			continue
 		}
-		if !link.OptInEmail {
-			// Customer opted out — definitive skip.
+		if !link.OptInEmail || !bill.CRMCustomer.Preferences.AllowsEmail() {
+			// Customer never opted in or opted out — definitive skip.
 			gfs.markFeedbackDecided(bill)
 			continue
 		}

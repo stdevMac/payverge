@@ -42,6 +42,7 @@ func setupHospitalityServiceTestDB(t *testing.T) *gorm.DB {
 		&database.DeliveryDriver{},
 		&database.Customer{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Staff{},
 		&database.PluginNotificationDelivery{},
 		&database.PluginNotificationDeliveryAttempt{},

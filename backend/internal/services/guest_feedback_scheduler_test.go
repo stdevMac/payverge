@@ -49,6 +49,7 @@ func TestGuestFeedbackSchedulerCatchUpAfterDowntime(t *testing.T) {
 	require.NoError(t, db.Create(&database.CustomerBusiness{
 		CustomerID: cust.ID, BusinessID: biz.ID, OptInEmail: true,
 	}).Error)
+	require.NoError(t, db.Create(&database.CustomerPreferences{CustomerID: cust.ID, ReceivePromotions: true}).Error)
 
 	mkBill := func(hoursAgo int) *database.Bill {
 		closedAt := time.Now().Add(-time.Duration(hoursAgo) * time.Hour)
@@ -105,6 +106,7 @@ func TestGuestFeedbackSchedulerSkipsSpecialUseRecipients(t *testing.T) {
 	require.NoError(t, db.Create(&database.CustomerBusiness{
 		CustomerID: cust.ID, BusinessID: biz.ID, OptInEmail: true,
 	}).Error)
+	require.NoError(t, db.Create(&database.CustomerPreferences{CustomerID: cust.ID, ReceivePromotions: true}).Error)
 	closedAt := time.Now().Add(-30 * time.Hour)
 	bill := &database.Bill{
 		BusinessID: biz.ID, Status: database.BillStatusPaid, ClosedAt: &closedAt,
@@ -119,4 +121,52 @@ func TestGuestFeedbackSchedulerSkipsSpecialUseRecipients(t *testing.T) {
 	var b database.Bill
 	require.NoError(t, db.First(&b, bill.ID).Error)
 	require.NotNil(t, b.FeedbackEmailSentAt, "a skipped bill leaves the candidate set")
+}
+
+// The email goes only to guests who said yes: the venue link and the guest's own
+// preferences must both allow it, and a guest who was never asked gets nothing.
+func TestGuestFeedbackSchedulerRequiresGuestConsent(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	biz := createTestHospitalityBusiness(t, db, "feedback-consent")
+
+	originalEmailServer := emails.EmailServerInstance
+	emails.EmailServerInstance = nil
+	defer func() { emails.EmailServerInstance = originalEmailServer }()
+
+	for i, tc := range []struct {
+		name  string
+		link  bool
+		prefs *database.CustomerPreferences
+		want  int
+	}{
+		{"opted in", true, &database.CustomerPreferences{ReceiveNewsletters: true}, 1},
+		{"opted out in the profile, old link still on", true, &database.CustomerPreferences{}, 0},
+		{"no stored preferences", true, nil, 0},
+		{"link never opted in", false, &database.CustomerPreferences{ReceivePromotions: true}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cust := &database.Customer{Email: fmt.Sprintf("consent-%d@example.com", i), Name: "Guest"}
+			require.NoError(t, db.Create(cust).Error)
+			require.NoError(t, db.Create(&database.CustomerBusiness{
+				CustomerID: cust.ID, BusinessID: biz.ID, OptInEmail: tc.link,
+			}).Error)
+			if tc.prefs != nil {
+				tc.prefs.CustomerID = cust.ID
+				require.NoError(t, db.Create(tc.prefs).Error)
+			}
+			closedAt := time.Now().Add(-30 * time.Hour)
+			bill := &database.Bill{
+				BusinessID: biz.ID, Status: database.BillStatusPaid, ClosedAt: &closedAt,
+				CRMCustomerID: &cust.ID, SettlementAddr: "0xsettlement", TippingAddr: "0xtipping",
+				BillNumber: fmt.Sprintf("FB-CONSENT-%d", i),
+			}
+			require.NoError(t, db.Create(bill).Error)
+
+			sent, _ := NewGuestFeedbackScheduler(database.GetDBWrapper()).checkFeedbackEmails()
+			require.Equal(t, tc.want, sent)
+			var b database.Bill
+			require.NoError(t, db.First(&b, bill.ID).Error)
+			require.NotNil(t, b.FeedbackEmailSentAt, "the bill is settled either way")
+		})
+	}
 }

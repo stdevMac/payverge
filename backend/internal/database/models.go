@@ -1892,7 +1892,7 @@ type CustomerBusiness struct {
 	FirstVisitAt       time.Time  `json:"first_visit_at"`
 	OptInMarketing     bool       `gorm:"default:false" json:"opt_in_marketing"`
 	OptInSMS           bool       `gorm:"default:false" json:"opt_in_sms"`
-	OptInEmail         bool       `gorm:"default:true" json:"opt_in_email"`
+	OptInEmail         bool       `json:"opt_in_email"`        // no gorm default: consent is never assumed
 	FavoriteItems      string     `json:"favorite_items"`      // JSON array of menu item IDs
 	DietaryPreferences string     `json:"dietary_preferences"` // JSON array of preferences
 	Allergies          string     `json:"allergies"`           // JSON array of allergies
@@ -1917,16 +1917,24 @@ func (CustomerBusiness) TableName() string {
 
 // CustomerPreferences represents customer's global preferences
 type CustomerPreferences struct {
-	ID                      uint      `gorm:"primaryKey" json:"id"`
-	CustomerID              uint      `gorm:"uniqueIndex;not null" json:"customer_id"`
-	PreferredLanguage       string    `gorm:"default:'en'" json:"preferred_language"`
-	PreferredCurrency       string    `gorm:"default:'USD'" json:"preferred_currency"`
-	ReceivePromotions       bool      `gorm:"default:true" json:"receive_promotions"`
-	ReceiveNewsletters      bool      `gorm:"default:true" json:"receive_newsletters"`
-	ReceiveBirthdayOffers   bool      `gorm:"default:true" json:"receive_birthday_offers"`
-	ShareDataWithBusinesses bool      `gorm:"default:true" json:"share_data_with_businesses"`
+	ID                uint   `gorm:"primaryKey" json:"id"`
+	CustomerID        uint   `gorm:"uniqueIndex;not null" json:"customer_id"`
+	PreferredLanguage string `gorm:"default:'en'" json:"preferred_language"`
+	PreferredCurrency string `gorm:"default:'USD'" json:"preferred_currency"`
+	// Opt-in choices. No gorm default:true on purpose: GORM would store true for
+	// a guest who was never asked.
+	ReceivePromotions       bool      `json:"receive_promotions"`
+	ReceiveNewsletters      bool      `json:"receive_newsletters"`
+	ReceiveBirthdayOffers   bool      `json:"receive_birthday_offers"`
+	ShareDataWithBusinesses bool      `json:"share_data_with_businesses"`
 	CreatedAt               time.Time `json:"created_at"`
 	UpdatedAt               time.Time `json:"updated_at"`
+}
+
+// AllowsEmail reports whether the guest accepts promotional email from venues.
+// A guest without stored preferences was never asked, so the answer is no.
+func (p *CustomerPreferences) AllowsEmail() bool {
+	return p != nil && (p.ReceivePromotions || p.ReceiveNewsletters)
 }
 
 // TableName method for CustomerPreferences model
