@@ -1,0 +1,164 @@
+/** @jest-environment jsdom */
+import React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+jest.mock("next/navigation", () => ({
+  useParams: () => ({ tableCode: "T1" }),
+}));
+// The lazy menu renders as the list of dish names it was given.
+jest.mock("next/dynamic", () => ({
+  __esModule: true,
+  default: () => {
+    const MockDynamic = ({
+      categories,
+    }: {
+      categories?: Array<{ items: Array<{ name: string }> }>;
+    }) =>
+      categories ? (
+        <div data-testid="dishes">
+          {categories
+            .flatMap((category) => category.items)
+            .map((item) => item.name)
+            .join(",")}
+        </div>
+      ) : null;
+    return MockDynamic;
+  },
+}));
+jest.mock("../../../../components/navigation/PersistentGuestNav", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("../../../../components/guest/CallWaiterButton", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("@/components/menu/CategoryTabs", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("./_components/OrderSuccessModal", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock("./_components/CartModal", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
+const mockT = (key: string) => key;
+const mockSetBusinessId = jest.fn();
+jest.mock("../../../../i18n/GuestTranslationProvider", () => ({
+  useGuestTranslation: () => ({
+    t: mockT,
+    currentLanguage: "en",
+    setBusinessId: mockSetBusinessId,
+  }),
+}));
+jest.mock("../../../../api/bills", () => ({
+  getTableByCode: jest.fn(),
+  getOpenBillByTableCode: jest.fn(),
+  getBusinessByTableCode: jest.fn(),
+  getMenuByTableCode: jest.fn(),
+  guestBillRef: () => "bill-token",
+  setBillFiscalCustomerByNumber: jest.fn(),
+}));
+jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
+jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: jest.fn() }));
+jest.mock("@/hooks/useOrderQuote", () => ({
+  useOrderQuote: () => ({
+    quote: null,
+    isPending: false,
+    error: null,
+    isValid: true,
+    blockedLines: [],
+  }),
+}));
+
+import {
+  getBusinessByTableCode,
+  getMenuByTableCode,
+  getOpenBillByTableCode,
+  getTableByCode,
+} from "../../../../api/bills";
+import GuestMenuPage from "./page";
+
+const categories = [
+  {
+    name: "Food",
+    items: [
+      { id: "b", name: "Burger", price: 5, is_available: true },
+      { id: "j", name: "Jamón", price: 5, is_available: true },
+    ],
+  },
+];
+const business = {
+  id: 42,
+  name: "Cafe",
+  default_currency: "USD",
+  display_currency: "USD",
+  default_language: "en",
+  kitchen_enabled: true,
+  orders_enabled: true,
+};
+const offers = [{ id: 1, name: "Martes de café", is_active: true }];
+const bundles = [
+  {
+    id: 7,
+    name: "Combo ibérico",
+    price: 9,
+    is_active: true,
+    items: [{ menu_item_id: "j", quantity: 1 }],
+  },
+];
+
+beforeEach(() => {
+  localStorage.clear();
+  (getTableByCode as jest.Mock).mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business,
+    menu: { categories: "[]" },
+    categories,
+  });
+  (getBusinessByTableCode as jest.Mock).mockResolvedValue({ business });
+  (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+  (getMenuByTableCode as jest.Mock).mockResolvedValue({
+    categories,
+    offers,
+    bundles,
+  });
+});
+
+async function search(text: string) {
+  render(<GuestMenuPage />);
+  await waitFor(() =>
+    expect(screen.getByTestId("dishes")).toHaveTextContent("Burger,Jamón"),
+  );
+  fireEvent.change(screen.getByLabelText("menu.search.placeholder"), {
+    target: { value: text },
+  });
+}
+
+it.each([
+  ["Burger ", "Burger"],
+  ["jamon", "Jamón"],
+])("finds the dish for the search %j", async (text, dish) => {
+  await search(text);
+  await waitFor(() =>
+    expect(screen.getByTestId("dishes").textContent).toBe(dish),
+  );
+});
+
+it("finds offers and bundles without accents", async () => {
+  await search("cafe ");
+  expect(await screen.findByText("Martes de café")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("menu.search.placeholder"), {
+    target: { value: "iberico" },
+  });
+  expect(await screen.findByText("Combo ibérico")).toBeInTheDocument();
+});
+
+it("shows the whole menu for a search of only spaces", async () => {
+  await search("  ");
+  expect(screen.getByTestId("dishes").textContent).toBe("Burger,Jamón");
+});

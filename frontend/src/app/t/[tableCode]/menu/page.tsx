@@ -117,7 +117,9 @@ import {
   isBusinessClosedFromOrderability,
   isGuestOrderingEnabled,
 } from "@/lib/guestBusinessClosed";
+import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import {
+  filterGuestMerchOffers,
   filterGuestSellableBundles,
   filterGuestSellableOffers,
 } from "@/lib/guestPromotionAvailability";
@@ -555,6 +557,7 @@ function GuestMenuPageContent() {
 
   // Filter and search states
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const activeSearch = normalizeGuestSearch(searchQuery);
   /** RV-4: collapse brand strip on scroll to reclaim viewport. */
   const [chromeCompact, setChromeCompact] = useState(false);
 
@@ -916,7 +919,7 @@ function GuestMenuPageContent() {
   }, [translatedCategories, priceBucketFor]);
 
   const filteredCategories = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) {
+    if (!activeSearch && selectedFilters.size === 0) {
       return translatedCategories;
     }
 
@@ -927,11 +930,8 @@ function GuestMenuPageContent() {
           category.items?.filter((item) => {
             // Search filter
             const matchesSearch =
-              !searchQuery ||
-              item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-              item.description
-                ?.toLowerCase()
-                .includes(searchQuery.toLowerCase());
+              guestTextMatchesSearch(item.name, activeSearch) ||
+              guestTextMatchesSearch(item.description, activeSearch);
 
             // Availability/price filters (OR within the group)
             const availabilityFilters = Array.from(selectedFilters).filter(
@@ -1001,7 +1001,7 @@ function GuestMenuPageContent() {
           }) || [],
       }))
       .filter((category) => category.items && category.items.length > 0);
-  }, [translatedCategories, searchQuery, selectedFilters, priceBucketFor]);
+  }, [translatedCategories, activeSearch, selectedFilters, priceBucketFor]);
 
   const toggleFilter = (filter: string) => {
     setSelectedFilters((prev) => {
@@ -1146,14 +1146,12 @@ function GuestMenuPageContent() {
   );
 
   const filteredBundles = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) return sellableBundles;
-    const q = searchQuery.toLowerCase();
+    if (!activeSearch && selectedFilters.size === 0) return sellableBundles;
     return sellableBundles.filter((bundle) => {
       // Name / description match (same logic as menu items)
       const matchesSearch =
-        !q ||
-        bundle.name.toLowerCase().includes(q) ||
-        bundle.description?.toLowerCase().includes(q) ||
+        guestTextMatchesSearch(bundle.name, activeSearch) ||
+        guestTextMatchesSearch(bundle.description, activeSearch) ||
         // Also match if any sub-item name matches
         (() => {
           const refs = Array.isArray(bundle.items)
@@ -1171,7 +1169,7 @@ function GuestMenuPageContent() {
               typeof ref === "string"
                 ? menuItemLookup.byId.get(ref)?.name
                 : ref.name || menuItemLookup.byId.get(ref.menu_item_id)?.name;
-            return name?.toLowerCase().includes(q);
+            return guestTextMatchesSearch(name, activeSearch);
           });
         })();
       if (!matchesSearch) return false;
@@ -1221,7 +1219,7 @@ function GuestMenuPageContent() {
     });
   }, [
     sellableBundles,
-    searchQuery,
+    activeSearch,
     selectedFilters,
     menuItemLookup,
     parseBundleItems,
@@ -1229,16 +1227,8 @@ function GuestMenuPageContent() {
   ]);
 
   const filteredOffers = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) return sellableOffers;
-    const q = searchQuery.toLowerCase();
-    return sellableOffers.filter((offer) => {
-      const matchesSearch =
-        !q ||
-        offer.name.toLowerCase().includes(q) ||
-        offer.description?.toLowerCase().includes(q);
-      return matchesSearch;
-    });
-  }, [sellableOffers, searchQuery, selectedFilters]);
+    return filterGuestMerchOffers(sellableOffers, activeSearch);
+  }, [sellableOffers, activeSearch]);
 
   const offerMatchesMenuItem = useCallback(
     (
@@ -2718,7 +2708,7 @@ function GuestMenuPageContent() {
             // Handle item click - could open a modal or navigate to item details
           }}
           isOrderingEnabled={isOrderingEnabled}
-          hasActiveFilters={Boolean(searchQuery) || selectedFilters.size > 0}
+          hasActiveFilters={Boolean(activeSearch) || selectedFilters.size > 0}
           onClearFilters={clearAllFilters}
         />
       </div>

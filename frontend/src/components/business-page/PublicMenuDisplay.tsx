@@ -89,6 +89,7 @@ import {
   resolveGuestBundleChildName,
   shouldHideGuestPromoMerchForSearch,
 } from "@/lib/guestPromotionAvailability";
+import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import { roundDollars } from "@/types/money";
 
 interface PublicMenuDisplayProps {
@@ -941,13 +942,13 @@ export default function PublicMenuDisplay({
       categoriesWithPromotions.map((category) => ({
         ...category,
         items: category.items?.filter((item) => {
-          const q = debouncedSearch.toLowerCase();
           const matchesSearch =
-            item.name.toLowerCase().includes(q) ||
-            item.description?.toLowerCase().includes(q) ||
-            (item as { search_haystack?: string }).search_haystack
-              ?.toLowerCase()
-              .includes(q);
+            guestTextMatchesSearch(item.name, debouncedSearch) ||
+            guestTextMatchesSearch(item.description, debouncedSearch) ||
+            guestTextMatchesSearch(
+              (item as { search_haystack?: string }).search_haystack,
+              debouncedSearch,
+            );
           if (!matchesSearch) return false;
           if (selectedDietaryFilters.size === 0) return true;
           if (item.item_type === "bundle") {
@@ -988,7 +989,7 @@ export default function PublicMenuDisplay({
     [filteredCategories],
   );
 
-  const searchActive = debouncedSearch.trim().length > 0;
+  const searchActive = normalizeGuestSearch(debouncedSearch) !== "";
   const displayedOffers = useMemo(
     () => filterGuestMerchOffers(sellableOffers, debouncedSearch),
     [debouncedSearch, sellableOffers],
