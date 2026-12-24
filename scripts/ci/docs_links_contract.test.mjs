@@ -165,3 +165,22 @@ test("promptfoo commands in docs and configs use the pinned release", () => {
   }
   assert.deepEqual(offenders, [], `use ${pinned}:\n${offenders.join("\n")}`);
 });
+
+// `docker run -v` creates a missing volume, so a wrong name in a backup command
+// saves an empty archive and reports success.
+test("volume names in the docs exist in a compose file", () => {
+  const real = new Set();
+  for (const file of ["docker-compose.yml", "deploy/docker-compose.yml"]) {
+    const text = readFileSync(path.join(ROOT, file), "utf8");
+    const project = /^name: (\S+)$/m.exec(text)[1];
+    const block = /^volumes:\n((?:(?: .*|#.*)?\n)+)/m.exec(text)[1];
+    for (const [, key] of block.matchAll(/^ {2}([\w-]+):/gm)) real.add(`${project}_${key}`);
+  }
+  assert.ok(real.has("payverge_storage") && real.has("payverge-dev_backend_storage"), [...real].join(", "));
+  const wrong = scopedFiles().flatMap((file) =>
+    [...readFileSync(file, "utf8").matchAll(/\bpayverge(?:-dev)?_\w*(?:storage|data|postgres)\w*/g)]
+      .filter(([name]) => !real.has(name))
+      .map(([name]) => `${path.relative(ROOT, file)}: ${name}`),
+  );
+  assert.deepEqual(wrong, []);
+});

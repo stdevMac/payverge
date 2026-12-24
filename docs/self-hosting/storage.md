@@ -158,8 +158,8 @@ protected/tmp/
   or a mount point.
 
 **Docker.** The image creates `/data/storage` owned by the non-root user
-(uid/gid 65532). The root `docker-compose.yml` mounts the named volume
-`backend_storage` there. A fresh named volume inherits that ownership. If you
+(uid/gid 65532). The deploy stack mounts the named volume `payverge_storage`
+there, and the development stack `payverge-dev_backend_storage`. A fresh named volume inherits that ownership. If you
 bind-mount a host directory instead, make it writable by 65532:
 
 ```bash
@@ -178,20 +178,40 @@ with a shared filesystem mounted at `STORAGE_DIR`, or switch to `s3`.
 Every object is a plain file, so a backup is just a copy of the directory. Keep
 the `meta/` sidecars: they hold the content types.
 
+**Deploy stack.** The backup service saves the database and the uploads together,
+every day and on demand. Run these in the install directory:
+
 ```bash
-# Backup (the volume name is <compose project>_backend_storage)
-docker run --rm \
-  -v payverge_backend_storage:/data/storage:ro \
+docker compose run --rm backup once                     # take a set now
+
+docker compose stop backend frontend                    # restore the newest set
+docker compose --profile restore run --rm restore latest --yes
+docker compose up -d
+```
+
+See [backups.md](backups.md) and the
+[deploy guide](../../deploy/README.md#backups).
+
+**Development stack.** Copy the volume by hand. Docker creates a missing volume
+instead of failing, so check the name first. The prefix is the compose project:
+if `COMPOSE_PROJECT_NAME` is set, look the name up with `docker volume ls`.
+
+```bash
+VOLUME=payverge-dev_backend_storage
+
+# Backup
+docker volume inspect "$VOLUME" >/dev/null && docker run --rm \
+  -v "$VOLUME":/data/storage:ro \
   -v "$PWD":/backup \
   alpine tar czf /backup/payverge-storage-$(date +%F).tgz -C /data storage
 
-# Restore (with the backend stopped)
-docker compose stop backend
-docker run --rm \
-  -v payverge_backend_storage:/data/storage \
+# Restore, with the backend stopped
+docker compose --env-file .env stop backend
+docker volume inspect "$VOLUME" >/dev/null && docker run --rm \
+  -v "$VOLUME":/data/storage \
   -v "$PWD":/backup \
   alpine sh -c 'tar xzf /backup/payverge-storage-YYYY-MM-DD.tgz -C /data && chown -R 65532:65532 /data/storage'
-docker compose start backend
+docker compose --env-file .env start backend
 ```
 
 Back up the database and the storage volume together. Database rows reference
