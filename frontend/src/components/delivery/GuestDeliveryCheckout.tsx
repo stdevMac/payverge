@@ -31,6 +31,7 @@ import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import { useRouter } from "next/navigation";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 
 import { localizeBackendError } from "./deliveryGuestLocalization";
 import {
@@ -131,6 +132,7 @@ export default function GuestDeliveryCheckout({
 }: GuestDeliveryCheckoutProps) {
   const router = useRouter();
   const { t, currentLanguage } = useGuestTranslation();
+  useSuppressCookieBanner(isOpen);
   const fmtCurrency = (amount: number, code: string) =>
     formatGuestCurrency(amount, code, currentLanguage);
   const [customerName, setCustomerName] = useState("");

@@ -22,6 +22,7 @@ import {
   Spinner,
 } from "@nextui-org/react";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import {
   Calendar,
   Users,
@@ -348,6 +349,7 @@ export default function GuestReservationForm({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  useSuppressCookieBanner(showConfirmation);
   const [reservationId, setReservationId] = useState<number | null>(null);
   const [confirmationCode, setConfirmationCode] = useState("");
   const [reservationStatus, setReservationStatus] = useState<

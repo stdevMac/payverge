@@ -24,6 +24,13 @@ const WIRED: Array<[string, string]> = [
   ["components/payment/CrossChainPayment.tsx", "isOpen"],
   ["components/payment/PaymentStatusChecker.tsx", "isOpen"],
   ["components/customer/CustomerAuthModal.tsx", "isOpen"],
+  [
+    "components/business-page/PublicMenuDisplay.tsx",
+    "isItemModalOpen || isCartPanelOpen",
+  ],
+  ["components/business-page/GuestReservationForm.tsx", "showConfirmation"],
+  ["components/delivery/GuestDeliveryCheckout.tsx", "isOpen"],
+  ["components/delivery/GuestDeliveryOrder.tsx", "isOpen"],
 ];
 
 describe("guest modals suppress the cookie banner while open", () => {

@@ -31,6 +31,7 @@ import {
 } from "@/utils/guestCurrencyFormatter";
 import { useGuestConversionRate } from "@/hooks/useGuestConversionRate";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { ALLERGENS, DIETARY_TAGS } from "@/constants/menu-tags";
 import {
   Search,
@@ -514,6 +515,11 @@ export default function PublicMenuDisplay({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
+  // Emptying the cart unmounts its panel, so close it here too. Otherwise the
+  // next dish added would open the cart by itself.
+  useEffect(() => {
+    if (cartItemCount === 0) setIsCartOpen(false);
+  }, [cartItemCount]);
   // Whole cents, so float residue cannot miss an order minimum by a hair.
   const cartSubtotalValue = roundDollars(
     cart.reduce(
@@ -938,6 +944,9 @@ export default function PublicMenuDisplay({
     onOpen: onItemModalOpen,
     onClose: onItemModalClose,
   } = useDisclosure();
+
+  const isCartPanelOpen = isCartOpen && cartItemCount > 0;
+  useSuppressCookieBanner(isItemModalOpen || isCartPanelOpen);
 
   // Filter items based on debounced search + selected dietary filters
   const filteredCategories = useMemo(
