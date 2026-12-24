@@ -3946,6 +3946,9 @@ type pluginWebhookConfig struct {
 	// envVars is an ordered list of environment variable names to try when
 	// the business plugin config does not supply a webhook_secret.
 	envVars []string
+	// previousEnvVars are the same secrets before a rotation. The names are
+	// written out so that the env inventory finds them.
+	previousEnvVars []string
 }
 
 var pluginWebhookConfigs = map[string]pluginWebhookConfig{
@@ -3954,7 +3957,8 @@ var pluginWebhookConfigs = map[string]pluginWebhookConfig{
 		// STRIPE_CONNECT_WEBHOOK_SECRET first: platform Connect endpoint for
 		// OAuth-connected accounts. Per-business webhook_secret (manual) still
 		// takes priority when present on the business config row.
-		envVars: []string{"STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_PLUGIN_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET"},
+		envVars:         []string{"STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_PLUGIN_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET"},
+		previousEnvVars: []string{"STRIPE_CONNECT_WEBHOOK_SECRET_PREVIOUS", "STRIPE_PLUGIN_WEBHOOK_SECRET_PREVIOUS", "STRIPE_WEBHOOK_SECRET_PREVIOUS"},
 	},
 	"paypal": {
 		// PayPal has no shared secret: each venue's webhook_id verifies its events.
@@ -3962,7 +3966,8 @@ var pluginWebhookConfigs = map[string]pluginWebhookConfig{
 	},
 	"mercadopago": {
 		signatureHeader: "x-signature",
-		envVars:         []string{"MERCADOPAGO_WEBHOOK_SECRET", "MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS"},
+		envVars:         []string{"MERCADOPAGO_WEBHOOK_SECRET"},
+		previousEnvVars: []string{"MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS"},
 	},
 }
 
@@ -4010,8 +4015,8 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 					secrets = append(secrets, secret)
 				}
 			}
-			for _, envVar := range cfg.envVars {
-				if secret := strings.TrimSpace(os.Getenv(envVar + "_PREVIOUS")); secret != "" {
+			for _, envVar := range cfg.previousEnvVars {
+				if secret := strings.TrimSpace(os.Getenv(envVar)); secret != "" {
 					secrets = append(secrets, secret)
 				}
 			}
@@ -4035,8 +4040,8 @@ func resolvePluginWebhookSignatures(pluginName string, businessID uint, headers 
 				secrets = append(secrets, secret)
 			}
 		}
-		for _, envVar := range cfg.envVars {
-			if secret := strings.TrimSpace(os.Getenv(envVar + "_PREVIOUS")); secret != "" {
+		for _, envVar := range cfg.previousEnvVars {
+			if secret := strings.TrimSpace(os.Getenv(envVar)); secret != "" {
 				secrets = append(secrets, secret)
 			}
 		}
