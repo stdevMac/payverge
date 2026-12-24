@@ -13,6 +13,7 @@ export type RecommendableSlot = {
 const HARD_UNAVAILABLE_REASONS = new Set([
   "outside_advance_window",
   "outside_operating_window",
+  "reservation_max_advance",
 ]);
 
 export function getGuestSlotState(

@@ -8,7 +8,7 @@
  * that "Check Out Menu" invokes the onViewMenu callback.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import GuestReservationForm from "../GuestReservationForm";
 import { guestReservationAPI } from "@/api/reservations";
 import { downloadReservationIcs } from "../guestReservationCalendar";
@@ -28,6 +28,7 @@ jest.mock("@/i18n/GuestTranslationProvider", () => {
     t: (key: string, params?: Record<string, string | number>) => {
       if (key.startsWith("businessPage.info.reservationForm.modal.")) {
         const leaf = key.split(".").pop();
+        if (params?.minutes !== undefined) return `XL_${leaf}_${params.minutes}`;
         return `XL_${leaf}`;
       }
       if (key === "businessPage.info.reservationForm.addToCalendar") {
@@ -281,6 +282,48 @@ describe("GuestReservationForm confirmation modal (F13/F14/F15)", () => {
       "Reserva en Test Bistro",
     );
     expect(googleUrl).not.toContain("Reservation+at+Test+Bistro");
+  }, TEST_TIMEOUT);
+
+  it("promises the venue's own grace time", async () => {
+    (guestReservationAPI.getSettings as jest.Mock).mockResolvedValue({
+      ...settings,
+      no_show_grace_minutes: 30,
+    });
+    await fillAndSubmit(undefined, "confirmed");
+    expect(
+      await screen.findByText(/XL_importantDesc_30/, undefined, WAIT),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Please arrive within 30 minutes/),
+    ).toBeInTheDocument();
+  }, TEST_TIMEOUT);
+
+  it("promises no grace time when the venue has none", async () => {
+    (guestReservationAPI.getSettings as jest.Mock).mockResolvedValue({
+      ...settings,
+      no_show_grace_minutes: 0,
+    });
+    await fillAndSubmit(undefined, "confirmed");
+    await screen.findByText("XL_details", undefined, WAIT);
+    expect(screen.queryByText(/XL_important/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Please arrive within/)).not.toBeInTheDocument();
+  }, TEST_TIMEOUT);
+
+  it("clears the booked time when the confirmation closes", async () => {
+    await fillAndSubmit(undefined, "confirmed");
+    const dialog = await screen.findByRole("dialog", undefined, WAIT);
+    const lookups = (guestReservationAPI.getAvailability as jest.Mock).mock.calls
+      .length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(
+        (guestReservationAPI.getAvailability as jest.Mock).mock.calls.length,
+      ).toBeGreaterThan(lookups);
+      expect(
+        screen.getByRole("button", { name: /Book/, hidden: true }),
+      ).toBeDisabled();
+    }, WAIT);
+    expect(guestReservationAPI.createReservation).toHaveBeenCalledTimes(1);
   }, TEST_TIMEOUT);
 
   it("Check Out Menu invokes onViewMenu", async () => {

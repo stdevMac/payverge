@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Reservation confirmed.",
         "pleaseNote": "Please Note:",
         "confirmationRequired": "Your reservation will be confirmed by the restaurant",
-        "arriveTime": "Please arrive within 15 minutes of your reservation time",
+        "arriveTime": "Please arrive within {minutes} minutes of your reservation time",
         "cancellationPolicy": "Cancellations must be made at least {hours} hours in advance",
         "modal": {
           "title": "Reservation Requested!",
@@ -647,7 +647,7 @@
           "time": "Time",
           "party": "Party Size",
           "important": "Important:",
-          "importantDesc": "Please arrive within 15 minutes of your reservation time. Your table will be held for 15 minutes after your reservation time.",
+          "importantDesc": "Please arrive within {minutes} minutes of your reservation time. Your table will be held for {minutes} minutes after your reservation time.",
           "importantWaitlistDesc": "Do not come to the restaurant until this waitlist request is confirmed. The restaurant will contact you if a table opens.",
           "viewInfo": "View Restaurant Info",
           "checkMenu": "Check Out Menu"

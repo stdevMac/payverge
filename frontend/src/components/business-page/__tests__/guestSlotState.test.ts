@@ -37,6 +37,15 @@ describe("getGuestSlotState", () => {
     ).toBe("unavailable");
   });
 
+  it("never offers the waitlist for slots past the booking horizon", () => {
+    expect(
+      getGuestSlotState(
+        { available_tables: 0, reason_code: "reservation_max_advance" },
+        true,
+      ),
+    ).toBe("unavailable");
+  });
+
   it("is unavailable when the waitlist is off", () => {
     expect(
       getGuestSlotState(

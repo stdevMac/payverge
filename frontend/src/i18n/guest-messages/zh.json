@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "预订已确认。",
         "pleaseNote": "请注意：",
         "confirmationRequired": "您的预订将由餐厅确认",
-        "arriveTime": "请在预订时间起 15 分钟内到达",
+        "arriveTime": "请在预订时间起 {minutes} 分钟内到达",
         "cancellationPolicy": "取消必须提前至少 {hours} 小时",
         "modal": {
           "title": "预订申请已提交！",
@@ -647,7 +647,7 @@
           "time": "时间",
           "party": "用餐人数",
           "important": "重要提示：",
-          "importantDesc": "请在预订时间起 15 分钟内到达。我们将在预订时间后为您保留餐桌 15 分钟。",
+          "importantDesc": "请在预订时间起 {minutes} 分钟内到达。我们将在预订时间后为您保留餐桌 {minutes} 分钟。",
           "importantWaitlistDesc": "候补请求确认前请不要到店。如有空桌，餐厅会与您联系。",
           "viewInfo": "查看餐厅信息",
           "checkMenu": "查看菜单"

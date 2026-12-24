@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "予約が確定しました。",
         "pleaseNote": "ご注意：",
         "confirmationRequired": "ご予約はレストランによって確定されます",
-        "arriveTime": "ご予約時間の15分以内にお越しください",
+        "arriveTime": "ご予約時間の{minutes}分以内にお越しください",
         "cancellationPolicy": "キャンセルは {hours} 時間前までに行ってください",
         "modal": {
           "title": "予約リクエストを送信しました！",
@@ -647,7 +647,7 @@
           "time": "時間",
           "party": "人数",
           "important": "重要：",
-          "importantDesc": "ご予約時間の15分以内にお越しください。お席は予約時間から15分間お取り置きいたします。",
+          "importantDesc": "ご予約時間の{minutes}分以内にお越しください。お席は予約時間から{minutes}分間お取り置きいたします。",
           "importantWaitlistDesc": "キャンセル待ちのリクエストが確定するまで来店しないでください。席が空いた場合はレストランからご連絡します。",
           "viewInfo": "レストラン情報を見る",
           "checkMenu": "メニューを見る"

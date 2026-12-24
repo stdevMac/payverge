@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Rezerwacja potwierdzona.",
         "pleaseNote": "Uwaga:",
         "confirmationRequired": "Twoja rezerwacja zostanie potwierdzona przez restaurację",
-        "arriveTime": "Przybądź w ciągu 15 minut od godziny rezerwacji",
+        "arriveTime": "Przybądź w ciągu {minutes} minut od godziny rezerwacji",
         "cancellationPolicy": "Anulowania muszą być zgłoszone z co najmniej {hours} godzinnym wyprzedzeniem",
         "modal": {
           "title": "Rezerwacja zgłoszona!",
@@ -647,7 +647,7 @@
           "time": "Godzina",
           "party": "Liczba osób",
           "important": "Ważne:",
-          "importantDesc": "Przybądź w ciągu 15 minut od godziny rezerwacji. Twój stolik będzie trzymany przez 15 minut po godzinie rezerwacji.",
+          "importantDesc": "Przybądź w ciągu {minutes} minut od godziny rezerwacji. Twój stolik będzie trzymany przez {minutes} minut po godzinie rezerwacji.",
           "importantWaitlistDesc": "Nie przychodź do restauracji, dopóki ta prośba z listy oczekujących nie zostanie potwierdzona. Restauracja skontaktuje się, gdy zwolni się stolik.",
           "viewInfo": "Zobacz informacje o restauracji",
           "checkMenu": "Sprawdź menu"

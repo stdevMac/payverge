@@ -632,7 +632,7 @@
         "reservationConfirmedToast": "Bokning bekräftad.",
         "pleaseNote": "Observera:",
         "confirmationRequired": "Din bokning kommer att bekräftas av restaurangen",
-        "arriveTime": "Anländ inom 15 minuter från din bokningstid",
+        "arriveTime": "Anländ inom {minutes} minuter från din bokningstid",
         "cancellationPolicy": "Avbokningar måste göras minst {hours} timmar i förväg",
         "modal": {
           "title": "Bokningsförfrågan skickad!",
@@ -647,7 +647,7 @@
           "time": "Tid",
           "party": "Antal personer",
           "important": "Viktigt:",
-          "importantDesc": "Anländ inom 15 minuter från din bokningstid. Ditt bord hålls i 15 minuter efter bokningstiden.",
+          "importantDesc": "Anländ inom {minutes} minuter från din bokningstid. Ditt bord hålls i {minutes} minuter efter bokningstiden.",
           "importantWaitlistDesc": "Kom inte till restaurangen förrän denna väntelisteförfrågan bekräftas. Restaurangen kontaktar dig om ett bord blir ledigt.",
           "viewInfo": "Visa restauranginfo",
           "checkMenu": "Kolla menyn"
