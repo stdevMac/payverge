@@ -529,3 +529,41 @@ func TestCopyScheduleWeekOnlyEmptyDaysUsesVenueWeekday(t *testing.T) {
 	require.Len(t, shifts, 2)
 	require.Equal(t, time.Tuesday, shifts[1].StartsAt.In(loc).Weekday())
 }
+
+// A copy into a week that is already published goes live like any other shift
+// added to it: nothing else could publish those shifts later.
+func TestCopyScheduleWeekIntoPublishedWeekIsVisible(t *testing.T) {
+	d := newScheduleTestDB(t)
+	posID, staffID := seedScheduleBusiness(t, 1)
+	gone := Staff{BusinessID: 1, Email: "gone@biz1.test", Name: "Gone", Role: "server", IsActive: true}
+	require.NoError(t, db.Create(&gone).Error)
+
+	fromWeek := time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC)
+	toWeek := fromWeek.AddDate(0, 0, 7)
+	src, err := d.GetOrCreateDraftSchedule(1, fromWeek, staffID)
+	require.NoError(t, err)
+	for i, id := range []*uint{&staffID, &gone.ID, nil} {
+		day := fromWeek.AddDate(0, 0, i)
+		require.NoError(t, d.CreateShift(&Shift{BusinessID: 1, ScheduleID: src.ID, PositionID: posID, StaffID: id,
+			StartsAt: day.Add(9 * time.Hour), EndsAt: day.Add(17 * time.Hour), CreatedByStaffID: staffID}))
+	}
+	require.NoError(t, db.Model(&gone).Update("is_active", false).Error)
+
+	dest, err := d.GetOrCreateDraftSchedule(1, toWeek, staffID)
+	require.NoError(t, err)
+	_, _, err = d.PublishSchedule(1, dest.ID, staffID)
+	require.NoError(t, err)
+
+	res, err := d.CopyScheduleWeek(1, fromWeek, toWeek, staffID, true)
+	require.NoError(t, err)
+	require.Equal(t, 3, res.Created)
+
+	_, shifts, err := d.GetPublishedScheduleForStaff(1, toWeek, staffID)
+	require.NoError(t, err)
+	require.Len(t, shifts, 3)
+	require.Equal(t, ShiftStatusFilled, shifts[0].Status)
+	require.Equal(t, staffID, *shifts[0].StaffID)
+	require.Equal(t, ShiftStatusOpen, shifts[1].Status, "a former staff member's shift is offered, not assigned")
+	require.Nil(t, shifts[1].StaffID)
+	require.Equal(t, ShiftStatusOpen, shifts[2].Status)
+}

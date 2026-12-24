@@ -55,6 +55,9 @@ type OpenShiftClaim struct {
 	DecidedAt        *time.Time `json:"decided_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	// AutoDeniedStaffIDs carries, from DecideClaim to the handler, the coworkers
+	// whose claims lost to an approved one. Not a column, never on the wire.
+	AutoDeniedStaffIDs []uint `gorm:"-" json:"-"`
 }
 
 func (OpenShiftClaim) TableName() string { return "open_shift_claims" }
@@ -497,6 +500,7 @@ func applySwapApproval(tx *gorm.DB, businessID uint, swap *ShiftSwapRequest) err
 // claims on the same shift.
 func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool, changedBy string) (*OpenShiftClaim, error) {
 	var out OpenShiftClaim
+	var autoDenied []uint
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		var claim OpenShiftClaim
 		if err := tx.Where("id = ? AND business_id = ?", claimID, businessID).First(&claim).Error; err != nil {
@@ -543,6 +547,12 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 			if err := tx.Model(&OpenShiftClaim{}).
 				Where("business_id = ? AND shift_id = ? AND status = ? AND id <> ?",
 					businessID, claim.ShiftID, OpenClaimStatusPending, claimID).
+				Pluck("claiming_staff_id", &autoDenied).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&OpenShiftClaim{}).
+				Where("business_id = ? AND shift_id = ? AND status = ? AND id <> ?",
+					businessID, claim.ShiftID, OpenClaimStatusPending, claimID).
 				Updates(map[string]interface{}{"status": OpenClaimStatusDenied, "decided_by_staff_id": deciderStaffID, "decided_at": now}).Error; err != nil {
 				return err
 			}
@@ -554,6 +564,7 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 	if err != nil {
 		return nil, err
 	}
+	out.AutoDeniedStaffIDs = autoDenied
 	return &out, nil
 }
 

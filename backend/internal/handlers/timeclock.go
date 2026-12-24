@@ -13,6 +13,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
 // publishTimeclockEntry emits the content-free timeclock.entry SSE nudge (ids +
@@ -234,7 +235,8 @@ func (h *TimeclockHandler) GetMyTimesheet(c *gin.Context) {
 //
 // BE-first pagination: with NO ?offset/?limit param the response is the legacy
 // bare-array {data:[…]} (unchanged for old clients). With ?offset or ?limit (and
-// optional ?from/?to YYYY-MM-DD window) it returns a bounded page plus a total
+// optional ?from/?to YYYY-MM-DD window; without one, only status=approved falls
+// back to the last 8 weeks) it returns a bounded page plus a total
 // count {data:[…], total, offset, limit} so the UI can page with an honest total.
 func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
@@ -270,6 +272,16 @@ func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	if perr != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to resolve business timezone")
 		return
+	}
+	// Work still waiting on someone must never age out of the queue unseen, so the
+	// default 8-week window only applies to the approved list.
+	if status != database.TimeEntryStatusApproved {
+		if fromStr == "" {
+			from = time.Time{}
+		}
+		if toStr == "" {
+			to = time.Time{}
+		}
 	}
 	entries, total, err := h.db.ListForReviewPaged(businessID, status, from, to, offset, limit)
 	if err != nil {
@@ -345,6 +357,9 @@ func (h *TimeclockHandler) RejectTimesheet(c *gin.Context) {
 		return
 	}
 	publishTimeclockEntry(businessID, entry.ID, entry.Status)
+	notifyStaff(h.db, businessID, []uint{entry.StaffID}, "timeclock.rejected", services.PushKeyHoursRejected,
+		services.PushArgs{ShiftDate: entry.ClockInAt.In(venueLocation(h.db, businessID)).Format("2006-01-02")},
+		"/staff/home?tab=hours")
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": toTimeEntryDTO(*entry)})
 }
 
