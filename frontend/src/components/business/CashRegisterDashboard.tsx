@@ -607,7 +607,18 @@ export default function CashRegisterDashboard({
       setMovementNote("");
       await invalidateCaja(currentQuery.data?.session?.id);
     },
-    onError: (error) => toastMutationError(error, "errors.movementFailed"),
+    onError: (error) => {
+      // No answer, or only a gateway's: the movement may have been saved, and
+      // sending it again would count it twice.
+      const status = getApiErrorStatus(error);
+      const sent = !(error instanceof Error && invalidSentinels.has(error.message));
+      if (sent && (status === undefined || status === 502 || status === 504)) {
+        toast.error(t("errors.movementUnknown"), { duration: 10_000 });
+        void invalidateCaja(currentQuery.data?.session?.id);
+        return;
+      }
+      toastMutationError(error, "errors.movementFailed");
+    },
   });
 
   const closeMutation = useMutation({

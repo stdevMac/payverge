@@ -154,6 +154,7 @@
     "errors": {
       "openFailed": "Couldn't open the register.",
       "movementFailed": "Couldn't record the movement.",
+      "movementUnknown": "No answer from the server, so the movement may already be saved. Check the movements list before you record it again.",
       "closeFailed": "Couldn't close the register.",
       "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
       "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",

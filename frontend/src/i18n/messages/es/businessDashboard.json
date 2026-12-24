@@ -154,6 +154,7 @@
     "errors": {
       "openFailed": "No se pudo abrir la caja.",
       "movementFailed": "No se pudo registrar el movimiento.",
+      "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Revisa la lista de movimientos antes de registrarlo otra vez.",
       "closeFailed": "No se pudo cerrar la caja.",
       "changedElsewhere": "La caja se abrió o se cerró en otro dispositivo. Se cargó el estado actual.",
       "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
