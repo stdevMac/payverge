@@ -222,7 +222,7 @@ func (s *Service) HandleBillPaid(ctx context.Context, input BillPaidInput) error
 	if settings.Mode == database.FiscalModeOff || settings.Mode == database.FiscalModeManual {
 		return nil
 	}
-	return s.enqueueIssueJob(&bill, settings, input.PaymentID, input.AlternativePaymentID, input.Actor, false)
+	return s.enqueueIssueJob(&bill, settings, input.PaymentID, input.AlternativePaymentID, nil, input.Actor, false)
 }
 
 // isProductionFiscalBusiness reports whether automatic fiscal enqueue is allowed
@@ -257,7 +257,7 @@ type ReceiverOverride struct {
 	CustomerDocType      string
 	CustomerDocNumber    string
 	CustomerTaxCondition string
-	CustomerName         string
+	CustomerName         *string // nil keeps the stored name; empty removes it
 }
 
 // ErrInvalidReceiver is returned when an issue override fails validation
@@ -275,6 +275,14 @@ var ErrCFIdentificationRequired = errors.New("consumidor final identification re
 // "queued" — so the operator was told work happened that never did (#907).
 var ErrReceiptAlreadyIssued = errors.New("bill already has a fiscal receipt")
 
+// ErrReceiverNameRequired is returned when a Factura A would name nobody.
+var ErrReceiverNameRequired = errors.New("factura A requires the customer's name")
+
+// ErrReissueNotAllowed is returned when a corrected invoice is asked for, but
+// the invoice to replace is not the bill's newest one, is not credited in full,
+// or a document of the bill is still being processed.
+var ErrReissueNotAllowed = errors.New("only an invoice credited in full can be replaced")
+
 func (s *Service) IssueReceipt(ctx context.Context, businessID, billID uint, actor string) error {
 	return s.IssueReceiptWithReceiver(ctx, businessID, billID, actor, nil)
 }
@@ -283,8 +291,23 @@ func (s *Service) IssueReceipt(ctx context.Context, businessID, billID uint, act
 // receiver overrides to the bill first (validated). Unlike the automatic paths
 // it never skips silently: the operator must learn that nothing was queued.
 func (s *Service) IssueReceiptWithReceiver(ctx context.Context, businessID, billID uint, actor string, override *ReceiverOverride) error {
+	return s.ReissueReceipt(ctx, businessID, billID, 0, actor, override)
+}
+
+// ReissueReceipt enqueues a corrected invoice for a paid bill whose invoice
+// creditedReceiptID was credited in full, for example because it named the wrong
+// customer. Only an operator asks for one: the automatic paths never invoice a
+// bill twice. With creditedReceiptID 0 it issues the bill's first invoice.
+func (s *Service) ReissueReceipt(ctx context.Context, businessID, billID, creditedReceiptID uint, actor string, override *ReceiverOverride) error {
+	// A refused request leaves the bill's customer data alone.
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.inTx(tx).issueReceipt(businessID, billID, creditedReceiptID, actor, override)
+	})
+}
+
+func (s *Service) issueReceipt(businessID, billID, creditedReceiptID uint, actor string, override *ReceiverOverride) error {
 	var bill database.Bill
-	if err := s.db.WithContext(ctx).Where("id = ? AND business_id = ?", billID, businessID).First(&bill).Error; err != nil {
+	if err := forUpdate(s.db).Where("id = ? AND business_id = ?", billID, businessID).First(&bill).Error; err != nil {
 		return err
 	}
 	settings, err := s.repo.GetActiveSettings(bill.BusinessID)
@@ -306,18 +329,43 @@ func (s *Service) IssueReceiptWithReceiver(ctx context.Context, businessID, bill
 	if err != nil {
 		return err
 	}
-	if blockingID != 0 {
+	var reissueOf *uint
+	if creditedReceiptID != 0 {
+		allowed := blockingID == creditedReceiptID && !nothingSold(bill)
+		if allowed {
+			allowed, err = s.repo.mayReissue(businessID, bill.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if !allowed {
+			return ErrReissueNotAllowed
+		}
+		reissueOf = &creditedReceiptID
+	} else if blockingID != 0 {
 		return ErrReceiptAlreadyIssued
 	}
 	if override != nil {
-		if err := applyReceiverOverride(s.db.WithContext(ctx), &bill, override); err != nil {
+		if err := applyReceiverOverride(s.db, &bill, override); err != nil {
 			return err
+		}
+		if override.CustomerName != nil && bill.FiscalCustomerName == nil && issuesFacturaA(settings, &bill) {
+			return ErrReceiverNameRequired
 		}
 	}
 	if err := validateSynchronousIssue(settings, &bill); err != nil {
 		return err
 	}
-	return s.enqueueIssueJob(&bill, settings, nil, nil, actor, true)
+	return s.enqueueIssueJob(&bill, settings, nil, nil, reissueOf, actor, true)
+}
+
+func issuesFacturaA(settings *database.BusinessFiscalSettings, bill *database.Bill) bool {
+	return settings.Provider == "arca" && ResolveIssuableReceiptType(
+		settings.TaxCondition,
+		strValue(bill.FiscalCustomerTaxCondition),
+		strValue(bill.FiscalCustomerDocType),
+		strValue(bill.FiscalCustomerDocNumber),
+	) == "factura_a"
 }
 
 // validateSynchronousIssue mirrors the WSFE mapper's Factura B
@@ -1007,7 +1055,7 @@ func (s *Service) RetryDeliveryTask(ctx context.Context, businessID, taskID uint
 func (s *Service) loadBillForDeliveryMask(ctx context.Context, billID uint) (database.Bill, error) {
 	var bill database.Bill
 	err := s.db.WithContext(ctx).
-		Select("id", "business_id", "crm_customer_id").
+		Select("id", "business_id", "fiscal_customer_email", "crm_customer_id").
 		Where("id = ?", billID).
 		First(&bill).Error
 	return bill, err
@@ -1059,10 +1107,15 @@ func (s *Service) enqueueIssueJob(
 	settings *database.BusinessFiscalSettings,
 	paymentID *uint,
 	alternativePaymentID *uint,
+	reissueOf *uint,
 	actor string,
 	reviveTerminal bool,
 ) error {
 	key := buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt)
+	if reissueOf != nil {
+		// One corrected invoice per credited one.
+		key = fmt.Sprintf("%s:reissue:%d", key, *reissueOf)
+	}
 	job, err := s.repo.CreateJobIfNotExists(CreateJobInput{
 		BusinessID:           bill.BusinessID,
 		SettingsID:           settings.ID,
@@ -1071,6 +1124,7 @@ func (s *Service) enqueueIssueJob(
 		AlternativePaymentID: alternativePaymentID,
 		Action:               ActionIssueReceipt,
 		IdempotencyKey:       key,
+		ReissueOfReceiptID:   reissueOf,
 		CreatedBy:            actor,
 	})
 	if err != nil {
@@ -1097,7 +1151,8 @@ func (s *Service) enqueueIssueJob(
 //
 // Residual: a refund-then-repay of the same bill will not auto-reissue (the key
 // already exists). That edge is acceptable — auto-reissuing after a credit note is
-// not desired anyway — and is documented in the fiscal bug-fix spec.
+// not desired anyway — and is documented in the fiscal bug-fix spec. An operator
+// can ask for the new invoice (ReissueReceipt).
 func buildIdempotencyKey(businessID, billID uint, action string) string {
 	return fmt.Sprintf("business:%d:bill:%d:action:%s:split:none", businessID, billID, action)
 }

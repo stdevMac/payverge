@@ -159,7 +159,7 @@ func TestApplyReceiverOverride_ClearsGuestSetter(t *testing.T) {
 		CustomerDocType:      "CUIT",
 		CustomerDocNumber:    "20-11111111-2",
 		CustomerTaxCondition: "responsable_inscripto",
-		CustomerName:         "Operator Checked SA",
+		CustomerName:         strp("Operator Checked SA"),
 	}))
 	require.Nil(t, bill.FiscalCustomerGuestSession)
 

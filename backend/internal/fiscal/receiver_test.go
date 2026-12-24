@@ -11,7 +11,7 @@ func TestValidateReceiverOverride(t *testing.T) {
 	require.NoError(t, ValidateReceiverOverride(&ReceiverOverride{}))
 	require.NoError(t, ValidateReceiverOverride(&ReceiverOverride{
 		CustomerDocType: "DNI", CustomerDocNumber: "12345678",
-		CustomerTaxCondition: "consumidor_final", CustomerName: "Juan",
+		CustomerTaxCondition: "consumidor_final", CustomerName: strp("Juan"),
 	}))
 	require.NoError(t, ValidateReceiverOverride(&ReceiverOverride{
 		CustomerDocType: "CUIT", CustomerDocNumber: "20-11111111-2",

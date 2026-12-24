@@ -330,13 +330,33 @@ GET  /api/v1/inside/businesses/:id/fiscal/receipts
 GET  /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/pdf   (fiscal:read; streams the stored PDF)
 POST /api/v1/inside/businesses/:id/fiscal/receipts/issue
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/retry
+POST /api/v1/inside/businesses/:id/fiscal/jobs/:jobId/retry   (fiscal:retry; a job of failed_jobs)
 POST /api/v1/inside/businesses/:id/fiscal/receipts/:receiptId/credit   (fiscal:credit; send one request_id per confirmation)
 ```
 
 `issue` and `credit` answer 202 only when a job was queued. Otherwise the error
 code says why: `fiscal_not_configured`, `fiscal_bill_not_paid`,
-`fiscal_receipt_already_issued` or `fiscal_credit_note_already_queued`.
+`fiscal_receipt_already_issued`, `fiscal_reissue_not_allowed` or
+`fiscal_credit_note_already_queued`.
 Crediting the amount of a credit note that failed for good retries that one.
+
+In `issue`, leave the customer fields out to use what the bill has. An empty
+`customer_name` removes the name; a Factura A needs one
+(`fiscal_receiver_name_required`).
+
+**Documents that failed for good.** An invoice or credit note that the authority
+refuses has no `fiscal_receipts` row, only its job. The paginated `receipts` list
+returns those jobs as `failed_jobs` and `failed_jobs_total` (not part of `total`)
+when it is filtered by `needs_attention` or by status `failed_permanent`. The
+Invoices tab, the Accounting overview and the sidebar count them. The retry keeps
+the number that was last sent, so it is looked up before another one is requested.
+
+**Corrected invoice.** After a full credit note, `issue` with
+`reissue_of_receipt_id` queues a new invoice for the same bill. It must name the
+bill's newest invoice, which must be credited in full, with nothing of the bill
+still being processed and the bill still paid (`reissuable` in `issuable-bills`).
+`fiscal_jobs.reissue_of_receipt_id` allows one per credited invoice. The automatic
+paths never invoice a bill twice.
 
 A credit note uses the net, tax and exempt amounts its invoice declared. They are
 kept in `fiscal_receipts.raw_request`; for invoices issued before that, the
@@ -424,7 +444,7 @@ Invoices UI
 
 Why only `failed_retryable`:
 
-Permanent failures, rejected documents, cancelled receipts, and already-authorized documents should not be blindly retried from the UI.
+Rejected documents, cancelled receipts, and already-authorized documents should not be blindly retried from the UI. A document that failed for good is retried from the **Needs attention** list, once its cause is fixed.
 
 ## Why Some Names Still Say Fiscal
 

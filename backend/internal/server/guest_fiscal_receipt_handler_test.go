@@ -157,6 +157,30 @@ func TestGetGuestFiscalReceiptAuthorized(t *testing.T) {
 	assert.Equal(t, true, body["pdf_available"])
 }
 
+// A partial credit note leaves the invoice valid, so the guest keeps it. Once
+// the invoice is credited in full, the credit note takes its place.
+func TestGetGuestFiscalReceiptPrefersTheInvoiceOverItsCreditNote(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupGuestFiscalReceiptTestDB(t)
+	enableGuestFiscalRuntimeControl(t)
+	bill := seedGuestFiscalBill(t, "tok-credit-note")
+	qr := "https://www.arca.gob.ar/fe/qr/?p=e30="
+	seedAuthorizedGuestFiscalReceipt(t, bill, "00000041", "71000000000041", qr, "fiscal/a.pdf")
+	seedAuthorizedGuestFiscalReceipt(t, bill, "00000007", "71000000000007", qr, "fiscal/nc.pdf")
+	require.NoError(t, database.GetDB().Model(&database.FiscalReceipt{}).Where("receipt_number = ?", "00000007").
+		Updates(map[string]any{"action": "credit_note", "receipt_type": "nota_de_credito_b"}).Error)
+
+	_, receipt, _, err := latestGuestFiscalReceipt(t.Context(), "tok-credit-note")
+	require.NoError(t, err)
+	require.Equal(t, "factura_b", receipt.ReceiptType)
+
+	require.NoError(t, database.GetDB().Model(&database.FiscalReceipt{}).Where("receipt_number = ?", "00000041").
+		Update("status", database.FiscalStatusCredited).Error)
+	_, receipt, _, err = latestGuestFiscalReceipt(t.Context(), "tok-credit-note")
+	require.NoError(t, err)
+	require.Equal(t, "nota_de_credito_b", receipt.ReceiptType)
+}
+
 func TestGetGuestFiscalReceiptPendingAndNone(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupGuestFiscalReceiptTestDB(t)

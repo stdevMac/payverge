@@ -2289,6 +2289,10 @@ func main() {
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("fiscal:retry"),
 			fiscalHandlers.RetryReceipt)
+		protectedRoutes.POST("/businesses/:id/fiscal/jobs/:jobId/retry",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("fiscal:retry"),
+			fiscalHandlers.RetryFailedJob)
 		protectedRoutes.POST("/businesses/:id/fiscal/receipts/:receiptId/credit",
 			server.RequireOperationalBusiness(),
 			// Credit notes reverse tax/VAT — owner-only (fiscal:credit), not granted to

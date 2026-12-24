@@ -96,8 +96,11 @@ const (
 
 	// Operator-tier codes for failures the operator can act on. The accounting
 	// drawers and the Mercado Pago charge dialogs translate them (en/es/es-AR).
-	ErrCodeFiscalReceiverInvalid         = "fiscal_receiver_invalid"
-	ErrCodeFiscalReceiverIDRequired      = "fiscal_receiver_id_required"
+	ErrCodeFiscalReceiverInvalid      = "fiscal_receiver_invalid"
+	ErrCodeFiscalReceiverIDRequired   = "fiscal_receiver_id_required"
+	ErrCodeFiscalReceiverNameRequired = "fiscal_receiver_name_required"
+	// ErrCodeFiscalReissueNotAllowed refuses a corrected invoice.
+	ErrCodeFiscalReissueNotAllowed       = "fiscal_reissue_not_allowed"
 	ErrCodePayrollPeriodOverlap          = "payroll_period_overlap"
 	ErrCodeMercadoPagoReconnect          = "mercadopago_reconnect_required"
 	ErrCodeMercadoPagoPermissionsMissing = "mercadopago_permissions_missing"

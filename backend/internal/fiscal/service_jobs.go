@@ -131,7 +131,10 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 		return outcome, nil
 	}
 
-	if owesNothing(jobCtx.Bill) {
+	// A corrected invoice is only for money the bill still holds. A refund found
+	// the earlier invoice credited, so nothing would credit this one.
+	replaces := job.ReissueOfReceiptID != nil
+	if owesNothing(jobCtx.Bill) || (replaces && jobCtx.Bill.Status != database.BillStatusPaid) {
 		return s.closeEmptyIssueJob(ctx, job, jobCtx.Settings, provider)
 	}
 

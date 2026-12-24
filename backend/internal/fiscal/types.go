@@ -232,6 +232,11 @@ type ReceiptsPage struct {
 	Page       int          `json:"page"`
 	PageSize   int          `json:"page_size"`
 	TotalPages int          `json:"total_pages"`
+	// FailedJobs are the invoices and credit notes that failed for good, which
+	// have no receipt. Filled when the filters ask for failed documents, and not
+	// counted in Total.
+	FailedJobs      []FailedJob `json:"failed_jobs,omitempty"`
+	FailedJobsTotal int64       `json:"failed_jobs_total"`
 }
 
 // IssuableBill is a recent paid bill for the invoice picker.
@@ -253,4 +258,10 @@ type IssuableBill struct {
 	CustomerName         string `json:"customer_name,omitempty"`
 	// ExistingReceiptID is set when a blocking issue_receipt already exists.
 	ExistingReceiptID *uint `json:"existing_receipt_id,omitempty"`
+	// Reissuable says that ExistingReceiptID is credited in full while the bill is
+	// still paid, so an operator may issue a corrected invoice in its place.
+	Reissuable bool `json:"reissuable,omitempty"`
+	// LastErrorCode and LastErrorMessage tell why the bill's invoice failed for good.
+	LastErrorCode    string `json:"last_error_code,omitempty"`
+	LastErrorMessage string `json:"last_error_message,omitempty"`
 }

@@ -32,6 +32,7 @@ type CreateJobInput struct {
 	Action               string
 	IdempotencyKey       string
 	CreatedBy            string
+	ReissueOfReceiptID   *uint
 }
 
 func (r *Repository) GetActiveSettings(businessID uint) (*database.BusinessFiscalSettings, error) {
@@ -137,6 +138,7 @@ func (r *Repository) CreateJobIfNotExists(input CreateJobInput) (*database.Fisca
 		AlternativePaymentID: input.AlternativePaymentID,
 		Action:               input.Action,
 		IdempotencyKey:       input.IdempotencyKey,
+		ReissueOfReceiptID:   input.ReissueOfReceiptID,
 		Status:               database.FiscalStatusPending,
 		MaxAttempts:          5,
 		CreatedBy:            defaultActor(input.CreatedBy),
@@ -741,6 +743,8 @@ type issuableRow struct {
 	CustomerTaxCondition *string
 	CustomerName         *string
 	ExistingReceiptID    *uint
+	BillStatus           database.BillStatus
+	AllCredited          bool
 }
 
 // blockingIssueReceiptStatuses are the issue-receipt statuses that make a bill
@@ -780,6 +784,20 @@ func (r *Repository) FindBlockingIssueReceiptID(businessID, billID uint) (uint, 
 	return ids[0], nil
 }
 
+// mayReissue reports whether the bill's invoices are all credited and no
+// document of the bill is still being processed.
+func (r *Repository) mayReissue(businessID, billID uint) (bool, error) {
+	var live int64
+	if err := r.db.Model(&database.FiscalReceipt{}).
+		Where("business_id = ? AND bill_id = ? AND action = ? AND status IN ?", businessID, billID, ActionIssueReceipt,
+			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusAuthorized}).
+		Count(&live).Error; err != nil || live > 0 {
+		return false, err
+	}
+	jobs, err := r.billJobStates(businessID, []uint{billID})
+	return err == nil && !jobs[billID].busy, err
+}
+
 func (r *Repository) ListIssuableBills(businessID uint, q string, limit int) ([]IssuableBill, error) {
 	if limit <= 0 || limit > 20 {
 		limit = 20
@@ -814,7 +832,9 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 			bills.fiscal_customer_doc_number AS customer_doc_number,
 			bills.fiscal_customer_tax_condition AS customer_tax_condition,
 			bills.fiscal_customer_name AS customer_name,
-			blocking.id AS existing_receipt_id
+			blocking.id AS existing_receipt_id,
+			bills.status AS bill_status,
+			COALESCE(blocking.live, 1) = 0 AS all_credited
 		`).
 		Joins("LEFT JOIN tables ON tables.id = bills.table_id AND tables.business_id = bills.business_id").
 		Joins("LEFT JOIN businesses ON businesses.id = bills.business_id").
@@ -824,7 +844,8 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 		// blockingIssueReceiptStatuses so this list and the manual-issue guard
 		// cannot drift apart.
 		Joins(`LEFT JOIN (
-			SELECT bill_id, MAX(id) AS id
+			SELECT bill_id, MAX(id) AS id,
+			       MAX(CASE WHEN status = 'credited' THEN 0 ELSE 1 END) AS live
 			FROM fiscal_receipts
 			WHERE business_id = ?
 			  AND action = ?
@@ -870,8 +891,18 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 		return nil, err
 	}
 
+	billIDs := make([]uint, len(rows))
+	for i, row := range rows {
+		billIDs[i] = row.BillID
+	}
+	jobs, err := r.billJobStates(businessID, billIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	out := make([]IssuableBill, len(rows))
 	for i, row := range rows {
+		job := jobs[row.BillID]
 		out[i] = IssuableBill{
 			BillID:               row.BillID,
 			BillNumber:           row.BillNumber,
@@ -884,6 +915,11 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 			CustomerTaxCondition: strings.TrimSpace(strValue(row.CustomerTaxCondition)),
 			CustomerName:         strings.TrimSpace(strValue(row.CustomerName)),
 			ExistingReceiptID:    row.ExistingReceiptID,
+			Reissuable: row.AllCredited && !job.busy &&
+				row.BillStatus == database.BillStatusPaid && row.TotalCents > 0,
+		}
+		if row.ExistingReceiptID == nil || row.AllCredited {
+			out[i].LastErrorCode, out[i].LastErrorMessage = job.errorCode, job.errorMessage
 		}
 	}
 	return out, nil
@@ -1080,13 +1116,21 @@ func (r *Repository) ListReceiptsPage(params ListReceiptsParams) (*ReceiptsPage,
 		totalPages = int((total + int64(pageSize) - 1) / int64(pageSize))
 	}
 
-	return &ReceiptsPage{
+	result := &ReceiptsPage{
 		Receipts:   out,
 		Total:      total,
 		Page:       page,
 		PageSize:   pageSize,
 		TotalPages: totalPages,
-	}, nil
+	}
+	if params.listsFailedJobs() {
+		var err error
+		result.FailedJobs, result.FailedJobsTotal, err = r.listFailedJobs(params, pageSize, (page-1)*pageSize)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 func receiptRowNeedsAttention(status database.FiscalStatus, badges []ReceiptDeliveryBadge) bool {

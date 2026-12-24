@@ -233,8 +233,12 @@ suite, so CI never needs AFIP connectivity.
 - **Validation fails with a WSAA error** → the certificate isn't authorized for
   `wsfe`, or clock skew, or wrong CUIT. Re‑check AFIP steps 2–3.
 - **`FECAESolicitar` rejects (e.g. 10016)** → the point of sale isn't registered for
-  web services, or a field is malformed. The rejection is recorded on the receipt as
-  `failed_permanent` with the AFIP code/message.
+  web services, or a field is malformed. The job ends as
+  `failed_permanent` with the AFIP code/message, and is listed under **Needs
+  attention** on the Invoices tab, where it can be retried.
+- **An authorized invoice is wrong (customer or letter)** → issue a full
+  credit note, then use **Issue corrected invoice** on the bill in **Issue
+  invoice**.
 - **Jobs pile up, nothing issues** → `PLUGIN_SECRET_KEY` is missing/invalid so
   credentials can't be decrypted (the startup log warns loudly), or the backend
   isn't running the current build (the worker always starts as of this version).
