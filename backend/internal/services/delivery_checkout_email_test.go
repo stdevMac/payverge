@@ -54,6 +54,9 @@ func TestLocalizedDeliveryLifecycleMessages(t *testing.T) {
 		{"paymentReceived", func(l NotificationLocale) (string, string) {
 			return localizedPaymentReceivedMessage("DEL-X", l)
 		}},
+		{"expiredPartlyPaid", func(l NotificationLocale) (string, string) {
+			return localizedExpiredPartlyPaidMessage("DEL-X", "USD 5.00", l)
+		}},
 		{"expired", func(l NotificationLocale) (string, string) {
 			return localizedExpiredMessage("DEL-X", l)
 		}},

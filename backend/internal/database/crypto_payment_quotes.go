@@ -277,6 +277,24 @@ func pickFreeCryptoQuoteOffset(taken map[int64]struct{}) (int64, bool) {
 	return 0, false
 }
 
+// BillAwaitsCryptoTransfer reports whether a guest may still have a USDC
+// transfer under way for the bill: an unused quote that would accept a transfer
+// mined now (see AcceptsTransferMinedAt). It includes quotes already swept to
+// expired, which settle late transfers too.
+func BillAwaitsCryptoTransfer(tx *gorm.DB, billID uint, now time.Time) (bool, error) {
+	// Test databases without the table hold no quotes.
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
+		return false, nil
+	}
+	var ids []uint
+	err := tx.Model(&CryptoPaymentQuote{}).
+		Where("bill_id = ? AND status IN ? AND expires_at > ?", billID,
+			[]CryptoPaymentQuoteStatus{CryptoPaymentQuoteStatusActive, CryptoPaymentQuoteStatusExpired},
+			now.UTC().Add(-CryptoQuoteLateTransferGrace)).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
+}
+
 // GetCryptoPaymentQuote loads one quote row by id.
 func GetCryptoPaymentQuote(id uint) (*CryptoPaymentQuote, error) {
 	if db == nil {
