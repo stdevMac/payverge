@@ -23,6 +23,7 @@ import toast from "react-hot-toast";
 import { sanitizeErrorKey } from "@/utils/errorMessages";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
+import { useTapGuard } from "@/hooks/useTapGuard";
 import { sameOrderPlace } from "@/utils/ordersMapEquals";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
@@ -412,9 +413,12 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         };
     }, []);
 
+    const acceptTap = useTapGuard();
+
     // Status updates — use parent's optimistic callback when available
     const handleStatusUpdate = useCallback(
       async (orderId: number, status: string) => {
+        if (!acceptTap()) return;
         void operationalAlerts?.claimByResource(
           "order",
           orderId,
@@ -452,7 +456,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
           setActionLoading(null);
         }
       },
-      [businessId, onOrderStatusChange, onRefresh, operationalAlerts, t, locale],
+      [acceptTap, businessId, onOrderStatusChange, onRefresh, operationalAlerts, t, locale],
     );
 
     // Group orders by status

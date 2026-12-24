@@ -16,6 +16,7 @@ const translations: Record<string, string> = {
   "kitchenDisplay.liveUpdates": "Live Updates",
   "kitchenDisplay.lastUpdated": "Last updated {time}",
   "common.retry": "Retry",
+  "businessDashboard.connectivity.offline": "You're offline.",
   "businessDashboard.dashboard.kitchenManager.warnings.realtimeDisconnected":
     "Real-time updates disconnected.",
   "businessDashboard.dashboard.kitchenManager.warnings.staleData":
@@ -35,6 +36,11 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
     hasAccess: true,
     isSuspended: false,
   }),
+}));
+
+let mockIsOnline = true;
+jest.mock("@/contexts/ConnectivityContext", () => ({
+  useConnectivity: () => ({ isOnline: mockIsOnline, since: null }),
 }));
 
 jest.mock("@/api/kitchenOrders", () => ({
@@ -158,8 +164,17 @@ it("says on the full-screen display when the board may be out of date", async ()
     expect(screen.getByText(/Last updated \d/)).toBeInTheDocument();
     expect(screen.queryByText(/Live Updates/)).not.toBeInTheDocument();
   }
+  // Offline is said at once, not after the polls have failed.
+  mockIsOnline = false;
+  rerender(tree({}));
+  expect(screen.getByTestId("kds-warnings")).toHaveTextContent("You're offline.");
+  expect(screen.queryByText(/Live Updates/)).not.toBeInTheDocument();
+  mockIsOnline = true;
+  rerender(tree({ globalOrdersFailed: true }));
+  await waitFor(() => expect(onRefreshOrders).toHaveBeenCalledTimes(1));
+
   fireEvent.click(screen.getByText("Retry"));
-  await waitFor(() => expect(onRefreshOrders).toHaveBeenCalled());
+  await waitFor(() => expect(onRefreshOrders).toHaveBeenCalledTimes(2));
 
   rerender(tree({}));
   expect(screen.getByText(/Live Updates/)).toBeInTheDocument();

@@ -90,6 +90,8 @@ import {
 } from "@/utils/kdsTicketTime";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useConnectivity } from "@/contexts/ConnectivityContext";
+import { useTapGuard } from "@/hooks/useTapGuard";
 import { billingCurrency } from "@/utils/billingCurrency";
 import {
   kitchenBoardGate,
@@ -557,6 +559,10 @@ const Kitchen: React.FC<KitchenProps> = ({
     [businessId, globalOrders, globalOrdersLoaded],
   );
 
+  const acceptTap = useTapGuard();
+  const { isOnline } = useConnectivity();
+  const wasOnlineRef = useRef(isOnline);
+
   const refreshOrders = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -570,6 +576,14 @@ const Kitchen: React.FC<KitchenProps> = ({
       setRefreshing(false);
     }
   };
+
+  // Back online: reload now, or the board keeps its warning until the next poll.
+  useEffect(() => {
+    const cameBack = isOnline && !wasOnlineRef.current;
+    wasOnlineRef.current = isOnline;
+    if (cameBack && kitchenFeatureReady) void refreshOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on the change
+  }, [isOnline]);
 
   // Derive displayed orders from the active tab filter. Memoized so the parent's
   // 1s clock tick (and other unrelated re-renders) don't re-filter + re-sort the
@@ -609,7 +623,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   }, [orders, pendingOrders]);
 
   const updateOrderStatusHandler = async (orderId: number, status: string) => {
-    if (!canUpdateOrderStatus) return;
+    if (!canUpdateOrderStatus || !acceptTap()) return;
 
     void operationalAlerts?.claimByResource(
       "order",
@@ -649,7 +663,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   // approval flow uses (onOrderStatusChange(..., "approved", ...)). On success we
   // optimistically drop it from the strip; the next poll / SSE tick reconciles.
   const approvePendingOrder = async (orderId: number) => {
-    if (!canUpdateOrderStatus) return;
+    if (!canUpdateOrderStatus || !acceptTap()) return;
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -938,12 +952,23 @@ const Kitchen: React.FC<KitchenProps> = ({
     // The display covers the dashboard, so it has to show these itself.
     const warnings: string[] = [];
     if (realtimeWarning) warnings.push(realtimeWarning);
-    if (globalOrdersFailed || loadFailed) warnings.push("staleData");
+    if (isOnline && (globalOrdersFailed || loadFailed))
+      warnings.push("staleData");
     if (globalOrdersCapped || fallbackOrdersCapped)
       warnings.push("kitchenOrdersCapped");
     return (
       <KitchenDisplayMode
-        warnings={warnings.map((key) => tString(`warnings.${key}`))}
+        warnings={[
+          ...(isOnline
+            ? []
+            : [
+                getTranslation(
+                  "businessDashboard.connectivity.offline",
+                  currentLocale,
+                ) as string,
+              ]),
+          ...warnings.map((key) => tString(`warnings.${key}`)),
+        ]}
         lastUpdatedAt={globalOrdersLoadedAt}
         orders={orders}
         onExit={() => setViewMode("list")}

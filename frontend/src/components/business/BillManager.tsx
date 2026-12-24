@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { AlertTriangle, Maximize, Plus, X } from "lucide-react";
 import toast from "react-hot-toast";
+import { useTapGuard } from "@/hooks/useTapGuard";
 import {
   Modal,
   ModalContent,
@@ -903,7 +904,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
     await loadBills();
   };
 
+  const acceptTap = useTapGuard();
   const handleApproveOrder = async (orderId: number) => {
+    if (!acceptTap()) return;
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
