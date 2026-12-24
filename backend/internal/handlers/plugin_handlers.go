@@ -26,6 +26,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/locales"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"github.com/stdevmac/payverge/backend/internal/money"
@@ -327,7 +328,12 @@ func publicPluginConfig(pluginName string, config map[string]interface{}) map[st
 			return provider.PublicConfig(config)
 		}
 	}
-	return maskSecretConfig(config)
+	masked := maskSecretConfig(config)
+	if lastError, ok := masked["last_error"].(string); ok {
+		// Telegram errors stored by older versions can hold the bot token.
+		masked["last_error"] = httpclientx.RedactTelegramToken(lastError)
+	}
+	return masked
 }
 
 // pluginManagesOwnSecrets reports whether a plugin masks its own config (and so

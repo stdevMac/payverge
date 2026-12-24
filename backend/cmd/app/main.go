@@ -34,6 +34,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/guardrails"
 	"github.com/stdevmac/payverge/backend/internal/handlers"
 	"github.com/stdevmac/payverge/backend/internal/health"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/jobs"
 	"github.com/stdevmac/payverge/backend/internal/llm"
 	"github.com/stdevmac/payverge/backend/internal/llm/openrouter"
@@ -463,7 +464,7 @@ func main() {
 		var err error
 		bot, err = tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, telegram.BoundedTelegramClient())
 		if err != nil {
-			logger.Logger.Warnf("Failed to create Telegram bot (notifications will be unavailable): %v", err)
+			logger.Logger.Warnf("Failed to create Telegram bot (notifications will be unavailable): %v", httpclientx.RedactURLError(err))
 		}
 	}
 	// Webhook registration degrades like bot creation does: Telegram being

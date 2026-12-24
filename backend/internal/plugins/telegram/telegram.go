@@ -14,6 +14,7 @@ import (
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -402,7 +403,11 @@ func (tp *TelegramPlugin) SendNotification(businessID uint, notificationType str
 	businessName, _ := config["business_name"].(string)
 	_, _, language := tp.businessNotificationContext(businessID)
 	formattedMessage := services.RenderTelegramTestMessage(businessName, message, language, time.Now())
-	if err := tp.sendMessage(chatID, formattedMessage); err != nil {
+	err = tp.sendMessage(chatID, formattedMessage)
+	if newChatID, moved := tp.followChatMigration(businessID, chatID, err); moved {
+		err = tp.sendMessage(newChatID, formattedMessage)
+	}
+	if err != nil {
 		return err
 	}
 	if notificationType == "test" {
@@ -451,6 +456,7 @@ func (tp *TelegramPlugin) GetConnectionStatus(businessID uint) (map[string]inter
 	chatTitle, _ := config["chat_title"].(string)
 	telegramUsername, _ := config["telegram_username"].(string)
 	lastError, _ := config["last_error"].(string)
+	lastError = httpclientx.RedactTelegramToken(lastError) // rows stored before errors were redacted
 	failureCount := normalizeTelegramFailureCount(config["failure_count"])
 	connectedAt := parseTelegramConfigTime(config["connected_at"])
 	lastActivity := parseTelegramConfigTime(config["last_activity"])
@@ -688,6 +694,9 @@ func (tp *TelegramPlugin) SendPluginNotification(ctx context.Context, delivery d
 	message = truncateTelegramMessage(message)
 	metrics.TelegramMessageLength.Observe(float64(len(message)))
 	providerMessageID, err := tp.sendHTMLMessage(ctx, chatID, message)
+	if newChatID, moved := tp.followChatMigration(delivery.BusinessID, chatID, err); moved {
+		providerMessageID, err = tp.sendHTMLMessage(ctx, newChatID, message)
+	}
 	if err != nil {
 		result := classifyTelegramSendError(err)
 		tp.recordTelegramSendMetrics(startedAt, "failed", result.ErrorCode)
@@ -699,6 +708,28 @@ func (tp *TelegramPlugin) SendPluginNotification(ctx context.Context, delivery d
 	tp.recordTelegramSendMetrics(startedAt, "sent", "ok")
 	tp.recordTelegramSendSuccess(delivery.BusinessID)
 	return result
+}
+
+// followChatMigration handles the error Telegram returns once a group became a
+// supergroup: the chat has a new id and the old one never works again. It
+// stores the new id and returns it, so the caller resends once. When the venue
+// reconnected to another chat meanwhile, nothing changes and the normal retry
+// picks up that chat.
+func (tp *TelegramPlugin) followChatMigration(businessID uint, oldChatID int64, sendErr error) (int64, bool) {
+	var apiErr *tgbotapi.Error
+	if !errors.As(sendErr, &apiErr) || apiErr.MigrateToChatID == 0 {
+		return 0, false
+	}
+	replaced, err := database.ReplaceTelegramChatID(businessID, oldChatID, apiErr.MigrateToChatID)
+	if err != nil {
+		// The message can still go out; the next send stores the id again.
+		log.Printf("telegram: failed to store the new supergroup chat for business %d: %v", businessID, err)
+		return apiErr.MigrateToChatID, true
+	}
+	if replaced {
+		log.Printf("telegram: the group of business %d became a supergroup; its chat was updated", businessID)
+	}
+	return apiErr.MigrateToChatID, replaced
 }
 
 func (tp *TelegramPlugin) recordTelegramSendMetrics(startedAt time.Time, status string, reason string) {
@@ -838,7 +869,10 @@ func truncateTelegramMessage(message string) string {
 }
 
 func classifyTelegramSendError(err error) services.PluginNotificationSendResult {
-	message := err.Error()
+	// The bot client already redacts; this keeps the token out of the stored
+	// error whatever sender produced it.
+	err = httpclientx.RedactURLError(err)
+	message := httpclientx.RedactTelegramToken(err.Error())
 	normalized := strings.ToLower(message)
 	result := services.PluginNotificationSendResult{
 		Err:          err,

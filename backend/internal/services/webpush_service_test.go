@@ -1,13 +1,16 @@
 package services
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -101,4 +104,26 @@ func TestEndpointHostOmitsSubscriptionToken(t *testing.T) {
 	got := endpointHost("https://fcm.googleapis.com/fcm/send/very-secret-token")
 	require.Equal(t, "fcm.googleapis.com", got)
 	require.Equal(t, "invalid", endpointHost("not-a-url"))
+}
+
+// The push endpoint path is a per-device secret; a failed send must log the
+// host only.
+func TestDeliverToSubscriptions_NetworkErrorLogOmitsEndpointToken(t *testing.T) {
+	g := setupWebPushTestDB(t)
+	server := httptest.NewServer(http.NotFoundHandler())
+	endpoint := server.URL + "/fcm/send/very-secret-token"
+	server.Close()
+
+	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	svc := NewWebPushService(g, vapidPub, vapidPriv, "mailto:test@example.com")
+	svc.validateEndpoint = func(string) error { return nil }
+	p256dh, auth := browserSubscriptionKeys(t)
+
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	require.NoError(t, svc.deliverToSubscriptions([]database.PushSubscription{{Endpoint: endpoint, P256dhKey: p256dh, AuthKey: auth}}, "t", "b", "/"))
+	require.Contains(t, logs.String(), "send error")
+	require.NotContains(t, logs.String(), "very-secret-token")
 }

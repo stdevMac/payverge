@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -94,5 +95,17 @@ func TestResolveChainIDStopsOnShutdown(t *testing.T) {
 	cancel()
 	if err := svc.ResolveChainID(ctx, func(int64) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// Hosted RPC endpoints carry the API key in the URL path; the startup error is
+// logged and must not repeat it.
+func TestRPCErrorOmitsAPIKey(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL + "/v3/SECRET-RPC-KEY"
+	srv.Close()
+	_, err := NewBlockchainService(url)
+	if err == nil || strings.Contains(err.Error(), "SECRET-RPC-KEY") {
+		t.Fatalf("err = %v, want a failure without the key", err)
 	}
 }

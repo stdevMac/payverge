@@ -16,6 +16,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/stdevmac/payverge/backend/internal/httpclientx"
 )
 
 type syntheticEvent struct {
@@ -36,7 +38,7 @@ type sentryStoreResponse struct {
 func sentryStoreEndpoint(rawDSN string) (string, string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawDSN))
 	if err != nil {
-		return "", "", fmt.Errorf("parse Sentry DSN: %w", err)
+		return "", "", fmt.Errorf("parse Sentry DSN: %w", httpclientx.RedactURLError(err))
 	}
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
 		return "", "", errors.New("Sentry DSN must use http or https")
