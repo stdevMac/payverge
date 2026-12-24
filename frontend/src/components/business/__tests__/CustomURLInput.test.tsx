@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => {
   const actual = jest.requireActual("@/i18n/getTranslation");
@@ -134,5 +134,42 @@ describe("CustomURLInput reserved prefixes (Finding 35)", () => {
       expect(checkCustomURLAvailability).toHaveBeenCalledWith("aurora-cafe", 1);
     });
     expect(await screen.findByText(/available|disponible/i)).toBeInTheDocument();
+  });
+});
+
+describe("CustomURLInput emptied after a taken URL", () => {
+  const input = (value: string, onAvailabilityChange: jest.Mock) => (
+    <CustomURLInput
+      value={value}
+      onChange={() => {}}
+      businessId={1}
+      savedUrl=""
+      onAvailabilityChange={onAvailabilityChange}
+    />
+  );
+  const reset = { checked: false, available: null };
+  const taken = { checked: true, available: false };
+
+  it.each(["", "a"])("reports nothing taken when the field becomes %p", async (value) => {
+    (checkCustomURLAvailability as jest.Mock).mockResolvedValueOnce({ available: false });
+    const report = jest.fn();
+    const { rerender } = render(input("cafe", report));
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith(taken));
+    rerender(input(value, report));
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith(reset));
+  });
+
+  it("ignores an answer that arrives after the field was emptied", async () => {
+    let answer!: (v: unknown) => void;
+    (checkCustomURLAvailability as jest.Mock)
+      .mockClear()
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const report = jest.fn();
+    const { rerender } = render(input("cafe", report));
+    await waitFor(() => expect(checkCustomURLAvailability).toHaveBeenCalled());
+    rerender(input("", report));
+    await act(async () => answer({ available: false }));
+    expect(report).not.toHaveBeenCalledWith(taken);
+    expect(report).toHaveBeenLastCalledWith(reset);
   });
 });

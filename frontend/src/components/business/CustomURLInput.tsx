@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax -- QRCode library requires hex color strings */
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Input,
   Button,
@@ -102,6 +102,10 @@ const CustomURLInput = React.memo(function CustomURLInput({
   const { isOpen, onOpen, onClose } = useDisclosure();
   const { showSuccess, showError } = useToast();
 
+  // An answer for a URL that is no longer in the field must be ignored.
+  const latestValue = useRef(value);
+  latestValue.current = value;
+
   // Function to check URL availability
   const checkURL = useCallback(
     async (url: string) => {
@@ -131,18 +135,20 @@ const CustomURLInput = React.memo(function CustomURLInput({
         setError(null);
 
         const result = await checkCustomURLAvailability(url, businessId);
+        if (latestValue.current !== url) return;
 
         setIsAvailable(result.available);
         setError(result.error || null);
         setHasChecked(true);
         onAvailabilityChange?.({ checked: true, available: result.available });
       } catch (err) {
+        if (latestValue.current !== url) return;
         setError(tString("errors.checkFailed"));
         setIsAvailable(false);
         setHasChecked(true);
         onAvailabilityChange?.({ checked: true, available: false });
       } finally {
-        setIsChecking(false);
+        if (latestValue.current === url) setIsChecking(false);
       }
     },
     [businessId, tString, onAvailabilityChange],
@@ -221,8 +227,9 @@ const CustomURLInput = React.memo(function CustomURLInput({
   // Effect to check URL when value changes
   useEffect(() => {
     // The own already-saved slug is the current URL — never spend an
-    // availability call on it, and clear any stale availability state.
-    if (isCurrentUrl) {
+    // availability call on it, and clear any stale availability state. The same
+    // goes for an emptied or one-character field.
+    if (isCurrentUrl || !value || value.length < 2) {
       debouncedCheck.cancel();
       setIsChecking(false);
       setIsAvailable(null);
@@ -232,9 +239,7 @@ const CustomURLInput = React.memo(function CustomURLInput({
       return;
     }
 
-    if (value && value.length >= 2) {
-      debouncedCheck(value);
-    }
+    debouncedCheck(value);
 
     // Cleanup function to cancel pending debounced calls
     return () => {
