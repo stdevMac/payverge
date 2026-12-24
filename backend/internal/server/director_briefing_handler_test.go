@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
+	"github.com/stdevmac/payverge/backend/internal/services/labor"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -240,4 +242,28 @@ func TestBriefingProvidersFollowServiceDay(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 4, report.StartDate.In(loc).Hour())
 	assert.Equal(t, time.Monday, report.StartDate.In(loc).Weekday())
+}
+
+// At 01:30 a bar's Friday is still running: compare it with Fridays, as a full day.
+func TestBriefingPaceAfterMidnightUsesServiceDay(t *testing.T) {
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	day := func(d int) time.Time { return time.Date(2026, 8, d, 0, 0, 0, 0, loc) }
+	briefing := assembleBriefing(1, loc, briefingProviders{
+		Now:                   func() time.Time { return time.Date(2026, 8, 15, 1, 30, 0, 0, loc) }, // Saturday
+		ServiceDayStartMinute: 240,
+		FoodCost:              func() (foodcost.Report, error) { return foodcost.Report{}, nil },
+		Labor:                 func() (labor.Report, error) { return labor.Report{}, nil },
+		TodayReport:           func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{TotalRevenue: 900}, nil },
+		WeekReport:            func() (*analytics.PeriodReport, error) { return &analytics.PeriodReport{}, nil },
+		DailyBuckets: func() ([]analyticsBucket, error) {
+			return []analyticsBucket{{Date: day(7), Revenue: 1000}, {Date: day(8), Revenue: 5000}, {Date: day(14), Revenue: 900}}, nil
+		},
+		OpenBills: func() int { return 0 },
+		Insights:  func(*foodcost.Report, *labor.Report) []proactiveInsight { return nil },
+	})
+	require.NotNil(t, briefing.Pulse.TypicalDay)
+	assert.InDelta(t, 1000, *briefing.Pulse.TypicalDay, 0.001)
+	require.NotNil(t, briefing.Pulse.Projected)
+	assert.InDelta(t, 900, *briefing.Pulse.Projected, 0.001)
 }

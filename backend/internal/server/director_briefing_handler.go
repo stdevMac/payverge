@@ -113,7 +113,8 @@ func newBriefingProviders(businessID uint, loc *time.Location, serviceDayStartMi
 	an := analytics.NewAnalyticsService(db).WithServiceDay(serviceDayStartMinute)
 
 	return briefingProviders{
-		Now: time.Now,
+		Now:                   time.Now,
+		ServiceDayStartMinute: serviceDayStartMinute,
 		FoodCost: func() (foodcost.Report, error) {
 			report, err := foodcost.NewCalculator(db, an).Analyze(businessID, "week", loc)
 			if err != nil {
