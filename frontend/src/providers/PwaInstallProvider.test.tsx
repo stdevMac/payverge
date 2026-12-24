@@ -275,6 +275,72 @@ describe("PwaInstallProvider", () => {
     }
   });
 
+  describe("offline language", () => {
+    const expectOfflineLocale = (expected: string) =>
+      waitFor(() =>
+        expect(mockActivePostMessage).toHaveBeenLastCalledWith({
+          type: "SET_OFFLINE_LOCALE",
+          locale: expected,
+        }),
+      );
+    const pickLanguage = (language: string) => {
+      document.cookie = `payverge_guest_locale=${language}; path=/`;
+      window.dispatchEvent(
+        new CustomEvent("guestLanguageChange", { detail: { language } }),
+      );
+    };
+
+    afterEach(() => {
+      document.cookie = "payverge_guest_locale=; path=/; max-age=0";
+      window.history.replaceState(null, "", "/");
+      mockPathname = "/";
+    });
+
+    it("sends the new pick while ?lang= still names the previous one", async () => {
+      mockPathname = "/t/ABC";
+      window.history.replaceState(null, "", "/t/ABC?lang=fr");
+      renderProvider();
+      await expectOfflineLocale("fr");
+
+      pickLanguage("de");
+      await expectOfflineLocale("de");
+    });
+
+    it.each(["/", "/delivery/D-1/track", "/reservations/R-1", "/b/venue"])(
+      "uses the guest's saved language on %s",
+      async (path) => {
+        mockPathname = path;
+        document.cookie = "payverge_guest_locale=de; path=/";
+        renderProvider();
+        await expectOfflineLocale("de");
+      },
+    );
+
+    it("uses the language in the path before the saved one", async () => {
+      mockPathname = "/es-ar/b/venue";
+      document.cookie = "payverge_guest_locale=de; path=/";
+      renderProvider();
+      await expectOfflineLocale("es-AR");
+    });
+
+    it("keeps the operator language in the dashboard, even when a preview changes its own", async () => {
+      mockPathname = "/business/1/dashboard";
+      mockLocale = "es";
+      document.cookie = "payverge_guest_locale=de; path=/";
+      renderProvider();
+      await expectOfflineLocale("es");
+
+      mockActivePostMessage.mockClear();
+      pickLanguage("fr");
+      await act(async () => {
+        await mockReadyPromise;
+      });
+      for (const [message] of mockActivePostMessage.mock.calls) {
+        expect(message.locale).toBe("es");
+      }
+    });
+  });
+
   it("resends locale to a replacement worker and cleans up its listener", async () => {
     const view = renderProvider();
     await waitFor(() => expect(mockActivePostMessage).toHaveBeenCalled());
