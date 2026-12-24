@@ -139,7 +139,10 @@ export interface PendingAlternativePayment {
   billId: string;
   participantName?: string;
   participantAddress: string;
+  /** Micro-dollars, without the tip. */
   amount: string;
+  /** Micro-dollars the guest added as a tip; collected on top of `amount`. */
+  tipAmount?: string;
   paymentMethod: PaymentMethod;
   timestamp: number;
   expiresAt?: string;
@@ -256,6 +259,14 @@ export function amountMicroToDollars(
     return 0;
   }
   return parsed / 1_000_000;
+}
+
+/** What staff must collect for a guest's payment request, in dollars. */
+export function pendingPaymentToCollect(
+  payment: Pick<PendingAlternativePayment, "amount" | "tipAmount">,
+): { total: number; tip: number } {
+  const tip = amountMicroToDollars(payment.tipAmount);
+  return { total: amountMicroToDollars(payment.amount) + tip, tip };
 }
 
 export function formatUSDCAmount(amount: string): string {

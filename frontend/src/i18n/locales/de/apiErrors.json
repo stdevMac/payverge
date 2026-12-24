@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "Treueprämien sind in diesem Geschäft nicht verfügbar.",
   "loyalty_rate_not_configured": "Die Treueeinlösung ist in diesem Geschäft noch nicht eingerichtet.",
   "loyalty_points_too_small": "Das sind nicht genügend Punkte für einen Rabatt.",
-  "no_loyalty_discount": "Auf dieser Rechnung gibt es keinen Treuerabatt, den Sie rückgängig machen können."
+  "no_loyalty_discount": "Auf dieser Rechnung gibt es keinen Treuerabatt, den Sie rückgängig machen können.",
+  "cash_session_required": "Öffnen Sie die Kasse, bevor Sie Bargeld annehmen, und versuchen Sie es erneut.",
+  "payment_request_expired": "Diese Zahlungsanfrage ist abgelaufen und kann nicht bestätigt werden."
 }

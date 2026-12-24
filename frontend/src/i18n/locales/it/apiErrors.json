@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "I premi fedeltà non sono disponibili in questa attività.",
   "loyalty_rate_not_configured": "Il riscatto fedeltà non è ancora configurato in questa attività.",
   "loyalty_points_too_small": "Non sono punti sufficienti per applicare uno sconto.",
-  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto."
+  "no_loyalty_discount": "Non c'è uno sconto fedeltà da annullare su questo conto.",
+  "cash_session_required": "Apri la cassa prima di incassare contanti, poi riprova.",
+  "payment_request_expired": "Questa richiesta di pagamento è scaduta e non può essere confermata."
 }

@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "Loyalty rewards are not available at this venue.",
   "loyalty_rate_not_configured": "Loyalty redemption isn't set up at this venue yet.",
   "loyalty_points_too_small": "That's not enough points to apply a discount.",
-  "no_loyalty_discount": "There's no loyalty discount to undo on this bill."
+  "no_loyalty_discount": "There's no loyalty discount to undo on this bill.",
+  "cash_session_required": "Open the cash register before taking cash, then try again.",
+  "payment_request_expired": "This payment request expired and cannot be confirmed."
 }

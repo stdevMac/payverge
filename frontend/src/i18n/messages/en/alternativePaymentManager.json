@@ -44,6 +44,7 @@
     "title": "Pending Alternative Payments",
     "via": "via",
     "requestedAt": "Requested {time}",
+    "includesTip": "Includes a {tip} tip",
     "expired": "Expired — cannot confirm",
     "requestRef": "Request #{id}"
   },

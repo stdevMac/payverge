@@ -28,7 +28,7 @@ import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import {
   PaymentMethod,
-  amountMicroToDollars,
+  pendingPaymentToCollect,
   asMoneyString,
   formatUSDCAmount,
   normalizeMoneyInput,
@@ -534,7 +534,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
             {tString("recordPayment.pending.title")}
           </div>
           {pendingPayments.map((pending) => {
-            const dollars = amountMicroToDollars(pending.amount);
+            const { total, tip } = pendingPaymentToCollect(pending);
             const expired = alternativePaymentRequestIsExpired(pending);
             const requestedAt = formatAlternativePaymentRequestedAt(
               pending.timestamp,
@@ -558,8 +558,19 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       locale,
                       country,
                     )} ·{" "}
-                    {formatCurrency(dollars)}
+                    {formatCurrency(total)}
                   </p>
+                  {tip > 0 ? (
+                    <p
+                      className="text-xs font-medium text-ink-700"
+                      data-testid="pending-payment-tip"
+                    >
+                      {tString("recordPayment.pending.includesTip").replace(
+                        "{tip}",
+                        formatCurrency(tip),
+                      )}
+                    </p>
+                  ) : null}
                   <p className="truncate text-xs text-ink-600">
                     {pending.participantName?.trim() ||
                       pending.participantAddress ||

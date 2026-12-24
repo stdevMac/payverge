@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "Loyalitetsbelønninger er ikke tilgængelige hos denne virksomhed.",
   "loyalty_rate_not_configured": "Loyalitetsindløsning er ikke sat op hos denne virksomhed endnu.",
   "loyalty_points_too_small": "Det er ikke point nok til at give en rabat.",
-  "no_loyalty_discount": "Der er ingen loyalitetsrabat at fortryde på denne regning."
+  "no_loyalty_discount": "Der er ingen loyalitetsrabat at fortryde på denne regning.",
+  "cash_session_required": "Åbn kassen, før du modtager kontanter, og prøv igen.",
+  "payment_request_expired": "Denne betalingsanmodning er udløbet og kan ikke bekræftes."
 }

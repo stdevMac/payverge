@@ -118,7 +118,8 @@
       "guest": "Guest at counter",
       "awaitingStaff": "Awaiting staff",
       "requestedAt": "Requested {time}",
-      "expired": "Expired — cannot confirm"
+      "expired": "Expired — cannot confirm",
+      "includesTip": "Includes a {tip} tip"
     },
     "ledger": {
       "title": "Recorded payments",

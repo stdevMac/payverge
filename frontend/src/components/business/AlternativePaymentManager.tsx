@@ -23,6 +23,7 @@ import { DecimalInput } from "@/components/ui/DecimalInput";
 import {
   PaymentMethod,
   amountMicroToDollars,
+  pendingPaymentToCollect,
   asMoneyString,
   formatUSDCAmount,
   getPaymentMethodIcon,
@@ -240,13 +241,10 @@ const AlternativePaymentManager = React.memo(
       return total > 0 ? (paid / total) * 100 : 0;
     };
 
+    const formatDollars = (dollars: number) =>
+      formatCurrencyIntl(dollars, currency, undefined, currentLocale);
     const formatMoney = (microAmount: string) =>
-      formatCurrencyIntl(
-        amountMicroToDollars(microAmount),
-        currency,
-        undefined,
-        currentLocale,
-      );
+      formatDollars(amountMicroToDollars(microAmount));
 
     const getRemainingAmount = () => {
       if (!paymentBreakdown) return billTotal;
@@ -359,6 +357,7 @@ const AlternativePaymentManager = React.memo(
               <div className="space-y-3">
                 {pendingPayments.map((payment) => {
                   const expired = alternativePaymentRequestIsExpired(payment);
+                  const { total, tip } = pendingPaymentToCollect(payment);
                   const requestedAt = formatAlternativePaymentRequestedAt(
                     payment.timestamp,
                     locale,
@@ -391,10 +390,21 @@ const AlternativePaymentManager = React.memo(
                             `${payment.participantAddress.slice(0, 6)}...${payment.participantAddress.slice(-4)}`}
                         </p>
                         <p className="text-sm text-ink-600">
-                          {formatMoney(payment.amount)}{" "}
+                          {formatDollars(total)}{" "}
                           {tString("pendingPayments.via")}{" "}
                           {methodLabel(payment.paymentMethod)}
                         </p>
+                        {tip > 0 ? (
+                          <p
+                            className="text-xs font-medium text-ink-700"
+                            data-testid="pending-payment-tip"
+                          >
+                            {tString("pendingPayments.includesTip").replace(
+                              "{tip}",
+                              formatDollars(tip),
+                            )}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-xs font-medium text-ink-700">
                           {requestRef}
                         </p>

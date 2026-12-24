@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "Nhà hàng này không có phần thưởng thành viên.",
   "loyalty_rate_not_configured": "Nhà hàng này chưa thiết lập đổi điểm thành viên.",
   "loyalty_points_too_small": "Số điểm này không đủ để áp dụng giảm giá.",
-  "no_loyalty_discount": "Hóa đơn này không có giảm giá thành viên để hoàn tác."
+  "no_loyalty_discount": "Hóa đơn này không có giảm giá thành viên để hoàn tác.",
+  "cash_session_required": "Hãy mở két trước khi nhận tiền mặt, rồi thử lại.",
+  "payment_request_expired": "Yêu cầu thanh toán này đã hết hạn và không thể xác nhận."
 }

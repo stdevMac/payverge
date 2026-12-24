@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "As recompensas de fidelidade não estão disponíveis neste negócio.",
   "loyalty_rate_not_configured": "O resgate de fidelidade ainda não está configurado neste negócio.",
   "loyalty_points_too_small": "Não há pontos suficientes para aplicar um desconto.",
-  "no_loyalty_discount": "Não há um desconto de fidelidade para anular nesta conta."
+  "no_loyalty_discount": "Não há um desconto de fidelidade para anular nesta conta.",
+  "cash_session_required": "Abra o caixa antes de receber dinheiro e tente novamente.",
+  "payment_request_expired": "Este pedido de pagamento expirou e não pode ser confirmado."
 }

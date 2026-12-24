@@ -118,7 +118,8 @@
       "guest": "Cliente en caja",
       "awaitingStaff": "Esperando personal",
       "requestedAt": "Solicitado {time}",
-      "expired": "Vencida — no se puede confirmar"
+      "expired": "Vencida — no se puede confirmar",
+      "includesTip": "Incluye {tip} de propina"
     },
     "ledger": {
       "title": "Pagos registrados",

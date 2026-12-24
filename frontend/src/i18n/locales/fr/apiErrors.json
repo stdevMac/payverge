@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "Les récompenses de fidélité ne sont pas disponibles dans cet établissement.",
   "loyalty_rate_not_configured": "L'échange de points de fidélité n'est pas encore configuré dans cet établissement.",
   "loyalty_points_too_small": "Ce n'est pas assez de points pour appliquer une remise.",
-  "no_loyalty_discount": "Il n'y a pas de remise fidélité à annuler sur cette addition."
+  "no_loyalty_discount": "Il n'y a pas de remise fidélité à annuler sur cette addition.",
+  "cash_session_required": "Ouvrez la caisse avant d'encaisser des espèces, puis réessayez.",
+  "payment_request_expired": "Cette demande de paiement a expiré et ne peut pas être confirmée."
 }

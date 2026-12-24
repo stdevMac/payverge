@@ -78,5 +78,7 @@
   "loyalty_not_enabled": "이 매장에서는 로열티 리워드를 이용할 수 없습니다.",
   "loyalty_rate_not_configured": "이 매장에서는 로열티 교환이 아직 설정되지 않았습니다.",
   "loyalty_points_too_small": "할인을 적용하기에는 포인트가 부족합니다.",
-  "no_loyalty_discount": "이 계산서에 취소할 로열티 할인이 없습니다."
+  "no_loyalty_discount": "이 계산서에 취소할 로열티 할인이 없습니다.",
+  "cash_session_required": "현금을 받기 전에 계산대를 연 다음 다시 시도해 주세요.",
+  "payment_request_expired": "이 결제 요청은 만료되어 확인할 수 없습니다."
 }
