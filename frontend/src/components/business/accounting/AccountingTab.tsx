@@ -68,6 +68,7 @@ import PayrollTab from "./PayrollTab";
 import InvoicesTab from "./InvoicesTab";
 import ReportsTab from "./ReportsTab";
 import OutstandingTab from "./OutstandingTab";
+import { attentionTotal } from "@/lib/fiscalAttention";
 
 /** Recent-activity window — full tables are server-paginated in sub-tabs. */
 const ACTIVITY_PAGE_SIZE = 10;
@@ -360,7 +361,7 @@ export function AccountingTab({
           if (!receiptsFailed) {
             setReceipts(nextReceiptsPage?.receipts ?? []);
             setPendingInvoiceTotal(nextPendingProbe?.total ?? 0);
-            setFailedInvoiceTotal(nextFailedProbe?.total ?? 0);
+            setFailedInvoiceTotal(attentionTotal(nextFailedProbe ?? undefined));
           }
         }
       } catch (loadError) {
