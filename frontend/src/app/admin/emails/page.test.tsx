@@ -129,3 +129,45 @@ describe("EmailManagementPage — confirmation before broadcast", () => {
     );
   });
 });
+
+describe("EmailManagementPage — email switched off", () => {
+  it("warns before writing and blocks Send", async () => {
+    const answer = await mockGet();
+    mockGet.mockResolvedValue({ data: { ...answer.data, email_enabled: false } });
+    await fillForm();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Email is off/i);
+    expect(
+      screen.getByRole("button", { name: /Send Email Broadcast/i }),
+    ).toBeDisabled();
+  });
+
+  async function send() {
+    await fillForm();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Send Email Broadcast/i }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Confirm & Send/i }),
+    );
+  }
+
+  it("keeps the text when the answer says email is off", async () => {
+    mockPost.mockResolvedValue({
+      data: { message: "Queued", success_count: 3, failed_count: 0, total: 3, email_enabled: false },
+    });
+    await send();
+    expect(await screen.findByText(/Email is off/i)).toBeInTheDocument();
+    expect(screen.queryByText(/queued/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/New Feature/i)).toHaveValue("My Title");
+  });
+
+  it("says queued, and how many unsubscribed", async () => {
+    mockPost.mockResolvedValue({
+      data: { message: "Done", success_count: 2, failed_count: 0, skipped_count: 1, total: 3 },
+    });
+    await send();
+    expect(await screen.findByText(/2 queued/)).toBeInTheDocument();
+    expect(screen.getByText(/1 unsubscribed/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
