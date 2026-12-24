@@ -980,7 +980,8 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 		if reservation.TableID == nil && len(candidateTables) == 0 && !ctx.settings.AllowWaitlist {
 			return nil, nil, fmt.Errorf("no tables are available for the requested time")
 		}
-		if reservation.TableID == nil && len(candidateTables) == 0 && ctx.settings.AllowWaitlist {
+		if reservation.TableID == nil && len(candidateTables) == 0 && ctx.settings.AllowWaitlist &&
+			!reservationStatusIsFinished(prior.Status) {
 			reservation.Status = "waitlist"
 			if reservation.WaitlistPosition == nil {
 				needsWaitlistPosition = true

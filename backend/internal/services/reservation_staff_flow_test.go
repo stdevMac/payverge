@@ -64,6 +64,23 @@ func TestReservationFinishedRowsCannotBeCancelledOrMarkedNoShow(t *testing.T) {
 	}
 }
 
+// Correcting a detail of a past visit must not put it on the waitlist.
+func TestReservationFinishedRowsAreNotMovedToTheWaitlist(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	service := NewReservationService(db)
+	business := createTestHospitalityBusiness(t, db, "finished-edit")
+	createTestTable(t, db, business.ID, "Main", 4)
+	configureReservationSettings(t, business.ID, func(settings *database.ReservationSettings) {
+		settings.AutoAssignTables = false
+	})
+	reservation := bookForGuest(t, service, business.ID, nextDayAt(20, 0))
+	setReservationStatus(t, db, reservation.ID, "completed")
+	partySize := 9
+	updated, _, err := service.UpdateReservation(business.ID, reservation.ID, UpdateReservationInput{PartySize: &partySize}, "host")
+	require.NoError(t, err)
+	assert.Equal(t, "completed", updated.Status)
+}
+
 func TestReservationOpenRowsCanStillBeCancelled(t *testing.T) {
 	for _, status := range []string{"pending", "confirmed", "waitlist", "seated"} {
 		t.Run(status, func(t *testing.T) {
