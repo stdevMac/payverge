@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberVerificationEmail } from "@/lib/verificationEmail";
 import { useState, useEffect, useRef } from "react";
 import {
   Modal,
@@ -267,11 +268,12 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
           return;
         }
         if (response.verification_required) {
-          // Legacy fallback: a backend that still withholds the token on an
-          // unverified signup — keep the old verify-email hand-off.
-          toast.success(response.message || t("accountCreatedVerify"));
+          // Email verification is on: the account can sign in once the link in
+          // the mail was opened. /verify-email says to check the inbox.
+          toast.success(t("accountCreatedVerify"));
           setPassword("");
           onClose();
+          rememberVerificationEmail(email);
           navigateToVerification(router, response.verification_url);
           return;
         }

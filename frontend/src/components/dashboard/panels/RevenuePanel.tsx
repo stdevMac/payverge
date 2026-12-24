@@ -376,7 +376,7 @@ function RevenueBody({
             size="sm"
             variant="bordered"
             radius="full"
-            onClick={handleExportData}
+            onPress={() => handleExportData()}
             className={btnSecondaryNextUI}
             startContent={<Download className="w-4 h-4" />}
           >

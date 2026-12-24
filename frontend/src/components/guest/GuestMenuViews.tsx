@@ -674,8 +674,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 : t("menu.addToCart"),
                               item.name,
                             )}
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onPress={() => {
                               // Stepper-less "+" quick-add always adds one, not
                               // any stale per-item quantity left over from an
                               // inline stepper / modal in another view (the
@@ -883,8 +882,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                               })}
                               className="mt-2 bg-brand text-white hover:bg-brand-dark hover:scale-110 transition-transform"
                               isIconOnly
-                              onClick={(e) => {
-                                e.stopPropagation();
+                              onPress={() => {
                                 // Stepper-less "+" quick-add always adds one, not
                               // any stale per-item quantity left over from an
                               // inline stepper / modal in another view (the
@@ -1075,8 +1073,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       size="sm"
                       startContent={<Plus className="w-3 h-3" />}
                       aria-label={formatControlName(t("menu.add"), item.name)}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onPress={() => {
                         // Stepper-less "+" quick-add always adds one.
                         handleAddToCart(item, 1);
                       }}
@@ -1210,8 +1207,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       className="bg-brand text-white hover:bg-brand-dark min-w-0 h-8 px-3"
                       startContent={<Plus className="w-3 h-3" />}
                       aria-label={formatControlName(t("menu.add"), item.name)}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onPress={() => {
                         // Stepper-less "+" quick-add always adds one.
                         handleAddToCart(item, 1);
                       }}
