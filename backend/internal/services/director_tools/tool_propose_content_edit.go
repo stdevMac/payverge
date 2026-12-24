@@ -43,11 +43,14 @@ func (t *ProposeContentEditTool) Schema() *llm.JSONSchema {
 	return &llm.JSONSchema{
 		Type: llm.TypeObject,
 		Properties: map[string]*llm.JSONSchema{
-			"item_name":           {Type: llm.TypeString, Description: "Name of the item as the owner said it (e.g. 'Caesar Salad'). The server resolves it to the right item — ALWAYS use this when the owner names an item; never guess IDs."},
-			"item_id":             {Type: llm.TypeString, Description: "Only when not using item_name: the known ID of the menu item."},
-			"description":         {Type: llm.TypeString, Description: "New description text (max 500 characters, one paragraph). Omit to leave unchanged."},
-			"dietary_tags":        dietaryTagListSchema("Dietary tags to ADD. The tags the item already has are kept. Omit when no tag is added."),
-			"remove_dietary_tags": dietaryTagListSchema("Dietary tags to take off. Only when the owner asked to remove them."),
+			"item_name":    {Type: llm.TypeString, Description: "Name of the item as the owner said it (e.g. 'Caesar Salad'). The server resolves it to the right item — ALWAYS use this when the owner names an item; never guess IDs."},
+			"item_id":      {Type: llm.TypeString, Description: "Only when not using item_name: the known ID of the menu item."},
+			"description":  {Type: llm.TypeString, Description: "New description text (max 500 characters, one paragraph). Omit to leave unchanged."},
+			"dietary_tags": dietaryTagListSchema("Dietary tags to ADD. The tags the item already has are kept. Omit when no tag is added."),
+			"remove_dietary_tags": {
+				Type: llm.TypeArray, Items: &llm.JSONSchema{Type: llm.TypeString},
+				Description: "Dietary tags to take off. Only when the owner asked to remove them. Any tag the item has, including older ones such as 'spicy'.",
+			},
 		},
 	}
 }
@@ -94,7 +97,7 @@ func contentEditArgs(args map[string]any, categories []database.MenuCategory, en
 	if err != nil {
 		return nil, err
 	}
-	remove, _, err := director_actions.ParseDietaryTags(args, "remove_dietary_tags")
+	remove, _, err := director_actions.ParseTagList(args, "remove_dietary_tags")
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +112,18 @@ func contentEditArgs(args map[string]any, categories []database.MenuCategory, en
 			}
 		}
 	}
+	// Menus hold tags in several spellings ("Vegan") and old ones ("spicy").
+	// Known tags get the menu's ID, unknown ones stay as they are.
+	current, remove = normalizedTags(current), normalizedTags(remove)
+	for _, tag := range remove {
+		if _, known := director_actions.CanonicalDietaryTag(tag); !known && !slices.ContainsFunc(current, func(has string) bool { return strings.EqualFold(has, tag) }) {
+			return nil, fmt.Errorf("propose_content_edit: the item has no dietary tag %q, it has: [%s]", tag, strings.Join(current, ", "))
+		}
+	}
 	tags := make([]string, 0, len(current)+len(add))
 	for _, tag := range append(append([]string{}, current...), add...) {
-		if !slices.Contains(remove, tag) && !slices.Contains(tags, tag) {
+		removed := slices.ContainsFunc(remove, func(r string) bool { return strings.EqualFold(r, tag) })
+		if !removed && !slices.Contains(tags, tag) {
 			tags = append(tags, tag)
 		}
 	}
@@ -123,6 +135,19 @@ func contentEditArgs(args map[string]any, categories []database.MenuCategory, en
 	}
 	out["dietary_tags"] = tags
 	return out, nil
+}
+
+func normalizedTags(tags []string) []string {
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if known, ok := director_actions.CanonicalDietaryTag(tag); ok {
+			tag = known
+		}
+		if !slices.Contains(out, tag) {
+			out = append(out, tag)
+		}
+	}
+	return out
 }
 
 func (t *ProposeContentEditTool) Run(_ context.Context, args map[string]any, env ToolEnv) (ToolResult, error) {

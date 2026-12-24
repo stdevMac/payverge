@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdevmac/payverge/backend/internal/services/director_actions"
 	"strings"
 	"testing"
 	"time"
@@ -618,6 +619,7 @@ func TestDirectorFreezeWrites_SparingOneDishKeepsTheRequest(t *testing.T) {
 		"Do not change the price of the Cola, raise the other drinks by 5%",
 		"Subí los principales 10% pero no cambies los postres",
 		"Sube los principales un 10%, no cambies el precio del agua",
+		"Raise mains by 10% but don't change the prices of the desserts",
 	} {
 		assert.False(t, directorFreezeWrites(msg), msg)
 	}
@@ -632,7 +634,26 @@ func TestDirectorFreezeWrites_SparingOneDishKeepsTheRequest(t *testing.T) {
 		"Raise mains by 10%, don't change",
 		"Raise mains by 10% but don't change the desserts, and do not apply it",
 		"Show me a raise of 10% but don't make any changes",
+		"What if we raise mains by 10%? Don't change the menu prices yet.",
+		"Show me what happens if I raise mains by 10%, but don't change the actual prices",
+		"What if I raise the burger 10%? Don't change the current prices.",
+		"What if I raise the burger by 10%? Don't change the burger price yet",
+		"Que pasa si subir 10% los principales? No cambies los precios del menú",
+		"Raise mains by 10% but don't change the menu prices",
+		"Raise mains by 10% but don't change the prices on the menu and show me the margin",
+		"Raise the burger by 10%, don't change the burger price yet",
+		"Subí los principales 10%, no cambies los precios actuales",
+		"Subí los principales 10%, no cambies la carta por ahora",
 	} {
 		assert.True(t, directorFreezeWrites(msg), msg)
+	}
+}
+
+func TestCanonicalDietaryTag_SameRuleAsTheMenu(t *testing.T) {
+	for _, tag := range []string{"vegan", "Vegan", " Gluten Free ", "gluten_free", "glutenfree", "NUT-FREE", "low sodium", "spicy", "", "definitely-safe"} {
+		want, wantOK := CanonicalDietaryTagID(tag)
+		got, ok := director_actions.CanonicalDietaryTag(tag)
+		assert.Equal(t, wantOK, ok, tag)
+		assert.Equal(t, want, got, tag)
 	}
 }

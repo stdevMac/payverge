@@ -13,6 +13,19 @@ var canonicalDietaryTags = map[string]struct{}{
 	"nut-free": {}, "mild": {}, "low-sodium": {},
 }
 
+// CanonicalDietaryTag returns the menu's ID for a tag however it is written
+// ("Vegan", "gluten_free"), by the same rule as services.CanonicalDietaryTagID.
+func CanonicalDietaryTag(v string) (string, bool) {
+	fold := strings.NewReplacer(" ", "", "_", "", "-", "")
+	key := fold.Replace(strings.ToLower(strings.TrimSpace(v)))
+	for tag := range canonicalDietaryTags {
+		if fold.Replace(tag) == key {
+			return tag, true
+		}
+	}
+	return "", false
+}
+
 // PriceChangeParams is the validated payload for menu.adjust_prices.
 type PriceChangeParams struct {
 	Scope     string  `json:"scope"`     // "all" | "category:<id>" | "item:<id>"
@@ -98,7 +111,8 @@ func ParseContentEditParams(args map[string]any) (ContentEditParams, error) {
 		}
 		p.Description = &desc
 	}
-	tags, given, err := ParseDietaryTags(args, "dietary_tags")
+	// ComputeContentEdit checks the tags against the menu and the dish.
+	tags, given, err := ParseTagList(args, "dietary_tags")
 	if err != nil {
 		return p, err
 	}
@@ -112,11 +126,28 @@ func ParseContentEditParams(args map[string]any) (ContentEditParams, error) {
 	return p, nil
 }
 
-// ParseDietaryTags reads a tag list argument: a JSON array, or the
-// comma-separated text some models send instead. given is false when the
-// argument is absent; a value of another type or an unknown tag is an error, so
-// a requested tag is never dropped silently.
+// ParseDietaryTags is ParseTagList for tags to add: they become menu IDs, and an
+// unknown tag is an error, so a requested tag is never dropped silently.
 func ParseDietaryTags(args map[string]any, key string) (tags []string, given bool, err error) {
+	raw, given, err := ParseTagList(args, key)
+	if err != nil || !given {
+		return nil, given, err
+	}
+	tags = make([]string, 0, len(raw))
+	for _, value := range raw {
+		tag, ok := CanonicalDietaryTag(value)
+		if !ok {
+			return nil, true, fmt.Errorf("propose_content_edit: unknown dietary tag %q (allowed: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium)", value)
+		}
+		tags = append(tags, tag)
+	}
+	return tags, true, nil
+}
+
+// ParseTagList reads a tag list argument: a JSON array, or the comma-separated
+// text some models send instead. given is false when the argument is absent; a
+// value of another type is an error.
+func ParseTagList(args map[string]any, key string) (tags []string, given bool, err error) {
 	switch raw := args[key].(type) {
 	case nil:
 		return nil, false, nil
@@ -137,14 +168,9 @@ func ParseDietaryTags(args map[string]any, key string) (tags []string, given boo
 	}
 	out := make([]string, 0, len(tags))
 	for _, tag := range tags {
-		tag = strings.ToLower(strings.TrimSpace(tag))
-		if tag == "" {
-			continue
+		if tag = strings.TrimSpace(tag); tag != "" {
+			out = append(out, tag)
 		}
-		if _, ok := canonicalDietaryTags[tag]; !ok {
-			return nil, true, fmt.Errorf("propose_content_edit: unknown dietary tag %q (allowed: vegan, vegetarian, gluten-free, dairy-free, nut-free, mild, low-sodium)", tag)
-		}
-		out = append(out, tag)
 	}
 	return out, true, nil
 }

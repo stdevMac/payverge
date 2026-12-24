@@ -702,3 +702,50 @@ func TestProposeAvailabilityChangeTool_RequiresTheFlag(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// Menus hold tags from older versions ("spicy") and in other spellings
+// ("Vegan"). They must not block an edit or be written twice.
+func TestProposeContentEditTool_OldAndDifferentlyWrittenTags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stored []string
+		args   map[string]any
+		want   []string // nil: refused
+	}{
+		"add beside an old tag":          {[]string{"spicy"}, map[string]any{"dietary_tags": []any{"vegetarian"}}, []string{"spicy", "vegetarian"}},
+		"remove an old tag":              {[]string{"spicy", "vegan"}, map[string]any{"remove_dietary_tags": []any{"Spicy"}}, []string{"vegan"}},
+		"remove a capitalised tag":       {[]string{"Vegan"}, map[string]any{"remove_dietary_tags": []any{"vegan"}}, []string{}},
+		"remove a tag with an underline": {[]string{"gluten_free", "mild"}, map[string]any{"remove_dietary_tags": []any{"gluten-free"}}, []string{"mild"}},
+		"no duplicate on add":            {[]string{"Vegan"}, map[string]any{"dietary_tags": []any{"vegan", "mild"}}, []string{"vegan", "mild"}},
+		"already there":                  {[]string{"Vegan"}, map[string]any{"dietary_tags": []any{"vegan"}}, nil},
+		"cannot add an old tag":          {[]string{"vegan"}, map[string]any{"dietary_tags": []any{"spicy"}}, nil},
+		"remove a tag it does not have":  {[]string{"vegan"}, map[string]any{"remove_dietary_tags": []any{"spicy"}}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newTestDB(t)
+			bizID := createTestBusiness(t, db, "Old Tags "+name)
+			cats := []database.MenuCategory{{ID: "c", Name: "Mains", Items: []database.MenuItem{
+				{ID: "i-curry", Name: "Curry", Price: 9, IsAvailable: true, DietaryTags: tc.stored},
+			}}}
+			raw, err := json.Marshal(cats)
+			require.NoError(t, err)
+			require.NoError(t, db.GetGorm().Create(&database.Menu{BusinessID: bizID, Categories: string(raw), IsActive: true, Version: 1}).Error)
+
+			tc.args["item_name"] = "Curry"
+			res, err := (&ProposeContentEditTool{}).Run(context.Background(), tc.args, ToolEnv{BusinessID: bizID, ThreadID: 7, DB: db})
+			if tc.want == nil {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			row, err := database.GetDirectorProposedActionByPublicID(bizID, res.Data["proposal_id"].(string))
+			require.NoError(t, err)
+			var p director_actions.ContentEditParams
+			require.NoError(t, json.Unmarshal([]byte(row.ParamsJSON), &p))
+			require.Equal(t, tc.want, *p.DietaryTags)
+			// Apply computes the edit again from the stored parameters.
+			applied, _, _, _, err := director_actions.ComputeContentEdit(cats, p)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, applied[0].Items[0].DietaryTags)
+		})
+	}
+}
