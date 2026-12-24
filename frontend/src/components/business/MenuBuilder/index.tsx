@@ -104,7 +104,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isTranslating,
         syncProgress,
         syncError,
-    } = useMenuData(businessId);
+    } = useMenuData(businessId, can("languages:read"));
 
     const {
         selectedCategoryIndex,

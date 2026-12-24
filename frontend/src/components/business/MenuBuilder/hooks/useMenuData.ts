@@ -21,7 +21,7 @@ import {
   rememberLastGoodOperatorMenu,
 } from "./lastGoodOperatorMenu";
 
-export function useMenuData(businessId: number) {
+export function useMenuData(businessId: number, canReadLanguages = true) {
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
 
@@ -125,7 +125,9 @@ export function useMenuData(businessId: number) {
       const supported = await getSupportedLanguages();
       setSupportedLanguages(supported);
 
-      const businessLangs = await getBusinessLanguages(businessId);
+      const businessLangs = canReadLanguages
+        ? await getBusinessLanguages(businessId)
+        : [];
       setBusinessLanguages(businessLangs);
 
       const source = await sourceLanguage(
@@ -145,7 +147,7 @@ export function useMenuData(businessId: number) {
     } finally {
       setIsLanguageLoading(false);
     }
-  }, [adoptSourceLanguage, businessId]);
+  }, [adoptSourceLanguage, businessId, canReadLanguages]);
 
   const loadMenu = useCallback(
     async (language?: string): Promise<MenuCategory[] | undefined> => {

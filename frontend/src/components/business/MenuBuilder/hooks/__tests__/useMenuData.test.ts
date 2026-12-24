@@ -2,7 +2,11 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
 
 import { businessApi } from "@/api/business";
-import { translateEntireMenu, getTranslationStatus } from "@/api/currency";
+import {
+  getBusinessLanguages,
+  getTranslationStatus,
+  translateEntireMenu,
+} from "@/api/currency";
 import { useMenuData } from "../useMenuData";
 import { clearLastGoodOperatorMenu } from "../lastGoodOperatorMenu";
 
@@ -70,6 +74,15 @@ describe("useMenuData orderability", () => {
         steak: { state: "inventory_out", orderable: false },
       }),
     );
+  });
+
+  it("does not ask for the venue's languages when the role may not read them", async () => {
+    mockGetBusiness.mockResolvedValue({ id: 7, default_language: "es" });
+    const { result } = renderHook(() => useMenuData(7, false));
+
+    await waitFor(() => expect(result.current.languagesLoaded).toBe(true));
+    expect(getBusinessLanguages).not.toHaveBeenCalled();
+    expect(result.current.defaultLanguage).toBe("es");
   });
 });
 
