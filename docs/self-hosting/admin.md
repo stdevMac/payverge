@@ -152,6 +152,9 @@ account already uses the same email or wallet. If several deleted accounts
 match, it lists their ids; run it again with `--user-id`. After the 30 days the
 data is gone and the account cannot be restored.
 
+The last active admin cannot delete their own account. Run `admin create` for
+someone else first.
+
 ## 3. Command reference
 
 ```text

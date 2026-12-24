@@ -21,6 +21,7 @@
     "exportError": "No pudimos preparar tu exportación. Intentá de nuevo o contactá a soporte si el problema persiste.",
     "modalIntro": "Esto desactiva tu cuenta y cierra tu sesión ahora. A los 30 días, tu nombre, correo, billetera y datos de acceso se borran automáticamente y no se pueden recuperar. Hasta entonces, el administrador de este servidor puede restaurar la cuenta. Los negocios de tu propiedad siguen abiertos: cerralos antes si ya no los necesitás. Escribí el valor de abajo para confirmar.",
     "modalConfirmLabel": "Escribí tu correo electrónico para confirmar",
-    "modalError": "La eliminación falló. Asegurate de que la confirmación coincida e intentá de nuevo."
+    "modalError": "La eliminación falló. Asegurate de que la confirmación coincida e intentá de nuevo.",
+    "modalLastAdminError": "Sos el único administrador de este servidor. Creá otro administrador primero y después eliminá esta cuenta."
   }
 }

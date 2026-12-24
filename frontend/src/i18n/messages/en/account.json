@@ -65,6 +65,7 @@
     "modalConfirm": "Delete my account",
     "modalConfirming": "Scheduling deletion…",
     "modalError": "Account deletion failed. Make sure the confirmation matches and try again.",
+    "modalLastAdminError": "You are the only administrator of this server. Create another administrator first, then delete this account.",
     "modalSuccess": "Account disabled. Your personal data will be erased in 30 days. Signing you out…"
   }
 }
