@@ -473,6 +473,44 @@ func TestProcessCryptoPayment_RefusedReportOfRealTransferGoesToStaff(t *testing.
 	assert.Empty(t, f.reviewAlerts(paidBill))
 }
 
+// Staff can void or lower a bill, or take cash for it, while a guest's USDC is
+// on its way. The transfer is then not credited, and staff are asked to refund.
+func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-staff-change")
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
+	for name, change := range map[string]func(t *testing.T, bill *database.Bill){
+		"voided": func(t *testing.T, bill *database.Bill) {
+			_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
+			require.NoError(t, err)
+		},
+		"lowered": func(t *testing.T, bill *database.Bill) {
+			require.NoError(t, database.GetDB().Model(&database.Bill{}).Where("id = ?", bill.ID).
+				Updates(map[string]any{"subtotal": 1000, "total_amount": 1000}).Error)
+		},
+		"settled with another tender": func(t *testing.T, bill *database.Bill) {
+			_, _, err := database.CreateConfirmedAlternativePayment(&database.AlternativePayment{
+				BillID: bill.ID, ParticipantAddr: "staff:1", Amount: 3000, PaymentMethod: database.PaymentMethodCard,
+			}, nil)
+			require.NoError(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bill := createPaymentRegressionBill(t, f.business.ID, 30)
+			q := f.quote(bill, 30)
+			tx := f.chain.send("staff-change-"+name, bindingGuestA, bindingVenueWallet, q.USDMicrounits)
+			before := f.cryptoPaymentCount()
+			change(t, bill)
+
+			w := f.pay(bill, 30, tx, q.QuoteToken)
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.Equal(t, before, f.cryptoPaymentCount())
+			alerts := f.reviewAlerts(bill)
+			require.Len(t, alerts, 1)
+			assert.Contains(t, string(alerts[0].Metadata), tx)
+		})
+	}
+}
+
 // (c) A quote whose row lapsed long ago cannot settle a transfer made now,
 // even while its signed token is still inside the HMAC expiry: the persisted
 // row is authoritative.
