@@ -208,6 +208,18 @@ describe("presentGuestOrderError mapping table", () => {
       messageKey: "menu.businessClosed",
     },
     {
+      name: "409 more than the stock covers asks for fewer, not for removal",
+      err: axiosError(409, {
+        error: "x",
+        code: "item_not_orderable",
+        details: {
+          items: [{ menu_item_id: "burger", reason: "insufficient_stock" }],
+        },
+      }),
+      context: ctx("add-items"),
+      messageKey: "menu.orderErrorInsufficientStock",
+    },
+    {
       name: "400 option_not_found",
       err: axiosError(400, { error: "x", code: "option_not_found" }),
       context: ctx("add-items"),

@@ -1318,6 +1318,7 @@
     "orderErrorItemUnavailableGeneric": "장바구니에 있는 항목을 더 이상 이용할 수 없습니다. 장바구니를 확인하고 다시 시도하세요.",
     "orderErrorOptionNotFound": "선택한 추가 옵션 중 하나를 더 이상 이용할 수 없습니다. 제거하고 다시 시도하세요.",
     "orderErrorQuantityExceeded": "항목당 최대 {max}개입니다. 수량을 줄이고 다시 시도하세요.",
+    "orderErrorInsufficientStock": "선택한 수량만큼 남아 있지 않습니다. 수량을 줄이고 다시 시도하세요.",
     "orderErrorTooManyItems": "주문 항목이 너무 많습니다 (최대 {max}개). 더 작은 주문으로 나누세요.",
     "orderErrorTextTooLong": "주문 메모가 너무 깁니다 (최대 {max}자). 줄여서 다시 시도하세요.",
     "orderErrorGeneric": "주문이 접수되지 않았습니다. 다시 시도하거나 직원에게 도움을 요청하세요.",

@@ -122,7 +122,9 @@ export type OrderabilityState =
   | "inventory_out"
   | "inventory_warning"
   | "business_closed"
-  | "ordering_disabled";
+  | "ordering_disabled"
+  /** Only on refused orders: the dish is on sale, but not this many. */
+  | "insufficient_stock";
 
 export interface Orderability {
   state: OrderabilityState;

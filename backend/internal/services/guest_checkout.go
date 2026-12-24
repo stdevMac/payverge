@@ -162,7 +162,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 				"Ordering is disabled for this business",
 			)
 		}
-		projection, err := projectOrderabilityTx(tx, business, categories, OrderabilityContextGuest, businessOpen)
+		projection, stock, err := projectOrderabilityTx(tx, business, categories, OrderabilityContextGuest, businessOpen)
 		if err != nil {
 			return err
 		}
@@ -188,6 +188,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		// manual-availability decisions apply identically to standalone dishes
 		// and dishes purchased through a bundle.
 		blocked := blockedOrderItems(priced.Lines, projection)
+		if len(blocked) == 0 {
+			blocked = stock.shortages(priced.Lines)
+		}
 		if len(blocked) > 0 {
 			return &ItemNotOrderableError{Items: blocked}
 		}
@@ -461,15 +464,59 @@ func ValidateOperatorOrderableLinesTx(tx *gorm.DB, business *database.Business, 
 	if tx == nil || business == nil {
 		return &OperatorOrderabilityProjectionError{Err: gorm.ErrInvalidDB}
 	}
-	projection, err := projectOrderabilityTx(tx, business, categories, OrderabilityContextOperator, true)
+	projection, stock, err := projectOrderabilityTx(tx, business, categories, OrderabilityContextOperator, true)
 	if err != nil {
 		return &OperatorOrderabilityProjectionError{Err: err}
 	}
 	blocked := blockedOrderItems(lines, projection)
+	if len(blocked) == 0 {
+		blocked = stock.shortages(lines)
+	}
 	if len(blocked) > 0 {
 		return &ItemNotOrderableError{Items: blocked}
 	}
 	return nil
+}
+
+// hardBlockStock is what a venue that never sells beyond its stock has left. It
+// is empty for every other venue. Approving an order applies the same rule.
+type hardBlockStock struct {
+	left    map[uint]float64
+	recipes map[string][]database.InventoryRecipe
+}
+
+func (s *hardBlockStock) add(menuItemID string, recipe database.InventoryRecipe, item database.InventoryItem) {
+	if s.left == nil {
+		s.left, s.recipes = map[uint]float64{}, map[string][]database.InventoryRecipe{}
+	}
+	s.left[item.ID] = item.CurrentQuantity
+	s.recipes[menuItemID] = append(s.recipes[menuItemID], recipe)
+}
+
+// shortages names the dishes whose ingredients do not cover the ordered
+// quantities, summed over all lines.
+func (s hardBlockStock) shortages(lines []database.OrderItem) []ItemNotOrderableDetail {
+	if len(s.left) == 0 {
+		return nil
+	}
+	need := make(map[uint]float64)
+	for _, line := range lines {
+		for _, recipe := range s.recipes[strings.TrimSpace(line.MenuItemID)] {
+			need[recipe.InventoryItemID] += recipe.QuantityRequired * float64(line.Quantity)
+		}
+	}
+	var short []ItemNotOrderableDetail
+	seen := make(map[string]bool)
+	for _, line := range lines {
+		id := strings.TrimSpace(line.MenuItemID)
+		for _, recipe := range s.recipes[id] {
+			if !seen[id] && need[recipe.InventoryItemID] > s.left[recipe.InventoryItemID] {
+				seen[id] = true
+				short = append(short, ItemNotOrderableDetail{MenuItemID: id, Reason: OrderabilityInsufficientStock})
+			}
+		}
+	}
+	return short
 }
 
 // projectOrderabilityTx is the transactional twin of ProjectOrderability used
@@ -477,27 +524,28 @@ func ValidateOperatorOrderableLinesTx(tx *gorm.DB, business *database.Business, 
 // write/correct drifted recipe menu_item_id values and flag dishes with the
 // same name-wins resolver as GetInventorySummary — otherwise the UI 86s Steak
 // Plate while checkout 86s Harvest Bowl (#727 / #758).
-func projectOrderabilityTx(tx *gorm.DB, business *database.Business, categories []database.MenuCategory, context OrderabilityContext, businessOpen bool) (map[string]Orderability, error) {
+func projectOrderabilityTx(tx *gorm.DB, business *database.Business, categories []database.MenuCategory, context OrderabilityContext, businessOpen bool) (map[string]Orderability, hardBlockStock, error) {
 	var settings database.InventorySettings
 	err := tx.Where("business_id = ?", business.ID).First(&settings).Error
 	missingInventoryTable := err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table")
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) && !missingInventoryTable {
-		return nil, err
+		return nil, hardBlockStock{}, err
 	}
 
 	type inventoryFlags struct{ out, warning bool }
 	flags := make(map[string]inventoryFlags)
+	stock := hardBlockStock{}
 	if settings.InventoryEnabled {
 		if err := database.ReconcileInventoryRecipeMenuItemIDsTx(tx, business.ID, categories); err != nil {
-			return nil, err
+			return nil, hardBlockStock{}, err
 		}
 		var recipes []database.InventoryRecipe
 		if err := tx.Where("business_id = ?", business.ID).Find(&recipes).Error; err != nil {
-			return nil, err
+			return nil, hardBlockStock{}, err
 		}
 		var items []database.InventoryItem
 		if err := tx.Where("business_id = ?", business.ID).Find(&items).Error; err != nil {
-			return nil, err
+			return nil, hardBlockStock{}, err
 		}
 		itemByID := make(map[uint]database.InventoryItem, len(items))
 		for _, item := range items {
@@ -521,6 +569,9 @@ func projectOrderabilityTx(tx *gorm.DB, business *database.Business, categories 
 			} else if item.ReorderThreshold > 0 && item.CurrentQuantity <= item.ReorderThreshold {
 				flag.warning = true
 			}
+			if ok && settings.AvailabilitySyncMode == database.InventoryAvailabilityModeHardBlock {
+				stock.add(menuItemID, recipe, item)
+			}
 			flags[menuItemID] = flag
 		}
 	}
@@ -537,7 +588,7 @@ func projectOrderabilityTx(tx *gorm.DB, business *database.Business, categories 
 			})
 		}
 	}
-	return projection, nil
+	return projection, stock, nil
 }
 
 // QuoteForTable returns the same quote/orderability decisions checkout will
@@ -583,7 +634,7 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 	}
 	var result OrderQuoteProjection
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		projection, err := projectOrderabilityTx(tx, business, categories, orderContext, BusinessOpenAt(tx, business, time.Now()))
+		projection, stock, err := projectOrderabilityTx(tx, business, categories, orderContext, BusinessOpenAt(tx, business, time.Now()))
 		if err != nil {
 			return err
 		}
@@ -602,7 +653,11 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 		if blocked := blockedPromotionInputs(items, categories, projection); len(blocked) > 0 {
 			return &ItemNotOrderableError{Items: blocked}
 		}
-		if blocked := blockedOrderItems(priced.Lines, projection); len(blocked) > 0 {
+		blocked := blockedOrderItems(priced.Lines, projection)
+		if len(blocked) == 0 {
+			blocked = stock.shortages(priced.Lines)
+		}
+		if len(blocked) > 0 {
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)

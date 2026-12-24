@@ -374,7 +374,7 @@ func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input Updat
 
 // priceDeliveryItems prices guest-sent delivery lines the same way for the
 // quote and the checkout.
-func priceDeliveryItems(businessID uint, items []DeliveryCheckoutItemInput, promoCode string) (PromotionResult, *database.Business, error) {
+func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCheckoutItemInput, promoCode string) (PromotionResult, *database.Business, error) {
 	input := make([]PromotionInputLine, 0, len(items))
 	for _, item := range items {
 		input = append(input, PromotionInputLine{
@@ -399,7 +399,35 @@ func priceDeliveryItems(businessID uint, items []DeliveryCheckoutItemInput, prom
 		// and safe to surface as validation failures.
 		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrDeliveryValidation, err)
 	}
+	if err := s.requireDeliveryStock(business, priced.Lines); err != nil {
+		return PromotionResult{}, nil, err
+	}
 	return priced, business, nil
+}
+
+// requireDeliveryStock applies the stock rules of a table order to a delivery:
+// pricing alone only knows the dishes that were switched off by hand.
+func (s *DeliveryService) requireDeliveryStock(business *database.Business, lines []database.OrderItem) error {
+	snap, err := getPricingSnapshot(business.ID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPricingDataUnavailable, err)
+	}
+	err = ValidateOperatorOrderableLinesTx(s.db, business, snap.categories, lines)
+	var blocked *ItemNotOrderableError
+	if !errors.As(err, &blocked) || len(blocked.Items) == 0 {
+		return err
+	}
+	first := blocked.Items[0]
+	name := first.MenuItemID
+	for _, line := range lines {
+		if line.MenuItemID == first.MenuItemID && line.MenuItemName != "" {
+			name = line.MenuItemName
+		}
+	}
+	if first.Reason == OrderabilityInsufficientStock {
+		return fmt.Errorf("%w: not enough of menu item '%s' left for this quantity", ErrDeliveryValidation, name)
+	}
+	return fmt.Errorf("%w: menu item '%s' is currently unavailable", ErrDeliveryValidation, name)
 }
 
 // deliveryThresholdSubtotal is the subtotal that counts towards the order
@@ -420,7 +448,7 @@ func (s *DeliveryService) QuoteDelivery(businessID uint, request DeliveryQuoteRe
 	}
 	var pricing *DeliveryPricingDTO
 	if len(request.Items) > 0 {
-		priced, pricedBusiness, err := priceDeliveryItems(businessID, request.Items, request.PromoCode)
+		priced, pricedBusiness, err := s.priceDeliveryItems(businessID, request.Items, request.PromoCode)
 		if err != nil {
 			return nil, err
 		}
@@ -606,7 +634,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		return nil, fmt.Errorf("%w: %s", ErrDeliveryValidation, err.Error())
 	}
 
-	pricedOrder, business, err := priceDeliveryItems(businessID, request.Items, request.PromoCode)
+	pricedOrder, business, err := s.priceDeliveryItems(businessID, request.Items, request.PromoCode)
 	if err != nil {
 		return nil, err
 	}

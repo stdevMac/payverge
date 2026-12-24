@@ -30,6 +30,7 @@
     "loadingQuote": "Actualizando total",
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
     "quoteBlocked": "Un artículo de este pedido ya no está disponible. Eliminalo antes de crear la cuenta.",
+    "quoteInsufficientStock": "No hay stock suficiente para esta cantidad. Reducila antes de crear la cuenta.",
     "orderCreateFailed": "La cuenta se guardó, pero la cocina no recibió el pedido. Envialo de nuevo.",
     "tableOccupied": "Esa mesa ya tiene una cuenta abierta. Cerrala primero o elegí otra mesa.",
     "loadError": "No se pudo cargar el menú. Comprobá tu conexión e intentá de nuevo.",

@@ -1318,6 +1318,7 @@
     "orderErrorItemUnavailableGeneric": "Produkt w koszyku nie jest już dostępny. Sprawdź koszyk i spróbuj ponownie.",
     "orderErrorOptionNotFound": "Jedna z wybranych opcji nie jest już dostępna. Usuń ją i spróbuj ponownie.",
     "orderErrorQuantityExceeded": "Maksymalna ilość na produkt to {max}. Zmniejsz ilość i spróbuj ponownie.",
+    "orderErrorInsufficientStock": "Nie zostało wystarczająco dużo dla wybranej ilości. Zmniejsz ilość i spróbuj ponownie.",
     "orderErrorTooManyItems": "Twoje zamówienie ma zbyt wiele pozycji (maks. {max}). Podziel je na mniejsze zamówienia.",
     "orderErrorTextTooLong": "Notatka w zamówieniu jest za długa (maks. {max} znaków). Skróć ją i spróbuj ponownie.",
     "orderErrorGeneric": "Twoje zamówienie nie zostało złożone. Spróbuj ponownie lub poproś personel o pomoc.",

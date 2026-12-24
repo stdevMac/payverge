@@ -89,6 +89,7 @@
     "loadingQuote": "Updating total",
     "quoteFailed": "Live pricing is temporarily unavailable. The undiscounted subtotal is shown.",
     "quoteBlocked": "An item in this order is no longer available. Remove it before creating the bill.",
+    "quoteInsufficientStock": "There is not enough stock for this quantity. Reduce it before creating the bill.",
     "orderAlreadyHandled": "These items are already on a kitchen order, or the bill changed. Check the bill."
   },
   "inventoryWarnings": {

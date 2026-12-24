@@ -1318,6 +1318,7 @@
     "orderErrorItemUnavailableGeneric": "Un articolo nel tuo carrello non è più disponibile. Controlla il carrello e riprova.",
     "orderErrorOptionNotFound": "Una delle opzioni selezionate non è più disponibile. Rimuovila e riprova.",
     "orderErrorQuantityExceeded": "Il massimo per articolo è {max}. Riduci la quantità e riprova.",
+    "orderErrorInsufficientStock": "Non ne resta abbastanza per la quantità scelta. Riduci la quantità e riprova.",
     "orderErrorTooManyItems": "Il tuo ordine ha troppe righe (massimo {max}). Dividilo in ordini più piccoli.",
     "orderErrorTextTooLong": "Una nota sul tuo ordine è troppo lunga (massimo {max} caratteri). Accorciala e riprova.",
     "orderErrorGeneric": "Il tuo ordine non è stato inviato. Riprova o chiedi aiuto al personale.",

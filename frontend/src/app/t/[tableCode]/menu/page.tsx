@@ -1778,6 +1778,8 @@ function GuestMenuPageContent() {
     const blockedItemIds = new Set(
       quoteBlockedLines
         .filter((line) => {
+          // Fewer of this dish can still be ordered.
+          if (line.orderability?.state === "insufficient_stock") return false;
           const kind = blockedReasonKind([
             {
               orderabilityState: line.orderability?.state,
@@ -1801,6 +1803,13 @@ function GuestMenuPageContent() {
       return t("menu.orderErrorItemUnavailable", {
         name: Array.from(names).join(", "),
       });
+    }
+    if (
+      quoteBlockedLines.some(
+        (line) => line.orderability?.state === "insufficient_stock",
+      )
+    ) {
+      return t("menu.orderErrorInsufficientStock");
     }
     const kind: BlockedReasonKind | null = blockedReasonKind(
       quoteBlockedLines.map((line) => ({

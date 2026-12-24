@@ -17,6 +17,7 @@ const BACKEND_ERROR_KEYS: Array<[RegExp, string]> = [
     /^(menu item|bundle) .*(unavailable|not found)/i,
     "menu.orderErrorItemUnavailableGeneric",
   ],
+  [/^not enough of menu item /i, "menu.orderErrorInsufficientStock"],
   [/email is required/i, "businessPage.guestDelivery.emailRequired"],
   [/capacity/i, "businessPage.deliveryQuote.capacityFull"],
   [/outside.*delivery area|zone/i, "businessPage.deliveryQuote.outsideArea"],

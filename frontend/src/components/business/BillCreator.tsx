@@ -848,7 +848,14 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                 ) : null}
                 {quoteBlockedLines.length > 0 ? (
                   <Chip color="danger" variant="flat" role="alert">
-                    {tString("messages.quoteBlocked")}
+                    {tString(
+                      quoteBlockedLines.some(
+                        (line) =>
+                          line.orderability?.state === "insufficient_stock",
+                      )
+                        ? "messages.quoteInsufficientStock"
+                        : "messages.quoteBlocked",
+                    )}
                   </Chip>
                 ) : null}
               </div>
