@@ -22,6 +22,8 @@ ALLOWLIST=(
   # Add here with a reason comment, e.g.:
   # "internal/foo/bar.go" # why the identifier cannot be a bound parameter
   "internal/database/production_startup_no_ddl_integration_test.go" # integration_postgres test; GRANTs privileges to a dynamically-named least-privilege test role — Postgres cannot bind a role identifier as a parameter.
+  "internal/database/own_media_urls_test.go" # test; table and column names come from the ownMediaColumns list in own_media_urls.go, and identifiers cannot be bound parameters.
+  "internal/database/migration_002_fiscal_reissue_and_consent_test.go" # integration_postgres test; counts the rows of two tables named by literals in the test.
 )
 
 # Patterns that indicate raw SQL concatenation.
