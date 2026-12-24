@@ -3859,3 +3859,217 @@ go test ./internal/handlers -run '^$' -bench UpdateBillPaymentStatus -benchmem -
 go test ./internal/services/print -run '^$' -bench RetryWorker -benchmem -benchtime 300x -count=3 -cpu 4
 go test ./internal/services/paidreceipt -run '^$' -bench SettleWithoutPayment -benchmem -benchtime 200x -count=3 -cpu 4
 ```
+
+## Second fix round after 1.1.0: queries, reports, printing and AI (2026-12-24)
+
+Benchmarks of the fixes released in 1.2.0, each measured on its own branch before the
+branches were merged. Unless a row says otherwise: in-memory SQLite, `-benchmem -count=3`,
+macOS arm64 (Apple M3), "before" is the code without the fix. The machine ran other work
+at the same time, so latency moves by 50% and more between identical runs. **Bytes and
+allocations are the reliable part**; a lower time next to equal allocations is noise, not a
+speed-up. Only bill changes, kitchen tickets and cash movements were measured again on the
+merged code, see [Checked again on the merged code](#checked-again-on-the-merged-code).
+
+**What got slower on purpose**
+
+- Marketing suggestions read 30 days of sales instead of the week to date: about 4 times
+  the bills and 4 times the time, with flat memory. Suggestions run this query twice.
+- Tips on a Monday also read yesterday, which was left out before.
+- Clocking in looks up the scheduled shift (one query, at most 4 rows).
+- The win-back count and Sage's customer figures also check the guest's own switches:
+  about twice the time.
+- Unassigned cash also reads refunds, still in two queries: about 40% slower.
+- A venue with inactive tables reads and rewrites its stored floor plans when its spaces
+  are listed: about 2.3 times the memory.
+- The sidebar count of invoices also counts failed jobs, one bounded query.
+
+**What got faster**
+
+- The per-address rate limiter no longer copies its window for each request.
+- The reminder sweep loads only venues with a booking that is due.
+
+### Payments, invoices and accounting
+
+| Benchmark | Time before | Time after | Bytes/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `ListUnassignedCashAlternativePayments` (50 of 500 rows) | 560–567 us | 792–796 us | 58 → 70.3 KB | 1,286 → 1,336 |
+| `FindBusinessIDsByStripeUserID_After` | 625–711 us | 692–722 us | 384–386 → 395–396 KB | 5,795 → 6,000 |
+| `GetBusinessPaymentPluginsSQLite` (usdc=false, `ENV=production`) | 152–175 us | 128–196 us | 42.5 → 42.5 KB | 713 → 713–714 |
+| `GetBusinessPaymentPluginsSQLite` (usdc=true, `ENV=production`) | 206–246 us | 156–206 us | 54.0 → 53.9 KB | 895 → 894–895 |
+| `MercadoPagoOrderPoll` (created) | 280–426 us | 329–515 us | 64.3 → 64.3 KB | 902 → 902–903 |
+| `MercadoPagoOrderPoll` (processed, last poll) | 263–307 us | 356–395 us | 64.3 → 75.3 KB | 902–904 → 1,057 |
+| `AdjustBillItem/current` (`-benchtime=300x`) | 340–349 us | 389–476 us | 149.5 → 151.8 KB | 1,377 → 1,377–1,379 |
+| `AdjustBillItem/1.0.3` (`-benchtime=300x`) | 445–495 us | 730–933 us | 166.9 → 169.0 KB | 1,729–1,730 → 1,729–1,730 |
+| `GuestCheckout` (`-benchtime=300x -count=5`) | 706–1,117 us | 790–903 us | 287 → 286.5 KB | 2,864 → 2,864 |
+| `InstanceInfoHandler/cached` | 1.16–1.85 us | 1.19–1.45 us | 1,539 → 1,571 B | 13 → 13 |
+| `InstanceInfoHandler/uncached` | 4.08–4.44 us | 4.12–5.00 us | 2,685 → 2,749 B | 19 → 19 |
+| `LoadPaymentHistoryItemsSQLite` | 2.98–3.37 ms | 2.94–3.09 ms | 837.4 → 845.6 KB | 20,440 → 20,439 |
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 0.87–1.15 ms | 0.97–1.10 ms | 47.96 → 48.73 KB | 1,038 → 1,038 |
+| `ListIssuableBills` (new seed; before = jobs lookup off) | 373–394 us | 539–793 us | 52.6 → 68.2 KB | 682 → 830 |
+| `ListReceiptsPage` | 0.74–1.99 ms | 0.97–1.15 ms | 115.9 → 116.0 KB | 2,613 → 2,615 |
+| `ListReceiptsPageFailedCount` (new; before = failed list off) | 181–253 us | 451–518 us | 19.6 → 60.9 KB | 156 → 503 |
+
+The later `AdjustBillItem` runs were not made next to the old code. The run before the last,
+arithmetic-only change gave 347–361 us (current) and 443–499 us (1.0.3) with the same
+memory. The higher times were load, as the check on the merged code below shows. A second "after" run
+of the payment history, right after a large Jest run, gave 4.6–6.3 ms and 1.0–1.5 ms with
+the same bytes and allocations.
+
+### Kitchen, printing, menu and delivery
+
+| Benchmark | Time before | Time after | Bytes/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `PrintEnqueueReceipt` (1.1.0 → first round) | 616–643 us | 606–809 us | 273–276 → 274–278 KB | 2,368 → 2,412 |
+| `PrintEnqueueReceipt` (second round, 1000x) | 539–1,510 us | 880–901 us | 263–279 → 265–281 KB | 2,413–2,414 → 2,438–2,439 |
+| `PrintEnqueueKitchen` (1.1.0 → first round) | 277–281 us | 353–913 us | 212.5 → 212.7 KB | 1,946 → 1,948 |
+| `PrintEnqueueKitchen` (second round, 1000x) | 462–521 us | 314–641 us | 213.2 → 214.8 KB | 1,947 → 1,963 |
+| `RetryWorkerIdleSweep` (every 15 s) | 158–190 us | 168–334 us | 70.3 → 89.6 KB | 672 → 865 |
+| `GetBillListRowsSQLite` | 795–874 us | 531–949 us | 102.9 → 102.9 KB | 1,738 → 1,738 |
+| `PublicBillByToken` | 101–185 us | 144–294 us | 96.9 → 96.8 KB | 372 → 372 |
+| `BillMarshalJSON` | 10.0–11.2 us | 5.1–7.4 us | 8,526 → 8,526 B | 6 → 6 |
+| `GetOrderByID_After` (bill with a table, 2000x) | 97–153 us | 131–148 us | 42.4 → 55.1 KB | 447 → 550 |
+| `OrderCreate` (Postgres, 200x) | 2.31–2.54 ms | 1.71–5.06 ms | not recorded | 1,257–1,261 → 1,258–1,261 |
+| `OrderCreateWithTelegramEnabled` (Postgres, 200x) | 2.86–3.95 ms | 2.83–3.27 ms | 362–363 → 367–368 KB | 1,411–1,413 → 1,469–1,473 |
+| `ApplyTranslationsToMenu` (new, 100 dishes) | 138–213 us | 123–150 us | 78.8 → 78.8 KB | 2,657 → 2,657 |
+| `ResolveBundleDishIDs` (new step, ids current) | – | 24–33 us | – → 16.2 KB | – → 87 |
+| `ResolveBundleDishIDs` (new step, 10 old ids) | – | 81–103 us | – → 163.5 KB | – → 306 |
+| `QuoteDeliverySQLite` (address only) | 239–335 us | 151–159 us | 84.5 → 84.5 KB | 768 → 768 |
+| `QuoteDeliverySQLite` (new, with items) | – | 142–146 us | – → 92.4 KB | – → 790–791 |
+| `WaiterDeliverySettings` (10 zones, per AI message) | 44–51 us | 102–121 us | 9.3 → 16.0 KB | 155 → 316 |
+| `GetBusinessDeliveriesWithClaimSweepSQLite` | 4.04–4.53 ms | 5.16–5.59 ms | 3,081 → 3,080 KB | 11,782 → 11,776 |
+| `GetBusinessDeliveriesSinceUntilSQLite` (new) | 4.61–5.21 ms | 4.56–5.94 ms | 3,063 → 3,065 KB | 11,702 → 11,712 |
+| `UpdateDeliveryStatusByBusinessNoop` (path unchanged) | 99–104 us | 129–139 us | 38.1 → 38.1 KB | 392 → 391 |
+| `AssignDriverSQLite` | 576–657 us | 390–605 us | 159.9 → 159.9 KB | 1,489 → 1,489 |
+
+`ResolveBundleDishIDs` adds no query and runs once per load of the cached menu (20 seconds),
+or once per AI waiter message. The higher times of `PrintEnqueueKitchen`
+were load too, see the check on the merged code below.
+
+### Customers, reservations, tables and team
+
+| Benchmark | Time before | Time after | Bytes/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `LapsedMarketableCountSQLite` (new, 5,000 customers) | 0.69–0.85 ms | 1.43–1.66 ms | 6,608 → 7,600 B | 60 → 69 |
+| `DirectorCRMStatsSQLite` (new, 5,000 customers) | 0.75–1.01 ms | 1.48–2.31 ms | 8,090 → 9,530 B | 72 → 73 |
+| `CustomerTableCheckInSQLite` | 0.59–0.90 ms | 0.36–0.43 ms | 153.1 → 152.9 KB | 1,851 → 1,850 |
+| `GetBusinessCustomersSorted` (against 1.1.0) | 0.93–1.28 ms | 0.64–1.92 ms | 198.2 → 198.9 KB | 1,936 → 1,942 |
+| `ExportCustomersCSV` (against 1.1.0) | 11.3–12.1 ms | 10.4–20.7 ms | 3,173 → 3,184 KB | 70,603 → 70,602–70,610 |
+| `GetCustomerBusinessConnectionsSQLite` | 3.5–4.7 ms | 3.5–6.8 ms | 3,382 → 3,382 KB | 16,723 → 16,723–16,726 |
+| `ReminderSweepBusinessLoadSQLite` (50 venues, 10 due) | 2.17–2.28 ms | 0.33–0.36 ms | 530.2 → 114.3 KB | 9,162 → 1,932 |
+| `GuestReservationCreateSQLite` (first round) | 0.96–1.37 ms | 0.96–1.20 ms | 482.6 → 505.6 KB | 3,370 → 3,583 |
+| `GuestReservationCreateSQLite` (second round) | 0.89–1.47 ms | 0.96–1.12 ms | 505.5 → 505.5 KB | 3,584 → 3,584 |
+| `PublicAvailabilitySQLite` (new) | 1.58–2.42 ms | 1.24–1.36 ms | 3,263 → 3,264 KB | 1,926 → 1,926 |
+| `ListSpacesSQLite/inactive=0` (new) | 286–403 us | 379–536 us | 157 → 163 KB | 802 → 857 |
+| `ListSpacesSQLite/inactive=1` (new) | 320–497 us | 485–1,123 us | 157 → 367 KB | 803 → 981 |
+| `ListOpenCoverage` | 303–417 us | 342–534 us | 68.7 → 69.8 KB | 1,291 → 1,303–1,304 |
+| `ClockIn` (new, 220 shifts) | 55–102 us | 186–285 us | 18.9 → 28.3 KB | 234 → 315 |
+| `ListChecklistRunsForStaff` (50 runs) | 241–246 us | 196–309 us | 53.2 → 62.6 KB | 1,003 → 1,311 |
+| `GetChecklistRunDetail` | 102–120 us | 63–70 us | 23.6 → 24.0 KB | 449 → 456 |
+| `ListPolls` | 229–296 us | 221–262 us | 51.8 → 52.6 KB | 1,148 → 1,156 |
+| `ListPollsAudience` | 283–372 us | 251–282 us | 60.0 → 60.2 KB | 1,246 → 1,252 |
+| `ListShiftNotes` (one day) | 0.89–1.51 ms | 1.08–1.49 ms | 305–307 → 304–307 KB | 3,759 → 3,759 |
+| `ListShiftNotes` (new, days=7) | – | 0.79–1.37 ms | – → 304–307 KB | – → 3,760 |
+
+### Reports, marketing and AI
+
+| Benchmark | Time before | Time after | Bytes/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GetTipAnalytics` (Monday) | 3.3–5.0 ms | 26–29 ms | 178.6 → 209.9 KB | 542 → 614 |
+| `GetTipAnalyticsMidWeek` | 61–76 ms | 51–72 ms | 201 → 224 KB | 888 → 923 |
+| `GetPeriodReport` | 6.8–10.5 ms | 6.7–10.4 ms | 392 → 410 KB | 2,497 → 2,502 |
+| `GetPaymentWindowSummary` | 139–271 ms | 119–138 ms | 148–163 → 165–169 KB | 514–538 → ~520 |
+| `GetDailySeries` (first round) | 152–176 ms | 83–133 ms | 134–142 → 159–161 KB | 617–627 → 621–628 |
+| `GetDailySeries` (second round) | 136–300 ms | 116–135 ms | not recorded | 625–641 → 622–626 |
+| `GetDailySeriesServiceDay` (new, 04:00 cutoff) | – | 85–94 ms | – → 157–160 KB | – → 621–624 |
+| `GetTipsByStaff` | 1.5–2.5 ms | 0.93–1.07 ms | 152 → 155 KB | 480 → 485 |
+| `GetDueReportSchedules` | 294–363 us | 214–228 us | 301 → 300.6 KB | 1,312 → 1,302 |
+| `GetApprovedWorkedMinutes` (staff rate) | 596–646 us | 417–591 us | 12.1 → 13.3 KB | 239 → 262 |
+| `GetApprovedWorkedMinutes` (new seed, 20 people, 2 rates each) | 2.54–2.95 ms | 2.26–3.31 ms | 12.5 → 17.7 KB | 260 → 427 |
+| `ScheduledPreviewReads` | 187–232 us | 131–161 us | 34.2 → 34.3 KB | 723 → 723 |
+| Accounting `GetSummary` | 5.0–6.6 ms | 3.3 ms | 714 → 714 KB | 13,176 → 13,176 |
+| Accounting `GetSummary_CollectionGap` | 1.33–1.41 ms | 0.65–0.73 ms | 281 → 281 KB | 2,848 → 2,848 |
+| Accounting `ListPayrollRuns` | 194–317 us | 179–183 us | 129.9 → 129.9 KB | 926 → 926 |
+| Marketing `Suggest` (first round) | 397–539 us | 324–340 us | 164.5 → 164.5 KB | 863 → 863 |
+| `GetPopularItemsWindow` (new, week → 30 days, 100 bills a day) | 37.7–45.3 ms | 160–181 ms | 214–216 → 216–222 KB | 1,401–1,404 → 1,448–1,456 |
+| `GetPopularItems_Before` (no limit) | 1.45–1.68 ms | 1.24–1.43 ms | 173.3 → 173.7 KB | 676 → 678 |
+| `GetPopularItems_After` (limit 5) | 1.34–1.88 ms | 1.17–1.36 ms | 174.3 → 175.7 KB | 679 → 681 |
+| `GetPopularItemsMenuMapping` | 1.27–1.69 ms | 0.93–3.76 ms | not recorded | 651 → 645–664 |
+| `GetItemPerformance` (new) | – | 1.21–1.33 ms | – → 173.5 KB | – → 679 |
+| foodcost `Analyze` | 4.52–5.13 ms | 2.51–3.67 ms | 4,487 → 4,489 KB | 10,632 → 10,632–10,634 |
+| `GetAnalyticsSummary` (admin, larger seed after) | 0.92–1.31 ms | 0.94–1.46 ms | 41.2 → 49.0 KB | 631 → 774 |
+| `GetDirectorBriefing` (assembly, no database) | 6.8–9.3 us | 9.1–12.0 us | 14,936 → 14,448 B | 31 → 26 |
+| `OpenTimePassed` (new, per uncached briefing) | – | 36–73 us | – → 25.4 KB | – → 170 |
+| `EnqueueTelegramDailySummariesIdle` (new, every minute) | – | 64–67 us | – → 39.6 KB | – → 194 |
+| `ListThreadMessages` (40 messages) | 512–585 us | 605–953 us | 338.6 → 348.4 KB | 1,994–2,053 → 2,070–2,131 |
+| `FinalizeWaiterV2CartWords` (new, question) | 323–326 us | 324–348 us | 187.8 → 185.9 KB | 7,387 → 7,318 |
+| `FinalizeWaiterV2CartWords` (new, cart, no model call) | 312–313 us | 1,149–1,181 us | 191 → 716 KB | 7,578 → 27,972 |
+| `FinalizeWaiterV2CartWords` (new, allergy) | 451–454 us | 643–648 us | 625 → 695 KB | 8,740 → 10,161 |
+| `GenerateSuccessPath` (OpenRouter client) | 45–50 us | 43–71 us | 9,232–9,241 → 8,858–8,860 B | 108 → 106 |
+
+The Monday tips were measured before the last change to that query (a cast for Postgres).
+The cart case of the AI waiter only runs after a model request that made no cart call.
+
+### Sign-in, limits and background work
+
+| Benchmark | Time before | Time after | Bytes/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `SimpleRateLimiterBusyClient` (limit 300) | 3.8–6.0 us | 65–73 ns | 15,696 → 0 B | 8 → 0 |
+| `SimpleRateLimiterBusyClient` (limit 1200) | 22.3–27.6 us | 65–69 ns | 100,304 → 0 B | 11 → 0 |
+| `HybridAuthGetBusiness` | 122–128 us | 108–205 us | 42.5 → 42.1 KB | 604 → 600 |
+| Runtime-control middleware on a POST (temporary, 5 runs) | 16.3–31.9 us | 22.4–32.7 us | 14,729 → 14,729 B | 135 → 135 |
+| Low-stock query (temporary, 200 venues, 2,000 items) | 1.13–2.80 ms | 1.28–1.43 ms | 138.8 → 138.8 KB | 9,784 → 9,784 |
+| Briefing switch lookup (temporary, new) | – | 8.2–10.0 us | – → 10.8 KB | – → 80 |
+
+The rows marked "temporary" come from benchmarks that are not in the repository.
+
+### Checked again on the merged code
+
+`AdjustBillItem` and `PrintEnqueueKitchen` showed higher times above next to almost equal
+allocations. To settle it, test binaries of 1.1.0 and of the release candidate (`46920494`)
+ran in turns, 12 times each, on the same machine (`GOMAXPROCS=4`; it was still busy, but both
+sides equally). **There is no slowdown**: the medians differ by -5% to +2%, less than two runs
+of the same binary. What remains is 1 to 2 KB more per operation, and 18 more allocations per
+kitchen ticket.
+
+Recording cash in or out now takes an idempotency key, which adds one indexed lookup. A
+repeated request returns the stored movement and is cheaper than a new one.
+
+| Benchmark | Median time 1.1.0 → now | Range 1.1.0 | Range now | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|---:|
+| `AdjustBillItem/current` (500x) | 457 → 447 us | 354–572 us | 411–503 us | 150.0–150.3 → 151.6–151.9 KB | 1,377–1,381 → 1,378–1,379 |
+| `AdjustBillItem/1.0.3` (500x) | 583 → 594 us | 428–670 us | 461–663 us | 166.3–166.6 → 169.0–169.3 KB | 1,729–1,731 → 1,730–1,731 |
+| `PrintEnqueueKitchen` (1000x) | 542 → 516 us | 489–612 us | 443–600 us | 197.0–197.1 → 198.8–198.9 KB | 1,944–1,945 → 1,962–1,963 |
+| `CreateManualMovement/no_key` (new, 300x) | 239 → 243 us | 222–522 us | 192–291 us | 55.9–56.2 → 56.2–56.3 KB | 636–638 → 639–640 |
+| `CreateManualMovement/new_key` (new, 300x) | – → 258 us | – | 223–343 us | – → 61.4–61.6 KB | – → 713 |
+| `CreateManualMovement/repeated_key` (new, 300x) | – → 73 us | – | 57–81 us | – → 21.3–21.5 KB | – → 320–321 |
+
+Two earlier passes with `-count=5`, one version after the other, gave 0.40–0.53 ms and
+1.09–1.40 ms for the same code of `AdjustBillItem/1.0.3`. Compare such numbers only when the
+two versions run in turns.
+
+### Not measured
+
+- Postgres, except the two `OrderCreate` rows. The accounting daily chart, table merges,
+  point redemption, the photo address repair, the owner's venue list, opening the floor plan
+  editor and `ListForReviewPaged` without a date window have no before/after numbers.
+- Requests that now carry an `Idempotency-Key` (creating a bill, adjusting stock) add the
+  middleware's lookup, insert and update. The unmeasured delivery and guest checkout paths
+  add at most a few narrow queries.
+- `BenchmarkGuestCreateOrder` failed before these changes: its seed opens several bills on one
+  table.
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'ListUnassignedCash|FindBusinessIDsByStripeUserID' -benchmem -count=3
+ENV=production go test ./internal/handlers -run '^$' -bench GetBusinessPaymentPluginsSQLite -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench MercadoPagoOrderPoll -benchmem -count=3
+go test ./internal/services -run '^$' -bench 'QuoteDeliverySQLite|ResolveBundleDishIDs|ReminderSweepBusinessLoadSQLite|GuestReservationCreate|ListThreadMessages' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'WaiterDeliverySettings|ApplyTranslationsToMenu|LoadPaymentHistoryItems|HybridAuthGetBusiness|FinalizeWaiterV2CartWords|Instance' -benchmem -count=3
+go test ./internal/analytics -run '^$' -bench GetPopularItemsWindow -benchmem -count=3
+go test ./internal/fiscal -run '^$' -bench 'ListIssuableBills|ListReceiptsPage' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AdjustBillItem$' -benchmem -benchtime=500x
+go test ./internal/services/print -run '^$' -bench 'PrintEnqueueKitchen$' -benchmem -benchtime=1000x
+go test ./internal/services/cashregister -run '^$' -bench CreateManualMovement -benchmem -benchtime=300x
+go test ./internal/llm/openrouter -run '^$' -bench GenerateSuccessPath -benchmem -count=3
+go test ./internal/middleware -run '^$' -bench SimpleRateLimiterBusy -benchmem -count=3
+```
