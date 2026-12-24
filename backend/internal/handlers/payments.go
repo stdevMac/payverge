@@ -1760,6 +1760,12 @@ func (h *PaymentHandler) currentGuestSettlementContract(c *gin.Context, bill *da
 		return contract, false
 	}
 	chainID := provider.ChainID()
+	if chainID == 0 {
+		// The RPC has not answered since startup. Nothing was sent yet, so the
+		// guest copy is "temporarily unavailable"; 503 marks it retryable.
+		server.RespondWithError(c, http.StatusServiceUnavailable, "plugin_unavailable", "Crypto payments are temporarily unavailable")
+		return contract, false
+	}
 	token := strings.ToUpper(strings.TrimSpace(provider.TokenSymbolForChain()))
 	if !guestSettlementChainSupported(chainID, method) || token != "USDC" {
 		server.RespondWithError(c, http.StatusUnprocessableEntity, "plugin_unavailable", "Crypto settlement configuration is unsupported")
@@ -1776,6 +1782,20 @@ func (h *PaymentHandler) currentGuestSettlementContract(c *gin.Context, bill *da
 		Token:         token,
 		PaymentMethod: method,
 	}, true
+}
+
+// refuseWhileChainUnknown answers a reported transfer with a retryable 503
+// while the RPC has not told the backend which chain it serves (it was
+// unreachable at startup and is being retried). It runs before every check that
+// could refuse the report for good: neither the quote nor a refusal can be
+// checked against the chain yet, and the guest has already paid.
+func (h *PaymentHandler) refuseWhileChainUnknown(c *gin.Context) bool {
+	provider, ok := h.verifier.(guestSettlementContractProvider)
+	if !ok || provider.ChainID() != 0 {
+		return false
+	}
+	server.RespondWithError(c, http.StatusServiceUnavailable, "verification_unavailable", "Payment verification temporarily unavailable")
+	return true
 }
 
 // guestSettlementChainSupported reports whether guest crypto settlement may
@@ -2112,6 +2132,10 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		return
 	}
 
+	if h.refuseWhileChainUnknown(c) {
+		return
+	}
+
 	// A guest can only report a transfer that already happened, so refusing
 	// the report never undoes the payment. If one of the checks below refuses
 	// it for good (venue suspended, wallet rotated, method switched off, split
@@ -2404,6 +2428,10 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 	bill, err := h.getGuestBillByToken(c)
 	if err != nil {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Bill not found")
+		return
+	}
+
+	if h.refuseWhileChainUnknown(c) {
 		return
 	}
 

@@ -127,6 +127,10 @@ func (w *Worker) tick(ctx context.Context) {
 	if w.verifier == nil || w.db == nil {
 		return
 	}
+	// The RPC has not reported its chain yet: leave the rows unclaimed.
+	if chain, ok := w.verifier.(interface{ ChainID() int64 }); ok && chain.ChainID() == 0 {
+		return
+	}
 	claimed, err := database.ClaimDueCryptoRefunds(w.db, w.cfg.WorkerID, w.cfg.Concurrency*2, time.Now().UTC(), w.cfg.LeaseTTL)
 	if err != nil {
 		logger.Logger.Warnf("crypto refund claim failed: %v", err)

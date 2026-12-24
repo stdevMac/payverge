@@ -499,9 +499,11 @@ func main() {
 	db := database.GetDBWrapper()
 	blockchainService, err := blockchain.NewBlockchainService(rpcURLResolved)
 	if err != nil {
-		logger.Logger.Warnf("Failed to initialize blockchain service: %v (blockchain features will be unavailable)", err)
+		logger.Logger.Warnf("The RPC endpoint did not answer: %v (USDC payments and refund checks are off; retrying in the background)", err)
 	}
 	enforceProductionSettlementChain(productionMode, blockchainService)
+	cryptoPaymentsReady := func() bool { return blockchainService.ChainID() != 0 }
+	server.SetCryptoPaymentsReady(cryptoPaymentsReady)
 
 	// Initialize RBAC system
 	server.InitializeRBAC(db)
@@ -747,6 +749,23 @@ func main() {
 	// DB-backed loops registered here are cancelled and drained during
 	// shutdown, before the connection pool is closed.
 	var dbWorkers dbWorkerGroup
+
+	// The RPC was unreachable at startup: keep trying, so USDC comes back
+	// without a restart.
+	if !cryptoPaymentsReady() {
+		dbWorkers.Go("rpc_chain_id", func(ctx context.Context) {
+			err := blockchainService.ResolveChainID(ctx, func(chainID int64) error {
+				return productionSettlementChainError(productionMode, chainID)
+			})
+			switch {
+			case err == nil:
+				server.SetCryptoPaymentsReady(cryptoPaymentsReady) // drops the cached payload
+				logger.Logger.Infof("The RPC endpoint answered (chain id %d); USDC payments are on", blockchainService.ChainID())
+			case ctx.Err() == nil:
+				logger.Logger.Errorf("USDC payments stay off until RPC_URL is fixed and the backend restarted: %v", err)
+			}
+		})
+	}
 
 	// Account erasure janitor: anonymizes accounts whose 30-day deletion
 	// window has passed (users + user_auths identifiers, live sessions
@@ -1352,13 +1371,9 @@ func main() {
 			hostname = "crypto-refund"
 		}
 		cryptoRefundCfg.WorkerID = fmt.Sprintf("%s-%d", hostname, os.Getpid())
-		var outboundVerifier cryptorefund.OutboundVerifier
-		if blockchainService != nil {
-			outboundVerifier = blockchainService
-		}
 		cryptoRefundWorker := cryptorefund.NewWorker(
 			database.GetDB(),
-			outboundVerifier,
+			blockchainService,
 			handlers.EnqueueFiscalCreditNoteForRefund,
 			cryptoRefundCfg,
 		)
@@ -1374,8 +1389,9 @@ func main() {
 	// (within a finality window) against the canonical chain and raises a
 	// high-priority operator alert on a suspected reorg — it deliberately does NOT
 	// auto-reverse the ledger (a flaky RPC must never flip a paid bill to unpaid).
-	// Disabled with no RPC verifier dialed, or via REORG_WATCH_ENABLED=false.
-	if blockchainService != nil && strings.TrimSpace(os.Getenv("REORG_WATCH_ENABLED")) != "false" {
+	// Disabled via REORG_WATCH_ENABLED=false. While the RPC has not answered every
+	// check errors and leaves its row for the next sweep.
+	if strings.TrimSpace(os.Getenv("REORG_WATCH_ENABLED")) != "false" {
 		reorgCfg := reorgwatch.Config{
 			FinalityWindow: time.Duration(intEnv("REORG_FINALITY_WINDOW_MIN", 30)) * time.Minute,
 			Cooldown:       time.Duration(intEnv("REORG_WATCH_COOLDOWN_SEC", 120)) * time.Second,
@@ -1388,7 +1404,7 @@ func main() {
 		logger.Logger.Infof("Reorg reconciliation sweep started (interval=%s window=%s)", reorgInterval, reorgCfg.FinalityWindow)
 		adminruntime.SetWorker("reorg_watch", "running", reorgInterval.String()+" interval", true)
 	} else {
-		adminruntime.SetWorker("reorg_watch", "disabled", "no RPC verifier or REORG_WATCH_ENABLED=false", false)
+		adminruntime.SetWorker("reorg_watch", "disabled", "REORG_WATCH_ENABLED=false", false)
 	}
 
 	operationalAlertHandlers := handlers.NewOperationalAlertHandlers(database.GetDB())

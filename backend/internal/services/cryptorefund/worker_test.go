@@ -813,3 +813,20 @@ func TestWorker_MainnetRefundIsCheckedByDefault(t *testing.T) {
 		})
 	}
 }
+
+// unresolvedOutbound is a verifier whose RPC has not reported its chain yet.
+type unresolvedOutbound struct{ scriptedOutbound }
+
+func (*unresolvedOutbound) ChainID() int64 { return 0 }
+
+func TestWorker_LeavesRefundsAloneWhileTheChainIsUnknown(t *testing.T) {
+	setupWorkerDB(t)
+	row, evidence := seedSubmittedCryptoRefund(t, "rpc-down")
+	w := NewWorker(database.GetDB(), &unresolvedOutbound{scriptedOutbound{results: []mockOutbound{{ev: evidence}}}}, nil, DefaultConfig())
+	w.tick(context.Background())
+
+	after, err := database.GetCryptoRefund(row.ID, row.BusinessID)
+	require.NoError(t, err)
+	require.Equal(t, row.Status, after.Status)
+	require.Empty(t, after.LastError)
+}
