@@ -607,16 +607,65 @@ func (s *ReservationService) buildAvailabilityResponse(ctx *reservationAvailabil
 }
 
 func (s *ReservationService) CreateReservation(businessID uint, input CreateReservationInput, actor string, isGuest bool) (*database.TableReservation, error) {
+	reservation, _, err := s.createReservation(businessID, input, actor, isGuest)
+	return reservation, err
+}
+
+// CreateGuestReservation books for the public form. repeated is true when the
+// same request was saved moments ago and that booking is returned instead of a
+// second one; the caller must then not announce it again.
+func (s *ReservationService) CreateGuestReservation(businessID uint, input CreateReservationInput) (reservation *database.TableReservation, repeated bool, err error) {
+	return s.createReservation(businessID, input, "customer", true)
+}
+
+// guestBookingRetryWindow is how long an identical guest request counts as a
+// retry of a booking whose response got lost.
+const guestBookingRetryWindow = 10 * time.Minute
+
+// findRepeatedGuestBooking returns the active booking that an identical guest
+// request saved within guestBookingRetryWindow, or nil. Every field the guest
+// typed must match: the result carries the confirmation code, so knowing an
+// email and a time must not be enough to get it.
+func findRepeatedGuestBooking(db *gorm.DB, businessID uint, reservationTime time.Time, input CreateReservationInput) (*database.TableReservation, error) {
+	var rows []struct {
+		ID              uint
+		CustomerName    string
+		CustomerPhone   string
+		CustomerEmail   string
+		SpecialRequests string
+		CreatedAt       time.Time
+	}
+	if err := db.Model(&database.TableReservation{}).
+		Where("business_id = ? AND reservation_time = ?", businessID, reservationTime.UTC()).
+		Where("party_size = ? AND created_by = ?", input.PartySize, "customer").
+		Where("status IN ?", []string{"pending", "confirmed", "waitlist"}).
+		Order("id").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if time.Since(row.CreatedAt) < guestBookingRetryWindow &&
+			row.CustomerName == strings.TrimSpace(input.CustomerName) &&
+			row.CustomerPhone == strings.TrimSpace(input.CustomerPhone) &&
+			strings.EqualFold(row.CustomerEmail, strings.TrimSpace(input.CustomerEmail)) &&
+			row.SpecialRequests == strings.TrimSpace(input.SpecialRequests) {
+			return database.GetReservationByBusinessAndIDTx(db, businessID, row.ID)
+		}
+	}
+	return nil, nil
+}
+
+func (s *ReservationService) createReservation(businessID uint, input CreateReservationInput, actor string, isGuest bool) (*database.TableReservation, bool, error) {
 	if err := validateCreateReservationFields(
 		strings.TrimSpace(input.CustomerName),
 		strings.TrimSpace(input.CustomerPhone),
 		strings.TrimSpace(input.SpecialRequests),
 	); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	ctx, err := s.loadAvailabilityContext(businessID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if isGuest {
 		input.TableID = nil
@@ -624,14 +673,24 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 		input.Source = "customer"
 		input.AllowOccupiedTableOverride = false
 		if input.Duration != nil {
-			return nil, ErrGuestDurationNotAllowed
+			return nil, false, ErrGuestDurationNotAllowed
 		}
 	}
 	reservationTime, err := ParseReservationDateTime(input.ReservationTime, ctx.location)
 	if err != nil {
-		return nil, fmt.Errorf("invalid reservation_time")
+		return nil, false, fmt.Errorf("invalid reservation_time")
 	}
 	reservationTime = reservationTime.In(ctx.location)
+	if isGuest {
+		// Before the capacity check: the first request may hold the last table.
+		saved, err := findRepeatedGuestBooking(s.db, businessID, reservationTime, input)
+		if err != nil {
+			return nil, false, err
+		}
+		if saved != nil {
+			return saved, true, nil
+		}
+	}
 	duration := ctx.settings.DefaultDuration
 	if !isGuest && input.Duration != nil && *input.Duration > 0 {
 		duration = *input.Duration
@@ -639,12 +698,12 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 
 	candidateTables, err := s.validateReservationRequest(ctx, input.TableID, 0, reservationTime, duration, input.PartySize, isGuest)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if input.TableID == nil {
 		candidateTables, err = s.filterAutoAssignmentCandidates(businessID, reservationTime, candidateTables)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
@@ -669,7 +728,7 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 	var assignedTableID *uint
 	if input.TableID != nil {
 		if !tableFitsParty(candidateTables, *input.TableID, input.PartySize) {
-			return nil, fmt.Errorf("selected table is too small for this party")
+			return nil, false, fmt.Errorf("selected table is too small for this party")
 		}
 		assignedTableID = input.TableID
 	} else if ctx.settings.AutoAssignTables {
@@ -682,13 +741,13 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 		if ctx.settings.AllowWaitlist {
 			status = "waitlist"
 		} else {
-			return nil, fmt.Errorf("no availability for the requested slot")
+			return nil, false, fmt.Errorf("no availability for the requested slot")
 		}
 	}
 
 	confirmationCode, err := uniqueReservationCode()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	reservation := &database.TableReservation{
@@ -724,9 +783,20 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 	// covers and unassigned holds are rechecked under it, because the check
 	// above ran outside this transaction.
 	var created *database.TableReservation
+	repeated := false
 	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if err := database.LockReservationBusinessTx(tx, businessID); err != nil {
 			return err
+		}
+		if isGuest {
+			saved, err := findRepeatedGuestBooking(tx, businessID, reservationTime, input)
+			if err != nil {
+				return err
+			}
+			if saved != nil {
+				created, repeated = saved, true
+				return nil
+			}
 		}
 		if status != "waitlist" {
 			if err := s.recheckSlotCapacityTx(tx, ctx, reservation.ReservationTime, duration, reservation.PartySize, assignedTableID, 0); err != nil {
@@ -765,15 +835,19 @@ func (s *ReservationService) CreateReservation(businessID uint, input CreateRese
 	})
 	if err != nil {
 		if errors.Is(err, database.ErrReservationSlotUnavailable) {
-			return nil, fmt.Errorf("the selected time is no longer available")
+			return nil, false, fmt.Errorf("the selected time is no longer available")
 		}
-		return nil, err
+		return nil, false, err
+	}
+
+	if repeated {
+		return created, true, nil
 	}
 
 	// External side effect stays outside the transaction: it is queue-based
 	// and failure-tolerant, and must only fire once the row is committed.
 	enqueueTelegramReservationCreated(created, isGuest)
-	return created, nil
+	return created, false, nil
 }
 
 // UpdateReservation applies the input and returns the updated row plus a
@@ -915,8 +989,12 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 		if reservation.TableID == nil && ctx.settings.AutoAssignTables && reservation.Status != "waitlist" {
 			if picked := firstTableFittingParty(candidateTables, reservation.PartySize); picked != nil {
 				reservation.TableID = &picked.ID
-				now := time.Now().UTC()
-				reservation.AssignedAt = &now
+				// The approval sweeper skips rows with assigned_at; a request
+				// that still waits for an answer must keep its deadline.
+				if reservation.Status != "pending" {
+					now := time.Now().UTC()
+					reservation.AssignedAt = &now
+				}
 			}
 		}
 	}
@@ -1146,6 +1224,15 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 		input.TableID = nil
 	}
 
+	// Picking a table for a pending request does not answer it. The approval
+	// sweeper skips rows with assigned_at, so leave it unset until the request
+	// is confirmed, or the guest would never hear back.
+	stampAssigned := func() {
+		if normalized != "assign_table" || oldStatus != "pending" {
+			reservation.AssignedAt = &now
+		}
+	}
+
 	availableCandidates := func() ([]database.Table, error) {
 		candidateTables, err := s.validateReservationCapacity(
 			ctx,
@@ -1174,7 +1261,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			return nil, fmt.Errorf("selected table is too small for this party")
 		}
 		reservation.TableID = input.TableID
-		reservation.AssignedAt = &now
+		stampAssigned()
 	}
 
 	switch normalized {
@@ -1190,7 +1277,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			}
 			reservation.TableID = &picked.ID
 		}
-		reservation.AssignedAt = &now
+		stampAssigned()
 		if reservation.Status == "waitlist" {
 			reservation.Status = "pending"
 			reservation.WaitlistPosition = nil
@@ -1211,6 +1298,8 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			} else if len(candidateTables) == 0 {
 				return nil, fmt.Errorf("no available table for this reservation")
 			}
+		} else if reservation.AssignedAt == nil {
+			reservation.AssignedAt = &now
 		}
 		reservation.Status = "confirmed"
 		reservation.ConfirmedAt = &now
@@ -1245,11 +1334,19 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 		reservation.Status = "completed"
 		reservation.CompletedAt = &now
 	case "cancel":
+		// Seated stays cancellable: it is how a host undoes seating the wrong
+		// booking.
+		if reservationStatusIsFinished(oldStatus) {
+			return nil, fmt.Errorf("reservation can no longer be cancelled")
+		}
 		reservation.Status = "cancelled"
 		reservation.CancelledAt = &now
 		reservation.CancelledBy = actor
 		reservation.CancellationReason = strings.TrimSpace(input.Reason)
 	case "no_show":
+		if reservationStatusIsFinished(oldStatus) {
+			return nil, fmt.Errorf("unsupported reservation transition")
+		}
 		// L1-13: reject no-show marks on future-dated rows. No early grace —
 		// a guest is not a no-show until the reservation has started.
 		if !CanMarkNoShow(reservation.ReservationTime, now) {
@@ -1260,16 +1357,20 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 		reservation.CancelledBy = actor
 		reservation.CancellationReason = strings.TrimSpace(input.Reason)
 	case "promote_waitlist":
-		candidateTables, err := availableCandidates()
-		if err != nil {
-			return nil, err
-		}
-		if len(candidateTables) == 0 {
-			return nil, fmt.Errorf("no available table to promote waitlist reservation")
-		}
-		if reservation.TableID == nil {
-			reservation.TableID = &candidateTables[0].ID
-			reservation.AssignedAt = &now
+		// A table the host picked was validated above and does not depend on
+		// another one being free for automatic assignment.
+		if input.TableID == nil {
+			candidateTables, err := availableCandidates()
+			if err != nil {
+				return nil, err
+			}
+			if len(candidateTables) == 0 {
+				return nil, fmt.Errorf("no available table to promote waitlist reservation")
+			}
+			if reservation.TableID == nil {
+				reservation.TableID = &candidateTables[0].ID
+				reservation.AssignedAt = &now
+			}
 		}
 		reservation.Status = "confirmed"
 		reservation.ConfirmedAt = &now
@@ -1306,6 +1407,13 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 	// consumes covers that the outside-transaction check did not hold a lock
 	// for. Recheck under the same business lock as create, excluding this row.
 	activating := reservationStatusHoldsCapacity(reservation.Status) && !reservationStatusHoldsCapacity(oldStatus)
+	if activating {
+		// A late party seated after its automatic no-show, or a reinstated
+		// booking, must not keep the old cancellation details.
+		reservation.CancelledAt = nil
+		reservation.CancelledBy = ""
+		reservation.CancellationReason = ""
+	}
 	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if activating {
 			if err := database.LockReservationBusinessTx(tx, reservation.BusinessID); err != nil {
@@ -1726,6 +1834,13 @@ func (s *ReservationService) validateHeldSlotPartySize(ctx *reservationAvailabil
 	return err
 }
 
+// reservationAdvanceLimit is the first instant too far ahead to book: midnight
+// after the last offered day in the venue's calendar. Guests pick whole days, so
+// that day is bookable until it ends. now must be in the venue's timezone.
+func reservationAdvanceLimit(now time.Time, maxAdvanceDays int) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day()+maxAdvanceDays+1, 0, 0, 0, 0, now.Location())
+}
+
 func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabilityContext, reservationTime time.Time, duration int, enforceMinAdvance bool) error {
 	reservationTime = reservationTime.In(ctx.location)
 	now := s.currentTimeUTC().In(ctx.location)
@@ -1744,8 +1859,7 @@ func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabil
 	if !reservationTime.Add(time.Duration(duration) * time.Minute).After(now) {
 		return fmt.Errorf("reservation time is in the past")
 	}
-	maxAdvance := now.AddDate(0, 0, ctx.settings.MaxAdvanceDays)
-	if reservationTime.After(maxAdvance) {
+	if !reservationTime.Before(reservationAdvanceLimit(now, ctx.settings.MaxAdvanceDays)) {
 		return fmt.Errorf("reservations can only be made up to %d days in advance", ctx.settings.MaxAdvanceDays)
 	}
 	periods, isClosed, err := s.getOperatingPeriods(ctx, reservationTime)
@@ -1802,7 +1916,7 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 	interval := max(ctx.settings.SlotIntervalMinutes, 5)
 	now := s.currentTimeUTC().In(ctx.location)
 	minAdvance := now.Add(time.Duration(ctx.settings.MinAdvanceMinutes) * time.Minute)
-	maxAdvance := now.AddDate(0, 0, ctx.settings.MaxAdvanceDays)
+	advanceLimit := reservationAdvanceLimit(now, ctx.settings.MaxAdvanceDays)
 
 	windowStart := periods[0].start
 	windowEnd := periods[0].end
@@ -1840,7 +1954,7 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 				})
 				continue
 			}
-			if slot.After(maxAdvance) {
+			if !slot.Before(advanceLimit) {
 				slots = append(slots, ReservationAvailabilitySlotDTO{
 					Time:            slot.UTC().Format(time.RFC3339),
 					AvailableTables: 0,
@@ -2082,6 +2196,17 @@ func (s *ReservationService) recheckSlotCapacityTx(
 		}
 	}
 	return nil
+}
+
+// reservationStatusIsFinished reports whether the booking is over: cancelling
+// it or marking a no-show would only rewrite its history.
+func reservationStatusIsFinished(status string) bool {
+	switch status {
+	case "completed", "no_show", "cancelled":
+		return true
+	default:
+		return false
+	}
 }
 
 func reservationStatusHoldsCapacity(status string) bool {

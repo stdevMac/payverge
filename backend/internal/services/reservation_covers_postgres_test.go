@@ -297,6 +297,88 @@ func TestReservationCoversConcurrentPartySizeEdits(t *testing.T) {
 	require.Equal(t, 1, loser.PartySize)
 }
 
+// TestReservationConcurrentGuestRetriesSaveOneBooking proves the retry check is
+// repeated under the business lock: identical guest requests that race must all
+// get the same booking, although there is room for every one of them.
+func TestReservationConcurrentGuestRetriesSaveOneBooking(t *testing.T) {
+	ctx := context.Background()
+	pg, err := genesisdb.Start(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pg.Terminate(ctx) })
+
+	previous := database.GetDB()
+	database.SetTestDB(pg.DB)
+	t.Cleanup(func() { database.SetTestDB(previous) })
+
+	sqlDB, err := pg.DB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(20)
+
+	business := &database.Business{
+		BusinessId:     "reservation-retry-pg",
+		OwnerAddress:   "0x1111111111111111111111111111111111111111",
+		Name:           "Retry Race",
+		SettlementAddr: "0x2222222222222222222222222222222222222222",
+		TippingAddr:    "0x3333333333333333333333333333333333333333",
+		Timezone:       "UTC",
+		IsActive:       true,
+	}
+	require.NoError(t, pg.DB.Create(business).Error)
+	for day := 0; day < 7; day++ {
+		require.NoError(t, pg.DB.Create(&database.BusinessOperatingHours{
+			BusinessID: business.ID, DayOfWeek: day, OpenTime: "11:00", CloseTime: "23:00",
+		}).Error)
+	}
+	const racers = 8
+	for i := 0; i < racers; i++ {
+		require.NoError(t, pg.DB.Create(&database.Table{
+			BusinessID: business.ID, TableCode: fmt.Sprintf("retry-pg-%d", i), Name: fmt.Sprintf("T%d", i),
+			Capacity: 4, IsActive: true, IsReservable: true,
+		}).Error)
+	}
+	settings := &database.ReservationSettings{
+		BusinessID: business.ID, Enabled: true, MaxAdvanceDays: 30, MinPartySize: 1, MaxPartySize: 20,
+		DefaultDuration: 90, SlotIntervalMinutes: 30, AutoAssignTables: true, AllowWaitlist: true,
+		ApprovalMode: database.ReservationApprovalAuto, ExternalPartnerLinks: database.JSONRawMessage("[]"),
+	}
+	require.NoError(t, pg.DB.Create(settings).Error)
+
+	tomorrow := time.Now().UTC().Add(24 * time.Hour)
+	slot := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, time.UTC)
+	service := NewReservationService(pg.DB)
+	start := make(chan struct{})
+	results := make([]*database.TableReservation, racers)
+	repeated := make([]bool, racers)
+	errs := make([]error, racers)
+	var wg sync.WaitGroup
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], repeated[i], errs[i] = service.CreateGuestReservation(business.ID, CreateReservationInput{
+				CustomerName: "Guest", CustomerPhone: "5550000000", CustomerEmail: "guest@example.test",
+				PartySize: 2, ReservationTime: slot.Format(time.RFC3339),
+			})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	fresh := 0
+	for i := range results {
+		require.NoErrorf(t, errs[i], "racer %d", i)
+		require.Equal(t, results[0].ID, results[i].ID)
+		if !repeated[i] {
+			fresh++
+		}
+	}
+	require.Equal(t, 1, fresh)
+	var count int64
+	require.NoError(t, pg.DB.Model(&database.TableReservation{}).Where("business_id = ?", business.ID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
 // reservationCreateRefusedForCapacity matches every wording the service uses
 // to refuse a booking or edit for lack of room: the locked recheck ("no longer
 // available"), the create pre-check ("no availability") and the update
