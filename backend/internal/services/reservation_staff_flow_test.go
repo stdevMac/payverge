@@ -455,3 +455,32 @@ func BenchmarkGuestReservationCreateSQLite(b *testing.B) {
 		b.StartTimer()
 	}
 }
+
+// BenchmarkPublicAvailabilitySQLite is the storefront slot list for one day.
+func BenchmarkPublicAvailabilitySQLite(b *testing.B) {
+	db := setupReminderProjectionDB(b, logger.Default.LogMode(logger.Silent))
+	require.NoError(b, db.AutoMigrate(
+		&database.Table{}, &database.BusinessOperatingHours{}, &database.BusinessOperatingException{}, &database.Bill{},
+	))
+	business := &database.Business{BusinessId: "bench-slots", OwnerAddress: "bench", Name: "Bench", Timezone: "UTC", IsActive: true}
+	require.NoError(b, db.Create(business).Error)
+	for day := 0; day < 7; day++ {
+		require.NoError(b, db.Create(&database.BusinessOperatingHours{BusinessID: business.ID, DayOfWeek: day, OpenTime: "00:00", CloseTime: "00:00"}).Error)
+	}
+	for i := 0; i < 20; i++ {
+		require.NoError(b, db.Create(&database.Table{BusinessID: business.ID, TableCode: fmt.Sprintf("S%d", i), Name: "S", Capacity: 4, IsActive: true, IsReservable: true}).Error)
+	}
+	require.NoError(b, db.Create(&database.ReservationSettings{
+		BusinessID: business.ID, Enabled: true, MaxAdvanceDays: 30, MinPartySize: 1, MaxPartySize: 20,
+		DefaultDuration: 90, SlotIntervalMinutes: 30, AutoAssignTables: true, ExternalPartnerLinks: database.JSONRawMessage("[]"),
+	}).Error)
+	service := NewReservationService(db)
+	at := nextDayAt(20, 0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for n := 0; n < b.N; n++ {
+		if _, err := service.GetPublicAvailability(business, at, 2); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

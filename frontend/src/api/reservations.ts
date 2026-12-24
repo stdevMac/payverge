@@ -238,7 +238,8 @@ export interface ReservationTableOption {
     | "capacity"
     | "reservation_conflict"
     | "occupied"
-    | "stale_occupied";
+    | "stale_occupied"
+    | "not_reservable";
 }
 
 export interface ReservationTableOptionsResponse {

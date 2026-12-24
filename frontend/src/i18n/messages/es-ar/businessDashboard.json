@@ -117,6 +117,7 @@
       "overrideRequired": "Confirmá la cuenta activa antes de guardar",
       "reservationConflict": "Ya está reservada para este horario",
       "capacityConflict": "Demasiado chica para este grupo",
+      "notReservable": "No reservable",
       "tableClearedForPartySize": "La mesa seleccionada es demasiado pequeña para este tamaño de grupo. Elegí otra mesa."
     },
     "toasts": {

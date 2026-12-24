@@ -14,6 +14,8 @@ interface ReservationTablePickerLabels {
   overrideRequired: string;
   reservationConflict: string;
   capacityConflict: string;
+  /** Free, but the venue keeps this table out of reservations. */
+  notReservable?: string;
   /** Optional group heading for tables without a space. */
   unassignedSpace?: string;
 }
@@ -99,6 +101,9 @@ export function ReservationTablePicker({
       return labels.staleOccupied;
     }
     if (option.occupancy_state === "occupied") return labels.occupied;
+    if (option.conflict_reason === "not_reservable" && labels.notReservable) {
+      return labels.notReservable;
+    }
     return labels.available;
   };
 

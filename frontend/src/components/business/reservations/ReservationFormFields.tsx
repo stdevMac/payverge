@@ -66,6 +66,7 @@ export type ReservationFormFieldLabels = {
     overrideRequired: string;
     reservationConflict: string;
     capacityConflict: string;
+    notReservable?: string;
     /** L1-11: why the selected table was dropped after party-size change. */
     tableClearedForPartySize?: string;
   };
@@ -283,6 +284,7 @@ export function ReservationFormFields({
                 overrideRequired: labels.occupancy.overrideRequired,
                 reservationConflict: labels.occupancy.reservationConflict,
                 capacityConflict: labels.occupancy.capacityConflict,
+                notReservable: labels.occupancy.notReservable,
               }}
               onSelect={(tableId) => patch({ table_id: tableId })}
               onOverrideChange={onOccupancyOverrideChange}

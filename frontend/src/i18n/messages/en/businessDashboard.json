@@ -389,6 +389,7 @@
       "overrideRequired": "Acknowledge the active bill before saving",
       "reservationConflict": "Already reserved for this time",
       "capacityConflict": "Too small for this party",
+      "notReservable": "Not reservable",
       "tableClearedForPartySize": "The selected table is too small for this party size. Choose another table."
     },
     "todayCard": {
