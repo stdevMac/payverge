@@ -566,6 +566,9 @@ func (s *StaffService) AcceptStaffInvitation(invitationID uint, displayName stri
 			if err := tx.Model(&Staff{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
 				"email": normalizeStaffEmail(invitation.Email), "name": strings.TrimSpace(displayName),
 				"role": invitation.Role, "is_active": true, "invited_by": invitation.InvitedBy,
+				// The invited role is what they get: old extra grants do not come
+				// back. Denies stay, or re-inviting would lift an owner's deny.
+				"custom_permissions":         "",
 				"authz_version":              gorm.Expr("authz_version + 1"),
 				"login_code_failed_attempts": 0, "login_code_locked_until": nil,
 			}).Error; err != nil {
