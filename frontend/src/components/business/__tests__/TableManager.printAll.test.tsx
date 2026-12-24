@@ -15,12 +15,12 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
 }));
 
 const mockPrintAll = jest.fn();
+const mockSheetArgs = jest.fn();
 jest.mock("../tables/useQrSheetPrint", () => ({
-  useQrSheetPrint: () => ({
-    printAll: mockPrintAll,
-    printing: false,
-    activeTableCount: 1,
-  }),
+  useQrSheetPrint: (args: unknown) => {
+    mockSheetArgs(args);
+    return { printAll: mockPrintAll, printing: false, activeTableCount: 1 };
+  },
 }));
 
 jest.mock("@/api/onboarding", () => ({
@@ -54,6 +54,12 @@ jest.mock("@/api/business", () => {
     is_active: true,
     created_at: "2026-04-15T10:00:00.000Z",
     updated_at: "2026-04-15T10:00:00.000Z",
+    // As the database fills them in for a table that was never styled.
+    qr_logo_url: "",
+    qr_logo_size: 20,
+    qr_show_business_name: false,
+    qr_show_table_name: false,
+    qr_text_font: "Verdana",
   };
   const tableWithStatus = {
     table,
@@ -101,6 +107,16 @@ describe("TableManager — print-all + no-orders banner", () => {
     });
     fireEvent.click(btn);
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
+  });
+
+  it("prints a table that was never styled in the venue's style", async () => {
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    const { tables } = mockSheetArgs.mock.calls.at(-1)[0];
+    expect(tables).toHaveLength(1);
+    expect(tables[0].table_code).toBe("AI-T01");
+    expect(tables[0].qr_logo_url).toBeUndefined();
+    expect(tables[0].qr_logo_size).toBeUndefined();
   });
 
   it("shows the no-orders banner (with print + preview CTAs) until the first paid bill", async () => {

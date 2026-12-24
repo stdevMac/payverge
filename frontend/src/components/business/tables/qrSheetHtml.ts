@@ -10,6 +10,8 @@ export interface QrSheetCard {
   tableCode: string;
   /** PNG data URL produced by the qrcode library's toDataURL. */
   qrDataUrl: string;
+  /** Font chosen in the QR style. */
+  font?: string;
 }
 
 export interface QrSheetStrings {
@@ -29,6 +31,12 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** A font name for a style attribute, or nothing for the sheet's own font. */
+function fontStyle(font: string | undefined): string {
+  const name = (font ?? "").replace(/[^\p{L}\p{N} ,-]/gu, "").trim();
+  return name ? ` style="font-family: ${name}, system-ui, sans-serif"` : "";
+}
+
 /** 2 columns × 3 rows per A4/Letter page. */
 const CARDS_PER_PAGE = 6;
 
@@ -39,7 +47,7 @@ export function buildQrSheetHtml(
 ): string {
   const cardHtml = cards
     .map(
-      (card) => `<div class="card">
+      (card) => `<div class="card"${fontStyle(card.font)}>
   <p class="business">${escapeHtml(businessName)}</p>
   <img class="qr" src="${card.qrDataUrl}" alt="" />
   <p class="table">${escapeHtml(card.tableName)}</p>

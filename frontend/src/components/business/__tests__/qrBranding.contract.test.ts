@@ -39,8 +39,11 @@ describe("QR branding contract (Root D / L3-29)", () => {
 
   test("qrDownload accepts poweredByText and paints a footer", () => {
     const src = readFileSync(join(root, "tables/qrDownload.ts"), "utf8");
-    expect(src).toMatch(/poweredByText/);
-    expect(src).toMatch(/fillText/);
+    expect(src).toMatch(/poweredByText: string;/);
+    // The footer is painted by the drawing shared with the preview.
+    expect(src).toMatch(/drawQrCard\(canvas, \{[^}]*\.\.\.options/);
+    const drawing = readFileSync(join(root, "qrRender.ts"), "utf8");
+    expect(drawing).toMatch(/fillText\(\s*poweredByText/);
   });
 
   test("qrSheetHtml QrSheetStrings includes poweredBy and renders it", () => {
