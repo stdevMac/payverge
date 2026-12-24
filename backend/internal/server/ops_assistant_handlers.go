@@ -196,7 +196,7 @@ func GetOpsAssistantThreadMessages(c *gin.Context) {
 	if !ok {
 		return
 	}
-	threadID, err := strconv.ParseUint(c.Param("threadId"), 10, 64)
+	threadID, err := strconv.ParseUint(c.Param("threadId"), 10, 32)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "invalid_thread")
 		return
@@ -260,7 +260,7 @@ func SubmitOpsAssistantFeedback(c *gin.Context) {
 	if !ok {
 		return
 	}
-	messageID, err := strconv.ParseUint(c.Param("messageId"), 10, 64)
+	messageID, err := strconv.ParseUint(c.Param("messageId"), 10, 32)
 	if err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "invalid_message")
 		return

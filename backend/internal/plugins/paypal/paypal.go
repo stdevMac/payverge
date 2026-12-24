@@ -949,9 +949,7 @@ func paypalVerificationBody(fields map[string]string, event []byte) (paypalRawBo
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode PayPal verification request: %w", err)
 	}
-	body := make([]byte, 0, len(encoded)+len(event)+20)
-	body = append(body, encoded[:len(encoded)-1]...)
-	body = append(body, `,"webhook_event":`...)
+	body := append(encoded[:len(encoded)-1], `,"webhook_event":`...)
 	body = append(body, event...)
 	return append(body, '}'), nil
 }

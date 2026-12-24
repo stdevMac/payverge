@@ -1358,7 +1358,7 @@ func (s *DirectorConsoleService) buildPluginInsights(businessID uint) ([]map[str
 			"name":      plugin.Name,
 			"title":     plugin.DisplayName,
 			"category":  plugin.Category,
-			"deep_link": buildTabDeepLink(strconv.Itoa(int(businessID)), tab),
+			"deep_link": buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), tab),
 		})
 		if len(missing) >= 5 {
 			break
@@ -1382,7 +1382,7 @@ func buildDirectorSystemPrompt(assistantName string, businessID uint, localeCode
 
 	replacer := strings.NewReplacer(
 		"{{ASSISTANT_NAME}}", assistantName,
-		"{{BUSINESS_ID}}", strconv.Itoa(int(businessID)),
+		"{{BUSINESS_ID}}", strconv.FormatUint(uint64(businessID), 10),
 		"{{LANGUAGE_INSTRUCTION}}", directorLanguageInstruction(contentLocale),
 	)
 
@@ -1800,7 +1800,7 @@ func (s *DirectorConsoleService) normalizeStructuredOutput(businessID uint, loca
 		cleanActions = append(cleanActions, DirectorAction{
 			Title:       title,
 			Description: fallbackString(action.Description, fallbackText.ActionDescription),
-			DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), tab),
+			DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), tab),
 			Priority:    priority,
 		})
 	}
@@ -1830,7 +1830,7 @@ func (s *DirectorConsoleService) normalizeStructuredOutput(businessID uint, loca
 		cleanActions = append(cleanActions, DirectorAction{
 			Title:       fallbackText.DefaultActionTitle,
 			Description: fallbackText.DefaultActionDescription,
-			DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+			DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 			Priority:    "high",
 		})
 	}
@@ -1857,7 +1857,7 @@ func (s *DirectorConsoleService) buildPartialProgressResponse(businessID uint, l
 	}
 
 	action := DirectorAction{
-		DeepLink: buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+		DeepLink: buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 		Priority: "high",
 	}
 
@@ -1902,7 +1902,7 @@ func (s *DirectorConsoleService) buildUnansweredResponse(businessID uint, locale
 		ActionPlan: []DirectorAction{{
 			Title:       "Check your analytics meanwhile",
 			Description: "Your sales and menu figures are there.",
-			DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+			DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 			Priority:    "medium",
 		}},
 		FollowUps: []string{},
@@ -1947,19 +1947,19 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 				{
 					Title:       "Auditar rendimiento por franja horaria",
 					Description: "Detecta horas lentas y ajusta promociones, personal y oferta para recuperar demanda.",
-					DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+					DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 					Priority:    "high",
 				},
 				{
 					Title:       "Optimizar recomendaciones y upsells",
 					Description: "Activa acciones de ticket promedio en menú y experiencia asistida para aumentar ingresos por pedido.",
-					DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "menu"),
+					DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "menu"),
 					Priority:    "medium",
 				},
 				{
 					Title:       "Ajustar reportes automáticos",
 					Description: "Revisa plugins de reportes y horarios para asegurar decisiones basadas en datos frescos.",
-					DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "plugins"),
+					DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "plugins"),
 					Priority:    "medium",
 				},
 			},
@@ -1984,19 +1984,19 @@ func (s *DirectorConsoleService) buildFallbackResponse(businessID uint, locale s
 			{
 				Title:       "Audit slow service windows",
 				Description: "Identify low-performing hours and adjust offer mix, staffing, and promotion timing.",
-				DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+				DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 				Priority:    "high",
 			},
 			{
 				Title:       "Increase average order value",
 				Description: "Improve upsell moments in menu design and assisted selling flows.",
-				DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "menu"),
+				DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "menu"),
 				Priority:    "medium",
 			},
 			{
 				Title:       "Tighten reporting automation",
 				Description: "Review reporting plugins and schedules so decisions are based on fresh performance signals.",
-				DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "plugins"),
+				DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "plugins"),
 				Priority:    "medium",
 			},
 		},
@@ -2018,7 +2018,7 @@ func (s *DirectorConsoleService) buildSetupResponse(businessID uint, locale stri
 		customers = payload.DataReadiness.CustomerCount
 		paymentsOn = payload.DataReadiness.PaymentsEnabled
 	}
-	link := func(tab string) string { return buildTabDeepLink(strconv.Itoa(int(businessID)), tab) }
+	link := func(tab string) string { return buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), tab) }
 
 	if directorUsesSpanishCopy(locale) {
 		ar := resolvePromptLocale(locale).PromptFamily == "es_ar"
@@ -2198,7 +2198,7 @@ func buildScopeRedirectResponse(businessID uint, locale string) DirectorStructur
 				{
 					Title:       "Revisar desempeño de ventas",
 					Description: "Empecemos por detectar qué métricas están frenando crecimiento hoy.",
-					DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+					DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 					Priority:    "high",
 				},
 			},
@@ -2220,7 +2220,7 @@ func buildScopeRedirectResponse(businessID uint, locale string) DirectorStructur
 			{
 				Title:       "Review sales performance baseline",
 				Description: "Start from current metrics and isolate where growth is leaking.",
-				DeepLink:    buildTabDeepLink(strconv.Itoa(int(businessID)), "analytics"),
+				DeepLink:    buildTabDeepLink(strconv.FormatUint(uint64(businessID), 10), "analytics"),
 				Priority:    "high",
 			},
 		},

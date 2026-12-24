@@ -172,7 +172,7 @@ func (h *PrinterHandlers) DeletePrinter(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business id"})
 		return
 	}
-	id, err := strconv.ParseUint(c.Param("printerId"), 10, 64)
+	id, err := strconv.ParseUint(c.Param("printerId"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid printer id"})
 		return

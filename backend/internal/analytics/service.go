@@ -594,7 +594,7 @@ func (s *AnalyticsService) GetItemPerformance(businessID uint, limit int, period
 	if limit <= 0 || limit > MaxPopularItemsLimit {
 		limit = MaxPopularItemsLimit
 	}
-	items := make([]ItemStats, 0, min(limit, len(all)))
+	items := []ItemStats{}
 	categoryIndex := map[string]int{}
 	for _, item := range all {
 		summary.Revenue += item.Revenue

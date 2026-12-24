@@ -69,12 +69,12 @@ func PatchAdminEscalation(c *gin.Context) {
 // It serves the transcript behind a support request. A conversation that nobody
 // sent to support stays between its author and the venue's owner.
 func GetAdminOpsThreadMessages(c *gin.Context) {
-	businessID, err := strconv.ParseUint(c.Param("business_id"), 10, 64)
+	businessID, err := strconv.ParseUint(c.Param("business_id"), 10, 32)
 	if err != nil || businessID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid business_id"})
 		return
 	}
-	threadID, err := strconv.ParseUint(c.Param("thread_id"), 10, 64)
+	threadID, err := strconv.ParseUint(c.Param("thread_id"), 10, 32)
 	if err != nil || threadID == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid thread_id"})
 		return
