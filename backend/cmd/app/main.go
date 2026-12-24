@@ -1257,6 +1257,9 @@ func main() {
 	webPushService := services.NewWebPushService(database.GetDB(), *vapidPublicKey, *vapidPrivateKey, *vapidSubject)
 	if *vapidPublicKey != "" {
 		logger.Logger.Info("Web Push service initialized")
+		if *vapidPrivateKey != "" && *vapidSubject == "" {
+			logger.Logger.Warn("VAPID_SUBJECT is not set: some push services refuse notifications without a contact (mailto: address or https: URL)")
+		}
 	} else {
 		logger.Logger.Info("[startup] Web Push disabled: VAPID_PUBLIC_KEY not set")
 	}
