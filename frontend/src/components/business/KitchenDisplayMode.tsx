@@ -226,7 +226,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
                 onPress={() => onStatusUpdate(order.id, "ready")}
                 isLoading={isLoading}
                 startContent={!isLoading && <CheckCircle className="w-5 h-5" />}
-                className="rounded-xl font-semibold text-white"
+                className="rounded-xl bg-emerald-700 font-semibold text-white shadow-emerald-700/30 hover:bg-emerald-800"
               >
                 {t("actions.ready")}
               </Button>
@@ -367,7 +367,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     // Fullscreen handling
     const toggleFullscreen = () => {
         if (!document.fullscreenElement) {
-            containerRef.current?.requestFullscreen().catch((err) => {
+            // The whole page, so toasts (rendered in <body>) stay visible.
+            document.documentElement.requestFullscreen().catch((err) => {
                 console.error(
           `Error attempting to enable full-screen mode: ${err.message} (${err.name})`,
                 );
@@ -398,6 +399,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         document.addEventListener("fullscreenchange", handleFullscreenChange);
         return () => {
             document.removeEventListener("fullscreenchange", handleFullscreenChange);
+            // The page stays full screen when this view goes away by itself.
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         };
     }, []);
 
@@ -503,11 +506,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     return (
         <div
             ref={containerRef}
-            // L1-5: z-[100] above TopMenu (z-50) once Root A no longer traps stacking;
-            // [&:fullscreen] fills the UA fullscreen layer without the thin-strip
-            // collapse. The `&` is required — without it the arbitrary variant
-            // is silently dropped by Tailwind (emits no CSS).
-            className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-warm-50 p-0 text-ink-950 [&:fullscreen]:h-screen [&:fullscreen]:w-screen"
+            // L1-5: z-[100] above TopMenu (z-50) once Root A no longer traps stacking.
+            className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-warm-50 p-0 text-ink-950"
             tabIndex={-1}
         >
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_12%_8%,rgba(26,107,106,0.18),transparent_26%),radial-gradient(circle_at_90%_8%,rgba(255,255,255,0.72),transparent_22%),linear-gradient(180deg,#faf9f6_0%,#ece9df_100%)]" />

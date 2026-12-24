@@ -99,3 +99,28 @@ it("shows the generic update-failed toast on a 500", async () => {
     ),
   );
 });
+
+// In element full screen only that element is painted, and the toasts above
+// are rendered outside the display.
+it("puts the whole page in full screen, and leaves it when the display closes", () => {
+  const requested: Element[] = [];
+  const request = jest.fn(function (this: Element) {
+    requested.push(this);
+    return Promise.resolve();
+  });
+  const exit = jest.fn(() => Promise.resolve());
+  Object.assign(HTMLElement.prototype, { requestFullscreen: request });
+  Object.assign(document, { exitFullscreen: exit });
+  const { unmount } = renderKds(jest.fn());
+
+  fireEvent.click(screen.getByLabelText("kitchenDisplay.enterFullscreenAria"));
+  expect(requested).toEqual([document.documentElement]);
+
+  Object.defineProperty(document, "fullscreenElement", {
+    configurable: true,
+    value: document.documentElement,
+  });
+  unmount();
+  expect(exit).toHaveBeenCalledTimes(1);
+  Reflect.deleteProperty(document, "fullscreenElement");
+});
