@@ -373,15 +373,16 @@ func resolveCustomerOrderClause(sortBy, sortDir string) (clause string, needsCus
 	if !ok {
 		// Fully qualify the columns: a search or name-sort JOINs customers, which
 		// also has created_at/last_visit_at — a bare column would be ambiguous.
-		return "customer_businesses.last_visit_at DESC NULLS LAST, customer_businesses.created_at DESC", false
+		return "customer_businesses.last_visit_at DESC NULLS LAST, customer_businesses.created_at DESC, customer_businesses.id DESC", false
 	}
 	dir := "DESC"
 	if strings.EqualFold(sortDir, "asc") {
 		dir = "ASC"
 	}
 	// NULLS LAST keeps unset last_visit_at at the bottom on both sort directions
-	// for the timestamp column; harmless on the others.
-	return col + " " + dir + " NULLS LAST", sortBy == "name"
+	// for the timestamp column; harmless on the others. The id breaks ties, so
+	// customers with equal values neither repeat nor go missing between pages.
+	return col + " " + dir + " NULLS LAST, customer_businesses.id DESC", sortBy == "name"
 }
 
 // GetBusinessCustomers retrieves all customers for a business with pagination.
