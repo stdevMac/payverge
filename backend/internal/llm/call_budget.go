@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,10 +136,7 @@ func (b *CallBudget) ReserveForRequest(ctx context.Context, req GenerateRequest)
 		return "", false, ErrUnpricedModel
 	}
 	inputTok := EstimateRequestInputTokens(req)
-	maxOut := req.MaxTokens
-	if maxOut <= 0 {
-		maxOut = DefaultConservativeMaxOutputTokens
-	}
+	maxOut := reservedOutputTokens(req)
 	conservative, priced := EstimateCostMicroUSD(model, inputTok, 0, maxOut)
 	if !priced {
 		return "", false, ErrUnpricedModel
@@ -169,6 +167,18 @@ func (b *CallBudget) ReserveForRequest(ctx context.Context, req GenerateRequest)
 		return "", false, err
 	}
 	return id, true, nil
+}
+
+// reservedOutputTokens is the output a reservation prices before the call.
+func reservedOutputTokens(req GenerateRequest) int {
+	switch {
+	case req.MaxTokens > 0:
+		return req.MaxTokens
+	case slices.Contains(req.Modalities, "image"):
+		return ImageMaxOutputTokens
+	default:
+		return DefaultConservativeMaxOutputTokens
+	}
 }
 
 // FinalizeRequest records actual spend after a successful provider response.
