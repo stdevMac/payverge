@@ -315,6 +315,32 @@ func TestCreateTableWithQR_ResponseIncludesCapacity(t *testing.T) {
 	require.NotEmpty(t, resp["updated_at"], "create response must include updated_at")
 }
 
+func TestTableNameAndSeatsAreChecked(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupTableHandlerTestDB(t)
+	business := createTableHandlerBusiness(t, "checked")
+	table := createTableHandlerRecord(t, business.ID, "Patio")
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set("address", business.OwnerAddress) })
+	router.POST("/inside/businesses/:id/tables", CreateTableWithQR)
+	router.PUT("/inside/tables/:id", UpdateTableDetails)
+
+	create := "/inside/businesses/" + business.BusinessId + "/tables"
+	for _, req := range []CreateTableRequest{{Name: "   ", Capacity: 4}, {Name: "Bar", Capacity: -3}} {
+		w := performTableHandlerRequest(t, router, http.MethodPost, create, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+	for _, req := range []map[string]any{{"name": " "}, {"capacity": -2}} {
+		w := performTableHandlerRequest(t, router, http.MethodPut, "/inside/tables/"+strconv.Itoa(int(table.ID)), req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+
+	w := performTableHandlerRequest(t, router, http.MethodPost, create, CreateTableRequest{Name: " Bar ", Capacity: 2})
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"name":"Bar"`)
+}
+
 func TestUpdateTable_AppliesCapacityWhenProvided(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupTableHandlerTestDB(t)

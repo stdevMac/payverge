@@ -201,8 +201,8 @@ func UpdateTable(c *gin.Context) {
 
 	// Update table fields
 	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
-	if req.Name != "" {
-		table.Name = req.Name
+	if name := strings.TrimSpace(req.Name); name != "" {
+		table.Name = name
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
 		seatsChanged = table.SetSeats(*req.Capacity)
@@ -274,6 +274,16 @@ func CreateTableWithQR(c *gin.Context) {
 	var req CreateTableRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		RespondBindError(c, err)
+		return
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+		return
+	}
+	if req.Capacity < 0 {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The number of seats must be 1 or more")
 		return
 	}
 
@@ -372,10 +382,19 @@ func UpdateTableDetails(c *gin.Context) {
 
 	// Update only the fields explicitly present in the request.
 	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
-	if req.Name != nil && *req.Name != "" {
-		table.Name = *req.Name
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+			return
+		}
+		table.Name = name
 	}
-	if req.Capacity != nil && *req.Capacity > 0 {
+	if req.Capacity != nil {
+		if *req.Capacity < 1 {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The number of seats must be 1 or more")
+			return
+		}
 		seatsChanged = table.SetSeats(*req.Capacity)
 	}
 	if req.IsActive != nil {
