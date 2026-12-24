@@ -379,7 +379,9 @@ type BusinessOperatingException struct {
 	Business         Business  `gorm:"foreignKey:BusinessID" json:"-"`
 }
 
-// BusinessSpecialFeature represents a special feature/amenity for a business
+// BusinessSpecialFeature represents a special feature/amenity for a business.
+// IsActive has no gorm default on purpose: with one, a feature saved as switched
+// off would be stored as active (see Offer.IsActive).
 type BusinessSpecialFeature struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	BusinessID   uint      `gorm:"index;not null" json:"business_id"`
@@ -387,7 +389,7 @@ type BusinessSpecialFeature struct {
 	Description  string    `json:"description"`
 	Icon         string    `json:"icon"` // Icon name for frontend
 	DisplayOrder int       `gorm:"default:0" json:"display_order"`
-	IsActive     bool      `gorm:"default:true" json:"is_active"`
+	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	// Business relation: see BusinessGalleryImage for rationale. Returned
@@ -1645,7 +1647,9 @@ type Offer struct {
 	Business Business `gorm:"foreignKey:BusinessID" json:"-"`
 }
 
-// Bundle represents a group of items sold together
+// Bundle represents a group of items sold together. IsActive has no gorm default
+// on purpose: with one, a bundle created as inactive would go on sale at once
+// (see Offer.IsActive). The CreateBundle handler sets the default.
 type Bundle struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
 	BusinessID  uint      `gorm:"index;not null" json:"business_id"`
@@ -1655,7 +1659,7 @@ type Bundle struct {
 	Currency    string    `json:"currency"`
 	Image       string    `json:"image"`
 	Items       string    `gorm:"type:text" json:"items"` // JSON array of item IDs
-	IsActive    bool      `gorm:"default:true" json:"is_active"`
+	IsActive    bool      `json:"is_active"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	// Business relation: see Offer.Business for rationale — never

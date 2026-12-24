@@ -1266,6 +1266,12 @@ func GetBusinessSpecialFeatures(c *gin.Context) {
 	c.JSON(http.StatusOK, features)
 }
 
+// specialFeatureInput tells an omitted is_active (active) from an explicit false.
+type specialFeatureInput struct {
+	database.BusinessSpecialFeature
+	IsActive *bool `json:"is_active"`
+}
+
 // UpdateBusinessSpecialFeatures updates special features for a business
 func UpdateBusinessSpecialFeatures(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -1273,10 +1279,15 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		return
 	}
 
-	var features []database.BusinessSpecialFeature
-	if err := c.ShouldBindJSON(&features); err != nil {
+	var payload []specialFeatureInput
+	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
+	}
+	features := make([]database.BusinessSpecialFeature, len(payload))
+	for i, input := range payload {
+		features[i] = input.BusinessSpecialFeature
+		features[i].IsActive = input.IsActive == nil || *input.IsActive
 	}
 	if config.DemoModeEnabled() && demoSpecialFeaturesTextRefusal(features) {
 		demomode.Refuse(c, demomode.KindStorefront, demoStorefrontTextAction)

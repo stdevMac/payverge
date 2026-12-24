@@ -476,7 +476,10 @@ func ApplyPromotionsToOrderInCurrency(
 				ok := false
 				if refID != "" {
 					resolved, ok = byID[refID]
-				} else {
+				}
+				// An outdated id: the dish was deleted and added again. The guest
+				// menu shows the bundle by name in that case, so it must sell.
+				if !ok {
 					resolved, ok = byName[strings.ToLower(strings.TrimSpace(ref.Name))]
 				}
 				if !ok {

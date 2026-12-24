@@ -190,6 +190,32 @@ func TestApplyPromotionsToOrder_BundleChildrenCarryCatalogPrice(t *testing.T) {
 	}
 }
 
+// The dish was deleted and added again, so the bundle holds its old id. The
+// guest menu still shows the bundle (it matches by name), so the order must work.
+func TestApplyPromotionsToOrder_BundleFindsRecreatedDishByName(t *testing.T) {
+	categories := []database.MenuCategory{{ID: "c", Name: "Sides", Items: []database.MenuItem{
+		{ID: "fries-new", Name: "Fries", Price: 4, IsAvailable: true},
+	}}}
+	order := func(name string) (PromotionResult, error) {
+		bundles := []database.Bundle{{ID: 7, Name: "Snack", Price: 3, IsActive: true,
+			Items: buildBundleJSON(t, []database.BundleItemRef{{MenuItemID: "fries-old", Name: name, Quantity: 1}})}}
+		return ApplyPromotionsToOrder(categories, bundles, nil, []PromotionInputLine{
+			{Name: "Snack", Quantity: 1, UnitPrice: 3, ItemType: OrderItemTypeBundle, BundleID: ptrUint(7)},
+		})
+	}
+
+	result, err := order("Fries")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := result.Lines[1].MenuItemID; got != "fries-new" {
+		t.Fatalf("bundle child must carry the current dish id, got %q", got)
+	}
+	if _, err := order(""); err == nil {
+		t.Fatal("an unknown id without a name must still be refused")
+	}
+}
+
 func TestApplyPromotionsToOrder_IgnoresBundleCurrencyField(t *testing.T) {
 	categories := []database.MenuCategory{
 		{

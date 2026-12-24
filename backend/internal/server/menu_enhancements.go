@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -350,13 +351,22 @@ func validateBundleItemsWithTotal(businessID uint, refs []database.BundleItemRef
 			}
 			return nil, 0, &invalidBundleItemError{name: name}
 		}
-		if ref.MenuItemID == "" {
+		// Also when it was matched by name: a dish that was deleted and added
+		// again has a new id, and orders look the dish up by this one.
+		if matched.ID != "" {
 			ref.MenuItemID = matched.ID
 		}
 		if ref.Name == "" {
 			ref.Name = matched.Name
 		}
 		regularTotal += matched.Price * float64(ref.Quantity)
+		// An old and a new id of the same dish are now one line.
+		if at := slices.IndexFunc(normalized, func(r database.BundleItemRef) bool {
+			return ref.MenuItemID != "" && r.MenuItemID == ref.MenuItemID
+		}); at >= 0 {
+			normalized[at].Quantity += ref.Quantity
+			continue
+		}
 		normalized = append(normalized, ref)
 	}
 

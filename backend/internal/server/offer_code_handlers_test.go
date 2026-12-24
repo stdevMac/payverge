@@ -211,3 +211,80 @@ func TestBundleWrite_NamesTheItemThatLeftTheMenu(t *testing.T) {
 		require.Equal(t, "Old Soup", got["item_name"])
 	}
 }
+
+// A dish that was deleted and added again has a new id. Saving the bundle must
+// store that id: with the old one every order of the bundle was refused.
+func TestBundleWrite_StoresTheNewIDOfARecreatedDish(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-recreated-item")
+	seedMenuWithItem(t, biz.ID, "item-new", "cat-001", 10.0)
+	_, categories, err := database.GetMenuByBusinessID(biz.ID)
+	require.NoError(t, err)
+
+	refs, _, err := validateBundleItemsWithTotal(biz.ID, []database.BundleItemRef{
+		{MenuItemID: "item-old", Name: categories[0].Items[0].Name, Quantity: 1},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "item-new", refs[0].MenuItemID)
+
+	// The old line next to a new line for the same dish becomes one line.
+	refs, total, err := validateBundleItemsWithTotal(biz.ID, []database.BundleItemRef{
+		{MenuItemID: "item-old", Name: categories[0].Items[0].Name, Quantity: 1},
+		{MenuItemID: "item-new", Quantity: 2},
+	})
+	require.NoError(t, err)
+	require.Len(t, refs, 1)
+	require.Equal(t, 3, refs[0].Quantity)
+	require.InDelta(t, 30, total, 0.001)
+}
+
+// "Active" off in the New bundle form keeps the bundle off sale.
+func TestCreateBundle_InactiveStaysOffSale(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	t.Cleanup(services.ResetPricingCache)
+	biz := createMenuInvalidationBusiness(t, "bundle-inactive")
+	seedMenuWithItem(t, biz.ID, "item-001", "cat-001", 10.0)
+	params := gin.Params{{Key: "id", Value: fmt.Sprintf("%d", biz.ID)}}
+	items := []map[string]any{{"menu_item_id": "item-001", "quantity": 1}}
+
+	w := doJSON(t, http.MethodPost, "/bundles", params, map[string]any{"name": "Next week", "price": 5, "items": items, "is_active": false}, CreateBundle)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	active, err := database.GetActiveBundlesByBusinessID(biz.ID)
+	require.NoError(t, err)
+	require.Empty(t, active)
+
+	w = doJSON(t, http.MethodPost, "/bundles", params, map[string]any{"name": "Today", "price": 5, "items": items}, CreateBundle)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	active, err = database.GetActiveBundlesByBusinessID(biz.ID)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+}
+
+// A switched-off special feature stays off for guests and stays in the editor.
+func TestUpdateSpecialFeatures_SwitchedOffStaysOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupMenuInvalidationDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BusinessSpecialFeature{}))
+	biz := createMenuInvalidationBusiness(t, "feature-off")
+
+	w := demoSettingsRequest(t, biz, []map[string]any{
+		{"title": "Live music", "is_active": false},
+		{"title": "Patio", "is_active": true},
+		{"title": "Wi-Fi"}, // an API client that leaves the switch out
+	}, UpdateBusinessSpecialFeatures)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	titles := func(features []database.BusinessSpecialFeature, err error) []string {
+		require.NoError(t, err)
+		out := []string{}
+		for _, f := range features {
+			out = append(out, f.Title)
+		}
+		return out
+	}
+	require.Equal(t, []string{"Patio", "Wi-Fi"}, titles(database.GetPublicBusinessSpecialFeatures(biz.ID)))
+	require.Equal(t, []string{"Live music", "Patio", "Wi-Fi"}, titles(database.GetBusinessSpecialFeatures(biz.ID)))
+}
