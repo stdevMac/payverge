@@ -3659,6 +3659,8 @@
           "targetOccupied": "That table already has an open check — pick a free one or merge instead.",
           "noActiveBill": "This table has no open check to clear or move.",
           "mergePayments": "Can't merge checks that already have payments — settle them first.",
+          "mergePaymentInProgress": "A guest is paying this check with crypto right now. Wait for the payment, or try again in 5 minutes.",
+          "mergeLoyalty": "Both checks have a loyalty discount. Remove one of them before merging.",
           "reservationClaimed": "Another teammate is working this reservation.",
           "sameTable": "Pick a different table.",
           "pickTarget": "Pick a target table.",

@@ -3659,6 +3659,8 @@
           "targetOccupied": "Esa mesa ya tiene una cuenta — elige una libre o une las mesas.",
           "noActiveBill": "Esta mesa no tiene una cuenta abierta para liberar o mover.",
           "mergePayments": "No se pueden unir cuentas con pagos — ciérralas primero.",
+          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto ahora mismo. Espera el pago o vuelve a intentarlo en 5 minutos.",
+          "mergeLoyalty": "Las dos cuentas tienen un descuento de fidelidad. Quita uno de ellos antes de unirlas.",
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elige otra mesa.",
           "pickTarget": "Elige una mesa de destino.",
