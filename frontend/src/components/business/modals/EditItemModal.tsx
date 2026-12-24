@@ -77,6 +77,8 @@ interface EditItemModalProps {
   isGeneratingPhoto?: boolean;
   isEnhancing?: boolean;
   isSaving?: boolean;
+  onUploadStart: () => (url: string | null) => void;
+  isUploading?: boolean;
   dailyLimitReached?: DailyLimitInfo | null;
 }
 
@@ -126,6 +128,8 @@ export default function EditItemModal({
   isGeneratingPhoto = false,
   isEnhancing = false,
   isSaving = false,
+  onUploadStart,
+  isUploading = false,
   dailyLimitReached,
 }: EditItemModalProps) {
   // An AI photo takes up to a minute; add it to the images as they are then.
@@ -392,6 +396,7 @@ export default function EditItemModal({
                   <MultipleImageUpload
                     images={itemImages}
                     onImagesChange={setItemImages}
+                    onUploadStart={onUploadStart}
                     maxImages={5}
                     businessId={businessId}
                   />
@@ -481,13 +486,15 @@ export default function EditItemModal({
                 type="button"
                 onClick={onUpdateItem}
                 disabled={
-                  !itemName.trim() || !priceValid || cogsInvalid || isSaving
+                  !itemName.trim() || !priceValid || cogsInvalid || isSaving || isUploading
                 }
                 className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSaving
                   ? tString("buttons.saving")
-                  : tString("buttons.updateItem")}
+                  : isUploading
+                    ? tString("buttons.uploadingPhoto")
+                    : tString("buttons.updateItem")}
               </button>
             </ModalFooter>
           </>

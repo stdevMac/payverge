@@ -36,6 +36,7 @@ const baseProps = {
   defaultCurrency: "USD",
   itemImages: [],
   setItemImages: jest.fn(),
+  onUploadStart: jest.fn(),
   itemAvailable: true,
   setItemAvailable: jest.fn(),
   businessId: 1,

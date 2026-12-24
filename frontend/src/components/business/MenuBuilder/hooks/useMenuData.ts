@@ -128,7 +128,7 @@ export function useMenuData(businessId: number) {
   }, [businessId]);
 
   const loadMenu = useCallback(
-    async (language?: string) => {
+    async (language?: string): Promise<MenuCategory[] | undefined> => {
       const requestId = ++loadMenuRequestIdRef.current;
       try {
         // Keep last-good visible during a refresh so a flake cannot flash the
@@ -160,6 +160,7 @@ export function useMenuData(businessId: number) {
             version: menuData.version ?? 0,
             orderability: nextOrderability,
           });
+          return nextMenu;
         } else {
           setMenu([]);
           setItemOrderability({});

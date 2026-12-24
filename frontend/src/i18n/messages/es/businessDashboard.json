@@ -1687,7 +1687,7 @@
     "menuBuilder": {
       "title": "Constructor de Menú",
       "subtitle": "Crea y gestiona tu menú digital",
-      "versionConflict": "Otro usuario modificó el menú. Recargando...",
+      "versionConflict": "Otra persona cambió el menú, así que se volvió a cargar. Revísalo e inténtalo de nuevo.",
       "sanitization": {
         "title": "Revisar cambios del menú",
         "description": "Se eliminarán algunos valores no compatibles. Revisa cada cambio antes de guardar.",
@@ -2128,6 +2128,7 @@
         "updateSuccess": "Categoría actualizada exitosamente",
         "addError": "No se pudo agregar la categoría",
         "updateError": "No se pudo actualizar la categoría",
+        "gone": "Esta categoría ya no está en el menú. No se guardó nada.",
         "deleteError": "No se pudo eliminar la categoría",
         "createFirstDescription": "Crea tu primera categoría de menú para comenzar a construir tu menú de restaurante.",
         "itemSingular": "elemento",
@@ -2142,6 +2143,7 @@
         "deleteItem": "Eliminar Elemento",
         "addError": "No se pudo agregar el elemento",
         "updateError": "No se pudo actualizar el elemento",
+        "gone": "Este elemento ya no está en el menú. No se guardó nada.",
         "deleteError": "No se pudo eliminar el elemento",
         "itemName": "Nombre del Elemento",
         "itemDescription": "Descripción del Elemento",
@@ -2298,7 +2300,8 @@
         "clear": "Limpiar",
         "reorder": "Arrastra para reordenar",
         "reorderCategory": "Arrastra para reordenar la categoría",
-        "saving": "Guardando…"
+        "saving": "Guardando…",
+        "uploadingPhoto": "Subiendo foto…"
       },
       "validation": {
         "categoryNameRequired": "El nombre de categoría es requerido",

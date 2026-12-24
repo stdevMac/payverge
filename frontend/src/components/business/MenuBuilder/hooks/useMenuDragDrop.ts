@@ -23,7 +23,7 @@ interface UseMenuDragDropProps {
     setMenuVersion: (version: number) => void;
     // Reload the current view after a reorder failure (409/other) so the UI
     // snaps back to the server truth instead of showing the failed local move.
-    loadMenu: (language?: string) => Promise<void>;
+    loadMenu: (language?: string) => Promise<unknown>;
     // The language currently being viewed — used to reload in the right locale.
     currentViewLanguage?: string;
     // Localized error string for a failed reorder save.

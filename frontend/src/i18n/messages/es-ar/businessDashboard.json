@@ -482,6 +482,7 @@
       "retry": "Probá de nuevo"
     },
     "menuBuilder": {
+      "versionConflict": "Otra persona cambió el menú, así que se volvió a cargar. Revisalo e intentá de nuevo.",
       "loadFailedTitle": "No se pudo cargar el menú",
       "loadFailedHint": "Es un problema de conexión, no un menú vacío.",
       "loadFailedStale": "No se pudo actualizar el menú. Se muestra el último catálogo cargado.",

@@ -25,6 +25,7 @@ function renderModal(overrides: Partial<React.ComponentProps<typeof AddItemModal
       defaultCurrency="USD"
       itemImages={[]}
       setItemImages={jest.fn()}
+      onUploadStart={jest.fn()}
       itemAvailable
       setItemAvailable={jest.fn()}
       businessId={1}

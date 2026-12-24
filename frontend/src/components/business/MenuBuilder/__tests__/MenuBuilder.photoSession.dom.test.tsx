@@ -118,6 +118,10 @@ import MenuBuilder from "../index";
 type EditProps = {
   itemName: string;
   onGeneratePhoto: (name: string, description: string) => Promise<string | null>;
+  itemImages: string[];
+  setItemImages: (images: string[]) => void;
+  onUploadStart: () => (url: string | null) => void;
+  isUploading: boolean;
 };
 const editModal = () => mockEditModalProps.mock.calls.at(-1)![0] as EditProps;
 const editItem = (index: number) =>
@@ -151,4 +155,48 @@ it("drops the photo when another dish is open by then", async () => {
   expect(editModal().itemName).toBe("Dish B");
   finish("new.jpg");
   await expect(result).resolves.toBeNull();
+});
+
+describe("uploaded photos", () => {
+  const openDishA = async () => {
+    render(<MenuBuilder businessId={1} />);
+    await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+    editItem(0);
+  };
+  const startUpload = () => {
+    let finish!: (url: string | null) => void;
+    act(() => {
+      finish = editModal().onUploadStart();
+    });
+    return finish;
+  };
+
+  it("adds the photo to the images as they are when the upload ends", async () => {
+    await openDishA();
+    const finish = startUpload();
+    expect(editModal().isUploading).toBe(true);
+    act(() => editModal().setItemImages([])); // removed meanwhile
+    act(() => finish("new.jpg"));
+    expect(editModal().itemImages).toEqual(["new.jpg"]);
+    expect(editModal().isUploading).toBe(false);
+  });
+
+  it("leaves another dish alone", async () => {
+    await openDishA();
+    const finish = startUpload();
+    editItem(1);
+    expect(editModal().isUploading).toBe(false);
+    act(() => finish("new.jpg"));
+    expect(editModal().itemName).toBe("Dish B");
+    expect(editModal().itemImages).toEqual(["b.jpg"]);
+    expect(editModal().isUploading).toBe(false);
+  });
+
+  it("frees Save after a failed upload", async () => {
+    await openDishA();
+    const finish = startUpload();
+    act(() => finish(null));
+    expect(editModal().itemImages).toEqual(["a.jpg"]);
+    expect(editModal().isUploading).toBe(false);
+  });
 });
