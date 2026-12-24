@@ -70,3 +70,33 @@ func TestCopyScheduleWeekWaitsForTheWeek_Postgres(t *testing.T) {
 	shifts = copyWhileHeld(fromWeek.AddDate(0, 0, 14), 2, nil)
 	require.Len(t, shifts, 1, "the second copy finds the day filled")
 }
+
+// The actual-cost aggregate groups by a computed rate, which Postgres checks more
+// strictly than SQLite.
+func TestGetApprovedWorkedMinutesUsesTheShiftPositionRate_Postgres(t *testing.T) {
+	pg := startGenesisPostgres(t)
+	prev := db
+	SetTestDB(pg.DB)
+	t.Cleanup(func() { SetTestDB(prev) })
+
+	businessID := seedGenesisBusiness(t, pg.DB, "position-rates")
+	st := Staff{BusinessID: businessID, Email: "ana@rates.test", Name: "Ana", Role: "server", IsActive: true}
+	require.NoError(t, db.Create(&st).Error)
+	in := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	out := in.Add(8 * time.Hour)
+	for i, rate := range []int64{1000, 2000} {
+		pos := Position{BusinessID: businessID, Name: []string{"Server", "Bartender"}[i], IsActive: true}
+		require.NoError(t, db.Create(&pos).Error)
+		require.NoError(t, db.Create(&StaffPosition{BusinessID: businessID, StaffID: st.ID, PositionID: pos.ID, PayRateCents: rate, IsPrimary: i == 0}).Error)
+		start, end := in.AddDate(0, 0, i), out.AddDate(0, 0, i)
+		sh := Shift{BusinessID: businessID, ScheduleID: 1, PositionID: pos.ID, StaffID: &st.ID, StartsAt: start, EndsAt: end, CreatedByStaffID: st.ID}
+		require.NoError(t, db.Create(&sh).Error)
+		require.NoError(t, db.Create(&TimeEntry{BusinessID: businessID, StaffID: st.ID, ShiftID: &sh.ID, ClockInAt: start, ClockOutAt: &end, Status: TimeEntryStatusApproved, Source: TimeEntrySourceStaffPunch}).Error)
+	}
+	rows, err := GetDBWrapper().GetApprovedWorkedMinutes(businessID, in, in.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []StaffWorkedMinutes{
+		{StaffID: st.ID, Minutes: 480, RateCents: 1000},
+		{StaffID: st.ID, Minutes: 480, RateCents: 2000},
+	}, rows)
+}

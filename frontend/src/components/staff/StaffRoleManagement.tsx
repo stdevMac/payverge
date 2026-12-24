@@ -1259,6 +1259,7 @@ export default function StaffRoleManagement({
                 primary: tString("staffPositions.primary"),
                 makePrimary: tString("staffPositions.makePrimary"),
                 rate: tString("staffPositions.rate"),
+                rateHint: tString("staffPositions.rateHint"),
                 saveRate: tString("staffPositions.saveRate"),
                 rateSaved: tString("staffPositions.rateSaved"),
                 ratedError: tString("staffPositions.ratedError"),

@@ -3103,6 +3103,7 @@
           "primary": "Primary",
           "makePrimary": "Make primary",
           "rate": "Hourly rate",
+          "rateHint": "Actual labor cost uses the rate of the position on the scheduled shift. Hours without a scheduled shift, or without a rate for that position, use the primary position's rate.",
           "saveRate": "Save rate",
           "rateSaved": "Hourly rate saved",
           "ratedError": "This position has a pay rate, so only the owner can remove it.",

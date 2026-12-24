@@ -644,9 +644,10 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 	return e, nil
 }
 
-// StaffWorkedMinutes is the per-staff actuals aggregate the labor-cost ACTUALS
-// lens consumes: the SUM of approved worked-minutes in a window plus that
-// staff's primary StaffPosition pay rate (owner-only — RateCents is json:"-"
+// StaffWorkedMinutes is the actuals aggregate the labor-cost ACTUALS lens
+// consumes: one staff member's SUM of approved worked-minutes in a window at one
+// pay rate, so a person paid differently per position has several rows
+// (owner-only — RateCents is json:"-"
 // so it never leaks on the wire; the labor handler decides whether to surface a
 // derived dollar figure, owner/financial:read-gated). Lives in the database
 // package (like PayrollRunCost) so the labor package can name it with no cycle.
@@ -657,11 +658,13 @@ type StaffWorkedMinutes struct {
 }
 
 // GetApprovedWorkedMinutes sums APPROVED, clocked-out time-entry worked minutes
-// per staff over [start,end) and joins each staff's PRIMARY position pay rate —
-// in ONE GROUP BY aggregate (not per-row hydration in Go). The per-entry minute
+// per staff and pay rate over [start,end) in ONE GROUP BY aggregate (not per-row
+// hydration in Go). An entry is paid at the person's rate for the position of its
+// linked shift, like the scheduled preview; without a shift, or a rate for that
+// position, at their PRIMARY position's rate. The per-entry minute
 // expression mirrors the WorkedMinutes helper exactly:
-// floor((clock_out - clock_in)/60) - break_minutes, summed per staff. The
-// LEFT JOIN keeps staff with approved hours but no primary position (rate 0).
+// floor((clock_out - clock_in)/60) - break_minutes, summed per group. The
+// LEFT JOINs keep staff with approved hours but no position (rate 0).
 // Dialect-aware (SQLite strftime vs Postgres EXTRACT EPOCH), mirroring
 // DeliveryService.secondsBetweenExpression. Pending/open and out-of-window
 // entries are excluded by the WHERE.
@@ -675,11 +678,13 @@ func (d *DB) GetApprovedWorkedMinutes(businessID uint, start, end time.Time) ([]
 	var rows []StaffWorkedMinutes
 	err := d.GetGorm().
 		Table("time_entries AS te").
-		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(MAX(sp.pay_rate_cents), 0) AS rate_cents").
+		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(NULLIF(worked.pay_rate_cents, 0), sp.pay_rate_cents, 0) AS rate_cents").
 		Joins("LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = ?", true).
+		Joins("LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id").
+		Joins("LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id").
 		Where("te.business_id = ? AND te.status = ? AND te.clock_out_at IS NOT NULL AND te.clock_in_at >= ? AND te.clock_in_at < ?",
 			businessID, TimeEntryStatusApproved, start.UTC(), end.UTC()).
-		Group("te.staff_id").
+		Group("te.staff_id, rate_cents").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("GetApprovedWorkedMinutes businessID=%d: %w", businessID, err)

@@ -19,6 +19,7 @@ export interface StaffPositionsSectionProps {
     primary: string;
     makePrimary: string;
     rate: string;
+    rateHint: string;
     saveRate: string;
     rateSaved: string;
     ratedError: string;
@@ -109,6 +110,9 @@ export default function StaffPositionsSection({
     <div className="mt-4 rounded-xl border border-warm-200 p-4">
       <p className="text-sm font-semibold text-ink-950">{labels.title}</p>
       <p className="text-[11px] text-ink-500">{labels.subtitle}</p>
+      {canSetRate && assigned.length > 0 ? (
+        <p className="mt-1 text-[11px] text-ink-500">{labels.rateHint}</p>
+      ) : null}
       {loading ? (
         <div className="mt-3 flex justify-center">
           <Spinner size="sm" role="status" aria-label={labels.loading} />

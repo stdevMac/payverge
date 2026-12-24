@@ -27,8 +27,8 @@ type WindowProvider interface {
 }
 
 // WorkedHoursProvider backs the labor-cost ACTUALS basis (Slice 4): the SUM of
-// approved time-clock worked-minutes per staff over a window, each carrying that
-// staff's primary StaffPosition pay rate (owner-only). The DB implements it as a
+// approved time-clock worked-minutes per staff and pay rate over a window
+// (owner-only). The DB implements it as a
 // single SQL aggregate; the return type lives in the database package so this
 // package (which already imports database) can name it with no cycle — mirroring
 // PayrollProvider returning []database.PayrollRunCost.
@@ -45,8 +45,8 @@ type RunContribution struct {
 }
 
 // StaffActualContribution is one staff member's slice of the ACTUALS basis: the
-// approved worked minutes/hours and the labor-$ they imply at their primary pay
-// rate. The dollar figure is owner/financial:read-gated in the handler — never
+// approved worked minutes/hours and the labor-$ they imply at the rate of the
+// position worked. The dollar figure is owner/financial:read-gated in the handler — never
 // surfaced to staff.
 type StaffActualContribution struct {
 	StaffID       uint    `json:"staff_id"`
@@ -188,7 +188,7 @@ func calendarDayStart(day time.Time, addDays int, loc *time.Location) time.Time 
 }
 
 // AnalyzeActual computes the labor-cost ACTUALS basis: laborCost = Σ over staff
-// (approved workedMinutes/60 × that staff's primary StaffPosition pay rate);
+// (approved workedMinutes/60 × the pay rate of the position worked);
 // LaborCostPct = laborCost / NetSales. It reuses the same window + sales
 // providers as Analyze, so the numerator and denominator share the window. It is
 // purely a display lens — worked hours NEVER auto-write a PayrollLineItem. The
@@ -221,6 +221,7 @@ func (c *Calculator) AnalyzeActual(businessID uint, period string, loc *time.Loc
 	report := Report{Period: period, Basis: "actual", WindowStart: start, WindowEnd: end}
 	report.Contributions = []RunContribution{}
 	report.StaffContributions = []StaffActualContribution{}
+	byStaff := map[uint]int{} // staff id -> index; a person has one row per pay rate
 	for _, r := range rows {
 		mins := r.Minutes
 		if mins < 0 {
@@ -230,9 +231,16 @@ func (c *Calculator) AnalyzeActual(businessID uint, period string, loc *time.Loc
 		cost := hours * float64(r.RateCents) / 100
 		report.LaborCost += cost
 		report.WorkedHours += hours
-		report.StaffContributions = append(report.StaffContributions, StaffActualContribution{
-			StaffID: r.StaffID, WorkedMinutes: mins, WorkedHours: hours, LaborCost: cost,
-		})
+		i, seen := byStaff[r.StaffID]
+		if !seen {
+			i = len(report.StaffContributions)
+			byStaff[r.StaffID] = i
+			report.StaffContributions = append(report.StaffContributions, StaffActualContribution{StaffID: r.StaffID})
+		}
+		contrib := &report.StaffContributions[i]
+		contrib.WorkedMinutes += mins
+		contrib.WorkedHours += hours
+		contrib.LaborCost += cost
 	}
 	report.HasData = len(report.StaffContributions) > 0
 	if summary != nil {

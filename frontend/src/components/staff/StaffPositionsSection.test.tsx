@@ -31,6 +31,7 @@ const labels: StaffPositionsSectionProps["labels"] = {
   primary: "Primary",
   makePrimary: "Make primary",
   rate: "Hourly rate",
+  rateHint: "How actual cost is priced",
   saveRate: "Save rate",
   rateSaved: "Rate saved",
   ratedError: "Has a rate",
@@ -129,6 +130,7 @@ it("shows and saves the pay rate for the owner only", async () => {
   api.setRate.mockResolvedValue();
   renderSection({ canSetRate: true });
   const input = await screen.findByDisplayValue("12.5");
+  expect(screen.getByText("How actual cost is priced")).toBeInTheDocument();
   await userEvent.clear(input);
   await userEvent.type(input, "14");
   await userEvent.click(screen.getByRole("button", { name: "Save rate: Server" }));
@@ -141,4 +143,5 @@ it("never asks for the pay rate for anyone else", async () => {
   await screen.findByText("Primary");
   expect(api.getRate).not.toHaveBeenCalled();
   expect(screen.queryByLabelText(/Hourly rate/)).not.toBeInTheDocument();
+  expect(screen.queryByText("How actual cost is priced")).toBeNull();
 });
