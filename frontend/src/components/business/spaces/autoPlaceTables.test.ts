@@ -64,6 +64,21 @@ describe("autoPlaceTables", () => {
     expect(doc.tables.map((t) => t.table_id)).toEqual([2]);
   });
 
+  it("keeps the reservation settings of a table that is placed again", () => {
+    const bar = { ...tables[0], is_reservable: false, is_combinable: true, is_accessible: true };
+    const { doc } = autoPlaceMissingTables(emptyDoc(), [bar, tables[1]]);
+    expect(doc.tables[0]).toMatchObject({
+      is_reservable: false,
+      is_combinable: true,
+      is_accessible: true,
+    });
+    expect(doc.tables[1]).toMatchObject({
+      is_reservable: true,
+      is_combinable: false,
+      is_accessible: false,
+    });
+  });
+
   it("skips tables already on the canvas", () => {
     const seeded = autoPlaceMissingTables(emptyDoc(), tables).doc;
     const again = autoPlaceMissingTables(seeded, tables);

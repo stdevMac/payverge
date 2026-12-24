@@ -201,6 +201,9 @@ export interface SpaceTableRef {
   capacity: number;
   is_active: boolean;
   space_id?: number | null;
+  is_reservable?: boolean;
+  is_combinable?: boolean;
+  is_accessible?: boolean;
   [key: string]: unknown;
 }
 

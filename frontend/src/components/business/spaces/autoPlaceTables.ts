@@ -101,9 +101,9 @@ export function autoPlaceMissingTables(
       min_capacity: Math.min(2, capacity),
       max_capacity: capacity,
       visible_seat_count: capacity,
-      is_reservable: true,
-      is_combinable: false,
-      is_accessible: false,
+      is_reservable: table.is_reservable ?? true,
+      is_combinable: table.is_combinable ?? false,
+      is_accessible: table.is_accessible ?? false,
     };
     next.tables.push(placed);
   });
