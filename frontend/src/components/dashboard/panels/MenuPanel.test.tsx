@@ -7,7 +7,7 @@ jest.mock("@/api/analytics", () => ({ __esModule: true, analyticsApi: { getItemA
 jest.mock("@/api/business", () => ({ getBusiness: jest.fn().mockResolvedValue({ default_currency: "USD" }) }));
 
 const performance = (
-  items: Array<{ category: string; total_sold: number; revenue: number }>,
+  items: Array<{ category: string; total_sold: number; revenue: number; [field: string]: string | number }>,
   summary = {},
 ) => ({
   items,
