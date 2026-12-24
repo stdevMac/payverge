@@ -552,6 +552,37 @@ func TestAssignDriver_RejectsAlreadyAssignedWith409(t *testing.T) {
 	assert.Equal(t, second.ID, *row.DriverID)
 }
 
+func TestAssignDriver_RefusesUnknownOrBusyDriver(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	bill := createTestBill(t, business.ID)
+	deliveryOrder := createTestDeliveryOrder(t, business.ID, bill.ID)
+	claimTestDelivery(t, business.ID, deliveryOrder.ID, 9)
+	other := deliveryOrder.ID + 100
+	busy := &database.DeliveryDriver{
+		BusinessID: business.ID, Name: "Busy", Phone: "5551110000",
+		Status: database.DriverStatusBusy, IsAvailable: true, IsActive: true,
+		VehicleType: database.VehicleTypeCar, CurrentDeliveryID: &other,
+	}
+	require.NoError(t, database.GetDB().Create(busy).Error)
+
+	for driverID, want := range map[uint]int{busy.ID: http.StatusConflict, 99999: http.StatusNotFound} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "delivery_id", Value: fmt.Sprintf("%d", deliveryOrder.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(fmt.Sprintf(`{"driver_id":%d}`, driverID)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("staff_id", uint(9))
+		c.Set("staff_name", "Test Staff")
+		c.Set("staff_role", "server")
+		NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).AssignDriver(c)
+		require.Equal(t, want, w.Code, w.Body.String())
+	}
+}
+
 // The tracking page has the driver's name and phone only while they carry the
 // order, and says what a guest paid for an order that ended.
 func TestTrackDelivery_FinishedOrder(t *testing.T) {

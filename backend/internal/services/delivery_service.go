@@ -493,6 +493,13 @@ func normalizeDeliveryStatusFilters(
 // ErrDeliveryAlreadyAssigned is returned when AssignDriver is called on a
 // delivery that already has a driver. Re-assigning is a conflict, not an
 // idempotent overwrite — the operator must unassign first.
+// ErrDriverNotFound and ErrDriverNotAvailable refuse an assignment: the driver
+// is not on the venue's roster, or is off or already on another delivery.
+var (
+	ErrDriverNotFound     = errors.New("driver not found")
+	ErrDriverNotAvailable = errors.New("driver is not available")
+)
+
 var ErrDeliveryAlreadyAssigned = errors.New("delivery already has an assigned driver")
 
 // errNoopDeliveryStatus is an internal sentinel used to unwind the status-update
@@ -692,7 +699,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&driver, driverID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("driver not found")
+				return ErrDriverNotFound
 			}
 			return fmt.Errorf("failed to lock driver: %w", err)
 		}
@@ -703,7 +710,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 		// and is NOT a precondition — no production path sets it to "online", so
 		// gating on it here made every real driver unassignable.
 		if !driver.IsAvailable || !driver.IsActive || driver.CurrentDeliveryID != nil {
-			return fmt.Errorf("driver is not available")
+			return ErrDriverNotAvailable
 		}
 
 		now := time.Now()
@@ -1225,7 +1232,7 @@ func (s *DeliveryService) GetDriverByBusiness(businessID, driverID uint) (*datab
 	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).
 		Preload("Business").Preload("Staff").First(&driver).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("driver not found")
+			return nil, ErrDriverNotFound
 		}
 		return nil, fmt.Errorf("failed to get driver: %w", err)
 	}
@@ -1265,7 +1272,7 @@ func (s *DeliveryService) UpdateDriverByBusiness(businessID, driverID uint, upda
 		return fmt.Errorf("failed to update driver: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("driver not found")
+		return ErrDriverNotFound
 	}
 	return nil
 }
@@ -1296,7 +1303,7 @@ func (s *DeliveryService) updateDriverGuardingBusyStatus(businessID, driverID ui
 		return fmt.Errorf("failed to update driver: %w", err)
 	}
 	if count == 0 {
-		return fmt.Errorf("driver not found")
+		return ErrDriverNotFound
 	}
 
 	status := updateMap["status"]

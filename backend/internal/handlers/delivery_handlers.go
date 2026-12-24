@@ -594,6 +594,10 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 		switch {
 		case errors.Is(err, services.ErrDeliveryAlreadyAssigned):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery already has an assigned driver")
+		case errors.Is(err, services.ErrDriverNotFound):
+			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeNotFound, "Driver not found")
+		case errors.Is(err, services.ErrDriverNotAvailable):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Driver is not available")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot change")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
