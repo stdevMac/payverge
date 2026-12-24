@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function BusinessError({
@@ -24,7 +25,7 @@ export default function BusinessError({
       body="Reload the page to try again. If this keeps happening, contact support."
       primaryCta={{ href: "/business", label: "Back to business" }}
       secondaryCta={{ href: "/", label: "Home" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

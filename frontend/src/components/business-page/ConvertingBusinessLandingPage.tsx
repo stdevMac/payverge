@@ -11,6 +11,7 @@ import {
   resolveStorefrontFontClass,
 } from "@/lib/storefront/theme";
 import { FloatingLanguageSelectorBusiness } from "@/components/guest/FloatingLanguageSelectorBusiness";
+import OptionalWidget from "@/components/shared/OptionalWidget";
 import { shouldShowAiWaiter } from "@/app/t/[tableCode]/menu/aiGate";
 import PublicMenuDisplay from "./PublicMenuDisplay";
 import BusinessHeroSection from "./BusinessHeroSection";
@@ -485,17 +486,19 @@ export default function ConvertingBusinessLandingPage({
           assistant session and emits assistant analytics from the dashboard.
           Gate on backend ai_available (plan + toggle), not leftover settings. */}
       {!previewMode && shouldShowAiWaiter(business) && (
-        <AiWaiter
-          businessId={business.id}
-          businessName={business.name}
-          aiName={business.ai_settings?.ai_name}
-          waiterMode={business.ai_waiter_mode}
-          menuData={menu}
-          bundles={bundles}
-          language={currentLanguage}
-          onAddToCart={() => {}}
-          mode="concierge"
-        />
+        <OptionalWidget name="AiWaiter">
+          <AiWaiter
+            businessId={business.id}
+            businessName={business.name}
+            aiName={business.ai_settings?.ai_name}
+            waiterMode={business.ai_waiter_mode}
+            menuData={menu}
+            bundles={bundles}
+            language={currentLanguage}
+            onAddToCart={() => {}}
+            mode="concierge"
+          />
+        </OptionalWidget>
       )}
     </>
   );

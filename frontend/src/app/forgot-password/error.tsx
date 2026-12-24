@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function ForgotPasswordError({
@@ -23,7 +24,7 @@ export default function ForgotPasswordError({
       heading="Something went wrong sending your reset link."
       body="Try again in a moment, or request a new reset link."
       primaryCta={{ href: "/forgot-password", label: "Request a new link" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

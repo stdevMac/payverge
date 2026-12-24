@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 import { VENUES_OVERVIEW_PATH } from "@/utils/businessUrl";
 
@@ -27,7 +28,7 @@ export default function BusinessIdError({
       heading="The dashboard hit a snag."
       body="Reload to try again. If this keeps happening, contact support — your data is safe."
       primaryCta={{ href: VENUES_OVERVIEW_PATH, label: "Back to dashboard" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

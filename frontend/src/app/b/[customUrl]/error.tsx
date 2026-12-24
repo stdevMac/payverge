@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useErrorBoundaryCopy } from "@/i18n/useErrorBoundaryCopy";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 // Copy is resolved provider-free via useErrorBoundaryCopy() so this boundary
@@ -32,7 +33,7 @@ export default function StorefrontError({
       <div className="flex gap-3">
         <button
           type="button"
-          onClick={reset}
+          onClick={() => retryAfterError(error, reset)}
           className="rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white"
         >
           {copy.retry}

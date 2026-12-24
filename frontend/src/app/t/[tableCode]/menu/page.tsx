@@ -27,6 +27,7 @@ import {
   formatConvertedGuestCurrency,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
+import OptionalWidget from "@/components/shared/OptionalWidget";
 import { shouldShowAiWaiter } from "./aiGate";
 import { MenuFilterToggles } from "@/components/guest/MenuFilterToggles";
 import {
@@ -2845,42 +2846,44 @@ function GuestMenuPageContent() {
 
       {/* AI Waiter - Only when the backend reports AI is available */}
       {shouldShowAiWaiter(business) && (
-        <AiWaiter
-          businessId={business.id}
-          businessName={business.name}
-          aiName={business.ai_settings?.ai_name}
-          waiterMode={business.ai_waiter_mode}
-          menuData={safeCategories}
-          itemOrderability={itemOrderability}
-          // selectedLanguage starts empty and hydrates from storage/geo; fall
-          // back to the live guest locale (then English) so the AI-waiter never
-          // sends an empty language before the picker resolves (audit H2).
-          language={selectedLanguage || currentLanguage || "en"}
-          bundles={sellableBundles}
-          tableCode={tableCode}
-          isOrderingEnabled={isOrderingEnabled}
-          onAddToCart={(itemName, price, quantity, notes, metadata) =>
-            addToCart(itemName, price, quantity, notes, undefined, {
-              itemType: metadata?.itemType || "menu_item",
-              menuItemId: metadata?.menuItemId,
-              bundleId: metadata?.bundleId,
-            })
-              ? "applied"
-              : "rejected"
-          }
-          hasActiveBill={!!currentBill}
-          billItems={
-            currentBill?.items.map((i) => ({
-              name: i.menu_item?.name || i.name || t("bill.unknownItem"),
-              price: i.price,
-              quantity: i.quantity,
-            })) || []
-          }
-          currency={businessCurrencies.default_currency}
-          // Lift the AI FAB above the cart pill when both share the bottom band
-          // so they can't collide in the thumb zone on notched phones (L7).
-          cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
-        />
+        <OptionalWidget name="AiWaiter">
+          <AiWaiter
+            businessId={business.id}
+            businessName={business.name}
+            aiName={business.ai_settings?.ai_name}
+            waiterMode={business.ai_waiter_mode}
+            menuData={safeCategories}
+            itemOrderability={itemOrderability}
+            // selectedLanguage starts empty and hydrates from storage/geo; fall
+            // back to the live guest locale (then English) so the AI-waiter never
+            // sends an empty language before the picker resolves (audit H2).
+            language={selectedLanguage || currentLanguage || "en"}
+            bundles={sellableBundles}
+            tableCode={tableCode}
+            isOrderingEnabled={isOrderingEnabled}
+            onAddToCart={(itemName, price, quantity, notes, metadata) =>
+              addToCart(itemName, price, quantity, notes, undefined, {
+                itemType: metadata?.itemType || "menu_item",
+                menuItemId: metadata?.menuItemId,
+                bundleId: metadata?.bundleId,
+              })
+                ? "applied"
+                : "rejected"
+            }
+            hasActiveBill={!!currentBill}
+            billItems={
+              currentBill?.items.map((i) => ({
+                name: i.menu_item?.name || i.name || t("bill.unknownItem"),
+                price: i.price,
+                quantity: i.quantity,
+              })) || []
+            }
+            currency={businessCurrencies.default_currency}
+            // Lift the AI FAB above the cart pill when both share the bottom band
+            // so they can't collide in the thumb zone on notched phones (L7).
+            cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
+          />
+        </OptionalWidget>
       )}
     </div>
   );
