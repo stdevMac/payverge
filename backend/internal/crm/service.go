@@ -3,6 +3,7 @@ package crm
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"time"
@@ -158,7 +159,8 @@ func (s *Service) AuthenticateCustomer(email, password string) (*database.Custom
 	email = normalizeCustomerEmail(email)
 
 	var customer database.Customer
-	if err := s.db.Where("email = ? AND is_active = ?", email, true).First(&customer).Error; err != nil {
+	// The profile page reads the preferences from the login response.
+	if err := s.db.Preload("Preferences").Where("email = ? AND is_active = ?", email, true).First(&customer).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrInvalidCustomerCredentials
 		}
@@ -639,9 +641,12 @@ func (s *Service) UpdateCustomerPreferences(customerID uint, updates map[string]
 		if len(updates) == 0 {
 			return nil
 		}
+		values := maps.Clone(updates)
+		recordOptIn(values, "receive_promotions", "promotions_opted_in_at", prefs.ReceivePromotions)
+		recordOptIn(values, "receive_newsletters", "newsletters_opted_in_at", prefs.ReceiveNewsletters)
 		if err := tx.Model(&database.CustomerPreferences{}).
 			Where("customer_id = ?", customerID).
-			Updates(updates).Error; err != nil {
+			Updates(values).Error; err != nil {
 			return err
 		}
 		consent := venueConsentUpdates(prefs, updates)
@@ -652,6 +657,19 @@ func (s *Service) UpdateCustomerPreferences(customerID uint, updates map[string]
 			Where("customer_id = ?", customerID).
 			Updates(consent).Error
 	})
+}
+
+// recordOptIn stores when the guest turned a switch on, and forgets it when the
+// switch is saved as off. Saving a switch that was already on records nothing.
+func recordOptIn(values map[string]interface{}, field, atField string, before bool) {
+	on, sent := values[field].(bool)
+	switch {
+	case !sent:
+	case !on:
+		values[atField] = nil
+	case !before:
+		values[atField] = time.Now()
+	}
 }
 
 // venueConsentUpdates maps a saved change of the guest's promotional switches to
@@ -682,6 +700,8 @@ func venueConsentUpdates(before database.CustomerPreferences, updates map[string
 	}
 	if !promotions {
 		consent["opt_in_marketing"] = false
+	} else if !before.ReceivePromotions {
+		consent["opt_in_marketing"] = true
 	}
 	return consent
 }
@@ -916,10 +936,11 @@ const customerExportSelect = "customer_businesses.id AS customer_business_id, " 
 	"customer_businesses.loyalty_points, customer_businesses.loyalty_tier, " +
 	"customer_businesses.total_spent, customer_businesses.visit_count, " +
 	"customer_businesses.last_visit_at, customer_businesses.first_visit_at, " +
-	"customer_businesses.opt_in_marketing, " +
-	// Same rule as sanitizeCustomerForOperator: the guest's own opt-out wins.
+	// Same rule as ApplyGuestOptOut: the guest's own opt-out wins.
+	"(customer_businesses.opt_in_marketing AND COALESCE(customer_preferences.receive_promotions, false)) AS opt_in_marketing, " +
 	"(customer_businesses.opt_in_email AND COALESCE(customer_preferences.receive_promotions OR customer_preferences.receive_newsletters, false)) AS opt_in_email, " +
-	"customer_businesses.opt_in_sms, customer_businesses.notes, customer_businesses.tags"
+	"(customer_businesses.opt_in_sms AND COALESCE(customer_preferences.receive_promotions OR customer_preferences.receive_newsletters, false)) AS opt_in_sms, " +
+	"customer_businesses.notes, customer_businesses.tags"
 
 // ExportBusinessCustomers streams active customers for a business in keyset
 // pages of customerExportPageSize. Phone is cleared unless the customer has

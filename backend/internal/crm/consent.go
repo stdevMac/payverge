@@ -27,8 +27,8 @@ func customerConsentsToShare(c *database.Customer) bool {
 // operator-facing CRM read (list, detail, add/connect, export). It:
 //   - ALWAYS strips Customer.Preferences (guest-global settings are never an
 //     operator concern),
-//   - shows the email opt-in only while the guest's own preferences still allow
-//     it, so an opt-out counts even on links saved before the two were synced, and
+//   - shows the marketing, email and SMS opt-ins only while the guest's own
+//     preferences still allow them (ApplyGuestOptOut), and
 //   - when the guest has opted out of cross-business sharing, redacts the
 //     globally-collected PII (phone, birthday, wallet, avatar, last login)
 //     while keeping email + name (the linkage keys the operator already holds)
@@ -39,7 +39,7 @@ func sanitizeCustomerForOperator(cb *database.CustomerBusiness) {
 		return
 	}
 	consent := customerConsentsToShare(&cb.Customer)
-	cb.OptInEmail = cb.OptInEmail && cb.Customer.Preferences.AllowsEmail()
+	cb.ApplyGuestOptOut(cb.Customer.Preferences)
 	cb.Customer.Preferences = nil
 	if consent {
 		return

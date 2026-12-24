@@ -743,7 +743,7 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 		return
 	}
 
-	connection.OptInEmail = connection.OptInEmail && customer.Preferences.AllowsEmail()
+	connection.ApplyGuestOptOut(customer.Preferences)
 
 	// Consent chokepoint: the response embeds only a minimal customer view.
 	// When the guest has not opted in to cross-business sharing, the operator

@@ -1923,12 +1923,21 @@ type CustomerPreferences struct {
 	PreferredCurrency string `gorm:"default:'USD'" json:"preferred_currency"`
 	// Opt-in choices. No gorm default:true on purpose: GORM would store true for
 	// a guest who was never asked.
-	ReceivePromotions       bool      `json:"receive_promotions"`
-	ReceiveNewsletters      bool      `json:"receive_newsletters"`
-	ReceiveBirthdayOffers   bool      `json:"receive_birthday_offers"`
-	ShareDataWithBusinesses bool      `json:"share_data_with_businesses"`
-	CreatedAt               time.Time `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
+	ReceivePromotions       bool `json:"receive_promotions"`
+	ReceiveNewsletters      bool `json:"receive_newsletters"`
+	ReceiveBirthdayOffers   bool `json:"receive_birthday_offers"`
+	ShareDataWithBusinesses bool `json:"share_data_with_businesses"`
+	// When the guest turned the switch on; nil while it is off, and for an old
+	// default nobody chose. Venues the guest joins later follow these.
+	PromotionsOptedInAt  *time.Time `json:"-"`
+	NewslettersOptedInAt *time.Time `json:"-"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+}
+
+// AllowsPromotions reports whether the guest accepts promotions from venues.
+func (p *CustomerPreferences) AllowsPromotions() bool {
+	return p != nil && p.ReceivePromotions
 }
 
 // AllowsEmail reports whether the guest accepts promotional email from venues.

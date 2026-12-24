@@ -180,6 +180,7 @@ func setupServerTestDB(t testing.TB) *gorm.DB {
 		&database.Customer{},
 		&database.Business{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Table{},
 		&database.Bill{},
 	))
@@ -213,6 +214,7 @@ func setupServerTestDBWithLogger(t testing.TB, gormLogger logger.Interface) *gor
 		&database.Customer{},
 		&database.Business{},
 		&database.CustomerBusiness{},
+		&database.CustomerPreferences{},
 		&database.Table{},
 		&database.Bill{},
 	))
