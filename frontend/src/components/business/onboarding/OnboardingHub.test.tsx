@@ -815,3 +815,26 @@ it("celebration dismissal does not affect the incomplete-checklist mode", async 
   render(<OnboardingHub {...baseProps} />);
   await screen.findByText(/setupProgress\.incomplete\.welcomeSubtitle/);
 });
+
+it.each([null, new Date().toISOString(), "2020-01-01T00:00:00Z"])(
+  "Reopen setup shows the checklist of a finished venue (completed %s)",
+  async (completedAt) => {
+    (getSetupStatus as jest.Mock).mockResolvedValue(doneStatus);
+    sessionStorage.setItem("payverge_hub_force_show_42", "1");
+    const { container } = render(
+      <OnboardingHub {...baseProps} onboardingCompletedAt={completedAt} />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /setupProgress\.incomplete\.hideForToday/,
+      }),
+    );
+    expect(
+      screen.queryByText(/setupProgress\.incomplete\.welcomeSubtitle/),
+    ).toBeNull();
+    if (completedAt === "2020-01-01T00:00:00Z") {
+      expect(container.firstChild).toBeNull();
+    }
+    expect(completeOnboarding).toHaveBeenCalledTimes(completedAt ? 0 : 1);
+  },
+);

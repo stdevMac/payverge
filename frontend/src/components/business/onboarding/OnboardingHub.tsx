@@ -714,7 +714,10 @@ export default function OnboardingHub({
     Date.now() - new Date(effectiveCompletedAt).getTime() <
       CELEBRATION_WINDOW_MS;
   let mode: "incomplete" | "celebration" | "dormant" = "dormant";
-  if (!status.required_done) {
+  if (forceShow) {
+    // "Reopen setup" shows the checklist, finished or not.
+    mode = "incomplete";
+  } else if (!status.required_done) {
     const hiddenUntilRaw =
       typeof window !== "undefined"
         ? window.localStorage.getItem(hiddenKey(businessId))
@@ -726,7 +729,7 @@ export default function OnboardingHub({
     const hiddenUntil = Number.isFinite(parsedHiddenUntil)
       ? parsedHiddenUntil
       : 0;
-    if (forceShow || hiddenUntil <= Date.now()) mode = "incomplete";
+    if (hiddenUntil <= Date.now()) mode = "incomplete";
   } else if (inCelebrationWindow) {
     // A permanent dismissal wins over any celebration window — fall through to
     // dormant rather than re-showing the card.
