@@ -1387,27 +1387,29 @@ export default function ScheduleBuilder({
                         aria-hidden="true"
                       />
                     ) : null}
-                    <span className="truncate text-sm font-semibold text-ink-800">
-                      {row.label}
-                    </span>
-                    {weekMinutes > 0 ? (
-                      <span
-                        className="ml-auto shrink-0 text-[11px] font-medium tabular-nums text-ink-500"
-                        title={
-                          weekBreak > 0
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-ink-800">
+                        {row.label}
+                      </p>
+                      {weekMinutes > 0 ? (
+                        <p
+                          className="text-[11px] font-medium tabular-nums text-ink-500"
+                          title={
+                            weekBreak > 0
+                              ? t("rowHoursWithBreak")
+                                  .replace("{hours}", fmtMinutes(weekMinutes))
+                                  .replace("{break}", fmtMinutes(weekBreak))
+                              : undefined
+                          }
+                        >
+                          {weekBreak > 0
                             ? t("rowHoursWithBreak")
                                 .replace("{hours}", fmtMinutes(weekMinutes))
                                 .replace("{break}", fmtMinutes(weekBreak))
-                            : undefined
-                        }
-                      >
-                        {weekBreak > 0
-                          ? t("rowHoursWithBreak")
-                              .replace("{hours}", fmtMinutes(weekMinutes))
-                              .replace("{break}", fmtMinutes(weekBreak))
-                          : fmtMinutes(weekMinutes)}
-                      </span>
-                    ) : null}
+                            : fmtMinutes(weekMinutes)}
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   {days.map((dayKey) => {
                     const cellShifts = shiftsForCell(row, dayKey);
