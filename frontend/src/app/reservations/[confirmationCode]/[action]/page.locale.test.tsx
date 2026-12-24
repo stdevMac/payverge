@@ -27,6 +27,7 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/api/reservations", () => ({
   guestReservationAPI: {
     cancelReservation: jest.fn(),
+    getReservation: jest.fn(),
   },
 }));
 
@@ -51,6 +52,9 @@ describe("ReservationActionPage locale resolution (F4)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    (guestReservationAPI.getReservation as jest.Mock).mockRejectedValue(
+      new Error("offline"),
+    );
     mockAction = "cancel";
     (guestReservationAPI.cancelReservation as jest.Mock).mockResolvedValue(
       actionResponse,

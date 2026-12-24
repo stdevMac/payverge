@@ -7,6 +7,7 @@ import { Button, Card, CardBody, Spinner } from "@nextui-org/react";
 
 import {
   guestReservationAPI,
+  type PublicReservationDetailsResponse,
   type Reservation,
   type ReservationActionResponse,
 } from "@/api/reservations";
@@ -26,7 +27,12 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 
-type ViewState = "awaiting_confirmation" | "loading" | "success" | "error";
+type ViewState =
+  | "awaiting_confirmation"
+  | "already_cancelled"
+  | "loading"
+  | "success"
+  | "error";
 
 function formatReservationTime(
   value: string | undefined,
@@ -55,7 +61,9 @@ function ReservationActionView() {
   const locale = translation?.currentLanguage ?? "en";
 
   const [viewState, setViewState] = useState<ViewState>("awaiting_confirmation");
-  const [reservation, setReservation] = useState<Reservation | null>(null);
+  const [reservation, setReservation] = useState<
+    Reservation | PublicReservationDetailsResponse["reservation"] | null
+  >(null);
   const [businessName, setBusinessName] = useState("");
   const [businessCustomUrl, setBusinessCustomUrl] = useState("");
   const [businessTimezone, setBusinessTimezone] = useState<string | null>(null);
@@ -88,6 +96,31 @@ function ReservationActionView() {
       prev === "success" || prev === "error" ? prev : "awaiting_confirmation",
     );
   }, [action, confirmationCode]);
+
+  // Names the restaurant before the guest cancels, and offers nothing when the
+  // reservation is already cancelled. The link still works if this read fails.
+  useEffect(() => {
+    if (!isValidAction || !confirmationCode) return;
+    let ignore = false;
+    guestReservationAPI
+      .getReservation(confirmationCode)
+      .then((details) => {
+        if (ignore) return;
+        setBusinessName(details.business_name || "");
+        setBusinessCustomUrl(details.business_custom_url || "");
+        setBusinessTimezone(details.business_timezone || null);
+        if (details.reservation?.status === "cancelled") {
+          setReservation(details.reservation);
+          setViewState((prev) =>
+            prev === "awaiting_confirmation" ? "already_cancelled" : prev,
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [confirmationCode, isValidAction]);
 
   async function runAction() {
     if (inFlightRef.current || !isValidAction || !confirmationCode) {
@@ -158,6 +191,12 @@ function ReservationActionView() {
         "reservationConfirmation.action.cancelledBody",
         "Your reservation has been cancelled.",
       );
+  } else if (viewState === "already_cancelled") {
+    title = t("reservationConfirmation.action.cancelledTitle", "Reservation Cancelled");
+    message = t(
+      "reservationConfirmation.action.alreadyCancelledBody",
+      "This reservation was already cancelled.",
+    );
   } else if (viewState === "error") {
     title = t("reservationConfirmation.action.cancelErrorTitle", "Unable to Cancel Reservation");
     // errorMessage is already localized via presentGuestReservationCancelError.

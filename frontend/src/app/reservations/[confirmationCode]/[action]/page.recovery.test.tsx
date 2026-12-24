@@ -20,6 +20,7 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/api/reservations", () => ({
   guestReservationAPI: {
     cancelReservation: jest.fn(),
+    getReservation: jest.fn(),
   },
 }));
 
@@ -27,6 +28,9 @@ describe("ReservationActionPage error recovery", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    (guestReservationAPI.getReservation as jest.Mock).mockRejectedValue(
+      new Error("offline"),
+    );
     mockGet.mockImplementation(() => null);
   });
 
@@ -54,5 +58,34 @@ describe("ReservationActionPage error recovery", () => {
     await waitFor(() => {
       expect(guestReservationAPI.cancelReservation).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("names the restaurant, and offers no cancel once it is cancelled", async () => {
+    const details = (status: string) => ({
+      reservation: {
+        id: 9,
+        business_id: 42,
+        customer_name: "Ana",
+        party_size: 2,
+        reservation_time: "2126-06-20T19:00:00.000Z",
+        status,
+        confirmation_code: "ABC123",
+      },
+      business_name: "Le Bistro",
+      business_custom_url: "le-bistro",
+    });
+    const read = guestReservationAPI.getReservation as jest.Mock;
+    read.mockResolvedValue(details("confirmed"));
+    const { unmount } = render(<ReservationActionPage />);
+    expect(await screen.findByText("Le Bistro")).toBeInTheDocument();
+    expect(screen.getByText("Cancel Reservation")).toBeInTheDocument();
+    unmount();
+
+    read.mockResolvedValue(details("cancelled"));
+    render(<ReservationActionPage />);
+    expect(
+      await screen.findByText("This reservation was already cancelled."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Cancel Reservation")).not.toBeInTheDocument();
   });
 });
