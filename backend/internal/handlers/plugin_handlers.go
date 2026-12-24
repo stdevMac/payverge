@@ -31,6 +31,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	mercadopago "github.com/stdevmac/payverge/backend/internal/plugins/mercadopago"
+	"github.com/stdevmac/payverge/backend/internal/plugins/paypal"
 	"github.com/stdevmac/payverge/backend/internal/security"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -2937,6 +2938,32 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		}
 	}
 
+	// Some refund and dispute events name neither the bill nor the venue. The
+	// payment they refer to does. This only picks whose secret must verify the
+	// event; nothing is written before that check.
+	unnamedStripeDispute := isStripe && businessID == 0 && stripeTenant.account == "" && isStripeDisputeEvent(eventType)
+	if businessID == 0 {
+		providerPaymentID := ""
+		if unnamedStripeDispute {
+			providerPaymentID = stripeDisputePaymentID(payloadData)
+		} else if pluginName == "paypal" {
+			providerPaymentID = paypal.EventCaptureID(payloadData)
+		}
+		if providerPaymentID != "" {
+			var lookupErr error
+			businessID, lookupErr = database.GetBusinessIDByPluginPayment(providerPaymentID, pluginName)
+			if lookupErr != nil {
+				log.Printf("Failed to look up the payment of a %s webhook: %v", pluginName, lookupErr)
+				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
+				return
+			}
+		}
+		if unnamedStripeDispute && businessID == 0 {
+			rejectUnverifiedStripeDispute(c, payloadData, metrics.WebhookFailureBusinessUnresolved)
+			return
+		}
+	}
+
 	// Verify signature BEFORE creating the idempotency row so that forged
 	// webhooks never touch the database. Resolve businessID first because
 	// the verification function needs it to look up the plugin secret.
@@ -2981,6 +3008,14 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 		return
 	}
 	if err := verifyPluginWebhookSignature(paymentPlugin, pluginName, businessID, payload, headers, query); err != nil {
+		if unnamedStripeDispute {
+			reason := metrics.WebhookFailureSignatureInvalid
+			if errors.Is(err, errPluginWebhookSecretMissing) {
+				reason = metrics.WebhookFailureSecretMissing
+			}
+			rejectUnverifiedStripeDispute(c, payloadData, reason)
+			return
+		}
 		if errors.Is(err, errPluginWebhookSecretMissing) {
 			rejectPluginWebhookBeforeClaim(c, pluginName, metrics.WebhookFailureSecretMissing, http.StatusServiceUnavailable, "", "Webhook configuration unavailable")
 			return
@@ -3429,7 +3464,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			// A reinstatement without an amount cannot be applied safely; the
 			// plugin contract is to always send DisputedCents with it.
 			log.Printf("%s dispute_reinstated for payment %s carried no disputed amount; ignored", pluginName, response.PaymentID)
-		case response.Status == "refunded" && response.RefundedCumulativeCents != nil:
+		case response.RefundedCumulativeCents != nil:
 			if !ph.applyPluginCumulativeRefund(c, pluginName, reversalBillID, txHash, response) {
 				return
 			}
@@ -3653,6 +3688,32 @@ func rejectPluginWebhookBeforeClaim(c *gin.Context, pluginName, reason string, s
 	server.RespondWithError(c, status, code, message)
 }
 
+func isStripeDisputeEvent(eventType string) bool {
+	return strings.HasPrefix(eventType, "charge.dispute.")
+}
+
+// stripeDisputePaymentID returns the payment intent a dispute event is about.
+func stripeDisputePaymentID(payload map[string]interface{}) string {
+	data, _ := payload["data"].(map[string]interface{})
+	object, _ := data["object"].(map[string]interface{})
+	return strings.TrimSpace(stringFromAny(object["payment_intent"]))
+}
+
+// rejectUnverifiedStripeDispute answers a dispute sent to a venue's own endpoint
+// that cannot be verified. Stripe copies no metadata onto a dispute, so the venue
+// is only known once the disputed payment is recorded: Stripe is asked to retry
+// until the event is older than pluginCapturePendingMaxAge. An unknown payment
+// and a wrong signature get the same answer, so the endpoint does not tell
+// strangers which payments exist.
+func rejectUnverifiedStripeDispute(c *gin.Context, payload map[string]interface{}, reason string) {
+	if created, ok := extractPluginWebhookCreatedAt("stripe", payload); ok && time.Since(created) > pluginCapturePendingMaxAge {
+		rejectPluginWebhookBeforeClaim(c, "stripe", reason, http.StatusBadRequest, server.ErrCodeInvalidInput, "Unable to match the dispute to a payment")
+		return
+	}
+	c.Header("Retry-After", strconv.Itoa(pluginCapturePendingRetryAfterSeconds))
+	rejectPluginWebhookBeforeClaim(c, "stripe", reason, http.StatusServiceUnavailable, "", "Unable to match the dispute to a payment yet; retry later")
+}
+
 func notePluginWebhookSettlementFailure(c *gin.Context, businessID uint, pluginName, msg string) {
 	c.Set(pluginWebhookFailureReasonKey, metrics.WebhookFailureSettlementFailed)
 	recordPluginWebhookFailureHealth(businessID, pluginName, msg)
@@ -3762,13 +3823,18 @@ func recordPluginWebhookSuccessHealth(businessID uint, pluginName string) {
 // only reports "refunded" for full refunds and sets it to the original capture.
 // Any provider that can report "refunded" for a partial MUST populate it with
 // the refunded portion, or partials misclassify as full. The decision is conservative:
-//   - status != "refunded"            -> full reversal (false)
+//   - status != "refunded"            -> full reversal (false), unless a
+//     "reversed" event declares RefundedAmountCents
 //   - refunded amount unknown/<=0      -> full reversal (false) [preserve safe default]
 //   - original payment not found       -> full reversal (false) [keep today's idempotent no-op path]
 //   - refunded >= full capture (bill+tip) -> full reversal (false)
 //   - 0 < refunded < full capture (bill+tip) -> PARTIAL (true)
 func (ph *PluginHandlers) isPartialPluginRefund(response *plugins.WebhookResponse, txHash string) bool {
-	if response == nil || response.Status != "refunded" {
+	if response == nil {
+		return false
+	}
+	// A reversal takes everything back unless the provider names a smaller amount.
+	if response.Status != "refunded" && (response.Status != "reversed" || response.RefundedAmountCents == nil) {
 		return false
 	}
 	payment, err := database.GetPaymentByTxHash(txHash)

@@ -49,6 +49,36 @@ func GetBusinessIDByPluginPaymentTracker(participantAddr, paymentMethod string) 
 	return businessID, nil
 }
 
+// GetBusinessIDByPluginPayment returns the business that recorded or started the
+// provider payment, or 0 when it is not known (yet).
+func GetBusinessIDByPluginPayment(providerPaymentID, paymentMethod string) (uint, error) {
+	providerPaymentID = strings.TrimSpace(providerPaymentID)
+	if providerPaymentID == "" {
+		return 0, nil
+	}
+	if db == nil {
+		return 0, errors.New("database not initialized")
+	}
+	var businessID uint
+	if err := db.Raw(`
+		SELECT b.business_id
+		FROM payments p
+		INNER JOIN bills b ON b.id = p.bill_id
+		WHERE p.tx_hash = ?
+		LIMIT 1
+	`, "plugin_"+providerPaymentID).Scan(&businessID).Error; err != nil {
+		return 0, err
+	}
+	if businessID != 0 {
+		return businessID, nil
+	}
+	businessID, err := GetBusinessIDByPluginPaymentTracker(providerPaymentID, paymentMethod)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	return businessID, err
+}
+
 // ResolvePendingPluginPayment moves one provider-backed tracker out of pending
 // and releases any split-share hold linked to it, unless the guest is paying the
 // share another way by now. Confirmed and other terminal

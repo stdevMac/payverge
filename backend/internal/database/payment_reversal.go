@@ -175,6 +175,8 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 			"amount":     newPaymentAmount,
 			"tip_amount": newPaymentTip,
 			"updated_at": time.Now(),
+			// Counted here too, so a later cumulative total does not take it again.
+			"provider_refunded_cents": payment.ProviderRefundedCents + apply,
 		}
 		if newPaymentAmount+newPaymentTip <= 0 {
 			now := time.Now()
