@@ -107,6 +107,11 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 	if !guestCardPluginHasCredentialShape(pluginName, config) {
 		return false
 	}
+	// The PayPal plugin refuses to charge a sandbox account on a live server.
+	if strings.EqualFold(strings.TrimSpace(pluginName), "paypal") &&
+		stringFromConfigMap(config, "environment") == "sandbox" && isLiveServer() {
+		return false
+	}
 	if value, exists := config["enabled"]; exists {
 		switch typed := value.(type) {
 		case bool:
@@ -120,6 +125,8 @@ func evalPaymentPluginConfigEnabled(pluginName string, config map[string]interfa
 
 	return true
 }
+
+func isLiveServer() bool { return config.IsProductionMode(false) }
 
 // configFieldIsEncryptedSecret reports whether one of the charge credentials
 // is already ciphertext. GetBusinessPaymentPluginConfigs does not decrypt, so

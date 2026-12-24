@@ -322,8 +322,8 @@ func (sp *StripePlugin) Initialize(businessID uint, config map[string]interface{
 		if platformKey == "" {
 			return fmt.Errorf("stripe OAuth requires platform STRIPE_SECRET_KEY")
 		}
-		if appconfig.IsProductionMode(false) && strings.HasPrefix(platformKey, "sk_test_") {
-			return fmt.Errorf("test-mode platform Stripe key (sk_test_) is not allowed in production mode")
+		if appconfig.IsProductionMode(false) && isStripeTestKey(platformKey) {
+			return fmt.Errorf("test-mode platform Stripe key (sk_test_ or rk_test_) is not allowed in production mode")
 		}
 		if err := sp.testStripeConnection(platformKey); err != nil {
 			return fmt.Errorf("stripe API connection test failed: %v", err)
@@ -333,8 +333,9 @@ func (sp *StripePlugin) Initialize(businessID uint, config map[string]interface{
 
 	// Reject test-mode keys in production
 	secretKey := config["secret_key"].(string)
-	if appconfig.IsProductionMode(false) && strings.HasPrefix(secretKey, "sk_test_") {
-		return fmt.Errorf("test-mode Stripe keys (sk_test_) are not allowed in production mode")
+	publishableKey, _ := config["publishable_key"].(string)
+	if appconfig.IsProductionMode(false) && (isStripeTestKey(secretKey) || isStripeTestKey(publishableKey)) {
+		return errStripeTestKeyInProduction
 	}
 
 	// Test Stripe API connection with provided keys
@@ -536,6 +537,14 @@ func isValidStripeSecretKey(key string) bool {
 	return len(key) > 7 && (key[:3] == "sk_" || key[:8] == "rk_live_" || key[:8] == "rk_test_")
 }
 
+var errStripeTestKeyInProduction = errors.New("test-mode Stripe keys (sk_test_, rk_test_, pk_test_) are not allowed in production mode")
+
+// isStripeTestKey reports a secret, restricted or publishable test-mode key.
+func isStripeTestKey(key string) bool {
+	key = strings.TrimSpace(key)
+	return strings.HasPrefix(key, "sk_test_") || strings.HasPrefix(key, "rk_test_") || strings.HasPrefix(key, "pk_test_")
+}
+
 func isValidStripePublishableKey(key string) bool {
 	return len(key) > 7 && (key[:3] == "pk_")
 }
@@ -595,6 +604,9 @@ func (s *StripePlugin) CreateBillPayment(businessID uint, billID uint, amount in
 	config, err := s.getConfig(businessID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get Stripe config: %w", err)
+	}
+	if appconfig.IsProductionMode(false) && isStripeTestKey(config.SecretKey) {
+		return nil, errStripeTestKeyInProduction
 	}
 
 	// Render the amount in the currency's major units for the display

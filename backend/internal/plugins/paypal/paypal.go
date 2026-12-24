@@ -180,10 +180,24 @@ func (pp *PayPalPlugin) Initialize(businessID uint, config map[string]interface{
 		return fmt.Errorf("paypal plugin initialization failed: environment is required (sandbox or live)")
 	}
 
+	if err := refusePayPalSandboxInProduction(environment); err != nil {
+		return err
+	}
+
 	if err := pp.testPayPalConnection(clientID, clientSecret, environment); err != nil {
 		return fmt.Errorf("paypal API connection test failed: %v", err)
 	}
 
+	return nil
+}
+
+// refusePayPalSandboxInProduction blocks saving a sandbox account and charging
+// through one on a live server: a guest could settle a real bill with play money.
+// Refunds, webhooks and reconciliation of older sandbox payments do not call it.
+func refusePayPalSandboxInProduction(environment string) error {
+	if appconfig.IsProductionMode(false) && environment != "live" {
+		return errors.New("PayPal sandbox is not allowed in production; set the environment to live and use your live PayPal credentials")
+	}
 	return nil
 }
 
@@ -724,6 +738,9 @@ func (pp *PayPalPlugin) CreateBillPayment(businessID uint, billID uint, amount i
 	config, err := pp.getConfig(businessID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get PayPal config: %w", err)
+	}
+	if err := refusePayPalSandboxInProduction(config.Environment); err != nil {
+		return nil, err
 	}
 
 	// Render the amount in the currency's major units with its expected
