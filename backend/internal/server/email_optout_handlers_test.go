@@ -22,7 +22,7 @@ func setupOptoutTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := gdb.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&database.User{}))
+	require.NoError(t, gdb.AutoMigrate(&database.User{}, &emails.EmailDeliveryEvent{}))
 	database.SetTestDB(gdb)
 	return gdb
 }
