@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "This change conflicts with the current state. Please refresh and try again.",
+  "NETWORK_ERROR": "Couldn't reach the server. Check your connection and try again.",
   "SERVER_ERROR": "Something went wrong on our end. Please try again.",
   "GENERIC_ERROR": "Something went wrong. Please try again.",
   "INVITE_EXPIRED": "This invitation has expired. Ask for a new invite.",

@@ -181,7 +181,6 @@
     "orderSummary": "ऑर्डर सारांश",
     "orderTime": "{time} पर ऑर्डर किया गया",
     "paid": "भुगतान किया",
-    "paidAtCashier": "काउंटर पर भुगतान किया गया",
     "payExactAmount": "सटीक राशि का भुगतान करें",
     "payNow": "अभी भुगतान करें",
     "payWithCashier": "कैशियर पर भुगतान करें (नकद/कार्ड)",
@@ -790,6 +789,9 @@
       "readMore": "और पढ़ें",
       "viewOriginal": "मूल देखें",
       "viewOnGoogle": "Google पर देखें",
+      "previousReview": "पिछली समीक्षा",
+      "nextReview": "अगली समीक्षा",
+      "goToReview": "समीक्षा {n} पर जाएं",
       "viewAllReviews": "सभी समीक्षाएं देखें"
     },
     "reviewsBadge": "समीक्षाएं",

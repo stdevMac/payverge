@@ -181,7 +181,6 @@
     "orderSummary": "Resumen del Pedido",
     "orderTime": "Pedido a las {time}",
     "paid": "Pagado",
-    "paidAtCashier": "Pagado en caja",
     "payExactAmount": "Pagar monto exacto",
     "payNow": "Pagar Ahora",
     "payWithCashier": "Pagar en Caja (Efectivo/Tarjeta)",
@@ -790,6 +789,9 @@
       "readMore": "Leer Más",
       "viewOriginal": "Ver Original",
       "viewOnGoogle": "Ver en Google",
+      "previousReview": "Reseña anterior",
+      "nextReview": "Reseña siguiente",
+      "goToReview": "Ir a la reseña {n}",
       "viewAllReviews": "Ver Todas las Reseñas"
     },
     "reviewsBadge": "Testimonios",

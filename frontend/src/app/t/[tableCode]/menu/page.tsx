@@ -27,6 +27,7 @@ import {
   formatConvertedGuestCurrency,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
+import OptionalWidget from "@/components/shared/OptionalWidget";
 import { shouldShowAiWaiter } from "./aiGate";
 import { MenuFilterToggles } from "@/components/guest/MenuFilterToggles";
 import {
@@ -116,7 +117,9 @@ import {
   isBusinessClosedFromOrderability,
   isGuestOrderingEnabled,
 } from "@/lib/guestBusinessClosed";
+import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import {
+  filterGuestMerchOffers,
   filterGuestSellableBundles,
   filterGuestSellableOffers,
   offerMatchesMenuItem,
@@ -555,6 +558,7 @@ function GuestMenuPageContent() {
 
   // Filter and search states
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const activeSearch = normalizeGuestSearch(searchQuery);
   /** RV-4: collapse brand strip on scroll to reclaim viewport. */
   const [chromeCompact, setChromeCompact] = useState(false);
 
@@ -916,7 +920,7 @@ function GuestMenuPageContent() {
   }, [translatedCategories, priceBucketFor]);
 
   const filteredCategories = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) {
+    if (!activeSearch && selectedFilters.size === 0) {
       return translatedCategories;
     }
 
@@ -927,11 +931,8 @@ function GuestMenuPageContent() {
           category.items?.filter((item) => {
             // Search filter
             const matchesSearch =
-              !searchQuery ||
-              item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-              item.description
-                ?.toLowerCase()
-                .includes(searchQuery.toLowerCase());
+              guestTextMatchesSearch(item.name, activeSearch) ||
+              guestTextMatchesSearch(item.description, activeSearch);
 
             // Availability/price filters (OR within the group)
             const availabilityFilters = Array.from(selectedFilters).filter(
@@ -1001,7 +1002,7 @@ function GuestMenuPageContent() {
           }) || [],
       }))
       .filter((category) => category.items && category.items.length > 0);
-  }, [translatedCategories, searchQuery, selectedFilters, priceBucketFor]);
+  }, [translatedCategories, activeSearch, selectedFilters, priceBucketFor]);
 
   const toggleFilter = (filter: string) => {
     setSelectedFilters((prev) => {
@@ -1146,14 +1147,12 @@ function GuestMenuPageContent() {
   );
 
   const filteredBundles = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) return sellableBundles;
-    const q = searchQuery.toLowerCase();
+    if (!activeSearch && selectedFilters.size === 0) return sellableBundles;
     return sellableBundles.filter((bundle) => {
       // Name / description match (same logic as menu items)
       const matchesSearch =
-        !q ||
-        bundle.name.toLowerCase().includes(q) ||
-        bundle.description?.toLowerCase().includes(q) ||
+        guestTextMatchesSearch(bundle.name, activeSearch) ||
+        guestTextMatchesSearch(bundle.description, activeSearch) ||
         // Also match if any sub-item name matches
         (() => {
           const refs = Array.isArray(bundle.items)
@@ -1171,7 +1170,7 @@ function GuestMenuPageContent() {
               typeof ref === "string"
                 ? menuItemLookup.byId.get(ref)?.name
                 : ref.name || menuItemLookup.byId.get(ref.menu_item_id)?.name;
-            return name?.toLowerCase().includes(q);
+            return guestTextMatchesSearch(name, activeSearch);
           });
         })();
       if (!matchesSearch) return false;
@@ -1221,7 +1220,7 @@ function GuestMenuPageContent() {
     });
   }, [
     sellableBundles,
-    searchQuery,
+    activeSearch,
     selectedFilters,
     menuItemLookup,
     parseBundleItems,
@@ -1229,16 +1228,8 @@ function GuestMenuPageContent() {
   ]);
 
   const filteredOffers = useMemo(() => {
-    if (!searchQuery && selectedFilters.size === 0) return sellableOffers;
-    const q = searchQuery.toLowerCase();
-    return sellableOffers.filter((offer) => {
-      const matchesSearch =
-        !q ||
-        offer.name.toLowerCase().includes(q) ||
-        offer.description?.toLowerCase().includes(q);
-      return matchesSearch;
-    });
-  }, [sellableOffers, searchQuery, selectedFilters]);
+    return filterGuestMerchOffers(sellableOffers, activeSearch);
+  }, [sellableOffers, activeSearch]);
 
   // Bundles are surfaced only in the curated "Active Offers + Bundles" strip
   // at the top of the menu page (see the `availableOffers.length > 0 ||
@@ -1764,9 +1755,53 @@ function GuestMenuPageContent() {
     enabled: isOrderingEnabled && cart.length > 0,
     immediate: showCart,
   });
+  const isBlockedCartItem = useCallback(
+    (item: CartItem, blockedItemIds: ReadonlySet<string>): boolean =>
+      cartItemContainsBlockedMenuItem(
+        item,
+        blockedItemIds,
+        (bundleId) => {
+          const bundle = availableBundles.find(
+            (candidate) => candidate.id === bundleId,
+          );
+          return bundle
+            ? parseBundleItems(bundle).map((ref) => ref.menu_item_id)
+            : [];
+        },
+        (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
+      ),
+    [availableBundles, menuItemLookup, parseBundleItems],
+  );
+  // Cart lines to remove before ordering. Closed hours and ordering-off block
+  // every line, so they mark none.
+  const unavailableCartLines = useMemo(() => {
+    const blockedItemIds = new Set(
+      quoteBlockedLines
+        .filter((line) => {
+          const kind = blockedReasonKind([
+            {
+              orderabilityState: line.orderability?.state,
+              inventoryStatus: menuItemLookup.byId.get(line.key)
+                ?.inventoryStatus,
+            },
+          ]);
+          return kind === "out_of_stock" || kind === "unavailable";
+        })
+        .map((line) => line.key),
+    );
+    return cart.flatMap((item, index) =>
+      isBlockedCartItem(item, blockedItemIds) ? [index] : [],
+    );
+  }, [cart, isBlockedCartItem, menuItemLookup, quoteBlockedLines]);
   // #822: blocked-quote copy names the real reason. Closed hours say closed,
   // ordering-off says ordering off; only item-level blocks say unavailable.
   const quoteBlockedMessage = useMemo(() => {
+    const names = new Set(unavailableCartLines.map((i) => cart[i].name));
+    if (names.size > 0) {
+      return t("menu.orderErrorItemUnavailable", {
+        name: Array.from(names).join(", "),
+      });
+    }
     const kind: BlockedReasonKind | null = blockedReasonKind(
       quoteBlockedLines.map((line) => ({
         orderabilityState: line.orderability?.state,
@@ -1780,7 +1815,7 @@ function GuestMenuPageContent() {
     if (kind === "business_closed") return t("menu.businessClosed");
     if (kind === "ordering_disabled") return t("menu.orderingDisabled");
     return t("menu.orderErrorItemUnavailableGeneric");
-  }, [menuItemLookup, quoteBlockedLines, t]);
+  }, [cart, menuItemLookup, quoteBlockedLines, t, unavailableCartLines]);
   const promotionPreview = useMemo(() => {
     if (!serverQuote)
       return {
@@ -1889,19 +1924,7 @@ function GuestMenuPageContent() {
         }
         const isUnavailableCartItem = (item: CartItem): boolean => {
           if (blockedItemIds.size > 0) {
-            return cartItemContainsBlockedMenuItem(
-              item,
-              blockedItemIds,
-              (bundleId) => {
-                const bundle = availableBundles.find(
-                  (candidate) => candidate.id === bundleId,
-                );
-                return bundle
-                  ? parseBundleItems(bundle).map((ref) => ref.menu_item_id)
-                  : [];
-              },
-              (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
-            );
+            return isBlockedCartItem(item, blockedItemIds);
           }
           if (item.itemType !== "menu_item") return false;
           const entry =
@@ -1947,14 +1970,7 @@ function GuestMenuPageContent() {
 
       toast.error(t(presentation.messageKey, presentation.params));
     },
-    [
-      availableBundles,
-      cart,
-      clearGuestOrderIdempotencyKey,
-      menuItemLookup,
-      parseBundleItems,
-      t,
-    ],
+    [cart, clearGuestOrderIdempotencyKey, isBlockedCartItem, menuItemLookup, t],
   );
 
   // Shared submit core for both paths. Clears the idempotency key and the
@@ -2692,7 +2708,7 @@ function GuestMenuPageContent() {
             // Handle item click - could open a modal or navigate to item details
           }}
           isOrderingEnabled={isOrderingEnabled}
-          hasActiveFilters={Boolean(searchQuery) || selectedFilters.size > 0}
+          hasActiveFilters={Boolean(activeSearch) || selectedFilters.size > 0}
           onClearFilters={clearAllFilters}
         />
       </div>
@@ -2795,6 +2811,7 @@ function GuestMenuPageContent() {
         quoteValid={quoteValid}
         quoteBlocked={quoteBlockedLines.length > 0}
         quoteBlockedMessage={quoteBlockedMessage}
+        unavailableLines={unavailableCartLines}
         onUpdateQuantity={updateCartItemQuantity}
         onSubmitOrder={currentBill ? handleAddItemsToBill : handleCreateBill}
         onClearCart={clearCart}
@@ -2820,42 +2837,44 @@ function GuestMenuPageContent() {
 
       {/* AI Waiter - Only when the backend reports AI is available */}
       {shouldShowAiWaiter(business) && (
-        <AiWaiter
-          businessId={business.id}
-          businessName={business.name}
-          aiName={business.ai_settings?.ai_name}
-          waiterMode={business.ai_waiter_mode}
-          menuData={safeCategories}
-          itemOrderability={itemOrderability}
-          // selectedLanguage starts empty and hydrates from storage/geo; fall
-          // back to the live guest locale (then English) so the AI-waiter never
-          // sends an empty language before the picker resolves (audit H2).
-          language={selectedLanguage || currentLanguage || "en"}
-          bundles={sellableBundles}
-          tableCode={tableCode}
-          isOrderingEnabled={isOrderingEnabled}
-          onAddToCart={(itemName, price, quantity, notes, metadata) =>
-            addToCart(itemName, price, quantity, notes, undefined, {
-              itemType: metadata?.itemType || "menu_item",
-              menuItemId: metadata?.menuItemId,
-              bundleId: metadata?.bundleId,
-            })
-              ? "applied"
-              : "rejected"
-          }
-          hasActiveBill={!!currentBill}
-          billItems={
-            currentBill?.items.map((i) => ({
-              name: i.menu_item?.name || i.name || t("bill.unknownItem"),
-              price: i.price,
-              quantity: i.quantity,
-            })) || []
-          }
-          currency={businessCurrencies.default_currency}
-          // Lift the AI FAB above the cart pill when both share the bottom band
-          // so they can't collide in the thumb zone on notched phones (L7).
-          cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
-        />
+        <OptionalWidget name="AiWaiter">
+          <AiWaiter
+            businessId={business.id}
+            businessName={business.name}
+            aiName={business.ai_settings?.ai_name}
+            waiterMode={business.ai_waiter_mode}
+            menuData={safeCategories}
+            itemOrderability={itemOrderability}
+            // selectedLanguage starts empty and hydrates from storage/geo; fall
+            // back to the live guest locale (then English) so the AI-waiter never
+            // sends an empty language before the picker resolves (audit H2).
+            language={selectedLanguage || currentLanguage || "en"}
+            bundles={sellableBundles}
+            tableCode={tableCode}
+            isOrderingEnabled={isOrderingEnabled}
+            onAddToCart={(itemName, price, quantity, notes, metadata) =>
+              addToCart(itemName, price, quantity, notes, undefined, {
+                itemType: metadata?.itemType || "menu_item",
+                menuItemId: metadata?.menuItemId,
+                bundleId: metadata?.bundleId,
+              })
+                ? "applied"
+                : "rejected"
+            }
+            hasActiveBill={!!currentBill}
+            billItems={
+              currentBill?.items.map((i) => ({
+                name: i.menu_item?.name || i.name || t("bill.unknownItem"),
+                price: i.price,
+                quantity: i.quantity,
+              })) || []
+            }
+            currency={businessCurrencies.default_currency}
+            // Lift the AI FAB above the cart pill when both share the bottom band
+            // so they can't collide in the thumb zone on notched phones (L7).
+            cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
+          />
+        </OptionalWidget>
       )}
     </div>
   );

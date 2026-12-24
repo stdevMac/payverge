@@ -181,7 +181,6 @@
     "orderSummary": "注文概要",
     "orderTime": "{time}に注文",
     "paid": "支払い済み",
-    "paidAtCashier": "レジで支払い済み",
     "payExactAmount": "正確な金額を支払う",
     "payNow": "今すぐ支払う",
     "payWithCashier": "レジで支払う（現金/カード）",
@@ -790,6 +789,9 @@
       "readMore": "もっと読む",
       "viewOriginal": "原文を見る",
       "viewOnGoogle": "Google で見る",
+      "previousReview": "前のレビュー",
+      "nextReview": "次のレビュー",
+      "goToReview": "レビュー{n}へ移動",
       "viewAllReviews": "すべてのレビューを見る"
     },
     "reviewsBadge": "お客様の声",

@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import GoogleReviewsSlider from "../GoogleReviewsSlider";
 import { getBusinessGoogleReviews } from "@/api/googleReviews";
@@ -21,7 +21,8 @@ jest.mock("@/i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
     // Deliberately new every render: provider callback identity must not cause
     // an API reload loop when the translated fallback text is unchanged.
-    t: (k: string) => `${mockCurrentLanguage}:${k}`,
+    t: (k: string, params?: { n: number }) =>
+      `${mockCurrentLanguage}:${k}${params ? `:${params.n}` : ""}`,
     currentLanguage: mockCurrentLanguage,
   }),
 }));
@@ -95,5 +96,41 @@ describe("GoogleReviewsSlider reduced motion", () => {
 
     expect(getBusinessGoogleReviewsMock).toHaveBeenCalledTimes(2);
     expect(getBusinessGoogleReviewsMock).toHaveBeenLastCalledWith("cafe", "es");
+  });
+});
+
+describe("GoogleReviewsSlider controls", () => {
+  test("names every control, marks the current dot and gives dots a 24px target", async () => {
+    await act(async () => {
+      render(
+        <GoogleReviewsSlider
+          businessName="x"
+          customUrl="x"
+          googlePlaceId="abc"
+          googleReviewsEnabled
+          designSettings={{ primaryColor: "#000", secondaryColor: "#111" }}
+        />,
+      );
+    });
+    const reviews = "en:businessPage.reviews";
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAccessibleName();
+    }
+    const dots = screen.getAllByRole("button", {
+      name: new RegExp(`${reviews}.goToReview:\\d`),
+    });
+    expect(dots.length).toBeGreaterThan(1);
+    dots.forEach((dot) => expect(dot).toHaveClass("h-6", "w-6"));
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `${reviews}.nextReview` }),
+    );
+    expect(dots[0]).not.toHaveAttribute("aria-current");
+    expect(dots[1]).toHaveAttribute("aria-current", "true");
+    fireEvent.click(
+      screen.getByRole("button", { name: `${reviews}.previousReview` }),
+    );
+    expect(dots[0]).toHaveAttribute("aria-current", "true");
   });
 });

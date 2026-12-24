@@ -78,7 +78,7 @@ describe("Footer cookie-preferences affordance", () => {
       opener.click();
     });
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).not.toHaveAttribute("aria-modal");
     await waitFor(() => {
       expect(dialog.contains(document.activeElement)).toBe(true);
     });

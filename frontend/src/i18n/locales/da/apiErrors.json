@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Denne ændring konflikter med den aktuelle tilstand. Opdater og prøv igen.",
+  "NETWORK_ERROR": "Vi kunne ikke få forbindelse til serveren. Tjek din forbindelse, og prøv igen.",
   "SERVER_ERROR": "Noget gik galt hos os. Prøv igen.",
   "GENERIC_ERROR": "Noget gik galt. Prøv igen.",
   "INVITE_EXPIRED": "Denne invitation er udløbet. Bed om en ny invitation.",

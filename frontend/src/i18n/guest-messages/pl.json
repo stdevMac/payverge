@@ -181,7 +181,6 @@
     "orderSummary": "Podsumowanie zamówienia",
     "orderTime": "Zamówione o {time}",
     "paid": "Zapłacone",
-    "paidAtCashier": "Zapłacono przy kasie",
     "payExactAmount": "Zapłać dokładną kwotę",
     "payNow": "Zapłać teraz",
     "payWithCashier": "Zapłać u kasjera (Gotówka/Karta)",
@@ -790,6 +789,9 @@
       "readMore": "Czytaj więcej",
       "viewOriginal": "Zobacz oryginał",
       "viewOnGoogle": "Zobacz w Google",
+      "previousReview": "Poprzednia opinia",
+      "nextReview": "Następna opinia",
+      "goToReview": "Przejdź do opinii {n}",
       "viewAllReviews": "Zobacz wszystkie opinie"
     },
     "reviewsBadge": "Opinie",

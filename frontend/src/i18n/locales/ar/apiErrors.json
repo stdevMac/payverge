@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "يتعارض هذا التغيير مع الحالة الحالية. يرجى التحديث والمحاولة مرة أخرى.",
+  "NETWORK_ERROR": "تعذّر الاتصال بالخادم. تحقق من اتصالك بالإنترنت وحاول مرة أخرى.",
   "SERVER_ERROR": "حدث خطأ من جانبنا. يرجى المحاولة مرة أخرى.",
   "GENERIC_ERROR": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
   "INVITE_EXPIRED": "انتهت صلاحية هذه الدعوة. اطلب دعوة جديدة.",

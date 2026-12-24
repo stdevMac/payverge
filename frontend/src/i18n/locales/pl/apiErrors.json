@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "Ta zmiana koliduje z bieżącym stanem. Odśwież i spróbuj ponownie.",
+  "NETWORK_ERROR": "Nie udało się połączyć z serwerem. Sprawdź połączenie i spróbuj ponownie.",
   "SERVER_ERROR": "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",
   "GENERIC_ERROR": "Coś poszło nie tak. Spróbuj ponownie.",
   "INVITE_EXPIRED": "To zaproszenie wygasło. Poproś o nowe zaproszenie.",

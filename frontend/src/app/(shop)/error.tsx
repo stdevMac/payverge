@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function ShopError({
@@ -23,7 +24,7 @@ export default function ShopError({
       heading="We can't load this right now."
       body="Try again in a moment — your cart is safe."
       primaryCta={{ href: "/", label: "Back to home" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

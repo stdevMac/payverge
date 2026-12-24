@@ -11,6 +11,9 @@ jest.mock("react-hot-toast", () => {
 import MockAdapter from "axios-mock-adapter";
 import toast from "react-hot-toast";
 import { axiosInstance } from "../instance";
+import { loadApiErrorCatalog } from "@/i18n/apiErrors";
+import arErrors from "@/i18n/locales/ar/apiErrors.json";
+import frErrors from "@/i18n/locales/fr/apiErrors.json";
 
 const mockedError = toast.error as jest.Mock;
 
@@ -140,6 +143,25 @@ describe("axios interceptor — _skipErrorToast", () => {
       "Couldn't reach the server. Check your connection and try again.",
     );
     window.history.replaceState({}, "", "/");
+  });
+
+  test.each([
+    ["fr", "network", frErrors.NETWORK_ERROR],
+    ["fr", "server", frErrors.SERVER_ERROR],
+    ["ar", "network", arErrors.NETWORK_ERROR],
+  ])("toasts in the guest language %s (%s)", async (lang, kind, message) => {
+    await loadApiErrorCatalog(lang);
+    document.documentElement.lang = lang;
+    const request = mock.onPost("/guest/orders");
+    if (kind === "network") request.networkError();
+    else request.reply(500, {});
+
+    await expect(
+      axiosInstance.post("/guest/orders", {}, { _maxRetries: 0 } as never),
+    ).rejects.toThrow();
+
+    expect(mockedError).toHaveBeenCalledWith(message);
+    document.documentElement.lang = "";
   });
 
   test("toasts Spanish network copy on Spanish operator pages", async () => {

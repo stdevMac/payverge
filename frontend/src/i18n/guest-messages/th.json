@@ -181,7 +181,6 @@
     "orderSummary": "สรุปคำสั่งซื้อ",
     "orderTime": "สั่งเมื่อ {time}",
     "paid": "ชำระแล้ว",
-    "paidAtCashier": "ชำระเงินที่เคาน์เตอร์แล้ว",
     "payExactAmount": "ชำระตามยอดจริง",
     "payNow": "ชำระทันที",
     "payWithCashier": "ชำระที่แคชเชียร์ (เงินสด/บัตร)",
@@ -790,6 +789,9 @@
       "readMore": "อ่านเพิ่มเติม",
       "viewOriginal": "ดูต้นฉบับ",
       "viewOnGoogle": "ดูบน Google",
+      "previousReview": "รีวิวก่อนหน้า",
+      "nextReview": "รีวิวถัดไป",
+      "goToReview": "ไปที่รีวิว {n}",
       "viewAllReviews": "ดูรีวิวทั้งหมด"
     },
     "reviewsBadge": "คำรับรอง",

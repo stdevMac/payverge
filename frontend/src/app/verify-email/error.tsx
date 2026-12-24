@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 export default function VerifyEmailError({
@@ -23,7 +24,7 @@ export default function VerifyEmailError({
       heading="We couldn't verify your email."
       body="Try again, or sign in and resend the verification link from your account."
       primaryCta={{ href: "/dashboard", label: "Go to sign in" }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
     />
   );
 }

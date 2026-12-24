@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
 import { useErrorBoundaryCopy } from "@/i18n/useErrorBoundaryCopy";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 // Copy is resolved provider-free via useErrorBoundaryCopy() so this boundary
@@ -26,7 +27,7 @@ export default function ScanError({
       heading={copy.scanTitle}
       body={copy.scanBody}
       primaryCta={{ href: "/scan", label: copy.scanAgain }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
       retryLabel={copy.retry}
     />
   );

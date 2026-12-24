@@ -179,4 +179,60 @@ describe("useOrderQuote", () => {
     await waitFor(() => expect(result.current.isValid).toBe(true));
     expect(result.current.blockedLines).toEqual([]);
   });
+
+  // The error the axios layer rethrows for a refused quote.
+  const refusedQuote = (body: unknown, status = 409) =>
+    Object.assign(new Error("conflict"), {
+      status,
+      response: { status, data: body },
+    });
+  const renderRefused = async (error: unknown) => {
+    (quoteGuestOrder as jest.Mock).mockRejectedValue(error);
+    const { result } = renderHook(() =>
+      useOrderQuote({
+        tableCode: "T1",
+        immediate: true,
+        draft: {
+          items: [
+            { menu_item_name: "Burger", quantity: 1, price: asDollars(10) },
+          ],
+        },
+      }),
+    );
+    act(() => jest.advanceTimersByTime(0));
+    await waitFor(() => expect(quoteGuestOrder).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    return result;
+  };
+
+  it("reports the dishes of a 409 refusal as blocked lines, not as a failed quote", async () => {
+    const result = await renderRefused(
+      refusedQuote({
+        code: "item_not_orderable",
+        error: "One or more items are unavailable",
+        details: {
+          items: [{ menu_item_id: "burger", reason: "inventory_out" }],
+        },
+      }),
+    );
+    expect(result.current.blockedLines).toEqual([
+      {
+        key: "burger",
+        orderability: { state: "inventory_out", orderable: false },
+      },
+    ]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.isValid).toBe(false);
+  });
+
+  it.each([
+    ["another conflict", refusedQuote({ code: "bill_not_open", error: "x" })],
+    ["no dish list", refusedQuote({ code: "item_not_orderable", error: "x" })],
+    ["a server error", refusedQuote({ error: "x" }, 500)],
+  ])("keeps %s as a failed quote", async (_name, error) => {
+    const result = await renderRefused(error);
+    expect(result.current.blockedLines).toEqual([]);
+    expect(result.current.error).toBe(error);
+    expect(result.current.isValid).toBe(false);
+  });
 });

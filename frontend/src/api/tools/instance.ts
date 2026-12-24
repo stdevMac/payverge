@@ -7,6 +7,8 @@ import { sanitizeError } from "@/utils/errorMessages";
 import { isNonSessionAuthFailure } from "@/utils/apiError";
 import { apiCache } from "@/utils/cache";
 import { isGuestRoute } from "@/utils/guestRoute";
+import { translateApiError } from "@/i18n/apiErrors";
+import { guestLocales, type GuestLocale } from "@/i18n/localeRegistry";
 import { offlineCopy } from "@/i18n/offlineCopy";
 import type { ErrorEnvelope } from "@/api/auth";
 import { refreshAuthSession as sharedRefreshAuthSession } from "@/utils/refreshAuth";
@@ -73,11 +75,14 @@ function backendErrorString(err: AxiosError): string | undefined {
 // errors. A caller can opt in per request with `_surfaceError: true`, which
 // toasts the backend `error` string (or a generic validation message) for the
 // 4xx that are not 401/403/402.
-function publicPageLocale(): "en" | "es" | "es-AR" {
+function publicPageLocale(): GuestLocale {
   if (typeof document !== "undefined") {
     const lang = (document.documentElement.lang || "").toLowerCase();
-    if (lang === "es-ar" || lang.startsWith("es-ar")) return "es-AR";
-    if (lang === "es" || lang.startsWith("es")) return "es";
+    const base = lang.split("-")[0];
+    const match =
+      guestLocales.find((locale) => locale.toLowerCase() === lang) ??
+      guestLocales.find((locale) => locale === base);
+    if (match && match !== "en") return match;
   }
   if (typeof window !== "undefined") {
     const path = window.location.pathname.toLowerCase();
@@ -85,28 +90,6 @@ function publicPageLocale(): "en" | "es" | "es-AR" {
     if (path === "/es" || path.startsWith("/es/")) return "es";
   }
   return "en";
-}
-
-function localizedNetworkToast(): string {
-  switch (publicPageLocale()) {
-    case "es-AR":
-      return "No pudimos contactar al servidor. Revisá tu conexión e intentá de nuevo.";
-    case "es":
-      return "No pudimos contactar al servidor. Revisa tu conexión e inténtalo de nuevo.";
-    default:
-      return "Couldn't reach the server. Check your connection and try again.";
-  }
-}
-
-function localizedServerToast(): string {
-  switch (publicPageLocale()) {
-    case "es-AR":
-      return "Algo salió mal de nuestro lado. Intentá de nuevo.";
-    case "es":
-      return "Algo salió mal de nuestro lado. Inténtalo de nuevo.";
-    default:
-      return "Something went wrong on our end. Please try again.";
-  }
 }
 
 function shouldSkipUnpromptedPublicToast(err: AxiosError): boolean {
@@ -125,11 +108,19 @@ function maybeToastFromAxiosError(err: AxiosError) {
   const status = err.response?.status;
   if (status === 401 || status === 403 || status === 402) return;
   if (!err.response) {
-    emitErrorToast(`network:${publicPageLocale()}`, localizedNetworkToast());
+    const locale = publicPageLocale();
+    emitErrorToast(
+      `network:${locale}`,
+      translateApiError({ code: "NETWORK_ERROR" }, locale),
+    );
     return;
   }
   if (status && status >= 500) {
-    emitErrorToast(`server:${publicPageLocale()}`, localizedServerToast());
+    const locale = publicPageLocale();
+    emitErrorToast(
+      `server:${locale}`,
+      translateApiError({ code: "SERVER_ERROR" }, locale),
+    );
     return;
   }
   if (status && status >= 400) {

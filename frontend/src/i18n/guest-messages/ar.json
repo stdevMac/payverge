@@ -181,7 +181,6 @@
     "orderSummary": "ملخص الطلب",
     "orderTime": "تم الطلب في {time}",
     "paid": "مدفوع",
-    "paidAtCashier": "تم الدفع عند الصندوق",
     "payExactAmount": "دفع المبلغ الدقيق",
     "payNow": "ادفع الآن",
     "payWithCashier": "ادفع عند الصراف (نقداً/بطاقة)",
@@ -790,6 +789,9 @@
       "readMore": "اقرأ المزيد",
       "viewOriginal": "عرض الأصلي",
       "viewOnGoogle": "عرض على Google",
+      "previousReview": "التقييم السابق",
+      "nextReview": "التقييم التالي",
+      "goToReview": "الانتقال إلى التقييم {n}",
       "viewAllReviews": "عرض كل التقييمات"
     },
     "reviewsBadge": "الشهادات",

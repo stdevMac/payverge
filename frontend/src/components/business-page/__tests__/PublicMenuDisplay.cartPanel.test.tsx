@@ -66,6 +66,8 @@ const fakeContext = {
   saved_at: new Date().toISOString(),
 };
 
+beforeEach(() => sessionStorage.clear());
+
 describe("PublicMenuDisplay — cart panel without fulfillment context", () => {
   it("shows a set-address CTA that reopens the delivery flow", () => {
     const onEditFulfillment = jest.fn();
@@ -95,5 +97,30 @@ describe("PublicMenuDisplay — cart panel without fulfillment context", () => {
     expect(screen.queryByTestId("checkout-btn")).toBeNull();
     fireEvent.click(screen.getByTestId("cart-set-address-btn"));
     expect(onEditFulfillment).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reopen the cart by itself after it was emptied", () => {
+    render(
+      <PublicMenuDisplay
+        {...(baseProps as any)}
+        isOpen
+        deliveryAvailable
+        fulfillmentContext={fakeContext}
+      />,
+    );
+    const addSteak = () => {
+      fireEvent.click(screen.getByText("Steak"));
+      fireEvent.click(screen.getByTestId("add-to-cart-btn"));
+    };
+    addSteak();
+    fireEvent.click(screen.getByTestId("open-cart-btn"));
+    expect(screen.getByTestId("cart-panel")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "publicMenu.removeItem" }),
+    );
+
+    addSteak();
+    expect(screen.getByTestId("open-cart-btn")).toBeInTheDocument();
+    expect(screen.queryByTestId("cart-panel")).toBeNull();
   });
 });

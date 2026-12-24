@@ -181,7 +181,6 @@
     "orderSummary": "Tóm tắt đơn hàng",
     "orderTime": "Đặt lúc {time}",
     "paid": "Đã thanh toán",
-    "paidAtCashier": "Đã thanh toán tại quầy",
     "payExactAmount": "Trả đúng số tiền",
     "payNow": "Thanh toán ngay",
     "payWithCashier": "Thanh toán tại quầy (Tiền mặt/Thẻ)",
@@ -790,6 +789,9 @@
       "readMore": "Xem thêm",
       "viewOriginal": "Xem bản gốc",
       "viewOnGoogle": "Xem trên Google",
+      "previousReview": "Đánh giá trước",
+      "nextReview": "Đánh giá tiếp theo",
+      "goToReview": "Đến đánh giá {n}",
       "viewAllReviews": "Xem tất cả đánh giá"
     },
     "reviewsBadge": "Lời chứng thực",

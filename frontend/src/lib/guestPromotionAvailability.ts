@@ -1,4 +1,5 @@
 import type { Orderability } from "@/api/orders";
+import { guestTextMatchesSearch } from "@/lib/guestSearch";
 
 type GuestPromoItem = {
   id?: string;
@@ -242,15 +243,6 @@ export function resolveGuestBundleChildName(
 ): string {
   const id = String(ref.menu_item_id || "").trim();
   return localizedCatalogName(id, lookup) || (ref.name || "").trim() || id;
-}
-
-function guestTextMatchesSearch(
-  value: string | undefined | null,
-  query: string,
-): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return (value || "").toLowerCase().includes(q);
 }
 
 export function filterGuestMerchOffers<T extends GuestPromoOffer>(

@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "We couldn't start the checkout. Please try again.",
   "STRIPE_NOT_CONFIGURED": "Payments are temporarily unavailable. Please try again in a few minutes.",
   "CONFLICT": "यह परिवर्तन वर्तमान स्थिति से टकराता है। कृपया रीफ़्रेश करें और फिर से कोशिश करें।",
+  "NETWORK_ERROR": "सर्वर से संपर्क नहीं हो सका। अपना कनेक्शन जांचें और फिर से कोशिश करें।",
   "SERVER_ERROR": "हमारी ओर से कुछ गलत हो गया। कृपया फिर से कोशिश करें।",
   "GENERIC_ERROR": "कुछ गलत हो गया। कृपया फिर से कोशिश करें।",
   "INVITE_EXPIRED": "यह आमंत्रण समाप्त हो गया है। नया आमंत्रण माँगें।",

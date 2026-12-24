@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Der Checkout konnte nicht gestartet werden. Bitte versuchen Sie es erneut.",
   "STRIPE_NOT_CONFIGURED": "Zahlungen sind vorübergehend nicht verfügbar. Bitte versuchen Sie es in wenigen Minuten erneut.",
   "CONFLICT": "Diese Änderung steht im Konflikt mit dem aktuellen Stand. Bitte aktualisieren und erneut versuchen.",
+  "NETWORK_ERROR": "Der Server ist nicht erreichbar. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "SERVER_ERROR": "Bei uns ist etwas schiefgelaufen. Bitte versuchen Sie es erneut.",
   "GENERIC_ERROR": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
   "INVITE_EXPIRED": "Diese Einladung ist abgelaufen. Bitte fordern Sie eine neue an.",

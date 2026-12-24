@@ -31,6 +31,7 @@ import {
 } from "@/utils/guestCurrencyFormatter";
 import { useGuestConversionRate } from "@/hooks/useGuestConversionRate";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { ALLERGENS, DIETARY_TAGS } from "@/constants/menu-tags";
 import {
   Search,
@@ -91,6 +92,7 @@ import {
   resolveGuestBundleChildName,
   shouldHideGuestPromoMerchForSearch,
 } from "@/lib/guestPromotionAvailability";
+import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import { roundDollars } from "@/types/money";
 
 interface PublicMenuDisplayProps {
@@ -458,13 +460,16 @@ export default function PublicMenuDisplay({
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState<number>(0);
+  // Tab shown while a search or dietary filter is on. It starts at "All" so a
+  // match in another category is never hidden, and clearing the filter brings
+  // the guest's own tab back.
+  const [filterCategory, setFilterCategory] = useState<number>(0);
   // Dietary filter toggles (QR table menu parity, storefront plan 3.7).
   const [selectedDietaryFilters, setSelectedDietaryFilters] = useState<
     Set<string>
   >(new Set());
   const categoryTabsScope = `public-menu-${String(businessId ?? customUrl).replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const categoryPanelId = `${categoryTabsScope}-panel`;
-  const activeCategoryTabId = `${categoryTabsScope}-tab-${activeCategory}`;
   const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Delivery can intentionally use different hours from the dining room.
@@ -517,6 +522,11 @@ export default function PublicMenuDisplay({
     cart,
     fulfillmentContext?.delivery_address,
   );
+  // Emptying the cart unmounts its panel, so close it here too. Otherwise the
+  // next dish added would open the cart by itself.
+  useEffect(() => {
+    if (cartItemCount === 0) setIsCartOpen(false);
+  }, [cartItemCount]);
   // Whole cents, so float residue cannot miss an order minimum by a hair.
   const catalogSubtotal = roundDollars(
     cart.reduce(
@@ -930,19 +940,22 @@ export default function PublicMenuDisplay({
     onClose: onItemModalClose,
   } = useDisclosure();
 
+  const isCartPanelOpen = isCartOpen && cartItemCount > 0;
+  useSuppressCookieBanner(isItemModalOpen || isCartPanelOpen);
+
   // Filter items based on debounced search + selected dietary filters
   const filteredCategories = useMemo(
     () =>
       categoriesWithPromotions.map((category) => ({
         ...category,
         items: category.items?.filter((item) => {
-          const q = debouncedSearch.toLowerCase();
           const matchesSearch =
-            item.name.toLowerCase().includes(q) ||
-            item.description?.toLowerCase().includes(q) ||
-            (item as { search_haystack?: string }).search_haystack
-              ?.toLowerCase()
-              .includes(q);
+            guestTextMatchesSearch(item.name, debouncedSearch) ||
+            guestTextMatchesSearch(item.description, debouncedSearch) ||
+            guestTextMatchesSearch(
+              (item as { search_haystack?: string }).search_haystack,
+              debouncedSearch,
+            );
           if (!matchesSearch) return false;
           if (selectedDietaryFilters.size === 0) return true;
           if (item.item_type === "bundle") {
@@ -983,7 +996,17 @@ export default function PublicMenuDisplay({
     [filteredCategories],
   );
 
-  const searchActive = debouncedSearch.trim().length > 0;
+  const searchActive = normalizeGuestSearch(debouncedSearch) !== "";
+  const filtering = searchActive || selectedDietaryFilters.size > 0;
+  useEffect(() => {
+    setFilterCategory(0);
+  }, [debouncedSearch, selectedDietaryFilters]);
+  const shownCategory = filtering ? filterCategory : activeCategory;
+  const activeCategoryTabId = `${categoryTabsScope}-tab-${shownCategory}`;
+  const selectCategory = useCallback((index: number) => {
+    setActiveCategory(index);
+    setFilterCategory(index);
+  }, []);
   const displayedOffers = useMemo(
     () => filterGuestMerchOffers(sellableOffers, debouncedSearch),
     [debouncedSearch, sellableOffers],
@@ -1022,20 +1045,24 @@ export default function PublicMenuDisplay({
       } else {
         return;
       }
-      setActiveCategory(next);
+      selectCategory(next);
       categoryTabRefs.current[next]?.focus();
     },
-    [filteredCategories.length],
+    [filteredCategories.length, selectCategory],
   );
 
   useEffect(() => {
     if (activeCategory > filteredCategories.length) {
-      setActiveCategory(0);
+      selectCategory(0);
     }
-  }, [activeCategory, filteredCategories.length]);
+  }, [activeCategory, filteredCategories.length, selectCategory]);
 
   // Get all items for display
   const allItems = filteredCategories.flatMap((cat) => cat.items || []);
+  const displayedItems =
+    shownCategory === 0
+      ? allItems
+      : filteredCategories[shownCategory - 1]?.items || [];
 
   // Handle item click to open modal
   const handleItemClick = (item: any) => {
@@ -1488,9 +1515,9 @@ export default function PublicMenuDisplay({
                 id={`${categoryTabsScope}-tab-0`}
                 panelId={categoryPanelId}
                 label={t("menu.allItems")}
-                isActive={activeCategory === 0}
+                isActive={shownCategory === 0}
                 primaryColor={designSettings.primary_color}
-                onClick={() => setActiveCategory(0)}
+                onClick={() => selectCategory(0)}
                 tabRef={(el) => {
                   categoryTabRefs.current[0] = el;
                 }}
@@ -1502,9 +1529,9 @@ export default function PublicMenuDisplay({
                   id={`${categoryTabsScope}-tab-${index + 1}`}
                   panelId={categoryPanelId}
                   label={category.name}
-                  isActive={activeCategory === index + 1}
+                  isActive={shownCategory === index + 1}
                   primaryColor={designSettings.primary_color}
-                  onClick={() => setActiveCategory(index + 1)}
+                  onClick={() => selectCategory(index + 1)}
                   tabRef={(el) => {
                     categoryTabRefs.current[index + 1] = el;
                   }}
@@ -1525,10 +1552,7 @@ export default function PublicMenuDisplay({
             }
             className={menuContainerClass}
           >
-            {(activeCategory === 0
-              ? allItems
-              : filteredCategories[activeCategory - 1]?.items || []
-            ).map((item: any) => {
+            {displayedItems.map((item: any) => {
               // Closed Mode (no ordering path): suppress Unavailable storm — closed
               // hint owns the message (table CM1 parity).
               const showUnavailableBadge = shouldShowItemUnavailableBadge({
@@ -1747,7 +1771,7 @@ export default function PublicMenuDisplay({
           </div>
 
           {/* No Results */}
-          {searchActive && filteredItemCount === 0 && (
+          {filtering && displayedItems.length === 0 && (
             <div className="text-center py-20">
               <Utensils className="w-16 h-16 mx-auto mb-4 text-gray-400" />
               <h3 className="text-2xl font-semibold text-gray-700 mb-2">
@@ -1760,7 +1784,10 @@ export default function PublicMenuDisplay({
                 className="mt-4"
                 variant="flat"
                 data-testid="menu-search-clear"
-                onPress={() => setSearchQuery("")}
+                onPress={() => {
+                  setSearchQuery("");
+                  setSelectedDietaryFilters(new Set());
+                }}
               >
                 {t("menu.filters.clear")}
               </Button>

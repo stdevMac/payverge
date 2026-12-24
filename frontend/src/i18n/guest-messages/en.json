@@ -181,7 +181,6 @@
     "orderSummary": "Order Summary",
     "orderTime": "Ordered at {time}",
     "paid": "Paid",
-    "paidAtCashier": "Paid at cashier",
     "payExactAmount": "Pay exact amount",
     "payNow": "Pay Now",
     "payWithCashier": "Pay with Cashier (Cash/Card)",
@@ -790,6 +789,9 @@
       "readMore": "Read More",
       "viewOriginal": "View Original",
       "viewOnGoogle": "View on Google",
+      "previousReview": "Previous review",
+      "nextReview": "Next review",
+      "goToReview": "Go to review {n}",
       "viewAllReviews": "View All Reviews"
     },
     "reviewsBadge": "Testimonials",

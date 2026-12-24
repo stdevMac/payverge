@@ -181,7 +181,6 @@
     "orderSummary": "Bestillingsoppsummering",
     "orderTime": "Bestilt kl. {time}",
     "paid": "Betalt",
-    "paidAtCashier": "Betalt ved kassen",
     "payExactAmount": "Betal nøyaktig beløp",
     "payNow": "Betal nå",
     "payWithCashier": "Betal i kassen (Kontant/Kort)",
@@ -790,6 +789,9 @@
       "readMore": "Les mer",
       "viewOriginal": "Se original",
       "viewOnGoogle": "Se på Google",
+      "previousReview": "Forrige anmeldelse",
+      "nextReview": "Neste anmeldelse",
+      "goToReview": "Gå til anmeldelse {n}",
       "viewAllReviews": "Se alle anmeldelser"
     },
     "reviewsBadge": "Anbefalinger",

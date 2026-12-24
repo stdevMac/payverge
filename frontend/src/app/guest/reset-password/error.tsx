@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import ErrorBoundaryShell from "@/components/shared/ErrorBoundaryShell";
 import { useErrorBoundaryCopy } from "@/i18n/useErrorBoundaryCopy";
+import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
 
 // Copy is resolved provider-free via useErrorBoundaryCopy() so this boundary
@@ -25,7 +26,7 @@ export default function GuestResetPasswordError({
       heading={copy.title}
       body={copy.body}
       primaryCta={{ href: "/", label: copy.home }}
-      onRetry={reset}
+      onRetry={() => retryAfterError(error, reset)}
       retryLabel={copy.retry}
     />
   );

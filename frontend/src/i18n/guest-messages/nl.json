@@ -181,7 +181,6 @@
     "orderSummary": "Bestellingsoverzicht",
     "orderTime": "Besteld om {time}",
     "paid": "Betaald",
-    "paidAtCashier": "Betaald aan de kassa",
     "payExactAmount": "Exact bedrag betalen",
     "payNow": "Nu betalen",
     "payWithCashier": "Betalen bij kassa (Contant/Kaart)",
@@ -790,6 +789,9 @@
       "readMore": "Lees meer",
       "viewOriginal": "Origineel bekijken",
       "viewOnGoogle": "Bekijk op Google",
+      "previousReview": "Vorige review",
+      "nextReview": "Volgende review",
+      "goToReview": "Ga naar review {n}",
       "viewAllReviews": "Alle reviews bekijken"
     },
     "reviewsBadge": "Testimonials",

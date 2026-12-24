@@ -41,6 +41,7 @@
   "PAYMENT_PROCESSING_ERROR": "Nous n'avons pas pu démarrer le paiement. Veuillez réessayer.",
   "STRIPE_NOT_CONFIGURED": "Les paiements sont temporairement indisponibles. Réessayez dans quelques minutes.",
   "CONFLICT": "Cette modification est en conflit avec l'état actuel. Actualisez et réessayez.",
+  "NETWORK_ERROR": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
   "SERVER_ERROR": "Une erreur s'est produite de notre côté. Veuillez réessayer.",
   "GENERIC_ERROR": "Une erreur s'est produite. Veuillez réessayer.",
   "INVITE_EXPIRED": "Cette invitation a expiré. Demandez une nouvelle invitation.",

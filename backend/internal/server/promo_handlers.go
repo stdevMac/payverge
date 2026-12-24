@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,13 @@ import (
 
 type validatePromoRequest struct {
 	Code string `json:"code" binding:"required"`
+}
+
+// respondPromoLookupFailed answers 500, so the guest is told to try again and
+// not that a valid code is wrong.
+func respondPromoLookupFailed(c *gin.Context, err error) {
+	log.Printf("validate promo code: %v", err)
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not check the code"})
 }
 
 // ValidatePromoCode validates a guest-supplied promo code against active offers
@@ -30,12 +38,20 @@ func ValidatePromoCode(c *gin.Context) {
 
 	var table database.Table
 	if err := db.Where("table_code = ? AND is_active = ?", tableCode, true).First(&table).Error; err != nil {
+		if !database.IsRecordNotFound(err) {
+			respondPromoLookupFailed(c, err)
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": "Table not found"})
 		return
 	}
 
 	// Match sibling guest routes: don't serve promo lookups on a suspended or closed business.
 	business, err := database.GetBusinessByID(table.BusinessID)
+	if err != nil && err.Error() != "business not found" {
+		respondPromoLookupFailed(c, err)
+		return
+	}
 	if err != nil || business == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Business not found"})
 		return
@@ -56,11 +72,15 @@ func ValidatePromoCode(c *gin.Context) {
 		"business_id = ? AND UPPER(code) = ? AND is_active = ? AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?)",
 		table.BusinessID, code, true, now, now,
 	).Order("id").Find(&candidates)
+	if result.Error != nil {
+		respondPromoLookupFailed(c, result.Error)
+		return
+	}
 	// The weekday and time window must match too, or the guest is told a code
 	// works that pricing then ignores.
 	candidates = database.FilterOffersActiveAt(candidates, database.ScheduleNow(), business.Timezone)
 
-	if result.Error != nil || len(candidates) == 0 {
+	if len(candidates) == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Invalid or expired code"})
 		return
 	}

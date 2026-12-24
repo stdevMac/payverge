@@ -11,6 +11,7 @@ import {
   resolveStorefrontFontClass,
 } from "@/lib/storefront/theme";
 import { FloatingLanguageSelectorBusiness } from "@/components/guest/FloatingLanguageSelectorBusiness";
+import OptionalWidget from "@/components/shared/OptionalWidget";
 import { shouldShowAiWaiter } from "@/app/t/[tableCode]/menu/aiGate";
 import PublicMenuDisplay from "./PublicMenuDisplay";
 import BusinessHeroSection from "./BusinessHeroSection";
@@ -109,9 +110,13 @@ export default function ConvertingBusinessLandingPage({
     deliveryPartnerLinks,
     deliverySettings,
     deliverySettingsLoading,
+    deliverySettingsFailed,
+    retryDeliverySettings,
     reservationsEnabled,
     reservationPartnerLinks,
     reservationSettingsLoading,
+    reservationSettingsFailed,
+    retryReservationSettings,
     featureTabsReady,
   } = useBusinessPageData(
     business.id,
@@ -185,8 +190,12 @@ export default function ConvertingBusinessLandingPage({
 
   const hasDeliveryTab = deliveryEnabled || deliveryPartnerLinks.length > 0;
   const hasReservationsTab = reservationsEnabled || reservationPartnerLinks.length > 0;
-  const showDeliveryTab = hasDeliveryTab || deliverySettingsLoading;
-  const showReservationsTab = hasReservationsTab || reservationSettingsLoading;
+  // A failed settings request says nothing about the feature: keep the tab and
+  // offer a retry there, but do not promote it (the hero uses has*Tab).
+  const showDeliveryTab =
+    hasDeliveryTab || deliverySettingsLoading || deliverySettingsFailed;
+  const showReservationsTab =
+    hasReservationsTab || reservationSettingsLoading || reservationSettingsFailed;
 
   const validTabs = useMemo(() => {
     const tabs = ["about", "menu"];
@@ -418,6 +427,8 @@ export default function ConvertingBusinessLandingPage({
             deliveryEnabled={deliveryEnabled}
             deliverySettings={deliverySettings}
             deliveryLoading={deliverySettingsLoading}
+            deliveryFailed={deliverySettingsFailed}
+            onRetry={retryDeliverySettings}
             deliveryPartnerLinks={deliveryPartnerLinks}
             designSettings={designSettings}
             onQuoteReady={handleDeliveryQuoteReady}
@@ -441,6 +452,8 @@ export default function ConvertingBusinessLandingPage({
             reservationsEnabled={reservationsEnabled}
             reservationPartnerLinks={reservationPartnerLinks}
             reservationLoading={reservationSettingsLoading}
+            reservationFailed={reservationSettingsFailed}
+            onRetry={retryReservationSettings}
             designSettings={designSettings}
             t={t}
             onViewMenu={goToMenu}
@@ -486,17 +499,19 @@ export default function ConvertingBusinessLandingPage({
           assistant session and emits assistant analytics from the dashboard.
           Gate on backend ai_available (plan + toggle), not leftover settings. */}
       {!previewMode && shouldShowAiWaiter(business) && (
-        <AiWaiter
-          businessId={business.id}
-          businessName={business.name}
-          aiName={business.ai_settings?.ai_name}
-          waiterMode={business.ai_waiter_mode}
-          menuData={menu}
-          bundles={bundles}
-          language={currentLanguage}
-          onAddToCart={() => {}}
-          mode="concierge"
-        />
+        <OptionalWidget name="AiWaiter">
+          <AiWaiter
+            businessId={business.id}
+            businessName={business.name}
+            aiName={business.ai_settings?.ai_name}
+            waiterMode={business.ai_waiter_mode}
+            menuData={menu}
+            bundles={bundles}
+            language={currentLanguage}
+            onAddToCart={() => {}}
+            mode="concierge"
+          />
+        </OptionalWidget>
       )}
     </>
   );
