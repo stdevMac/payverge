@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/s3"
@@ -37,7 +38,7 @@ func initObjectStorage(productionMode bool, settings s3.S3Settings) {
 		logger.Logger.Errorf("Local storage unavailable (uploads will fail until %s=%q is writable): %v", s3.EnvStorageDir, cfg.Dir, err)
 		return
 	}
-	mediaBase := report.PublicURL + s3.MediaPathPrefix
+	mediaBase := s3.MediaPathPrefix
 	if settings.PublicBaseURL != "" && report.Driver == s3.DriverS3 {
 		mediaBase = settings.PublicBaseURL + "/"
 	}
@@ -45,6 +46,37 @@ func initObjectStorage(productionMode bool, settings s3.S3Settings) {
 	if mediaBase == s3.MediaPathPrefix {
 		logger.Logger.Infof("Storage: media URLs are relative; browsers reach /media through the frontend proxy (BACKEND_INTERNAL_URL) or a reverse-proxy /media route to this backend")
 	}
+}
+
+// ownMediaKeyExists reports whether key is a public object of this instance.
+func ownMediaKeyExists(ctx context.Context, key string) (bool, error) {
+	if s3.ValidateKey(key) != nil || s3.IsProtectedMediaKey(key) {
+		return false, nil
+	}
+	store := s3.PublicStore()
+	if store == nil {
+		return false, s3.ErrNotConfigured
+	}
+	return store.Exists(ctx, key)
+}
+
+// startOwnMediaURLRepair makes image URLs stored with an earlier domain
+// relative again, in the background. It runs on every start: a domain change or
+// a restored backup always comes with one, and with nothing to do it is a few
+// filtered scans of small tables. It must be called after initObjectStorage.
+func startOwnMediaURLRepair() {
+	if s3.PublicStore() == nil {
+		return
+	}
+	logger.SafeGo(func() {
+		changed, err := database.RelativizeOwnMediaURLs(context.Background(), database.GetDB(), ownMediaKeyExists)
+		if err != nil {
+			logger.Logger.Warnf("Storage: some stored image URLs could not be checked for an old domain; the next start tries again: %v", err)
+		}
+		if changed > 0 {
+			logger.Logger.Infof("Storage: %d stored image reference(s) no longer depend on the domain", changed)
+		}
+	})
 }
 
 // Per-IP budget for /media. The route is exempt from the global API limiter,

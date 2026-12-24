@@ -224,7 +224,7 @@ Full guide: [storage.md](storage.md).
 | `S3_ENDPOINT` | AWS | | yes | `https://...` endpoint for R2, B2, Wasabi, MinIO. |
 | `S3_PROTECTED_ENDPOINT` | `S3_ENDPOINT` | | yes | Endpoint for the protected bucket. |
 | `S3_FORCE_PATH_STYLE` | `false` | | yes | `true` for MinIO and most self-hosted S3. |
-| `S3_PUBLIC_BASE_URL` | `PUBLIC_URL/media` | | yes | Public URL (or CDN) of the public bucket. |
+| `S3_PUBLIC_BASE_URL` | none: images are served from `/media` | | yes | Public URL (or CDN) of the public bucket. |
 | `S3_PROTECTED_BASE_URL` | none | | via flag | Base URL for protected objects when served through a signed CDN. |
 | `MEDIA_ORIGINS` | none | | yes (frontend) | Origins of `S3_PUBLIC_BASE_URL`, for the frontend's CSP and image optimizer. |
 | `MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE` | built-in | | yes | Per-IP limit on `/media/*`. |

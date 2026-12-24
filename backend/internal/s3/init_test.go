@@ -92,7 +92,7 @@ func TestInitLocalNeedsNothingS3(t *testing.T) {
 	require.Equal(t, dir, rep.Dir)
 	require.Empty(t, rep.Warnings)
 	require.Equal(t, DriverLocal, ActiveDriver())
-	require.Equal(t, "https://pos.example.test/media/a.png", PublicURL("a.png"))
+	require.Equal(t, "/media/a.png", PublicURL("a.png"))
 	require.Empty(t, PublicHost(), "no S3 host is trusted for server-side fetches")
 	for _, sub := range []string{"public", "protected"} {
 		fi, err := os.Stat(filepath.Join(dir, sub))
@@ -178,7 +178,7 @@ func TestInitS3PrivateBucketPassesProbe(t *testing.T) {
 	require.NotContains(t, strings.Join(rep.Warnings, "\n"), "S3_PUBLIC_BASE_URL=",
 		"a private bucket has no direct-URL alternative to suggest")
 	require.Equal(t, DriverS3, ActiveDriver())
-	require.Equal(t, "https://pos.example.test/media/k.png", PublicURL("k.png"), "no CDN: served through /media")
+	require.Equal(t, "/media/k.png", PublicURL("k.png"), "no CDN: served through /media")
 	require.Equal(t, strings.TrimPrefix(fake.URL(), "http://"), PublicHost(), "path-style: the endpoint host")
 
 	// Package wrappers go through the S3 stores.
@@ -395,7 +395,7 @@ func TestPackageWrappersRoundTripOnLocal(t *testing.T) {
 	fh := multipartFile(t, "dish.png", []byte("png-bytes"))
 	location, err := UploadFile(fh, "0123456789abcdef_dish.png", "businesses/9/menu_items", WithContentType("image/png"))
 	require.NoError(t, err)
-	require.Equal(t, "https://pos.example.test/media/businesses/9/menu_items/0123456789abcdef_dish.png", location)
+	require.Equal(t, "/media/businesses/9/menu_items/0123456789abcdef_dish.png", location)
 	key, err := KeyFromURL(location)
 	require.NoError(t, err)
 

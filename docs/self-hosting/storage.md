@@ -25,7 +25,7 @@ only uploads fail.
 |---|---|---|
 | `STORAGE_DRIVER` | `local` | `local` or `s3`. Any other value refuses to start. |
 | `STORAGE_DIR` | `/data/storage` in production mode, `./data/storage` otherwise | Root directory of the local driver. |
-| `PUBLIC_URL` | empty | Public origin of the install, e.g. `https://pos.example.com`. When it is empty, media URLs are relative (`/media/<key>`). When it is set, they become `${PUBLIC_URL}/media/<key>`. `APP_BASE_URL` is never used for media URLs. A value that is not an absolute `http(s)` origin is ignored with a startup warning. |
+| `PUBLIC_URL` | empty | Public origin of the install, e.g. `https://pos.example.com`. Media URLs are stored relative (`/media/<key>`) whatever it says; it only tells the backend which absolute `/media` URLs are its own. `APP_BASE_URL` is never used for media URLs. A value that is not an absolute `http(s)` origin is ignored with a startup warning. |
 | `S3_FORCE_PATH_STYLE` | `false` | `s3` driver: address objects as `http://host/bucket/key`. Required by MinIO and Garage. |
 | `S3_BUCKET`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY` | none | `s3` driver: public bucket and credentials. |
 | `AWS_REGION` | `us-east-1` | `s3` driver region. For an R2 endpoint it is coerced to `auto`. |
@@ -123,10 +123,13 @@ What `/media` does:
     hundred photos to large NATed rooms, or put a CDN in front and set `0`.
     A `429` on `/media` in your proxy or backend access logs means it binds.
 
-Keep `PUBLIC_URL` empty unless something needs absolute URLs. Media URLs are
-written into database rows. A relative `/media/<key>` keeps working when the
-install moves to another domain. An absolute `${PUBLIC_URL}/media/<key>` keeps
-pointing at the old host until you rewrite the rows.
+Media URLs are written into database rows as a relative `/media/<key>`, so
+photos keep working when the install moves to another domain. Releases up to
+1.1.0 stored `${PUBLIC_URL}/media/<key>` instead. On every start the backend
+looks for such URLs, on any host, and makes them relative when the file exists
+in its own public store. It never changes other URLs. If photos still point at
+an old domain after an upgrade, check that the uploads were moved too, then
+restart the backend and look for `Storage:` lines in its log.
 
 Stored URLs survive driver switches. A row that holds `/media/<key>` or
 `${PUBLIC_URL}/media/<key>` keeps working after you move from `local` to `s3`,

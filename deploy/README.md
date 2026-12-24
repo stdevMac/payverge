@@ -185,6 +185,18 @@ use, pass `--http-port 8080 --https-port 8443`. The installer then also sets
 directly: Caddy's HTTP-to-HTTPS redirect on the HTTP port does not know about
 the moved HTTPS port and sends the browser to `https://localhost/`.
 
+## Changing the domain
+
+To move from a `localhost` trial to a real domain, or to another domain, point
+DNS at the server, set `DOMAIN` in `.env` (and `PUBLIC_URL` if it is set there),
+and run `docker compose up -d`. A `localhost` trial also has `HTTP_PORT`,
+`HTTPS_PORT`, `HSTS_POLICY` and maybe `PUBLIC_URL` at the end of `.env`: delete
+those lines, or the site stays reachable from this machine only. Uploaded
+photos follow the new domain. Printed
+QR codes still contain the old address: reprint them, or redirect the old
+domain to the new one. If you use Google sign-in or payment providers, update
+the callback addresses registered with them.
+
 ## Configuration
 
 Everything lives in `.env` next to `docker-compose.yml`. The "Required" block
@@ -488,6 +500,8 @@ The backend must be the version in the set's `MANIFEST`, or newer.
    ```
 
 4. Point DNS at the new server.
+
+If the new server also gets a new domain, see [Changing the domain](#changing-the-domain).
 
 Try this once on a spare machine before you need it. Until you have restored a
 set, you have no evidence that your backups work.

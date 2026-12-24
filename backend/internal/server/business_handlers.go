@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -546,7 +547,10 @@ func validateStorefrontImageURL(raw string) error {
 
 // validateBannerImagesJSON accepts an empty value, an empty list, or JSON null.
 // Any other value must be a JSON array of at most 20 storefront image URLs.
-func validateBannerImagesJSON(raw string) error {
+// URLs already in stored (the row's current value) may be kept: the page editor
+// sends every banner with every save, so one that no longer validates must not
+// block an unrelated edit.
+func validateBannerImagesJSON(raw, stored string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "[]" || raw == "null" {
 		return nil
@@ -558,7 +562,12 @@ func validateBannerImagesJSON(raw string) error {
 	if len(urls) > 20 {
 		return errors.New("invalid banner images")
 	}
+	var kept []string
+	_ = json.Unmarshal([]byte(stored), &kept)
 	for _, rawURL := range urls {
+		if slices.Contains(kept, rawURL) {
+			continue
+		}
 		if err := validateStorefrontImageURL(rawURL); err != nil {
 			return err
 		}
@@ -638,7 +647,7 @@ func CreateBusiness(c *gin.Context) {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Logo must be an uploaded image")
 		return
 	}
-	if err := validateBannerImagesJSON(req.BannerImages); err != nil {
+	if err := validateBannerImagesJSON(req.BannerImages, ""); err != nil {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Banner images must be uploaded images")
 		return
 	}
@@ -973,14 +982,14 @@ func UpdateBusiness(c *gin.Context) {
 		}
 	}
 
-	if req.Logo != nil && *req.Logo != "" {
+	if req.Logo != nil && *req.Logo != "" && *req.Logo != business.Logo {
 		if err := validateStorefrontImageURL(*req.Logo); err != nil {
 			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Logo must be an uploaded image")
 			return
 		}
 	}
 	if req.BannerImages != nil {
-		if err := validateBannerImagesJSON(*req.BannerImages); err != nil {
+		if err := validateBannerImagesJSON(*req.BannerImages, business.BannerImages); err != nil {
 			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Banner images must be uploaded images")
 			return
 		}
