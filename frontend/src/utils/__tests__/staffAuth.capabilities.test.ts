@@ -153,7 +153,7 @@ describe("getAllowedStaffTabs feature-off rules", () => {
       kitchenOrdersEnabled: false,
     });
     expect(tabs).not.toContain("kitchen");
-    expect(tabs).not.toContain("bills");
+    expect(tabs).toContain("bills");
   });
 
   it("filters kitchen for host when kitchenOrdersEnabled is false", () => {
@@ -162,7 +162,7 @@ describe("getAllowedStaffTabs feature-off rules", () => {
       kitchenOrdersEnabled: false,
     });
     expect(tabs).not.toContain("kitchen");
-    expect(tabs).not.toContain("bills");
+    expect(tabs).toContain("bills");
   });
 
   it("retains kitchen for kitchen role when kitchenOrdersEnabled is false", () => {

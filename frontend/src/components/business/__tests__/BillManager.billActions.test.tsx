@@ -37,16 +37,44 @@ jest.mock("@/api/business", () => ({
   getBusiness: jest.fn().mockResolvedValue({ default_currency: "USD" }),
 }));
 jest.mock("../BillFilters", () => ({ BillFilters: () => null }));
-jest.mock("../PendingOrdersSection", () => ({ PendingOrdersSection: () => null }));
-jest.mock("../KitchenOrdersToggle", () => ({ KitchenOrdersToggle: () => null }));
+jest.mock("../PendingOrdersSection", () => ({
+  PendingOrdersSection: () => <div data-testid="pending-orders" />,
+}));
+jest.mock("../KitchenOrdersToggle", () => ({
+  KitchenOrdersToggle: () => <div data-testid="ordering-card" />,
+}));
 jest.mock("../BillCreator", () => ({
-  BillCreator: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="bill-creator" /> : null,
+  BillCreator: ({
+    isOpen,
+    onClose,
+    onViewBill,
+  }: {
+    isOpen: boolean;
+    onClose: () => void;
+    onViewBill?: (id: number) => void;
+  }) =>
+    isOpen ? (
+      <div data-testid="bill-creator">
+        <button onClick={onClose}>creator close</button>
+        <button
+          onClick={() => {
+            onClose();
+            onViewBill?.(7);
+          }}
+        >
+          creator view bill
+        </button>
+      </div>
+    ) : null,
 }));
 jest.mock("../BillDisplayMode", () => ({
   __esModule: true,
-  default: ({ onCreateBill }: { onCreateBill: () => void }) => (
-    <button onClick={onCreateBill}>display create</button>
+  default: ({ onCreateBill }: { onCreateBill?: () => void }) => (
+    <div data-testid="display">
+      {onCreateBill ? (
+        <button onClick={onCreateBill}>display create</button>
+      ) : null}
+    </div>
   ),
 }));
 jest.mock("../BillsTable", () => ({
@@ -111,7 +139,9 @@ const bill = (over: object = {}) =>
     ...over,
   }) as unknown as Bill;
 
-const renderManager = () =>
+const renderManager = (
+  props: Partial<React.ComponentProps<typeof BillManager>> = {},
+) =>
   render(
     <BillManager
       businessId={1}
@@ -121,6 +151,7 @@ const renderManager = () =>
       kitchenStatusLoading={false}
       onKitchenStatusChange={jest.fn()}
       onOrderStatusChange={jest.fn()}
+      {...props}
     />,
   );
 
@@ -181,4 +212,74 @@ it("hides create, also from a table link, without bills:create", async () => {
   await screen.findByText("view");
   expect(screen.queryByText("billManager.buttons.createBill")).toBeNull();
   expect(screen.queryByTestId("bill-creator")).toBeNull();
+});
+
+describe("with ordering turned off", () => {
+  it("still lists open bills and opens them for payment", async () => {
+    renderManager({ kitchenEnabled: false });
+    fireEvent.click(await screen.findByText("view"));
+    expect(await screen.findByTestId("details")).toBeInTheDocument();
+    expect(screen.getByTestId("ordering-card")).toBeInTheDocument();
+  });
+
+  it("starts no new bill, not from a table link or the display either", async () => {
+    mockParams = { tableId: "3" };
+    renderManager({ kitchenEnabled: false });
+    await screen.findByText("view");
+    expect(screen.queryByText("billManager.buttons.createBill")).toBeNull();
+    expect(screen.queryByTestId("bill-creator")).toBeNull();
+    fireEvent.click(screen.getByText("billManager.buttons.launchDisplay"));
+    expect(await screen.findByTestId("display")).toBeInTheDocument();
+    expect(screen.queryByText("display create")).toBeNull();
+  });
+
+  it("shows waiting orders only when some are left", async () => {
+    const { unmount } = renderManager({ kitchenEnabled: false });
+    await screen.findByText("view");
+    expect(screen.queryByTestId("pending-orders")).toBeNull();
+    unmount();
+    renderManager({
+      kitchenEnabled: false,
+      globalOrders: { 7: [{ id: 1, status: "pending" }] } as never,
+    });
+    expect(await screen.findByTestId("pending-orders")).toBeInTheDocument();
+  });
+
+  it("offers to turn ordering on only to staff who may", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
+    const { unmount } = renderManager({ kitchenEnabled: false });
+    await screen.findByText("view");
+    expect(screen.queryByTestId("ordering-card")).toBeNull();
+    unmount();
+    mockStaff.permissions = ["bills:read", "settings:write"];
+    renderManager({ kitchenEnabled: false });
+    expect(await screen.findByTestId("ordering-card")).toBeInTheDocument();
+  });
+});
+
+describe("table link", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("leaves the address once the new-bill form closes", async () => {
+    mockParams = { tableId: "3" };
+    window.history.replaceState({}, "", "/business/1/dashboard?tab=bills&tableId=3");
+    renderManager();
+    fireEvent.click(await screen.findByText("creator close"));
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      "/business/1/dashboard?tab=bills",
+      { scroll: false },
+    );
+  });
+
+  it("does not come back with the bill that was just created", async () => {
+    mockParams = { tableId: "3" };
+    window.history.replaceState({}, "", "/business/1/dashboard?tab=bills&tableId=3");
+    renderManager();
+    fireEvent.click(await screen.findByText("creator view bill"));
+    await screen.findByTestId("details");
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      "/business/1/dashboard?tab=bills&billId=7",
+      { scroll: false },
+    );
+  });
 });
