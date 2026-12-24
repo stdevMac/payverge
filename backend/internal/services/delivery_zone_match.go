@@ -210,10 +210,7 @@ func streetsMatch(guest, venue string) bool {
 // boundaries are not authorities on anything — the matcher cannot read them
 // (prod 141), which is the whole reason the venue fallback exists.
 //
-// When a readable rule DOES cover the address the answer is "not excluded"
-// even though resolveDeliveryZone missed: a cities-only zone never matches a
-// guest who supplied a postal code, and that is a data-shape gap, not an
-// operator decision.
+// When a readable rule DOES cover the address the answer is "not excluded".
 func zoneRulesExcludeAddress(zones []DeliveryZoneDTO, address database.DeliveryAddress) bool {
 	postalSupplied := strings.TrimSpace(address.PostalCode) != ""
 	citySupplied := strings.TrimSpace(address.City) != ""
@@ -382,8 +379,9 @@ func zoneMatchesAddress(z DeliveryZoneDTO, address database.DeliveryAddress) boo
 			return true
 		}
 	}
-	// A supplied postal that does not match the zone cannot fall back to city.
-	if postalSupplied {
+	// A supplied postal that the zone's own postal list does not contain cannot
+	// fall back to city. A zone without a postal list has no say on postals.
+	if postalSupplied && len(boundaries.PostalCodes) > 0 {
 		return false
 	}
 	for _, city := range boundaries.Cities {
