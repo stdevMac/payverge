@@ -1165,6 +1165,10 @@ func TestGuestBusinessEndpointsOmitStaffNotesAndTags(t *testing.T) {
 	var links []map[string]any
 	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &links))
 	require.Len(t, links, 1)
+	venue, _ := links[0]["business"].(map[string]any)
+	require.Equal(t, "Notes Biz", venue["name"], "the guest's profile names the venue")
+	require.Equal(t, business.DefaultCurrency, venue["default_currency"])
+	require.NotContains(t, venue, "settlement_address")
 
 	connect := httptest.NewRecorder()
 	body := strings.NewReader(fmt.Sprintf(`{"business_id":%d}`, business.ID))

@@ -29,11 +29,35 @@ type GuestCustomerBusiness struct {
 	IsActive           bool       `json:"is_active"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+	// Business is only set when the link was loaded with its business.
+	Business *GuestCustomerBusinessVenue `json:"business,omitempty"`
+}
+
+// GuestCustomerBusinessVenue is what a guest sees of a venue they are linked to.
+type GuestCustomerBusinessVenue struct {
+	ID              uint   `json:"id"`
+	Name            string `json:"name"`
+	Logo            string `json:"logo"`
+	CustomURL       string `json:"custom_url"`
+	DefaultCurrency string `json:"default_currency"`
+	DisplayCurrency string `json:"display_currency"`
 }
 
 // NewGuestCustomerBusiness maps a link to its customer-facing view.
 func NewGuestCustomerBusiness(link *CustomerBusiness) GuestCustomerBusiness {
+	var venue *GuestCustomerBusinessVenue
+	if link.Business.ID != 0 {
+		venue = &GuestCustomerBusinessVenue{
+			ID:              link.Business.ID,
+			Name:            link.Business.Name,
+			Logo:            link.Business.Logo,
+			CustomURL:       link.Business.CustomURL,
+			DefaultCurrency: link.Business.DefaultCurrency,
+			DisplayCurrency: link.Business.DisplayCurrency,
+		}
+	}
 	return GuestCustomerBusiness{
+		Business:           venue,
 		ID:                 link.ID,
 		CustomerID:         link.CustomerID,
 		BusinessID:         link.BusinessID,
