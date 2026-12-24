@@ -2120,11 +2120,14 @@ func (DirectorConsoleMessage) TableName() string {
 // Earn and redeem rates are independent on purpose: using one field for both
 // made 1.25 pts/$ earn + 1.25 pts = $1 redeem into ~100% cashback.
 type LoyaltyProgram struct {
-	ID                        uint          `gorm:"primaryKey" json:"id"`
-	BusinessID                uint          `gorm:"uniqueIndex;not null" json:"business_id"`
-	Enabled                   bool          `gorm:"default:true" json:"enabled"`
-	PointsPerDollar           float64       `gorm:"default:1" json:"points_per_dollar"`                                                  // earn: points per $1 spent
-	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar;default:100" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
+	ID         uint `gorm:"primaryKey" json:"id"`
+	BusinessID uint `gorm:"uniqueIndex;not null" json:"business_id"`
+	// No gorm defaults on these three on purpose (the SQL defaults stay): GORM
+	// replaces a zero value with the tag default on Create, so the first save of
+	// a switched-off program would go live with rates nobody chose.
+	Enabled                   bool          `json:"enabled"`
+	PointsPerDollar           float64       `json:"points_per_dollar"`                                                       // earn: points per $1 spent
+	RedemptionPointsPerDollar float64       `gorm:"column:redemption_points_per_dollar" json:"redemption_points_per_dollar"` // redeem: points per $1 discount
 	Tiers                     []LoyaltyTier `gorm:"foreignKey:LoyaltyProgramID;constraint:OnDelete:CASCADE" json:"tiers"`
 	CreatedAt                 time.Time     `gorm:"not null" json:"created_at"`
 	UpdatedAt                 time.Time     `gorm:"not null" json:"updated_at"`
