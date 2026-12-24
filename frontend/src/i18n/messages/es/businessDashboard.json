@@ -1415,7 +1415,10 @@
         "crypto": "Cripto",
         "card": "Tarjeta",
         "cash": "Efectivo",
-        "digitalWallet": "Billetera Digital"
+        "digitalWallet": "Billetera Digital",
+        "cross_chain": "Cross-chain",
+        "wallet": "Billetera",
+        "other": "Otro"
       },
       "hourlyBreakdown": {
         "title": "Rendimiento por Horas",
@@ -3039,7 +3042,17 @@
             "sign_in_link_issued": "Enlace de acceso creado",
             "pin_set": "PIN creado",
             "pin_reset": "PIN restablecido",
-            "loyalty_points_adjusted": "Puntos de fidelidad ajustados"
+            "loyalty_points_adjusted": "Puntos de fidelidad ajustados",
+            "coverage_claimed": "Turno abierto solicitado",
+            "coverage_swap_requested": "Cambio de turno solicitado",
+            "coverage_accepted": "Cambio de turno aceptado",
+            "coverage_decided": "Solicitud de cobertura resuelta",
+            "coverage_cancelled": "Solicitud de cobertura cancelada",
+            "timeoff_decided": "Solicitud de tiempo libre resuelta",
+            "announcement_deleted": "Anuncio eliminado",
+            "timeentry_approved": "Fichaje aprobado",
+            "timeentry_rejected": "Fichaje rechazado",
+            "timeentry_edited": "Fichaje editado"
           },
           "messages": {
             "roleChanged": "Rol cambiado de {oldRole} a {newRole}",
@@ -5104,7 +5117,8 @@
         "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
         "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
-        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente."
+        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente.",
+        "grossRequired": "Ingresa un monto bruto mayor que cero."
       },
       "keepDraft": "Cerrar y conservar borrador",
       "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."

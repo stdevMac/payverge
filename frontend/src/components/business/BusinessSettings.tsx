@@ -501,7 +501,7 @@ export default function BusinessSettings({
         tString("messages.updateFailedTitle"),
         sameWallet
           ? tString("payment.tipWalletMustDiffer")
-          : tString("messages.formValidationErrors"),
+          : tString("messages.fixValidationErrors"),
         6000,
       );
       return;

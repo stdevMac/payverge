@@ -1560,7 +1560,8 @@
         "linesRequired": "Agregá al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Seleccioná un miembro del personal o ingresá el nombre del contratista en cada línea con pago.",
         "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50.",
-        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elegí otras fechas o abrí la nómina existente."
+        "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elegí otras fechas o abrí la nómina existente.",
+        "grossRequired": "Ingresá un monto bruto mayor que cero."
       },
       "draftSaved": "La nómina quedó guardada como borrador. Volvé a marcarla como pagada, o cerrá y terminá después."
     },

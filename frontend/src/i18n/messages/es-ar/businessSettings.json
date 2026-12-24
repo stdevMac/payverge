@@ -6,7 +6,8 @@
   },
   "messages": {
     "updateSuccessDescription": "La configuración de tu negocio se guardó correctamente.",
-    "someFieldsNotSavedDescription": "Los campos exclusivos del dueño (billeteras de cobro, configuración de IA) se ignoraron. Pedile al dueño del negocio que los cambie."
+    "someFieldsNotSavedDescription": "Los campos exclusivos del dueño (billeteras de cobro, configuración de IA) se ignoraron. Pedile al dueño del negocio que los cambie.",
+    "fixValidationErrors": "Corregí los campos resaltados antes de guardar."
   },
   "profile": {
     "guestOrderingDescription": "Desactivá los pedidos de los clientes y dejá de enviar cuentas a la pantalla de cocina. Confirmá antes de cambiarlo: es un interruptor de servicio, no un campo de perfil.",

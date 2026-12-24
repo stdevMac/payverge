@@ -425,7 +425,8 @@
     "noTablesMatch": "Ninguna mesa coincide con estos filtros",
     "unplacedTitle": "Fuera de este plano",
     "unplacedBody": "Las mesas activas que no están dibujadas en el plano publicado siguen apareciendo aquí para que puedas abrirlas.",
-    "unplacedEmpty": "Todas las mesas activas están en este plano"
+    "unplacedEmpty": "Todas las mesas activas están en este plano",
+    "noLiveData": "Sin datos en vivo"
   },
   "assign": {
     "title": "Mesas sin asignar",

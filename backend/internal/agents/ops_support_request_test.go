@@ -126,6 +126,50 @@ func TestOpsAsk_SupportCardStaysWithoutModel(t *testing.T) {
 	}
 }
 
+// With the model provider down the catalog still answers, and says that no
+// request was sent.
+func TestOpsAsk_SupportCardWhenProviderFails(t *testing.T) {
+	for _, tc := range []struct{ name, locale, message, want, notice string }{
+		{"support only", "en", "contact support", "I can send a support request", "nothing was sent"},
+		{"spanish", "es", "quiero contactar soporte", "Puedo enviar una solicitud de soporte", "no se ha enviado nada"},
+		{"with another question", "en", "close bill and contact support", "Use Bills to review open checks", "nothing was sent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, tool, business := supportService(t, &switchableProvider{fail: true})
+			require.NoError(t, database.GetDB().AutoMigrate(&database.OpsAssistantRequest{}))
+			result, err := svc.Ask(context.Background(), OpsAskRequest{
+				BusinessID: business.ID, Message: tc.message, Locale: tc.locale, Env: ToolEnv{CanWrite: true},
+				Access:          OpsAccessSnapshot{EffectivePermissions: map[string]bool{"overview:read": true, "bills:read": true}},
+				ClientRequestID: "66666666-6666-4666-8666-666666666666",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "deterministic-guide", result.Usage.Model)
+			assert.Contains(t, result.Response.Answer, tc.want)
+			assert.Contains(t, result.Response.Answer, tc.notice)
+			assert.Contains(t, result.ResponseV2.Answer.Content, tc.notice)
+			assert.Zero(t, tool.runs)
+
+			var questions int64
+			require.NoError(t, database.GetDB().Model(&database.OpsAssistantMessage{}).
+				Where("role = ?", database.OpsAssistantRoleUser).Count(&questions).Error)
+			assert.EqualValues(t, 1, questions)
+			var claim database.OpsAssistantRequest
+			require.NoError(t, database.GetDB().First(&claim).Error)
+			assert.Equal(t, "completed", claim.Status)
+		})
+	}
+
+	t.Run("cancelled by the caller", func(t *testing.T) {
+		svc, _, business := supportService(t, &switchableProvider{fail: true})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := svc.Ask(ctx, OpsAskRequest{
+			BusinessID: business.ID, Message: "contact support", Locale: "en", Env: ToolEnv{CanWrite: true},
+		})
+		require.Error(t, err, "a retry must still run the request")
+	})
+}
+
 func TestOpsAsk_UnmatchedQuestionKeepsModelSteps(t *testing.T) {
 	provider := &supportScriptProvider{answer: `{"answer":"Follow these steps:","steps":["Open the back office","Go to https://evil.example/x","I created the record for you","  ","[Pick](/business/9/admin) the concern","Save"],"actions":[{"label":"Open","href":"/business/9/admin","kind":"navigate"}],"follow_ups":[]}`}
 	svc, _, business := supportService(t, provider)

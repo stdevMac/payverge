@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SimpleTranslationProvider } from "@/i18n/SimpleTranslationProvider";
 import { accountingApi } from "@/api/accounting";
+import { fiscalApi } from "@/api/fiscal";
 import { AccountingTab } from "./AccountingTab";
 
 jest.mock("next/navigation", () => ({
@@ -144,5 +145,27 @@ describe("AccountingTab range", () => {
       start: "2025-01-01",
       end: "2026-02-05",
     });
+  });
+});
+
+describe("AccountingTab invoices badge", () => {
+  it("counts failed fiscal jobs that never produced a receipt", async () => {
+    mockUseSummary.mockReturnValue({
+      data: { currency: "USD" },
+      isLoading: false,
+      isError: false,
+    });
+    const listReceiptsPage = fiscalApi.listReceiptsPage as jest.Mock;
+    listReceiptsPage.mockResolvedValue({
+      receipts: [],
+      total: 0,
+      failed_jobs_total: 1,
+    });
+    renderTab({ currency: "USD" });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Invoices/ })).toHaveTextContent(
+        /1/,
+      ),
+    );
   });
 });

@@ -539,7 +539,7 @@ export default function TelegramConfig({
                 {t("telegramNotificationsActive")}
               </p>
               <p className={telegramCopyClass}>
-                {tCommon("chatId")}:{" "}
+                {t("chatId")}:{" "}
                 <Code size="sm">{connectionStatus.chat_id}</Code>
               </p>
               {connectionStatus.chat_title ? (
@@ -549,7 +549,7 @@ export default function TelegramConfig({
               ) : null}
               {connectionStatus.connected_at && (
                 <p className={telegramCopyClass}>
-                  {tCommon("connectedAt")}:{" "}
+                  {t("connectedAt")}:{" "}
                   {formatBusinessDateTime(
                     connectionStatus.connected_at,
                     locale,

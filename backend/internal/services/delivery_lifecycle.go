@@ -325,8 +325,9 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 				return errExpiredButPaid
 			}
 			// A USDC quote outlives the payment window, and the transfer cannot
-			// be undone. No new quote is issued after the window, so this holds
-			// the order for one quote lifetime at most.
+			// be undone. A delivery's own bill gets no new quote after the window,
+			// so this holds the order for one quote lifetime at most. The check
+			// of a table or counter still gets them, for its other guests.
 			if haveBill {
 				waiting, err := database.BillAwaitsCryptoTransfer(tx, bill.ID, time.Now())
 				if err != nil {
@@ -604,16 +605,19 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 		var bill database.Bill
 		billErr := gorm.ErrInvalidDB
 		if s.db != nil {
-			billErr = s.db.Select("id", "paid_amount").First(&bill, delivery.BillID).Error
+			billErr = s.db.Select("id", "table_id", "counter_id", "paid_amount").First(&bill, delivery.BillID).Error
 		}
 		var title, body string
 		switch {
 		case billErr != nil:
 			log.Printf("notifyDeliveryTerminated: failed to load bill %d: %v", delivery.BillID, billErr)
 			title, body, _ = localizedGuestMessage(database.DeliveryStatusCancelled, "", locale)
-		case bill.PaidAmount > 0:
+		case DeliveryHeldCents(&bill) > 0:
 			title, body = localizedExpiredPartlyPaidMessage(delivery.DeliveryNumber,
-				formatDeliveryMoney(bill.PaidAmount, businessGuestCurrency(business)), locale)
+				formatDeliveryMoney(DeliveryHeldCents(&bill), businessGuestCurrency(business)), locale)
+		case bill.PaidAmount > 0:
+			// Someone paid part of the table's check, maybe this guest: claim neither.
+			title, body, _ = localizedGuestMessage(database.DeliveryStatusCancelled, "", locale)
 		default:
 			title, body = localizedExpiredMessage(delivery.DeliveryNumber, locale)
 		}

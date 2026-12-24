@@ -568,7 +568,8 @@
       "ai_takeover": "La IA necesita un humano",
       "print_queue_stale": "Ticket sin imprimir",
       "fiscal_issue_failed": "Comprobante fiscal fallido",
-      "payment_reorg_suspected": "Pago cripto por verificar"
+      "payment_reorg_suspected": "Pago cripto por verificar",
+      "report_delivery_failed": "Reporte sin enviar"
     },
     "operationalTypeDescriptions": {
       "order_new": "Avisa al equipo de cuentas cuando un cliente o empleado crea un pedido.",

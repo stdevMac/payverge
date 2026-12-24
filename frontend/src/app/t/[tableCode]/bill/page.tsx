@@ -46,6 +46,7 @@ import LoyaltyEarnedCard from "../../../../components/guest/LoyaltyEarnedCard";
 import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalReceiptCard";
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
+import { guestBillStatusKey } from "../../../../components/guest/guestLandingBill";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
@@ -1462,7 +1463,7 @@ function GuestBillPageContent() {
                       : "bg-warm-200 text-ink-700"
               }`}
             >
-              {t(`bill.billStatus.${currentBill.bill.status}`)}
+              {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
             </span>
           </div>
         </section>

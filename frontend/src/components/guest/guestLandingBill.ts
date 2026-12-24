@@ -11,6 +11,15 @@ export function guestBillAmountDue(bill: GuestLandingBillInput): number {
   return Math.max(Number(bill.total_amount ?? 0) - paid, 0);
 }
 
+/**
+ * The `bill.billStatus.*` label for a status. Guests read a bill staff voided
+ * or gave up on as closed; those two have no label of their own.
+ */
+export function guestBillStatusKey(status?: string): string {
+  if (status === "voided" || status === "abandoned") return "closed";
+  return status || "open";
+}
+
 export function guestLandingBillPresentation(bill: GuestLandingBillInput): {
   amount: number;
   statusKey: string;
@@ -24,5 +33,5 @@ export function guestLandingBillPresentation(bill: GuestLandingBillInput): {
   if (bill.status === "paid" || remaining <= 0) {
     return { amount: 0, statusKey: "paid" };
   }
-  return { amount: total, statusKey: bill.status || "open" };
+  return { amount: total, statusKey: guestBillStatusKey(bill.status) };
 }

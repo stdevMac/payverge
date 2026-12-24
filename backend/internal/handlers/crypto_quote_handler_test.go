@@ -238,6 +238,24 @@ func TestIssueCryptoQuote_AllowsTableCheckWithCancelledDelivery(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
+// The payment window belongs to the delivery, not to the table that pays with it.
+func TestIssueCryptoQuote_AllowsTableCheckWithLapsedDeliveryWindow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
+	setupPaymentRegressionDB(t)
+
+	business := createPaymentRegressionBusiness(t, "quote-del-table-lapsed", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 50)
+	require.NoError(t, database.GetDB().Model(bill).Update("table_id", 7).Error)
+	lapsed := time.Now().Add(-time.Minute)
+	createRegressionDeliveryOrder(t, business.ID, bill.ID, database.DeliveryStatusConfirmed, &lapsed)
+
+	w := performPaymentRegressionRequest(t, newCryptoQuoteRegressionRouter(t), http.MethodPost,
+		fmt.Sprintf("/guest/bill/%s/crypto-quote", bill.PublicToken),
+		map[string]any{"amount_paid": 20.0, "tip_amount": 0.0})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
 func TestIssueCryptoQuote_RejectsExpiredDeliveryPaymentWindow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
