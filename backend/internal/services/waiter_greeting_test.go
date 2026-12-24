@@ -1,12 +1,50 @@
 package services
 
 import (
+	"embed"
 	"strings"
 	"testing"
+
+	"github.com/stdevmac/payverge/backend/internal/locales"
 )
 
+// guestLocaleCodes follows locales/registry.json, so a language added there
+// without its greetings fails here.
+func guestLocaleCodes() []string {
+	var codes []string
+	for _, loc := range locales.GuestLocales() {
+		codes = append(codes, loc.Canonical)
+	}
+	return codes
+}
+
+// A missing file is silently greeted in English (locales/LANGUAGES.md,
+// Scenario B Step 5), so check the files, not the fallback's output.
+func TestWaiterGreeting_EveryGuestLocaleHasItsFiles(t *testing.T) {
+	const dir = "prompts/ai_waiter/greetings/"
+	for _, code := range guestLocaleCodes() {
+		for sub, files := range map[string]embed.FS{
+			"":           waiterGreetingFS,
+			"closed/":    waiterClosedGreetingFS,
+			"concierge/": waiterConciergeGreetingFS,
+			"scripted/":  waiterScriptedGreetingFS,
+		} {
+			raw, err := files.ReadFile(dir + sub + code + ".md")
+			if err != nil {
+				t.Errorf("guest locale %q has no %s%s%s.md: %v", code, dir, sub, code, err)
+				continue
+			}
+			for _, placeholder := range []string{"{{AI_NAME}}", "{{BUSINESS_NAME}}"} {
+				if !strings.Contains(string(raw), placeholder) {
+					t.Errorf("%s%s%s.md lost %s", dir, sub, code, placeholder)
+				}
+			}
+		}
+	}
+}
+
 func TestWaiterGreeting_AllGuestLocalesIncludeDisclosure(t *testing.T) {
-	codes := []string{"ar", "da", "de", "en", "es", "es-AR", "fr", "hi", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"}
+	codes := guestLocaleCodes()
 	for _, code := range codes {
 		g := WaiterGreeting(code, "Sage", "Bistro", "ordering", false)
 		if g == "" {
@@ -26,7 +64,7 @@ func TestWaiterGreeting_EnglishMentionsAI(t *testing.T) {
 }
 
 func TestWaiterGreeting_ClosedBrowseOnlyDoesNotOfferOrdering(t *testing.T) {
-	codes := []string{"ar", "da", "de", "en", "es", "es-AR", "fr", "hi", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"}
+	codes := guestLocaleCodes()
 	// Phrases that claim the guest can place an order now (open templates).
 	// Closed templates must not contain these.
 	orderingOffers := []string{
@@ -95,7 +133,7 @@ func TestWaiterGreeting_ConciergeIgnoresBrowseOnlyFlag(t *testing.T) {
 }
 
 func TestWaiterGreeting_ConciergeAllGuestLocales(t *testing.T) {
-	codes := []string{"ar", "da", "de", "en", "es", "es-AR", "fr", "hi", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"}
+	codes := guestLocaleCodes()
 	for _, code := range codes {
 		g := WaiterGreeting(code, "Sage", "Bistro", "concierge", false)
 		if g == "" {
@@ -108,7 +146,7 @@ func TestWaiterGreeting_ConciergeAllGuestLocales(t *testing.T) {
 }
 
 func TestWaiterScriptedGreeting_AllGuestLocalesDenyAI(t *testing.T) {
-	codes := []string{"ar", "da", "de", "en", "es", "es-AR", "fr", "hi", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"}
+	codes := guestLocaleCodes()
 	for _, code := range codes {
 		raw, err := waiterScriptedGreetingFS.ReadFile("prompts/ai_waiter/greetings/scripted/" + code + ".md")
 		if err != nil {

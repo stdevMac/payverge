@@ -50,7 +50,13 @@ offer C instead.
      native speaker's review before `publishable` is set to `true`.
 4. **Flag.** Add the code to `localeFlagByCode` in
    `frontend/src/i18n/localeRegistry.ts`.
-5. **Generate.** Run from `frontend/`:
+5. **AI waiter greetings.** Translate the four `en.md` files under
+   `backend/internal/services/prompts/ai_waiter/greetings/` (that directory,
+   `closed/`, `concierge/` and `scripted/`) to `<code>.md` next to each, as
+   Step 5 shows. Without them guests are greeted in English. Keep the
+   `{{AI_NAME}}` and `{{BUSINESS_NAME}}` placeholders and the AI disclosure; the
+   scripted one must say it is not an AI. The backend must be rebuilt.
+6. **Generate.** Run from `frontend/`:
 
    ```bash
    npm run i18n:generate    # rewrites frontend/src/i18n/generated/locales.ts and backend/internal/locales/registry_generated.go
@@ -100,6 +106,7 @@ Include its line for the new locale in your summary.
 ## Commit
 
 - Stage by explicit path: the registry, the status file, the bundle,
+  the four greeting files,
   `localeRegistry.ts` and the two generated files. Never use `git add -A`.
 - `make install-hooks` installs the guest and operator parity hooks. Do not
   bypass a failing hook. Fix the bundle instead.
