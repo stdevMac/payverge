@@ -13,7 +13,6 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/logger"
-	"github.com/stdevmac/payverge/backend/internal/structs"
 	"gorm.io/gorm"
 )
 
@@ -185,7 +184,7 @@ func (s *DirectorDigestScheduler) maybeDispatch(business *database.Business, now
 //
 // email_enabled is deliberately not consulted: accounts were created with it off
 // and no page can turn it on. Those accounts have every preference off, which is
-// "never chosen", not "turned off".
+// "never chosen", not "turned off" (see NotificationPreferences.NeverChosen).
 func (s *DirectorDigestScheduler) digestTurnedOff(business *database.Business) bool {
 	find := func(where string, arg any) []database.User {
 		var owners []database.User
@@ -209,7 +208,7 @@ func (s *DirectorDigestScheduler) digestTurnedOff(business *database.Business) b
 	}
 	for i := range owners {
 		prefs := owners[i].NotificationPreferences
-		if !prefs.ReportsEnabled && prefs != (structs.NotificationPreferences{}) {
+		if !prefs.ReportsEnabled && !prefs.NeverChosen() {
 			return true
 		}
 	}

@@ -33,6 +33,8 @@ func TestDirectorDigestHonoursTheReportsSwitch(t *testing.T) {
 		{"reports off, owner found by email", reportsOff, database.Business{Email: "Owner@example.com"}, false},
 		// Accounts created before preferences had defaults have everything off.
 		{"never chosen", structs.NotificationPreferences{}, database.Business{UserID: &uid}, true},
+		// What the account page and the unsubscribe page save for such an account.
+		{"never chosen, then turned off", structs.NotificationPreferences{SecurityEnabled: true}, database.Business{UserID: &uid}, false},
 		{"no owner account", reportsOff, database.Business{UserID: &missing}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

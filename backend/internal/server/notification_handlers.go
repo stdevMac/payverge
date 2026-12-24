@@ -28,6 +28,11 @@ func UpdateNotificationPreferences(c *gin.Context) {
 		return
 	}
 
+	// Everything off is a choice once it is saved, not an untouched account.
+	if request.Preferences.NeverChosen() {
+		request.Preferences.SecurityEnabled = true
+	}
+
 	// Update user's notification preferences
 	if err := database.UpdateNotificationPreferences(user, request.Preferences); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update notification preferences"})
@@ -46,6 +51,11 @@ func GetNotificationPreferences(c *gin.Context) {
 	user, err := resolveNotificationUser(c)
 	if err != nil {
 		return
+	}
+
+	// An untouched account gets the daily briefing, so its switch reads on.
+	if user.NotificationPreferences.NeverChosen() {
+		user.NotificationPreferences.ReportsEnabled = true
 	}
 
 	c.JSON(http.StatusOK, gin.H{
