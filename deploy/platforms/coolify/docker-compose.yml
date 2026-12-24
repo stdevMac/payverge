@@ -43,8 +43,9 @@
 # frontend service (or an https wildcard domain on the server) before deploying.
 #
 # If you set EMAIL_PROVIDER, preflight also needs FROM_EMAIL and
-# FROM_EMAIL_UPDATES; with resend, also RESEND_API_KEY and
-# EMAIL_ALLOWED_FROM_DOMAINS. Every other variable is optional and explained in
+# FROM_EMAIL_UPDATES; with resend, also RESEND_API_KEY, RESEND_WEBHOOK_SECRET,
+# EMAIL_ALLOWED_FROM_DOMAINS, EMAIL_SPF_DOMAIN, EMAIL_DKIM_DOMAIN,
+# EMAIL_RETURN_PATH_DOMAIN and EMAIL_DMARC_POLICY. Every other variable is optional and explained in
 # deploy/.env.example. Compose passes on only the names listed under the
 # backend's "environment" below: to use another one, add a line for it there.
 # Uploads stay on the storage volume here; S3 needs STORAGE_DRIVER changed too.
@@ -125,9 +126,15 @@ services:
       - EMAIL_PROVIDER=${EMAIL_PROVIDER:-}
       - EMAIL_LOG_CONTENT=${EMAIL_LOG_CONTENT:-}
       - EMAIL_PROVIDER_LOG_ALLOW_PRODUCTION=${EMAIL_PROVIDER_LOG_ALLOW_PRODUCTION:-}
+      - EMAIL_VERIFICATION=${EMAIL_VERIFICATION:-auto}
       - FROM_EMAIL=${FROM_EMAIL:-}
       - FROM_EMAIL_UPDATES=${FROM_EMAIL_UPDATES:-}
+      - EMAIL_REPLY_TO=${EMAIL_REPLY_TO:-}
       - EMAIL_ALLOWED_FROM_DOMAINS=${EMAIL_ALLOWED_FROM_DOMAINS:-}
+      - EMAIL_SPF_DOMAIN=${EMAIL_SPF_DOMAIN:-}
+      - EMAIL_DKIM_DOMAIN=${EMAIL_DKIM_DOMAIN:-}
+      - EMAIL_RETURN_PATH_DOMAIN=${EMAIL_RETURN_PATH_DOMAIN:-}
+      - EMAIL_DMARC_POLICY=${EMAIL_DMARC_POLICY:-}
       - EMAIL_API_KEY=${EMAIL_API_KEY:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-}

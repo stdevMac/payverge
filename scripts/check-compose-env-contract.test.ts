@@ -230,6 +230,17 @@ test("a platform template must forward the integration variables of the deploy s
   ]);
 });
 
+test("a platform template must forward the email settings production requires", () => {
+  const resend = ["RESEND_API_KEY", "EMAIL_ALLOWED_FROM_DOMAINS", "EMAIL_SPF_DOMAIN", "EMAIL_DMARC_POLICY", "FROM_EMAIL"];
+  const root = repo({
+    "deploy/docker-compose.yml": compose([...resend, "EMAIL_TENANT_DAILY_CAP"]),
+    "deploy/platforms/coolify/docker-compose.yml": compose(["RESEND_API_KEY", "EMAIL_ALLOWED_FROM_DOMAINS", "FROM_EMAIL"]),
+  });
+  assert.deepEqual(platformTemplateGaps(root, null), [
+    { file: "deploy/platforms/coolify/docker-compose.yml", missing: ["EMAIL_DMARC_POLICY", "EMAIL_SPF_DOMAIN"] },
+  ]);
+});
+
 test("every compose file forwards the previous value of each payment webhook secret", () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   for (const file of [
