@@ -148,6 +148,24 @@ func TestScheduledPreviewReads_BoundedQueryCountNoNPlus1(t *testing.T) {
 	require.LessOrEqual(t, len(selectStmts(rec)), 3, "shifts + rates + settings only; no per-shift rate lookup")
 }
 
+func TestGetStaffHourlyRates(t *testing.T) {
+	d, g, rec := newLaborReadTestDB(t)
+	require.NoError(t, g.AutoMigrate(&Staff{}))
+	require.NoError(t, g.Create(&[]Staff{
+		{ID: 1, BusinessID: 1, Email: "a@x.test", Name: "A", EmploymentType: "hourly", HourlyRateCents: 1500},
+		{ID: 2, BusinessID: 1, Email: "b@x.test", Name: "B", EmploymentType: "salaried", HourlyRateCents: 1600},
+		{ID: 3, BusinessID: 1, Email: "c@x.test", Name: "C"},
+		{ID: 4, BusinessID: 2, Email: "d@x.test", Name: "D", HourlyRateCents: 1700},
+	}).Error)
+	rec.stmts = nil
+	rates, err := d.GetStaffHourlyRates(1)
+	require.NoError(t, err)
+	require.Equal(t, map[uint]int64{1: 1500}, rates)
+	sels := selectStmts(rec)
+	require.Len(t, sels, 1)
+	require.NotContains(t, strings.ToLower(sels[0]), "select *")
+}
+
 func BenchmarkScheduledPreviewReads(b *testing.B) {
 	d, g, _ := newLaborReadTestDB(b)
 	require.NoError(b, g.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)

@@ -12,6 +12,9 @@ import (
 type fakeShifts struct {
 	lines []database.ScheduleShiftLine
 	rates map[database.StaffPositionKey]int64
+
+	hourly      map[uint]int64
+	hourlyCalls int
 }
 
 func (f *fakeShifts) GetScheduleShiftLines(_, _ uint) ([]database.ScheduleShiftLine, error) {
@@ -19,6 +22,11 @@ func (f *fakeShifts) GetScheduleShiftLines(_, _ uint) ([]database.ScheduleShiftL
 }
 func (f *fakeShifts) GetStaffPositionRates(_ uint) (map[database.StaffPositionKey]int64, error) {
 	return f.rates, nil
+}
+
+func (f *fakeShifts) GetStaffHourlyRates(_ uint) (map[uint]int64, error) {
+	f.hourlyCalls++
+	return f.hourly, nil
 }
 
 type fakeSettings struct {
@@ -113,4 +121,27 @@ func TestMinorLateWarning_OnlyMinorsPastCutoff(t *testing.T) {
 	assert.Equal(t, WarnMinorLate, ws[0].Code)
 	assert.Equal(t, uint(7), *ws[0].StaffID)
 	assert.Empty(t, minorLateWarnings(lines, nil, time.UTC, isMinor)) // nil cutoff = off
+}
+
+// The hourly rate from the staff form prices a shift whose position has no rate.
+func TestPreview_FallsBackToStaffHourlyRate(t *testing.T) {
+	ws := time.Date(2026, 7, 6, 9, 0, 0, 0, time.UTC)
+	shift := func(staffID uint) database.ScheduleShiftLine {
+		return database.ScheduleShiftLine{StaffID: uptr(staffID), PositionID: 3, StartsAt: ws, EndsAt: ws.Add(time.Hour)}
+	}
+	shifts := &fakeShifts{
+		lines:  []database.ScheduleShiftLine{shift(7), shift(8), shift(9), shift(10)},
+		rates:  map[database.StaffPositionKey]int64{{StaffID: 7, PositionID: 3}: 2000, {StaffID: 8, PositionID: 3}: 0},
+		hourly: map[uint]int64{7: 9999, 8: 1500, 9: 1000},
+	}
+	calc := NewScheduledCalculator(shifts, &fakeSettings{}, fakeMinors{})
+	out, err := calc.Preview(ScheduledPreviewInput{BusinessID: 1, WeekStart: ws, Now: ws, Loc: time.UTC})
+	require.NoError(t, err)
+	assert.Equal(t, int64(4500), out.LaborCostCents)
+	assert.Equal(t, 1, shifts.hourlyCalls, "one query for the whole week")
+
+	shifts.lines, shifts.hourlyCalls = shifts.lines[:1], 0
+	_, err = calc.Preview(ScheduledPreviewInput{BusinessID: 1, WeekStart: ws, Now: ws, Loc: time.UTC})
+	require.NoError(t, err)
+	assert.Zero(t, shifts.hourlyCalls, "no extra query when every position has a rate")
 }

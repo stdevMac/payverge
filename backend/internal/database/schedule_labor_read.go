@@ -68,6 +68,28 @@ func (d *DB) GetStaffPositionRates(businessID uint) (map[StaffPositionKey]int64,
 	return out, nil
 }
 
+// GetStaffHourlyRates returns the hourly rate saved on each staff member, for shifts
+// whose position has no rate of its own. Salaried staff may still hold an old hourly
+// rate and are left out. One query, bounded by team size.
+func (d *DB) GetStaffHourlyRates(businessID uint) (map[uint]int64, error) {
+	var rows []struct {
+		ID              uint
+		HourlyRateCents int64
+	}
+	if err := d.GetGorm().
+		Model(&Staff{}).
+		Select("id", "hourly_rate_cents").
+		Where("business_id = ? AND hourly_rate_cents > 0 AND COALESCE(employment_type, '') <> 'salaried'", businessID).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int64, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.HourlyRateCents
+	}
+	return out, nil
+}
+
 // IsMinor reports whether a staff member is flagged as a scheduled-as-minor.
 // Slice 6 adds NO migration and no Staff.IsMinor column exists yet, so this
 // returns false for every staff today: the minor-late warning's COMPUTE path

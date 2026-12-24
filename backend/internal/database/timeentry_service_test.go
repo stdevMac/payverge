@@ -458,6 +458,61 @@ func TestGetApprovedWorkedMinutesAggregates(t *testing.T) {
 
 	require.Equal(t, 180, byStaff[staffB].Minutes)
 	require.Equal(t, int64(0), byStaff[staffB].RateCents, "no primary position -> rate 0")
+
+	// The rate saved in the staff compensation form counts when the position has none.
+	rate := func(staffID uint) int64 {
+		t.Helper()
+		rows, err := d.GetApprovedWorkedMinutes(1, start, end)
+		require.NoError(t, err)
+		for _, r := range rows {
+			if r.StaffID == staffID {
+				return r.RateCents
+			}
+		}
+		t.Fatalf("staff %d has no row", staffID)
+		return 0
+	}
+	require.NoError(t, db.Model(&Staff{}).Where("1 = 1").Updates(map[string]any{"hourly_rate_cents": 1500, "employment_type": "hourly"}).Error)
+	require.Equal(t, int64(1500), rate(staffB))
+	require.Equal(t, int64(2000), rate(staffA), "a position rate wins")
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ?", staffA).Update("pay_rate_cents", 0).Error)
+	require.Equal(t, int64(1500), rate(staffA))
+	require.NoError(t, db.Model(&Staff{}).Where("id = ?", staffB).Update("employment_type", "salaried").Error)
+	require.Equal(t, int64(0), rate(staffB), "an old hourly rate of a salaried person does not count")
+}
+
+func BenchmarkGetApprovedWorkedMinutes(b *testing.B) {
+	dsn := fmt.Sprintf("file:bench-worked-%d?mode=memory&cache=shared", timeEntrySvcBenchSeq.Add(1))
+	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Error)})
+	require.NoError(b, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(b, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(b, gormDB.AutoMigrate(&Business{}, &Staff{}, &TimeEntry{}, &Position{}, &StaffPosition{}))
+	prev := db
+	SetTestDB(gormDB)
+	defer SetTestDB(prev)
+	require.NoError(b, db.Create(&Business{ID: 1, BusinessId: "biz-bench"}).Error)
+	base := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+	for s := 1; s <= 20; s++ {
+		st := Staff{BusinessID: 1, Email: fmt.Sprintf("bench%d@b1.test", s), Name: "Bench", Role: "server", IsActive: true, HourlyRateCents: 1500}
+		require.NoError(b, db.Create(&st).Error)
+		entries := make([]TimeEntry, 0, 30)
+		for i := 0; i < 30; i++ {
+			in := base.AddDate(0, 0, i)
+			out := in.Add(8 * time.Hour)
+			entries = append(entries, TimeEntry{BusinessID: 1, StaffID: st.ID, ClockInAt: in, ClockOutAt: &out, Source: TimeEntrySourceManagerManual, Status: TimeEntryStatusApproved})
+		}
+		require.NoError(b, db.Create(&entries).Error)
+	}
+	d := GetDBWrapper()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if rows, err := d.GetApprovedWorkedMinutes(1, base, base.AddDate(0, 0, 30)); err != nil || len(rows) != 20 {
+			b.Fatal(len(rows), err)
+		}
+	}
 }
 
 // TestGetApprovedWorkedMinutesAccessShape asserts the actuals aggregate is a
