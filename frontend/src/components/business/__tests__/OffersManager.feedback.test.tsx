@@ -21,6 +21,7 @@ const mockGetBusiness = jest.fn();
 const mockDeleteOffer = jest.fn();
 const mockCreateOffer = jest.fn();
 const mockUpdateOffer = jest.fn();
+const mockGenerateImage = jest.fn();
 
 const mockToastError = jest.fn();
 const mockToastSuccess = jest.fn();
@@ -41,6 +42,7 @@ jest.mock("@/api/business", () => ({
     deleteOffer: (...a: unknown[]) => mockDeleteOffer(...a),
     createOffer: (...a: unknown[]) => mockCreateOffer(...a),
     updateOffer: (...a: unknown[]) => mockUpdateOffer(...a),
+    generateMenuImage: (...a: unknown[]) => mockGenerateImage(...a),
   },
   getBusiness: (...a: unknown[]) => mockGetBusiness(...a),
 }));
@@ -381,4 +383,53 @@ it("is read-only without menu:write", async () => {
   expect(screen.queryByText(`${NS}.createButton`)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(`${NS}.editOfferAria`)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(`${NS}.deleteOfferAria`)).not.toBeInTheDocument();
+});
+
+describe("AI offer image", () => {
+  const menu = {
+    parsed_categories: [
+      { id: "cat-start", name: "Starters", items: [{ id: "1", name: "Soup", price: 5 }] },
+      { id: "cat-sweet", name: "Desserts", items: [{ id: "2", name: "Flan", price: 6 }] },
+    ],
+  };
+  const generateFor = async (offerName: string) => {
+    fireEvent.click(await screen.findByLabelText(`${NS}.editOfferAria`));
+    await screen.findByDisplayValue(offerName);
+    fireEvent.click(screen.getByText(`${NS}.form.generateImage`));
+    await waitFor(() => expect(mockGenerateImage).toHaveBeenCalled());
+  };
+
+  it.each(["cat-sweet", "desserts"])(
+    "names the dishes of the chosen category (target %s)",
+    async (target_id) => {
+      mockGetMenu.mockResolvedValue(menu);
+      mockGetOffers.mockResolvedValue([{ ...offer, applicable_to: "category", target_id }]);
+      mockGenerateImage.mockResolvedValue({ url: "" });
+      render(<OffersManager businessId={1} />);
+      await waitFor(() => expect(mockGetMenu).toHaveBeenCalled());
+      await generateFor("Summer Special");
+      expect(mockGenerateImage.mock.calls[0][1].related_item_names).toEqual(["Flan"]);
+    },
+  );
+
+  it("does not put a late image on another offer", async () => {
+    let finish!: (image: { url: string }) => void;
+    mockGenerateImage.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockGetMenu.mockResolvedValue(menu);
+    mockGetOffers.mockResolvedValue([offer, { ...offer, id: 8, name: "Winter Special" }]);
+    render(<OffersManager businessId={1} />);
+    const edit = await screen.findAllByLabelText(`${NS}.editOfferAria`);
+    fireEvent.click(edit[0]);
+    await screen.findByDisplayValue("Summer Special");
+    fireEvent.click(screen.getByText(`${NS}.form.generateImage`));
+    fireEvent.click(edit[1]);
+    await screen.findByDisplayValue("Winter Special");
+    await act(async () => finish({ url: "https://x/summer.png" }));
+
+    fireEvent.click(screen.getByText(`${NS}.buttons.update`));
+    await waitFor(() => expect(mockUpdateOffer).toHaveBeenCalled());
+    expect(mockUpdateOffer.mock.calls[0][2]).toEqual(
+      expect.objectContaining({ name: "Winter Special", image: "" }),
+    );
+  });
 });

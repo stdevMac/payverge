@@ -5,9 +5,7 @@ import { parseMenuCategories } from "@/utils/businessDataParsers";
 
 /**
  * Shared React Query key for a business's menu categories (§3.7 fix 7).
- * MenuBuilder, Offers and Bundles all read/prime this one key so switching
- * between the Menu / Offers / Bundles sub-tabs no longer re-fetches the full
- * menu on every mount — the first fetch is cached and reused.
+ * Offers and Bundles share this one key, so the cached menu shows at once.
  */
 const menuQueryKey = (businessId: number) =>
   ["business-menu-categories", businessId] as const;
@@ -42,8 +40,8 @@ export function projectMenuOrderability(
 /**
  * useSharedMenu returns the business's menu categories from a shared cache.
  * Offers/Bundles use this instead of an independent per-mount getMenu call.
- * staleTime keeps the categories cached across sub-tab switches within a
- * session; a mutation elsewhere can invalidate the key to force a refresh.
+ * The menu is changed elsewhere (Menu tab, Kitchen, a colleague), so opening
+ * the tab shows the cached list and always reloads it in the background.
  */
 export function useSharedMenu(businessId: number) {
   return useQuery<MenuCategory[]>({
@@ -57,8 +55,8 @@ export function useSharedMenu(businessId: number) {
       );
     },
     enabled: Number.isFinite(businessId) && businessId > 0,
-    // Categories change rarely relative to sub-tab bounces; 5 min keeps the
-    // Offers/Bundles pickers instant without going stale for a working session.
+    // No refetch on window focus within 5 minutes; opening the tab is enough.
     staleTime: 5 * 60 * 1000,
+    refetchOnMount: "always",
   });
 }

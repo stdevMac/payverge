@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Button,
   Modal,
@@ -128,9 +128,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   );
 
   const [bundles, setBundles] = useState<Bundle[]>([]);
-  // Menu categories come from the shared React Query cache (§3.7 fix 7) so
-  // switching between the Menu / Offers / Bundles sub-tabs doesn't re-fetch the
-  // full menu on every mount.
+  // Menu categories come from the shared React Query cache (§3.7 fix 7).
   const { data: sharedMenu = [] } = useSharedMenu(businessId);
   const menu: MenuCategory[] = sharedMenu;
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
@@ -138,6 +136,9 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  // Changes whenever the form moves to another entry: an AI image that ends
+  // later must not be added to that one.
+  const formSession = useRef(0);
   const [selectedMenuItemId, setSelectedMenuItemId] = useState<string>("");
 
   const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
@@ -236,6 +237,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
       items: [],
     });
     setPriceText("0");
+    formSession.current += 1;
     setCurrentBundle(null);
     setSelectedMenuItemId("");
   };
@@ -246,6 +248,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   };
 
   const handleEdit = (bundle: Bundle) => {
+    formSession.current += 1;
     setCurrentBundle(bundle);
     const parsedItems = parseBundleItems(bundle.items);
     const price = bundle.price || 0;
@@ -349,6 +352,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
 
     await runWithFeedback(
       async () => {
+        const session = formSession.current;
         const generated = await businessApi.generateMenuImage(businessId, {
           name: formData.name || t("form.imageDefaultName"),
           description: formData.description || formData.name || t("form.imageDefaultDescription"),
@@ -358,7 +362,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
           bundle_price: asDollars(effectivePrice),
           currency: businessCurrency,
         });
-        if (generated.url) {
+        if (generated.url && session === formSession.current) {
           setFormData((prev) => ({ ...prev, image: generated.url }));
         }
       },
@@ -607,6 +611,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
 
                 <div className="space-y-3">
                   <ImageUpload
+                    key={currentBundle?.id ?? "new"}
                     businessId={businessId}
                     type="bundle"
                     title={t("form.imageLabel")}
