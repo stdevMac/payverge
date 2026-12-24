@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -103,4 +104,46 @@ func TestGetUnsubscribeStatus_MasksEmailWithoutMutating(t *testing.T) {
 	var stillEnabled int64
 	require.NoError(t, db.Model(&database.User{}).Where("email_enabled = ?", true).Count(&stillEnabled).Error)
 	require.Equal(t, int64(1), stillEnabled, "GET must not mutate")
+}
+
+// The unsubscribe page is the only screen with a way back, for an account as
+// well as for an address without one.
+func TestResubscribeMarketingEmail_UndoesTheUnsubscribe(t *testing.T) {
+	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "optout-test-secret")
+	db := setupOptoutTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.Business{}))
+	// The sign-up form stores every preference as false.
+	u := database.User{Email: "Owner@example.com"}
+	require.NoError(t, db.Create(&u).Error)
+	require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).
+		Updates(map[string]any{"email_enabled": false, "updates_enabled": false}).Error)
+	token, ok := emails.SignUnsubscribeToken("owner@example.com")
+	require.True(t, ok)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/u", GetUnsubscribeStatus)
+	router.POST("/u", UnsubscribeMarketingEmail)
+	router.DELETE("/u", ResubscribeMarketingEmail)
+	call := func(method, token string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(method, "/u?token="+token, nil))
+		return rec
+	}
+	skipped := func() int {
+		n, err := services.DropMarketingOptOuts(t.Context(), map[string]string{"owner@example.com": "Owner"})
+		require.NoError(t, err)
+		return n
+	}
+
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":false`)
+	require.Equal(t, http.StatusOK, call(http.MethodPost, token).Code)
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":true`)
+	require.Equal(t, 1, skipped())
+
+	require.Equal(t, http.StatusBadRequest, call(http.MethodDelete, "garbage").Code)
+	require.Equal(t, 1, skipped())
+	require.Equal(t, http.StatusOK, call(http.MethodDelete, token).Code)
+	require.Contains(t, call(http.MethodGet, token).Body.String(), `"unsubscribed":false`)
+	require.Zero(t, skipped())
 }

@@ -1730,6 +1730,7 @@ func main() {
 		// target, GET is the /unsubscribe page's status probe. Public, rate-limited.
 		publicRoutes.GET("/email/unsubscribe", publicFormLimiter, server.GetUnsubscribeStatus)
 		publicRoutes.POST("/email/unsubscribe", publicFormLimiter, server.UnsubscribeMarketingEmail)
+		publicRoutes.DELETE("/email/unsubscribe", publicFormLimiter, server.ResubscribeMarketingEmail)
 
 		// General Routes
 

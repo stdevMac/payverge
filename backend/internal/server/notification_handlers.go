@@ -35,7 +35,8 @@ func UpdateNotificationPreferences(c *gin.Context) {
 		return
 	}
 
-	// Turning email back on takes back an earlier unsubscribe.
+	// Turning email back on takes back an earlier unsubscribe. No screen offers
+	// this switch; people use the unsubscribe page (ResubscribeMarketingEmail).
 	if prefs := request.Preferences; user.Email != "" && prefs.EmailEnabled && prefs.UpdatesEnabled && !user.NotificationPreferences.EmailEnabled {
 		if err := emails.ClearMarketingOptOut(database.GetDB(), user.Email); err != nil {
 			log.Printf("Error clearing marketing opt-out: %v", err)

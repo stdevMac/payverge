@@ -39,15 +39,45 @@ func UnsubscribeMarketingEmail(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"unsubscribed": true, "email": maskEmailForDisplay(email)})
 }
 
+// ResubscribeMarketingEmail undoes UnsubscribeMarketingEmail with the same
+// token: the way back for a venue address that belongs to no account, and for an
+// owner, since no settings screen has this switch. Both flags go on because
+// accounts where they differ count as opted out (services.DropMarketingOptOuts).
+func ResubscribeMarketingEmail(c *gin.Context) {
+	email, err := emails.ParseUnsubscribeToken(c.Query("token"), time.Now())
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or expired unsubscribe link"})
+		return
+	}
+	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if err := emails.ClearMarketingOptOut(tx, email); err != nil {
+			return err
+		}
+		return tx.Model(&database.User{}).
+			Where("LOWER(email) = ?", strings.ToLower(email)).
+			Updates(map[string]any{"email_enabled": true, "updates_enabled": true}).Error
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not update preferences"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"unsubscribed": false, "email": maskEmailForDisplay(email)})
+}
+
 // GetUnsubscribeStatus validates a token for the public /unsubscribe page and
-// returns the masked address it would opt out. Read-only.
+// returns the masked address it would opt out, and whether that was done
+// already. Read-only.
 func GetUnsubscribeStatus(c *gin.Context) {
 	email, err := emails.ParseUnsubscribeToken(c.Query("token"), time.Now())
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or expired unsubscribe link"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"email": maskEmailForDisplay(email)})
+	optedOut, err := emails.MarketingOptOuts(c.Request.Context(), database.GetDB(), []string{email})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load preferences"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"email": maskEmailForDisplay(email), "unsubscribed": len(optedOut) > 0})
 }
 
 // maskEmailForDisplay keeps the first rune + domain: "o***@example.com".

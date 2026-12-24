@@ -88,6 +88,7 @@ func TestSendPlatformUpdate_HonoursUnsubscribeAndReportsEmailOff(t *testing.T) {
 	router.POST("/platform", SendPlatformUpdate)
 	router.POST("/operational", SendOperationalUpdate)
 	router.POST("/unsubscribe", UnsubscribeMarketingEmail)
+	router.POST("/resubscribe", ResubscribeMarketingEmail)
 	post := func(path string) map[string]any {
 		t.Helper()
 		body, _ := json.Marshal(map[string]any{
@@ -119,4 +120,7 @@ func TestSendPlatformUpdate_HonoursUnsubscribeAndReportsEmailOff(t *testing.T) {
 	operational := post("/operational")
 	assert.EqualValues(t, 1, operational["success_count"], "service notices are not marketing")
 	assert.Equal(t, false, operational["email_enabled"])
+
+	post("/resubscribe?token=" + token)
+	assert.EqualValues(t, 1, post("/platform")["success_count"], "subscribing again brings platform updates back")
 }

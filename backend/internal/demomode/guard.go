@@ -157,7 +157,7 @@ var Rules = []Rule{
 	// --- Outbound messages and user-supplied endpoints ------------------
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/email-receipt", Kind: KindOutbound, Action: "emailing receipts"},
 	{Method: http.MethodPost, Path: "/api/v1/inside/push-subscriptions", Kind: KindOutbound, Action: "push notifications"},
-	{Method: http.MethodPost, Path: "/api/v1/email/unsubscribe", Kind: KindOutbound, Action: "email preferences"},
+	{Method: anyWrite, Path: "/api/v1/email/unsubscribe", Kind: KindOutbound, Action: "email preferences"},
 	{Method: anyWrite, Path: "/api/v1/webhooks/", Prefix: true, Kind: KindOutbound, Action: "provider webhooks"},
 
 	// --- Uploads ---------------------------------------------------------

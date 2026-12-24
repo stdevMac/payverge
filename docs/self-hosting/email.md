@@ -330,7 +330,18 @@ docker compose exec postgres psql -U payverge -d payverge -c \
 ```
 
 The unsubscribe link in platform updates and milestone emails is kept apart from
-this list: it stops those two kinds of email and nothing else.
+this list: it stops those two kinds of email and nothing else. To undo it, open
+the unsubscribe link again and choose **Subscribe again**. The link works for the
+address it was sent to, whether or not that address has an account. If the email
+is gone or its link has expired, do the same by hand:
+
+```bash
+docker compose exec postgres psql -U payverge -d payverge -c \
+  "DELETE FROM email_delivery_events WHERE provider = 'payverge' AND webhook_id =
+     'unsubscribe:' || encode(sha256(convert_to(lower('someone@example.com'), 'UTF8')), 'hex');
+   UPDATE users SET email_enabled = true, updates_enabled = true
+   WHERE lower(email) = lower('someone@example.com');"
+```
 
 ## Missing or invalid configuration
 
