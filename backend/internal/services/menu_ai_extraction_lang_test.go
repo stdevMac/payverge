@@ -20,4 +20,7 @@ func TestExtractionPrompt_AsksForPlainNumberPrices(t *testing.T) {
 	if !strings.Contains(p, `"$12.000" on a menu in pesos is "12000"`) {
 		t.Fatalf("expected the price format instruction, got:\n%s", p)
 	}
+	if !strings.Contains(p, `"-$3" is "-3"`) {
+		t.Fatalf("expected the minus sign instruction, got:\n%s", p)
+	}
 }

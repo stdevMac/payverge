@@ -1106,7 +1106,7 @@ func (s *MenuAIService) EnhanceItemImage(
 
 // extractedPriceFormat keeps "$12.000" (twelve thousand pesos) from coming back
 // with a separator that reads as a decimal point.
-const extractedPriceFormat = `Write the price as a plain number: no currency symbol, no thousands separator, "." before decimals. "$12.000" on a menu in pesos is "12000"; "R$ 45,50" is "45.50".`
+const extractedPriceFormat = `Write the price as a plain number: no currency symbol, no thousands separator, "." before decimals. "$12.000" on a menu in pesos is "12000"; "R$ 45,50" is "45.50". Keep the minus sign of an add-on that lowers the price: "-$3" is "-3".`
 
 func buildExtractionPrompt(pageCount int) string {
 	var pageChecklist strings.Builder

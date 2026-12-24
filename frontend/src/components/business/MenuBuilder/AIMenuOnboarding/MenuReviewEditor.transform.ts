@@ -24,6 +24,19 @@ export function parseExtractedPrice(
     : null;
 }
 
+// "-3", "-$3", "$-3" and "Half portion -$3" are discounts. In "Bacon - $3" the
+// spaced dash only separates the name from the price.
+const DISCOUNT_SIGN = /^\s*[-\u2212]\D*\d|(?:\s|\p{Sc})[-\u2212][^\s\d]*\d/u;
+
+/** Like parseExtractedPrice, but an add-on can also lower the price. */
+export function parseExtractedPriceChange(
+  text: string,
+  currency: string,
+): number | null {
+  const amount = parseExtractedPrice(text, currency);
+  return amount && DISCOUNT_SIGN.test(text) ? -amount : amount;
+}
+
 // mapExtractedMenu turns OCR/AI-extracted string prices into Dollars. Items are
 // stamped with the venue currency: the extracted one is a symbol ("$", "€").
 export function mapExtractedMenu(
@@ -49,7 +62,7 @@ export function mapExtractedMenu(
           id: `addon-${Math.random().toString(36).slice(2)}`,
           name: addon.name,
           price_change: asDollars(
-            parseExtractedPrice(addon.price, currency) ?? 0,
+            parseExtractedPriceChange(addon.price, currency) ?? 0,
           ),
           is_required: false,
         })) || [],

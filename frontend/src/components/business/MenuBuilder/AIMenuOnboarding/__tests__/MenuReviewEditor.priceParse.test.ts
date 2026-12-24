@@ -1,4 +1,8 @@
-import { mapExtractedMenu, parseExtractedPrice } from '../MenuReviewEditor.transform';
+import {
+  mapExtractedMenu,
+  parseExtractedPrice,
+  parseExtractedPriceChange,
+} from '../MenuReviewEditor.transform';
 import type { ExtractedMenu } from '@/api/business';
 
 const menu = (price: string, addon: string): ExtractedMenu =>
@@ -60,6 +64,8 @@ describe('mapExtractedMenu price parsing', () => {
     ['Rp 25.000', 'IDR', 25000],
     ['0.500', 'KWD', 0.5],
     ['1.250', 'KWD', 1.25],
+    ['15.000', 'IQD', 15000],
+    ['15,000', 'IQD', 15000],
     ['', 'USD', 0],
     ['Market price', 'USD', 0],
   ])('reads the printed price %p in %s', (text, currency, value) => {
@@ -73,6 +79,29 @@ describe('mapExtractedMenu price parsing', () => {
     ['1,250', 'KWD'],
   ])('does not guess %p in %s', (text, currency) => {
     expect(parseExtractedPrice(text, currency)).toBeNull();
+  });
+
+  it.each([
+    ['-3.00', 'USD', -3],
+    ['-$2', 'USD', -2],
+    ['$-2', 'USD', -2],
+    ['\u2212 3,50 \u20ac', 'EUR', -3.5],
+    ['-R$ 1.500', 'BRL', -1500],
+    ['kr -20', 'SEK', -20],
+    ['Half portion -$3.00', 'USD', -3],
+    ['+$2', 'USD', 2],
+    ['Bacon - $3', 'USD', 3],
+    ['12,-', 'EUR', 12],
+    ['-0', 'USD', 0],
+    ['10-15', 'USD', null],
+  ])('reads the add-on price %p in %s as %p', (text, currency, value) => {
+    expect(parseExtractedPriceChange(text, currency)).toBe(value);
+  });
+
+  it('imports a discount add-on as a discount, and a dish price without a sign', () => {
+    const item = mapExtractedMenu(menu('-12', '-3.00'), 'USD')[0].items[0];
+    expect(item.options![0].price_change).toBe(-3);
+    expect(item.price).toBe(12);
   });
 
   it('stamps items with the venue currency, not the printed symbol', () => {
