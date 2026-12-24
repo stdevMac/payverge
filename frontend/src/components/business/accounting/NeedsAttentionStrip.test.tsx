@@ -191,7 +191,15 @@ describe("NeedsAttentionStrip", () => {
 
   it("renders a failed-invoices row with needs_attention deep-link", () => {
     useReceiptsMock.mockReturnValue({
-      data: { receipts: [], total: 2, page: 1, page_size: 1, total_pages: 2 },
+      // One receipt, and one invoice that failed before it had a receipt.
+      data: {
+        receipts: [],
+        total: 1,
+        page: 1,
+        page_size: 1,
+        total_pages: 1,
+        failed_jobs_total: 1,
+      },
       isLoading: false,
     });
 

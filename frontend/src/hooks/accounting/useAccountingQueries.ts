@@ -277,7 +277,7 @@ export function useDeletePayrollRun(businessId: AccountingBizId) {
   });
 }
 
-/** Maps to fiscalApi.issueReceipt(businessId, billId, receiver?). */
+/** Maps to fiscalApi.issueReceipt(businessId, billId, receiver?, reissueOf?). */
 export function useIssueInvoice(businessId: AccountingBizId) {
   const queryClient = useQueryClient();
   const numericId =
@@ -285,8 +285,12 @@ export function useIssueInvoice(businessId: AccountingBizId) {
       ? businessId
       : Number.parseInt(String(businessId), 10);
   return useMutation({
-    mutationFn: (args: { billId: number; receiver?: IssueReceiverOverride }) =>
-      fiscalApi.issueReceipt(numericId, args.billId, args.receiver),
+    mutationFn: (args: {
+      billId: number;
+      receiver?: IssueReceiverOverride;
+      reissueOf?: number;
+    }) =>
+      fiscalApi.issueReceipt(numericId, args.billId, args.receiver, args.reissueOf),
     onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
   });
 }
@@ -315,6 +319,15 @@ export function useRetryReceipt(businessId: AccountingBizId) {
   return useMutation({
     mutationFn: (receiptId: number) =>
       fiscalApi.retryReceipt(numericId, receiptId),
+    onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
+  });
+}
+
+/** Re-queues an invoice or credit note that failed for good. */
+export function useRetryFailedJob(businessId: AccountingBizId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: number) => fiscalApi.retryFailedJob(businessId, jobId),
     onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
   });
 }

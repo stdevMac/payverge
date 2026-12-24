@@ -5224,7 +5224,14 @@
         "printFailed": "Could not print the invoice. Download the PDF and print it from there.",
         "exportFailed": "Could not export the invoices."
       },
-      "setupRequired": "To issue invoices, set up e-invoicing above and choose Manual or Automatic."
+      "setupRequired": "To issue invoices, set up e-invoicing above and choose Manual or Automatic.",
+      "failed": {
+        "title": "Not issued",
+        "hint": "The tax authority did not issue these documents. Fix the cause, then retry.",
+        "credentialsExpired": "The tax authority certificate has expired. Upload a new one in E-invoicing, then retry.",
+        "changeCustomer": "Change customer details",
+        "nothingElse": "No other invoices need attention"
+      }
     },
     "receiptDetail": {
       "title": "Invoice details",
@@ -5313,7 +5320,13 @@
       "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced.",
       "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
       "receiverInvalid": "Check the customer’s document number for typing mistakes. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
-      "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again."
+      "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again.",
+      "billReceiverUsed": "The customer details saved on the bill will be used. Change a field below to replace them all.",
+      "reissue": "Issue corrected invoice",
+      "creditedInFull": "Credited in full",
+      "lastAttemptFailed": "Last attempt failed:",
+      "receiverNameRequired": "Factura A needs the customer’s name. Add it and try again.",
+      "reissueNotAllowed": "This invoice can’t be replaced yet. It must be credited in full, and nothing on this bill can still be processing."
     },
     "payrollRuns": {
       "title": "Payroll Runs",

@@ -462,6 +462,44 @@ describe("IssueInvoiceDrawer", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("issues a corrected invoice for a bill credited in full", () => {
+    mockIssuableData = [
+      bill({ bill_id: 201, existing_receipt_id: 909, reissuable: true }),
+    ];
+    renderDrawer({ onViewExisting: jest.fn() });
+
+    expect(screen.getByText("issueInvoice.creditedInFull")).toBeInTheDocument();
+    expect(screen.getByTestId("view-existing-invoice-201")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.reissue/ }),
+    );
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ billId: 201, reissueOf: 909 }),
+      expect.any(Object),
+    );
+  });
+
+  it("opens with the given search and shows why the last attempt failed", () => {
+    mockIssuableData = [
+      bill({ bill_id: 101, last_error_message: "ARCA 10016" }),
+    ];
+    renderDrawer({ initialSearch: "B-101" });
+    expect(lastIssuableQ).toBe("B-101");
+    expect(screen.getByText(/ARCA 10016/)).toBeInTheDocument();
+  });
+
+  it("sends an emptied customer name so that the backend removes it", () => {
+    mockIssuableData = [bill({ bill_id: 101, customer_name: "Ana" })];
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issue #?B-101/ }),
+    );
+    fireEvent.change(screen.getByDisplayValue("Ana"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate.mock.calls[0][0].receiver.customer_name).toBe("");
+  });
+
   it("previews Invoice/Receipt for US venues (never FACTURA A/B/C)", async () => {
     resolveReceiptTypeMock.mockResolvedValue({
       receipt_type: "receipt",
@@ -507,6 +545,27 @@ describe("IssueInvoiceDrawer", () => {
     });
   });
 
+  it("sends the customer of an issue-by-ID once a field was changed", () => {
+    renderDrawer();
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.issueById/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.billIdLabel"), {
+      target: { value: "777" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /issueInvoice\.continue/i }),
+    );
+    fireEvent.change(screen.getByLabelText("issueInvoice.receiver.nameLabel"), {
+      target: { value: "Ana" },
+    });
+    expect(screen.queryByTestId("bill-receiver-used")).toBeNull();
+    fireEvent.click(screen.getByTestId("issue-confirm"));
+    expect(mockIssueMutate.mock.calls[0][0].receiver).toEqual(
+      expect.objectContaining({ customer_doc_type: "CF", customer_name: "Ana" }),
+    );
+  });
+
   it("reveals collapsed issue-by-ID fallback and issues by numeric id", async () => {
     mockIssueMutate.mockImplementation(
       (
@@ -535,10 +594,14 @@ describe("IssueInvoiceDrawer", () => {
 
     // Receiver step then confirm.
     expect(screen.getByTestId("issue-receiver-form")).toBeInTheDocument();
+    // The bill's own customer data is kept: nothing is sent, no letter is guessed.
+    expect(screen.getByTestId("bill-receiver-used")).toBeInTheDocument();
+    expect(screen.queryByTestId("letter-preview")).toBeNull();
+    expect(resolveReceiptTypeMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     expect(mockIssueMutate).toHaveBeenCalledWith(
-      expect.objectContaining({ billId: 777 }),
+      { billId: 777, receiver: undefined },
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
 

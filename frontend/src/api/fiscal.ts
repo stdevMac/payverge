@@ -95,12 +95,30 @@ export type ReceiptRow = FiscalReceipt & {
   table_label?: string;
 };
 
+/** An invoice or credit note that failed for good: no receipt exists for it. */
+export interface FailedFiscalJob {
+  id: number;
+  bill_id: number;
+  bill_number: string;
+  table_label?: string;
+  action: "issue_receipt" | "credit_note";
+  amount: Dollars;
+  error_code: string;
+  error_message: string;
+  voucher?: string;
+  created_at: string;
+  failed_at: string;
+}
+
 export interface ReceiptsPage {
   receipts: ReceiptRow[];
   total: number;
   page: number;
   page_size: number;
   total_pages: number;
+  /** Only when filtered by needs_attention or failed_permanent; not in `total`. */
+  failed_jobs?: FailedFiscalJob[];
+  failed_jobs_total?: number;
 }
 
 export interface ReceiptsListParams {
@@ -119,6 +137,7 @@ export interface IssueReceiverOverride {
   customer_doc_type?: string;
   customer_doc_number?: string;
   customer_tax_condition?: string;
+  /** Leave out to keep the name on the bill; empty removes it. */
   customer_name?: string;
 }
 
@@ -143,6 +162,11 @@ export interface IssuableBill {
   customer_name?: string;
   /** Set when a blocking issue receipt already exists — open it instead of re-issuing. */
   existing_receipt_id?: number | null;
+  /** existing_receipt_id is credited in full: a corrected invoice may be issued. */
+  reissuable?: boolean;
+  /** Why the bill's invoice failed for good. */
+  last_error_code?: string;
+  last_error_message?: string;
 }
 
 export interface FiscalActionResponse {
@@ -255,8 +279,11 @@ export async function issueReceipt(
   businessID: number | string,
   billID: number,
   receiver?: IssueReceiverOverride,
+  /** The invoice, credited in full, that this one replaces. */
+  reissueOf?: number,
 ): Promise<FiscalActionResponse> {
   const body: Record<string, unknown> = { bill_id: billID };
+  if (reissueOf) body.reissue_of_receipt_id = reissueOf;
   if (receiver) {
     if (receiver.customer_doc_type)
       body.customer_doc_type = receiver.customer_doc_type;
@@ -264,7 +291,8 @@ export async function issueReceipt(
       body.customer_doc_number = receiver.customer_doc_number;
     if (receiver.customer_tax_condition)
       body.customer_tax_condition = receiver.customer_tax_condition;
-    if (receiver.customer_name) body.customer_name = receiver.customer_name;
+    if (receiver.customer_name !== undefined)
+      body.customer_name = receiver.customer_name;
   }
   const response = await axiosInstance.post(
     businessFiscalPath(businessID, "/receipts/issue"),
@@ -310,6 +338,18 @@ export async function retryReceipt(
 ): Promise<FiscalActionResponse> {
   const response = await axiosInstance.post(
     businessFiscalPath(businessID, `/receipts/${receiptID}/retry`),
+    {},
+  );
+  return response.data;
+}
+
+/** Requeues one of the page's failed_jobs. */
+export async function retryFailedJob(
+  businessID: number | string,
+  jobID: number,
+): Promise<FiscalActionResponse> {
+  const response = await axiosInstance.post(
+    businessFiscalPath(businessID, `/jobs/${jobID}/retry`),
     {},
   );
   return response.data;
@@ -448,6 +488,7 @@ export const fiscalApi = {
   issueReceipt,
   resolveReceiptType,
   retryReceipt,
+  retryFailedJob,
   resendFiscalReceipt,
   getReceiptPdf,
   listReceiptDelivery,

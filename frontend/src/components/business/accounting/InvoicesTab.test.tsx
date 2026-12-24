@@ -15,10 +15,12 @@ import toast from "react-hot-toast";
 import InvoicesTab from "./InvoicesTab";
 
 const mockRetryReceipt = jest.fn();
+const mockRetryFailedJob = jest.fn();
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   useReceipts: jest.fn(),
   useResendReceipt: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
   useCreditNote: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  useRetryFailedJob: jest.fn(() => ({ mutate: mockRetryFailedJob, isPending: false })),
   useRetryReceipt: jest.fn(() => ({ mutate: mockRetryReceipt, isPending: false })),
 }));
 
@@ -83,8 +85,16 @@ jest.mock("./ReceiptDetailDrawer", () => ({
 
 jest.mock("./IssueInvoiceDrawer", () => ({
   __esModule: true,
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="issue-invoice-drawer" /> : null,
+  default: ({
+    open,
+    initialSearch,
+  }: {
+    open: boolean;
+    initialSearch?: string;
+  }) =>
+    open ? (
+      <div data-testid="issue-invoice-drawer" data-search={initialSearch} />
+    ) : null,
 }));
 
 const mockExportLocalizedCsv = jest.fn();
@@ -773,6 +783,91 @@ describe("InvoicesTab", () => {
     expect(screen.getByTestId("invoices-retry")).toBeInTheDocument();
   });
 
+
+  describe("invoices that failed for good", () => {
+    const failedPage = {
+      receipts: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
+      total_pages: 0,
+      failed_jobs_total: 2,
+      failed_jobs: [
+        {
+          id: 31,
+          bill_id: 501,
+          bill_number: "B-501",
+          table_label: "Patio 1",
+          action: "issue_receipt",
+          amount: 121,
+          error_code: "provider_rejected",
+          error_message: "ARCA 10016",
+          created_at: "2026-01-15T18:00:00Z",
+          failed_at: "2026-01-15T18:00:05Z",
+        },
+        {
+          id: 32,
+          bill_id: 502,
+          bill_number: "B-502",
+          action: "credit_note",
+          amount: 5,
+          error_code: "credentials_expired",
+          error_message: "raw",
+          created_at: "2026-01-15T18:00:00Z",
+          failed_at: "2026-01-15T18:00:05Z",
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      useReceiptsMock.mockReturnValue({
+        data: failedPage,
+        isLoading: false,
+        isFetching: false,
+        isSuccess: true,
+      });
+    });
+
+    it("lists them with the reason, a retry and a way to change the customer", async () => {
+      await renderTab({ initialFilter: "needs_attention" });
+
+      const invoice = screen.getByTestId("failed-invoice-31");
+      expect(invoice).toHaveTextContent(/B-501.*Patio 1.*121/);
+      expect(invoice).toHaveTextContent("ARCA 10016");
+      const credit = screen.getByTestId("failed-invoice-32");
+      expect(credit).toHaveTextContent("invoices.failed.credentialsExpired");
+      expect(credit).toHaveTextContent("invoices.menu.creditNote");
+      expect(
+        within(credit).queryByRole("button", { name: /changeCustomer/ }),
+      ).toBeNull();
+      expect(screen.queryByText("invoices.empty.title")).toBeNull();
+
+      fireEvent.click(within(invoice).getByRole("button", { name: /retry/ }));
+      expect(mockRetryFailedJob).toHaveBeenCalledWith(31, expect.any(Object));
+      mockRetryFailedJob.mock.calls[0][1].onSuccess();
+      expect(toast.success).toHaveBeenCalledWith("invoices.feedback.retryQueued");
+
+      fireEvent.click(
+        within(invoice).getByRole("button", { name: /changeCustomer/ }),
+      );
+      expect(screen.getByTestId("issue-invoice-drawer")).toHaveAttribute(
+        "data-search",
+        "B-501",
+      );
+    });
+
+    it("offers no action without the grants", async () => {
+      await renderTab({
+        initialFilter: "needs_attention",
+        canWrite: false,
+        canIssue: false,
+        canRetry: false,
+      });
+      expect(
+        within(screen.getByTestId("failed-invoices")).queryByRole("button"),
+      ).toBeNull();
+    });
+  });
 
   describe("row actions", () => {
     async function choose(action: string) {

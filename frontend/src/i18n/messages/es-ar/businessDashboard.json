@@ -1566,7 +1566,11 @@
         "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo.",
         "printFailed": "No se pudo imprimir la factura. Descargá el PDF e imprimilo desde ahí."
       },
-      "setupRequired": "Para emitir facturas, configurá la facturación electrónica arriba y elegí Manual o Automático."
+      "setupRequired": "Para emitir facturas, configurá la facturación electrónica arriba y elegí Manual o Automático.",
+      "failed": {
+        "hint": "La autoridad fiscal no emitió estos documentos. Corregí la causa y reintentá.",
+        "credentialsExpired": "El certificado de la autoridad fiscal venció. Subí uno nuevo en Facturación electrónica y reintentá."
+      }
     },
     "issueInvoice": {
       "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el ID interno desde la pestaña Cuentas.",
@@ -1577,7 +1581,9 @@
       "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura.",
       "billNotFound": "No encontramos una cuenta pagada con ese ID. Abrí la pestaña Cuentas para confirmar el número.",
       "receiverInvalid": "Revisá que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
-      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agregalo e intentá de nuevo."
+      "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agregalo e intentá de nuevo.",
+      "billReceiverUsed": "Se usarán los datos del cliente guardados en la cuenta. Si cambiás un campo, se reemplazan todos.",
+      "receiverNameRequired": "La Factura A necesita el nombre del cliente. Agregalo e intentá de nuevo."
     },
     "periodLock": {
       "dateRequired": "Elegí una fecha de cierre. Una fecha vacía no cierra los libros."

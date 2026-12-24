@@ -2,6 +2,7 @@
 
 import React from "react";
 import { AlertTriangle } from "lucide-react";
+import { attentionTotal } from "@/lib/fiscalAttention";
 import {
   usePayrollRuns,
   useReceipts,
@@ -61,7 +62,7 @@ export default function NeedsAttentionStrip({
   });
 
   const draftCount = draftProbe.data?.total ?? 0;
-  const attentionCount = attentionProbe.data?.total ?? 0;
+  const attentionCount = attentionTotal(attentionProbe.data);
   const collectionGap = summary?.collection_gap ?? 0;
   const currency = summary?.currency ?? "";
 
