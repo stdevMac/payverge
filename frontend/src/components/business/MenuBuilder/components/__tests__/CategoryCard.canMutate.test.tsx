@@ -20,6 +20,7 @@ const baseProps = {
   categoryIndex: 0,
   originalCategoryIndex: 0,
   tString,
+  currency: "USD",
   onAddItemOpen: jest.fn(),
   handleEditCategory: jest.fn(),
   handleDeleteCategory: jest.fn(),

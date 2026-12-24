@@ -277,6 +277,7 @@ func hydrateBillSnapshotInPlace(conn *gorm.DB, bill *Bill) error {
 // HydrateBillSnapshotForWire fills leftover $0 / year-1 children on bill.Items
 // before JSON or SSE. A catalog miss is an error — callers must not publish $0.
 func HydrateBillSnapshotForWire(bill *Bill) error {
+	LabelBillCurrency(bill)
 	return hydrateBillSnapshotInPlace(db, bill)
 }
 
@@ -457,6 +458,9 @@ func hydrateOrderSnapshotForRead(order *Order) error {
 // HydrateOrderSnapshotForWire fills leftover $0 / year-1 children on order.Items
 // before JSON or SSE. A catalog miss is an error — callers must not publish $0.
 func HydrateOrderSnapshotForWire(order *Order) error {
+	if order != nil && order.Currency == "" {
+		order.Currency = unloadedBillingCurrency(order.BusinessID, order.Business)
+	}
 	return hydrateOrderSnapshotInPlace(db, order)
 }
 

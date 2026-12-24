@@ -1029,6 +1029,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             setMenu={setMenu}
                             filteredMenu={filteredMenu}
                             businessId={businessId}
+                            currency={defaultCurrency}
                             tString={tString}
                             searchQuery={searchQuery}
                             searchFilter={searchFilter}

@@ -265,6 +265,7 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 
 	// Announce the ledger reversal so dashboards refresh the bill.
 	publishBillUpdatedSSE(updatedBill)
+	refundedPayment.Currency = updatedBill.Currency
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":    updatedBill,

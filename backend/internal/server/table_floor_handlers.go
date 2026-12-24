@@ -97,6 +97,7 @@ func SeatTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusCreated, gin.H{
 		"bill":     bill,
 		"table_id": table.ID,
@@ -126,6 +127,7 @@ func ClearTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusOK, gin.H{
 		"bill":     bill,
 		"table_id": table.ID,
@@ -167,6 +169,7 @@ func TransferTable(c *gin.Context) {
 	invalidateOwnerHomeCaches(business.ID)
 	invalidateReservationAvailability(business.ID)
 
+	database.LabelBillCurrency(bill)
 	c.JSON(http.StatusOK, gin.H{
 		"bill":          bill,
 		"from_table_id": table.ID,

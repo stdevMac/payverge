@@ -77,6 +77,27 @@ func (b Business) ResolvedCurrency() string {
 	return resolveBusinessCurrency("", b)
 }
 
+// LabelBillCurrency sets the currency of a bill that was read or written without
+// its business; its JSON would say USD at every venue.
+func LabelBillCurrency(bill *Bill) {
+	if bill != nil && bill.Currency == "" {
+		bill.Currency = unloadedBillingCurrency(bill.BusinessID, bill.Business)
+	}
+}
+
+// unloadedBillingCurrency reads the currency of a business that was not loaded.
+// It returns "" when it was, or when the read fails.
+func unloadedBillingCurrency(businessID uint, loaded Business) string {
+	if db == nil || businessID == 0 || loaded.DefaultCurrency != "" || loaded.DisplayCurrency != "" {
+		return ""
+	}
+	var business Business
+	if err := db.Select("default_currency", "display_currency").Where("id = ?", businessID).Take(&business).Error; err != nil {
+		return ""
+	}
+	return BusinessBillingCurrency(&business)
+}
+
 func resolvePaymentCurrency(payment Payment) string {
 	if payment.Currency != "" {
 		return payment.Currency
@@ -394,10 +415,12 @@ func (p Payment) MarshalJSON() ([]byte, error) {
 		Shadow
 		Amount    float64 `json:"amount"`
 		TipAmount float64 `json:"tip_amount"`
+		Bill      any     `json:"bill,omitempty"`
 	}{
 		Shadow:    shadow,
 		Amount:    centsToDollars(p.Amount),
 		TipAmount: centsToDollars(p.TipAmount),
+		Bill:      loadedBill(p.Bill),
 	})
 }
 
@@ -430,6 +453,9 @@ func (o Order) MarshalJSON() ([]byte, error) {
 		Bill     any             `json:"bill,omitempty"`
 	}{Shadow: shadow, Items: items}
 	if o.Bill.ID != 0 {
+		if o.Bill.Currency == "" && o.Bill.BusinessID == o.BusinessID {
+			o.Bill.Currency = shadow.Currency
+		}
 		out.Bill = o.Bill
 	}
 	return json.Marshal(out)
@@ -456,10 +482,21 @@ func (ap AlternativePayment) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&struct {
 		Shadow
 		Amount float64 `json:"amount"`
+		Bill   any     `json:"bill,omitempty"`
 	}{
 		Shadow: (Shadow)(ap),
 		Amount: centsToDollars(ap.Amount),
+		Bill:   loadedBill(ap.Bill),
 	})
+}
+
+// loadedBill leaves an unloaded bill out of a payment: serialized, it looks like
+// a real bill with id 0 in US dollars.
+func loadedBill(bill Bill) any {
+	if bill.ID == 0 {
+		return nil
+	}
+	return bill
 }
 
 // MarshalJSON serializes CashRegisterSession monetary fields as dollars.

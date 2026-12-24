@@ -700,6 +700,9 @@ func CreateGuestOrder(c *gin.Context) {
 		if result.Bill.Currency == "" {
 			result.Bill.Currency = database.BusinessBillingCurrency(business)
 		}
+		if result.Order.Currency == "" {
+			result.Order.Currency = database.BusinessBillingCurrency(business)
+		}
 
 		status := http.StatusCreated
 		if result.Replay {

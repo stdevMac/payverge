@@ -13,6 +13,8 @@ interface MenuListProps {
     setMenu: React.Dispatch<React.SetStateAction<MenuCategory[]>>;
     filteredMenu: MenuCategory[];
     businessId: number;
+    /** The venue's currency. */
+    currency: string;
     tString: (key: string) => string;
     searchQuery: string;
     searchFilter: "all" | "available" | "unavailable";
@@ -55,6 +57,7 @@ export function MenuList({
     setMenu,
     filteredMenu,
     businessId,
+    currency,
     tString,
     searchQuery,
     searchFilter,
@@ -238,6 +241,7 @@ export function MenuList({
                                 category={category} // Pass filtered category items
                                 categoryIndex={categoryIndex}
                                 originalCategoryIndex={originalCategoryIndex}
+                                currency={currency}
                                 tString={tString}
                                 onAddItemOpen={onAddItemOpen}
                                 handleEditCategory={handleEditCategory}

@@ -715,6 +715,7 @@ func publishConfirmedRequestSSE(bill *database.Bill, requestID uint, amountCents
 	if requestID != 0 {
 		received["request_id"] = requestID
 	}
+	database.LabelBillCurrency(bill)
 	hub := events.GetHub()
 	hub.PublishJSON(bill.BusinessID, "payment.received", received)
 	hub.PublishJSON(bill.BusinessID, "bill.updated", gin.H{
@@ -732,6 +733,7 @@ func publishBillUpdatedSSE(bill *database.Bill) {
 	if bill == nil {
 		return
 	}
+	database.LabelBillCurrency(bill)
 	events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{
 		"bill_id": bill.ID,
 		"status":  string(bill.Status),

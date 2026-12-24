@@ -1541,6 +1541,7 @@ func CreateBill(c *gin.Context) {
 
 	// Push SSE event for new bill — hydrate leftover $0 / year-1 children so
 	// globalBills does not ingest the raw snapshot.
+	bill.Currency = database.BusinessBillingCurrency(business)
 	if err := database.HydrateBillSnapshotForWire(bill); err != nil {
 		log.Printf("bill.created snapshot hydrate failed: bill_id=%d error=%v", bill.ID, err)
 		bill.Items = ""
@@ -1723,6 +1724,28 @@ func copyBillItemsWrite(bill, updated *database.Bill) {
 	bill.Status = updated.Status
 }
 
+// respondBillQuantityTooLarge refuses a bill line above the limit that orders
+// have, which a slip of the finger could otherwise turn into a million dishes.
+func respondBillQuantityTooLarge(c *gin.Context) {
+	RespondWithError(c, http.StatusBadRequest, services.OrderErrCodeQuantityExceeded,
+		fmt.Sprintf("Quantity must be %d or fewer", services.MaxOrderItemQuantity))
+}
+
+// billQuantityTooLarge reports a line above the limit, except one that the bill
+// already has: it must not stop the rest of the bill from being edited.
+func billQuantityTooLarge(items, existing []database.BillItem) bool {
+	had := make(map[string]int, len(existing))
+	for _, item := range existing {
+		had[item.ID] = item.Quantity
+	}
+	for _, item := range items {
+		if item.Quantity > services.MaxOrderItemQuantity && item.Quantity > had[item.ID] {
+			return true
+		}
+	}
+	return false
+}
+
 // UpdateBill updates an existing bill
 func UpdateBill(c *gin.Context) {
 	billID, err := strconv.ParseUint(c.Param("bill_id"), 10, 32)
@@ -1761,6 +1784,10 @@ func UpdateBill(c *gin.Context) {
 	}
 
 	database.FillSnapshotOnlyFields(req.Items, existingItems)
+	if billQuantityTooLarge(req.Items, existingItems) {
+		respondBillQuantityTooLarge(c)
+		return
+	}
 
 	// Normalize every line through the shared line-subtotal rule (options
 	// included; bundle children stay $0), then ApplyBillTotals for tax/service.
@@ -1843,6 +1870,10 @@ func AddBillItem(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be greater than zero"})
 		return
 	}
+	if req.Quantity > services.MaxOrderItemQuantity {
+		respondBillQuantityTooLarge(c)
+		return
+	}
 
 	bill, items, err := database.GetBillByID(uint(billID))
 	if err != nil {
@@ -1867,6 +1898,10 @@ func AddBillItem(c *gin.Context) {
 		return
 	}
 
+	if !money.IsChargeablePrice(*req.Price, business.DefaultCurrency) {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, unchargeablePriceMessage(business.DefaultCurrency))
+		return
+	}
 	priceCents := money.CentsFromMajor(*req.Price)
 
 	// Create new bill item — line subtotal includes option surcharges.
@@ -1980,6 +2015,9 @@ func AdjustBillItem(c *gin.Context) {
 		return
 	case !req.Void && req.Quantity != nil && *req.Quantity <= 0:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be greater than zero"})
+		return
+	case req.Quantity != nil && *req.Quantity > services.MaxOrderItemQuantity:
+		respondBillQuantityTooLarge(c)
 		return
 	}
 

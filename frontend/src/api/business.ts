@@ -636,7 +636,8 @@ export const addMenuItem = async (
     price: item.price,
     // L3-4: plate-level food cost must reach the backend (both add + update).
     cogs: item.cogs,
-    currency: item.currency || "USD",
+    // Left empty, the dish is in the venue's currency.
+    currency: item.currency || "",
     image: item.image || "",
     images: item.images || [],
     options: item.options || [],
@@ -678,7 +679,8 @@ export const updateMenuItem = async (
     price: item.price,
     // L3-4: plate-level food cost must reach the backend (both add + update).
     cogs: item.cogs,
-    currency: item.currency || "USD",
+    // Left empty, the dish is in the venue's currency.
+    currency: item.currency || "",
     image: item.image || "",
     images: item.images || [],
     options: item.options || [],
