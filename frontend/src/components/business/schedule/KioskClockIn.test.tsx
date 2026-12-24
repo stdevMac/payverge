@@ -165,3 +165,14 @@ test("money-free: no dollar sign anywhere on the kiosk", async () => {
   expect(document.body.textContent).not.toContain("$");
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("lets the PIN pad scroll on a short screen, without cutting off its top", async () => {
+  mockedApi.kioskRoster.mockResolvedValue(roster);
+  renderKiosk();
+  fireEvent.click(await screen.findByText("Dana"));
+  const inner = screen.getByRole("button", { name: "Clock in" }).parentElement!;
+  // Centring on the scroll container itself would hide the top.
+  expect(inner).toHaveClass("min-h-full", "justify-center");
+  expect(inner.parentElement).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+  expect(inner.parentElement).not.toHaveClass("justify-center");
+});
