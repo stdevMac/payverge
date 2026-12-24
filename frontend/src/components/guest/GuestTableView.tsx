@@ -31,6 +31,7 @@ import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import CRMSignupCard from "./CRMSignupCard";
 import CallWaiterButton from "./CallWaiterButton";
+import CookiePreferencesButton from "./CookiePreferencesButton";
 import OpenClosedPill from "./OpenClosedPill";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -653,6 +654,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             <p className="text-label text-ink-500">
               {t("businessPage.poweredBySecure")}
             </p>
+            <CookiePreferencesButton t={t} />
           </div>
         </div>
       </div>

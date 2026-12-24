@@ -22,6 +22,8 @@ import {
 import { GuestTranslationContext } from "@/i18n/GuestTranslationProvider";
 import { getRadiusClass } from "./designClasses";
 import { guestHourCycle, isAllDayWindow } from "@/utils/guestClockTime";
+import { parseBusinessDateDow } from "./storefrontHours";
+import CookiePreferencesButton from "@/components/guest/CookiePreferencesButton";
 
 type OperatingHourRow = {
   day_of_week: number;
@@ -40,6 +42,8 @@ interface BusinessFooterProps {
     secondary_color: string;
     corner_radius?: string;
   };
+  /** Inside the dashboard editor the cookie control must not act. */
+  previewMode?: boolean;
   t: (key: string) => string;
 }
 
@@ -141,13 +145,6 @@ function formatHoursTime(value: string | undefined, locale?: string): string {
   });
 }
 
-/** Day-of-week (0=Sunday) for a YYYY-MM-DD business date key; null on garbage. */
-function parseBusinessDateDow(businessDate?: string): number | null {
-  if (!businessDate || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return null;
-  const parsed = new Date(`${businessDate}T12:00:00Z`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.getUTCDay();
-}
-
 /**
  * Business footer (plan 3.4): NAP block + hours + socials/directions, so the
  * page reads as the restaurant's own site rather than a hosted profile. The
@@ -159,6 +156,7 @@ export default function BusinessFooter({
   operatingHours,
   businessDate,
   designSettings,
+  previewMode = false,
   t,
 }: BusinessFooterProps) {
   const guestLocale = React.useContext(
@@ -224,6 +222,7 @@ export default function BusinessFooter({
           Payverge
         </span>
       </div>
+      <CookiePreferencesButton t={t} disabled={previewMode} />
       <span className="text-ink-700 sm:text-right">
         {t("businessPage.poweringHospitality")}
       </span>

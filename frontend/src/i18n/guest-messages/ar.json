@@ -805,6 +805,7 @@
     "whenOpen": "متى نحن مفتوحون",
     "whyChooseUs": "لماذا تختارنا",
     "announcement": {
+      "closed": "مغلق",
       "specialHours": "ساعات عمل خاصة",
       "dismiss": "إغلاق الإعلان"
     },

@@ -15,7 +15,7 @@
  * selector) renders for real, because that shell is what drifted.
  */
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import fs from "fs";
 import path from "path";
@@ -77,8 +77,21 @@ jest.mock("../BusinessReservationsTab", () => ({
 }));
 jest.mock("../BusinessContactTab", () => ({
   __esModule: true,
-  default: () => (
-    <div role="tabpanel" id="tabpanel-contact" aria-labelledby="tab-contact" tabIndex={-1}>
+  default: ({
+    businessDate,
+    operatingHours,
+  }: {
+    businessDate?: string;
+    operatingHours: Array<{ is_closed?: boolean }>;
+  }) => (
+    <div
+      role="tabpanel"
+      id="tabpanel-contact"
+      aria-labelledby="tab-contact"
+      tabIndex={-1}
+      data-date={businessDate}
+      data-closed-days={operatingHours.filter((h) => h.is_closed).length}
+    >
       contact-body
     </div>
   ),
@@ -246,7 +259,30 @@ describe("BusinessPageLivePreview — renders the shared storefront tree (#591)"
   it("renders the announcement bar for an upcoming operating exception", () => {
     renderPreview();
     const bar = screen.getByTestId("storefront-announcement-bar");
-    expect(within(bar).getByText("Kitchen refit")).toBeInTheDocument();
+    expect(within(bar).getByText("Closed")).toBeInTheDocument();
+    expect(bar).toHaveTextContent("Kitchen refit");
+  });
+
+  it("lists today as closed in the footer and Contact on a closed date", () => {
+    // The model has no time zone, so the venue's day is the UTC one.
+    const today = new Date().toISOString().slice(0, 10);
+    renderPreview({
+      operatingExceptions: [
+        { ...baseModel.operatingExceptions![0], exception_date: today },
+      ],
+    });
+    const row = within(screen.getByTestId("footer-hours"))
+      .getByText(/Today/)
+      .closest("li")!;
+    expect(row).toHaveTextContent("Closed");
+    expect(
+      within(screen.getByTestId("footer-hours")).getAllByText("Open 24 hours"),
+    ).toHaveLength(6);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Contact", hidden: true }));
+    const contact = screen.getByText("contact-body");
+    expect(contact).toHaveAttribute("data-date", today);
+    expect(contact).toHaveAttribute("data-closed-days", "1");
   });
 
   it("renders the sticky storefront tab navigation with every feature tab", () => {

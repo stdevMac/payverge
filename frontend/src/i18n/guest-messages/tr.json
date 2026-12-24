@@ -805,6 +805,7 @@
     "whenOpen": "Açık olduğumuz saatler",
     "whyChooseUs": "Neden Bizi Seçmelisiniz",
     "announcement": {
+      "closed": "Kapalı",
       "specialHours": "Özel çalışma saatleri",
       "dismiss": "Duyuruyu kapat"
     },

@@ -33,6 +33,7 @@ import ContactEmptyState from "./ContactEmptyState";
 import { getRadiusClass, getSectionPadding } from "./designClasses";
 import { hexWithAlpha, sanitizeCssColor } from "@/lib/storefront/theme";
 import { guestHourCycle, isAllDayWindow } from "@/utils/guestClockTime";
+import { parseBusinessDateDow } from "./storefrontHours";
 
 interface BusinessContactTabProps {
   business: PublicBusiness;
@@ -42,6 +43,8 @@ interface BusinessContactTabProps {
     section_density?: string;
   };
   operatingHours: any[];
+  /** YYYY-MM-DD "today" in the business timezone (from useBusinessOpenStatus). */
+  businessDate?: string;
   t: (key: string) => string;
 }
 
@@ -176,6 +179,7 @@ export default function BusinessContactTab({
   business,
   designSettings,
   operatingHours,
+  businessDate,
   t,
 }: BusinessContactTabProps) {
   const socialMedia = parseSocialMedia(business.social_media) as Record<
@@ -206,7 +210,7 @@ export default function BusinessContactTab({
         .join(", ")
     : "";
 
-  const todayDay = new Date().getDay();
+  const todayDay = parseBusinessDateDow(businessDate) ?? new Date().getDay();
   const activeSocials = SOCIAL_LINKS.filter((entry) =>
     Boolean(socialMedia[entry.key]),
   );

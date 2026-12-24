@@ -805,6 +805,7 @@
     "whenOpen": "영업 일정",
     "whyChooseUs": "선택해야 하는 이유",
     "announcement": {
+      "closed": "휴무",
       "specialHours": "특별 영업시간",
       "dismiss": "공지 닫기"
     },

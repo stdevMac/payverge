@@ -805,6 +805,7 @@
     "whenOpen": "เวลาที่เราเปิดให้บริการ",
     "whyChooseUs": "ทำไมต้องเลือกเรา",
     "announcement": {
+      "closed": "ปิด",
       "specialHours": "เวลาทำการพิเศษ",
       "dismiss": "ปิดประกาศ"
     },

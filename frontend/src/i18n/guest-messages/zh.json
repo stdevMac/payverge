@@ -805,6 +805,7 @@
     "whenOpen": "我们的营业时段",
     "whyChooseUs": "为什么选择我们",
     "announcement": {
+      "closed": "休息",
       "specialHours": "特别营业时间",
       "dismiss": "关闭公告"
     },

@@ -805,6 +805,7 @@
     "whenOpen": "営業時間のご案内",
     "whyChooseUs": "選ばれる理由",
     "announcement": {
+      "closed": "休業",
       "specialHours": "特別営業時間",
       "dismiss": "お知らせを閉じる"
     },

@@ -805,6 +805,7 @@
     "whenOpen": "Wanneer we open zijn",
     "whyChooseUs": "Waarom voor ons kiezen",
     "announcement": {
+      "closed": "Gesloten",
       "specialHours": "Aangepaste openingstijden",
       "dismiss": "Melding sluiten"
     },

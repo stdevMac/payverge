@@ -805,6 +805,7 @@
     "whenOpen": "Когда мы открыты",
     "whyChooseUs": "Почему выбирают нас",
     "announcement": {
+      "closed": "Закрыто",
       "specialHours": "Особый график",
       "dismiss": "Закрыть объявление"
     },

@@ -805,6 +805,7 @@
     "whenOpen": "Khi nào chúng tôi mở cửa",
     "whyChooseUs": "Vì sao chọn chúng tôi",
     "announcement": {
+      "closed": "Đóng cửa",
       "specialHours": "Giờ đặc biệt",
       "dismiss": "Đóng thông báo"
     },

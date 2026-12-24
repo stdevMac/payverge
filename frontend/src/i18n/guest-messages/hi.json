@@ -805,6 +805,7 @@
     "whenOpen": "जब हम खुले हों",
     "whyChooseUs": "हमें क्यों चुनें",
     "announcement": {
+      "closed": "बंद",
       "specialHours": "विशेष समय",
       "dismiss": "घोषणा बंद करें"
     },

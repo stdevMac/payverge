@@ -805,6 +805,7 @@
     "whenOpen": "Wann wir geöffnet sind",
     "whyChooseUs": "Warum uns wählen",
     "announcement": {
+      "closed": "Geschlossen",
       "specialHours": "Besondere Öffnungszeiten",
       "dismiss": "Hinweis schließen"
     },

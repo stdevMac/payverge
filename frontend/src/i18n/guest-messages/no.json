@@ -805,6 +805,7 @@
     "whenOpen": "Når vi har åpent",
     "whyChooseUs": "Hvorfor velge oss",
     "announcement": {
+      "closed": "Stengt",
       "specialHours": "Spesielle åpningstider",
       "dismiss": "Lukk kunngjøring"
     },
